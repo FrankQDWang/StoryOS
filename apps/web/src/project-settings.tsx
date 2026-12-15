@@ -16,6 +16,8 @@ export type SettingsSectionProps = {
   memory: MemoryEntries;
   /** The section tells the page when its field has a text that is not saved. */
   onUnsavedChange: (unsaved: boolean) => void;
+  /** The section tells the page when its command waits for its answer, and how it ended. */
+  onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
 };
 
 /**
@@ -47,7 +49,9 @@ export function ProjectSettingsLink({ projectId }: { projectId: string }) {
 
 /**
  * The settings page of a Project. With a text that is not saved, each navigation of the page shows one confirm step,
- * and a reload or a close of the tab shows the leave prompt of the browser.
+ * and a reload or a close of the tab shows the leave prompt of the browser. While a save of the instruction or a delete
+ * of an entry waits, a link keeps its target and waits (ADR 0123): when each command is applied, the page goes there,
+ * and when one fails, the page stays and shows its sentence.
  */
 export function ProjectSettingsView({
   state, baseUrl, fetchImpl, cryptoImpl, navigate = (href) => globalThis.location.assign(href),
@@ -61,6 +65,10 @@ export function ProjectSettingsView({
   const { project_scope: scope, project } = state.project;
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<string>();
+  const [saveWaits, setSaveWaits] = useState(false);
+  const [saveFailures, setSaveFailures] = useState(0);
+  // The link that waits for the commands, and the number of failures at its click.
+  const [held, setHeld] = useState<{ href: string; failures: number }>();
   const [shown, setShown] = useState(SECTIONS[0]!.key);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
   const discarded = useRef(false);
@@ -73,6 +81,18 @@ export function ProjectSettingsView({
     });
   }])), []);
   const hasUnsaved = unsaved.size > 0;
+  const commandWaits = saveWaits || memory.waiting;
+  const failures = saveFailures + memory.failures;
+  const onCommand = (state: "waiting" | "applied" | "failed") => {
+    setSaveWaits(state === "waiting");
+    if (state === "failed") setSaveFailures((count) => count + 1);
+  };
+  useEffect(() => {
+    if (held === undefined || commandWaits) return;
+    setHeld(undefined);
+    if (failures > held.failures) return;
+    if (hasUnsaved) setLeaving(held.href); else navigate(held.href);
+  }, [held, commandWaits, failures, hasUnsaved, navigate]);
   useEffect(() => {
     if (!hasUnsaved) return;
     const prompt = (event: BeforeUnloadEvent) => {
@@ -91,7 +111,8 @@ export function ProjectSettingsView({
     if (href?.startsWith("/") !== true || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey
       || event.altKey) return;
     event.preventDefault();
-    if (hasUnsaved) setLeaving(href); else navigate(href);
+    if (commandWaits) setHeld({ href, failures });
+    else if (hasUnsaved) setLeaving(href); else navigate(href);
   };
   const workspace = `/projects/${project.project_id}`;
   return (
@@ -117,7 +138,7 @@ export function ProjectSettingsView({
           {SECTIONS.map(({ key, Section }) => (
             <div key={key} hidden={key !== shown} data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} memory={memory}
-                onUnsavedChange={changes.get(key)!} />
+                onUnsavedChange={changes.get(key)!} onCommand={key === "instruction" ? onCommand : undefined} />
             </div>
           ))}
         </div>

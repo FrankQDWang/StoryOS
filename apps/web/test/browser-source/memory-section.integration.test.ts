@@ -61,6 +61,8 @@ type Sent = { method: string; path: string; key: string | null; nonce: string | 
 function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = []) {
   const paths: string[] = [];
   const sent: Sent[] = [];
+  // The number of deletes whose answer the fake gave.
+  const answered = { deletes: 0 };
   const nonces = new Map<string, string>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -81,6 +83,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     }
     if (path.startsWith(`${MEMORY}/`) && method === "DELETE") {
       const answer = await deletes.shift();
+      answered.deletes += 1;
       if (answer === undefined) throw new Error("no delete answer");
       if (answer instanceof Error) throw answer;
       return answer;
@@ -97,7 +100,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     }
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
-  return { paths, sent, fetchImpl };
+  return { paths, sent, fetchImpl, answered };
 }
 
 function deleted(effect: Record<string, unknown>): Response {
@@ -117,15 +120,23 @@ const listed = (entries: MemoryEntryInspect[], scope = SCOPE) => jsonResponse({
 
 const roots: Root[] = [];
 
+/**
+ * Opens the settings page and its section 记忆, as the author sees it before a click. Gives the links that the page
+ * followed.
+ */
 async function settingsPage(fetchImpl: typeof fetch) {
   document.body.innerHTML = '<main id="app"></main>';
   const root = createRoot(document.querySelector("#app")!);
   roots.push(root);
+  const navigated: string[] = [];
   root.render(createElement(ProjectSettingsView, {
-    baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, navigate: () => {},
+    baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, navigate: (href) => { navigated.push(href); },
     state: { kind: "project-settings-ready", profile: RELEASE_1_PROTOCOL_PROFILE, project: PROJECT_VIEW },
   }));
   await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(() => section()?.checkVisibility()).toBe(true);
+  return navigated;
 }
 
 const section = () => document.querySelector<HTMLElement>("[data-memory-section]");
@@ -335,8 +346,10 @@ it("does not show again a deleted entry when an earlier read gives it later", as
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
-  // The read after the changed entry is open, and the author deletes entry 2.
+  // The read after the changed entry is open, and the author deletes entry 2. The entry leaves at the click
+  // (ADR 0123), so the test waits for the answer of the delete.
   await confirmDelete(2);
+  await expect.poll(() => server.answered.deletes).toBe(2);
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
   reread.give(listed(changed));
   await expect.poll(() => document.querySelector('[data-memory-entry="4"] .memory-entry-text')?.textContent)
@@ -563,13 +576,15 @@ it("selects the next name when two deletes in progress remove each part of a cha
 
 it("selects the next name of the search result after the delete of the last part of a character", async () => {
   const stone = character(7, "青石");
-  await openCharacters([character(5, "阿青"), stone, character(6, "林舟"), character(8, "小青")],
+  const server = await openCharacters([character(5, "阿青"), stone, character(6, "林舟"), character(8, "小青")],
     [applied(stone.memory_entry_id)]);
   searchFor("青");
   await expect.poll(names).toEqual(["阿青", "青石", "小青"]);
   document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
   await expect.poll(fileEntries).toEqual(["7"]);
   await confirmDeleteInFile(7);
+  // The entry leaves at the click (ADR 0123), so the test waits for the answer of the delete.
+  await expect.poll(() => server.answered.deletes).toBe(1);
   await expect.poll(names).toEqual(["阿青", "小青"]);
   expect([chosenName(), fileEntries()]).toEqual(["小青", ["8"]]);
 });
@@ -743,6 +758,24 @@ it("shows no block after the author deleted the part of the author that the resu
     .toEqual([["5"], [], []]);
 });
 
+// ADR 0123: the delete of the part of the author ends the intent of the character at the click, as its answer does. A
+// failure shows the intent again.
+it("ends the intent of a character at the click of a delete of the part of the author, and shows it again at a failure",
+  async () => {
+    const background = character(5, "林舟", { intent: result() });
+    const author = character(7, "林舟", { origin: "author_request" });
+    const failure = held();
+    const server = await openCharacters([background, author], [failure.answer]);
+    await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
+    await confirmDeleteInFile(7);
+    await deletesSent(server, 1);
+    const waiting = [fileEntries(), blockLines("[data-character-intent]")];
+    failure.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => server.answered.deletes).toBe(1);
+    await expect.poll(fileEntries).toEqual(["7", "5"]);
+    expect({ waiting, intent: blockLines("[data-character-intent]").length }).toEqual({ waiting: [["5"], []], intent: 3 });
+  });
+
 it("reads again after the delete of a part of the author, and shows a result that is current again", async () => {
   // The result names no part of the author. The author made a part after the pass, so the result is not current until
   // the author deletes that part (#1791 item 1).
@@ -802,3 +835,27 @@ it("does not show a read whose reply arrives after the delete of the part of the
     expect([shown.filter((lines) => lines.includes(INTENT)), fileEntries(), blockLines("[data-character-questions]")])
       .toEqual([[], ["5"], []]);
   });
+
+// ADR 0123: while a delete waits, a link of the settings page keeps its target and waits. When the delete is applied,
+// the page goes there with no question. When it fails, the page stays and shows the sentence of the failure.
+it.each([
+  { name: "applied", answer: (): Answer => applied(ENTRIES[0]!.memory_entry_id), shown: [] as string[], went: true },
+  { name: "failed", answer: (): Answer => new TypeError("Failed to fetch"),
+    shown: ["删除", "无法删除这条记忆，请稍后再试。"], went: false },
+])("keeps the target of 返回写作 during the wait of a delete, and follows it only when the delete is $name", async ({
+  answer, shown, went }) => {
+  const reply = held();
+  const server = fakeServer([listed(ENTRIES)], [reply.answer]);
+  const navigated = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await confirmDelete(4);
+  await deletesSent(server, 1);
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  const waiting = { navigated: [...navigated], question: document.querySelector("[data-settings-leave-confirm]") };
+  reply.give(answer());
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  await expect.poll(() => ({ navigated, actions: actions(4) }))
+    .toEqual({ navigated: went ? [`/projects/${PROJECT}`] : [], actions: shown });
+  expect({ waiting, question: document.querySelector("[data-settings-leave-confirm]") })
+    .toEqual({ waiting: { navigated: [], question: null }, question: null });
+});

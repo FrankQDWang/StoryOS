@@ -1,3 +1,4 @@
+import { act } from "react";
 import { expect, it } from "vitest";
 
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
@@ -17,56 +18,113 @@ const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
 const EXPORTS = `/api/v1/projects/${PROJECT}/manuscript/exports`;
 
-// ADR 0123 rule 2: `可读稿件正在导出。` shows in the outcome place from the click until the export is ready or fails.
-it.each([
-  { end: "ready", sentence: "导出已就绪。" },
-  { end: "historical", sentence: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE },
-])("shows 可读稿件正在导出。 from the click until the export is $end", async ({ end, sentence }) => {
+type Route = (method: string, path: string) => Response | Promise<Response> | undefined;
+
+/**
+ * Opens Chapter A with an export control. `route` serves the export requests. Each other request that the page sends
+ * goes into `unexpected`. After `arm`, the page holds each Command Challenge until `release`.
+ */
+async function exportPage(route: Route) {
   const scenario = createBrowserScenario();
   const chapters = [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }];
+  const unexpected: string[] = [];
   const { fetchImpl, methods } = recordingFetch(openedChapterRoute(scenario, "2", chapters, (method, path) => {
     if (method === "GET" && path === `/api/v1/projects/${PROJECT}/manuscript/statistics`) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "projection_not_ready",
         message: "The statistics projection is not ready." }, 409);
     }
-    if (path === EXPORTS && method === "POST") {
-      return end === "ready" ? jsonResponse(forProject(exportedFixture))
-        : historicalProblem("The original human-readable export acknowledgement cannot be recovered.");
-    }
-    if (path === `${EXPORTS}/${readyExportFixture.export_id}` && method === "GET") {
-      return jsonResponse(forProject(readyExportFixture));
-    }
-    return undefined;
+    const answer = path.startsWith(EXPORTS) ? route(method, path) : undefined;
+    if (answer === undefined && path.startsWith(EXPORTS)) unexpected.push(`${method} ${path}`);
+    return answer;
   }));
-  // The open of the page also sends a Challenge, so the hold starts at the click.
-  let clicked = false;
-  const challenge = heldRequests(fetchImpl, (path) => clicked && path.endsWith("/anti-forgery-challenges"));
+  // The open of the page also sends a Challenge, so the hold starts at `arm`.
+  let armed = false;
+  const challenge = heldRequests(fetchImpl, (path) => armed && path.endsWith("/anti-forgery-challenges"));
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
-  try {
-    const loaded = await mountApp(challenge.fetchImpl, `/projects/${PROJECT}`, indexedDB);
-    if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
-      trackDatabase(loaded.state.editor.database, openDatabases);
+  const loaded = await mountApp(challenge.fetchImpl, `/projects/${PROJECT}`, indexedDB);
+  if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
+    trackDatabase(loaded.state.editor.database, openDatabases);
+  }
+  const button = () => loaded.root.querySelector<HTMLButtonElement>("[data-readable-export] button");
+  await expect.poll(() => button() !== null).toBe(true);
+  const outcome = () => [...loaded.root.querySelectorAll("[data-readable-export] p")].map((each) => each.textContent);
+  return { methods, unexpected, challenge, button, outcome, arm: () => { armed = true; },
+    close: () => closeOpenedChapter(scenario, openDatabases) };
+}
+
+// The Server admits an export with 202.
+const admitted = () => jsonResponse(forProject(exportedFixture), 202);
+const READY_PAGE = `${EXPORTS}/${readyExportFixture.export_id}`;
+const { content_sha256: _sha, manuscript_utf8: _text, ...inProgressFields } = forProject(readyExportFixture);
+const inProgress = () => jsonResponse({ ...inProgressFields, status: "in_progress" });
+
+// ADR 0123 rule 2: `可读稿件正在导出。` shows in the outcome place from the click until the export is ready or fails.
+it.each([
+  { end: "ready", sentence: "导出已就绪。" },
+  { end: "historical", sentence: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE },
+])("shows 可读稿件正在导出。 from the click until the export is $end", async ({ end, sentence }) => {
+  const page = await exportPage((method, path) => {
+    if (path === EXPORTS && method === "POST") {
+      return end === "ready" ? admitted()
+        : historicalProblem("The original human-readable export acknowledgement cannot be recovered.");
     }
-    const button = () => loaded.root.querySelector<HTMLButtonElement>("[data-readable-export] button");
-    await expect.poll(() => button() !== null).toBe(true);
-    const outcome = () => [...loaded.root.querySelectorAll("[data-readable-export] p")].map((each) => each.textContent);
-    const pages = recordPages(outcome);
-    const sent = methods.length;
-    clicked = true;
-    button()?.click();
-    await expect.poll(challenge.held).toBe(1);
-    const waiting = outcome();
-    challenge.release();
-    await expect.poll(outcome).toEqual([sentence]);
-    expect({ waiting, pages: pages.stop(), sent: methods.slice(sent) }).toEqual({
+    return path === READY_PAGE && method === "GET" ? jsonResponse(forProject(readyExportFixture)) : undefined;
+  });
+  try {
+    const pages = recordPages(page.outcome);
+    const sent = page.methods.length;
+    page.arm();
+    page.button()?.click();
+    await expect.poll(page.challenge.held).toBe(1);
+    const waiting = page.outcome();
+    page.challenge.release();
+    await expect.poll(page.outcome).toEqual([sentence]);
+    // The workspace also reads its activity on a timer, so the test keeps only the requests of the export.
+    const exportRequests = page.methods.slice(sent).filter((request) =>
+      request.includes("/anti-forgery-challenges") || request.includes(EXPORTS));
+    expect({ waiting, pages: pages.stop(), sent: exportRequests, unexpected: page.unexpected }).toEqual({
       waiting: ["可读稿件正在导出。"],
       pages: [[], ["可读稿件正在导出。"], [sentence]],
       sent: [`POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`, `POST ${EXPORTS}`,
-        ...end === "ready" ? [`GET ${EXPORTS}/${readyExportFixture.export_id}`] : []],
+        ...end === "ready" ? [`GET ${READY_PAGE}`] : []],
+      unexpected: [],
     });
   } finally {
-    await closeOpenedChapter(scenario, openDatabases);
+    await page.close();
+  }
+});
+
+// Export A polls and the button is free. Export B starts, and then a read of A fails. The sentence of B stays.
+it("keeps 可读稿件正在导出。 of a later export when a read of an earlier export fails", async () => {
+  let reads = 0;
+  let failRead!: () => void;
+  const failing = new Promise<void>((resolve) => { failRead = resolve; });
+  const page = await exportPage((method, path) => {
+    if (path === EXPORTS && method === "POST") return admitted();
+    if (path !== READY_PAGE || method !== "GET") return undefined;
+    reads += 1;
+    // The first read of A shows its progress. The second read of A fails. The read of B is ready.
+    if (reads === 1) return inProgress();
+    if (reads === 2) return failing.then(() => { throw new TypeError("Failed to fetch"); });
+    return jsonResponse(forProject(readyExportFixture));
+  });
+  try {
+    page.button()?.click();
+    await expect.poll(() => reads).toBe(2);
+    page.arm();
+    page.button()?.click();
+    await expect.poll(page.challenge.held).toBe(1);
+    const pages = recordPages(page.outcome);
+    failRead();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    const afterFailure = page.outcome();
+    page.challenge.release();
+    await expect.poll(page.outcome).toEqual(["导出已就绪。"]);
+    expect({ afterFailure, pages: pages.stop(), unexpected: page.unexpected }).toEqual({
+      afterFailure: ["可读稿件正在导出。"], pages: [["可读稿件正在导出。"], ["导出已就绪。"]], unexpected: [] });
+  } finally {
+    await page.close();
   }
 });
 

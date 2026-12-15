@@ -67,6 +67,8 @@ export function ManuscriptReadableExportPanel({
       setBusy(false);
       await pollExport(exportId, generation);
     } catch (error) {
+      // A later export owns the outcome place.
+      if (pollGeneration.current !== generation) return;
       setOutcome(
         historicalAcknowledgementUnavailable(error)
           ? { kind: "historical" }
@@ -164,9 +166,9 @@ export function ManuscriptReadableExportPanel({
       {outcome?.kind === "unavailable" ? <p>无法导出可读稿件。</p> : null}
       {outcome?.kind === "failed" ? <p>可读稿件导出失败。</p> : null}
       {outcome?.kind === "outcome_unknown" ? <p>可读稿件导出结果未知。</p> : null}
-      {outcome?.kind === "requested" ? <p>可读稿件正在导出。</p> : null}
-      {outcome?.kind === "in_progress" ? (
-        <p data-export-id={outcome.exportId} data-export-profile={outcome.exportProfile}>
+      {outcome?.kind === "requested" || outcome?.kind === "in_progress" ? (
+        <p data-export-id={outcome.kind === "in_progress" ? outcome.exportId : undefined}
+          data-export-profile={outcome.kind === "in_progress" ? outcome.exportProfile : undefined}>
           可读稿件正在导出。
         </p>
       ) : null}

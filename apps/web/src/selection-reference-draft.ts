@@ -5,8 +5,9 @@ import type { ProjectScope, SelectionReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readManuscriptParagraphs } from "./manuscript-doc.ts";
 import {
-  candidateRange, candidateTextReference, chapterLabel, chapterTextReference, formatReferenceLabel, hasCandidate,
-  mapReferenceRange, mergeReferences, referenceLabel, referenceRange, SELECTION_REFERENCE_LIMIT, type CandidateTarget,
+  candidateRange, candidateTextReference, chapterLabel, chapterTextReference, findCandidate,
+  formatReferenceLabel, mapReferenceRange, mergeReferences, rangeInCandidate, referenceLabel, referenceRange,
+  SELECTION_REFERENCE_LIMIT, type CandidateTarget,
   type CandidateTextReference, type ChapterOrder, type ChapterTextReference, type ReferenceLabel,
 } from "./selection-reference.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
@@ -326,10 +327,11 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
   // reference to the shown Proposal Revision, and other text removes it.
   const returned = (entry: DraftReference, reference: CandidateTextReference): DraftReference | undefined => {
     const text = awayTexts.get(entry.key);
-    if (text === undefined || !hasCandidate(transaction.doc, reference)) return entry;
+    const candidate = text === undefined ? undefined : findCandidate(transaction.doc, reference);
+    if (text === undefined || candidate === undefined) return entry;
     awayTexts.delete(entry.key);
     // A candidate text that is shorter than the end of the reference has no range.
-    const after = candidateRange(transaction.doc, reference);
+    const after = rangeInCandidate(candidate, reference);
     const next = after === undefined || transaction.doc.textBetween(after.from, after.to) !== text ? undefined
       : candidateTextReference(transaction.doc, after, chapterId);
     if (next === undefined) return undefined;

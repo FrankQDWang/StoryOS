@@ -539,18 +539,25 @@ function ProjectEditorView({
   // The quiet step refuses a command during an IME composition of normal input. The writing controller does not have
   // the composition of a hand-over that waits, so the command refuses here.
   const handOverComposing = () => handOverRef.current?.composing() === true;
-  useEffect(() => writing?.subscribe(() => {
-    if (selectedChapterIdRef.current !== currentChapterId) return;
-    const { projection, local } = writing.snapshot();
-    // Paint unjournaled input before the next poll so saved waiters do not treat it as settled.
-    const show = () => {
-      setPending(projection);
-      setSaveState(projection.save_state);
-    };
-    if (local) flushSync(show);
-    else show();
-    if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
-  }), [writing, currentChapterId]);
+  useEffect(() => {
+    // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
+    let shown: { projection: PendingEditProjection; local: boolean } | undefined;
+    return writing?.subscribe(() => {
+      if (selectedChapterIdRef.current !== currentChapterId) return;
+      const now = writing.snapshot();
+      if (now.projection === shown?.projection && now.local === shown.local) return;
+      shown = now;
+      const { projection, local } = now;
+      // Paint unjournaled input before the next poll so saved waiters do not treat it as settled.
+      const show = () => {
+        setPending(projection);
+        setSaveState(projection.save_state);
+      };
+      if (local) flushSync(show);
+      else show();
+      if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
+    });
+  }, [writing, currentChapterId]);
 
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
   // default the Current Chapter of the page), and the Editor Session at the same time. It does not read the protocol
@@ -1692,6 +1699,9 @@ function ArchivedProjectRow({ item, change, onDelete }: {
   );
 }
 
+/** The sentence below the create form of the home page while a Project opens (ADR 0123). */
+type HomeSentence = "正在打开项目…" | "正在创建项目…";
+
 function ProtectedReadyView({
   baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
 }: Omit<Stage1ViewProps, "state"> & {
@@ -1703,9 +1713,9 @@ function ProtectedReadyView({
   // Editor Session that the page shows, and each open adds one history entry (#1992).
   const waiting = useRef(false);
   // The sentence of the open or the create shows from the click until its end (ADR 0123).
-  const [opening, setOpening] = useState<"正在打开项目…" | "正在创建项目…">();
+  const [opening, setOpening] = useState<HomeSentence>();
   const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void,
-    sentence: "正在打开项目…" | "正在创建项目…") => {
+    sentence: HomeSentence) => {
     if (waiting.current) return;
     waiting.current = true;
     setOpening(sentence);

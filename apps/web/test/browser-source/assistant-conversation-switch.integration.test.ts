@@ -523,6 +523,22 @@ it.each([
     waiting: { status: OPENING, exchanges: [] }, pages: [null, ...shown], unexpected: [], unused: [] });
 });
 
+// The open sentence shows over the failure sentence of an earlier open.
+it("shows 正在打开对话… over the failure sentence of an earlier open", async () => {
+  const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null,
+    [A3_SOURCES]: null } });
+  await panel.select(A);
+  await expect.poll(panel.status).toBe(OPEN_FAILED);
+  panel.hold(`GET /conversations/${C}`);
+  const pages = recordPages(panel.status);
+  await panel.select(C);
+  const waiting = panel.status();
+  await panel.release(`GET /conversations/${C}`);
+  await expect.poll(panel.exchanges).toEqual(C_SHOWN);
+  expect({ waiting, pages: pages.stop(), unexpected: panel.unexpected, unused: panel.unused() })
+    .toEqual({ waiting: OPENING, pages: [OPEN_FAILED, OPENING, null], unexpected: [], unused: [] });
+});
+
 // A read that fails with no answer, as the reads of a page that goes away fail in Chrome.
 const NO_ANSWER = () => { throw new TypeError("Failed to fetch"); };
 

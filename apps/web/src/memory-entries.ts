@@ -19,6 +19,10 @@ export type MemoryEntries = {
   setStep: (memoryEntryId: string, step: DeleteStep | undefined) => void;
   /** Sends the delete of `entry`. */
   confirmDelete: (entry: MemoryEntryInspect) => Promise<void>;
+  /** True while a delete waits for its answer. */
+  waiting: boolean;
+  /** The number of deletes that ended with `changed` or `failed`. */
+  failures: number;
 };
 
 /**
@@ -36,13 +40,15 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   // Each entry has its own step and its own delete intent, so a delete of one entry does not change another entry.
   const [steps, setSteps] = useState<ReadonlyMap<string, DeleteStep>>(new Map());
   const flights = useRef(new Map<string, MemoryDeleteFlight>());
-  // The entries of a delete that waits for its answer. They leave each list at the click (ADR 0123).
-  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  // The entries of a delete that waits for its answer, with the title of each author character entry, whose intent
+  // ends with it. They leave each list at the click (ADR 0123).
+  const [deleting, setDeleting] = useState<ReadonlyMap<string, string | undefined>>(new Map());
   const endDelete = (memoryEntryId: string) => setDeleting((now) => {
-    const next = new Set(now);
+    const next = new Map(now);
     next.delete(memoryEntryId);
     return next;
   });
+  const [failures, setFailures] = useState(0);
   // The entries that a delete removed. A read that started before the delete must not show them again.
   const removed = useRef(new Set<string>());
   // The number of the newest read. Only that read can show its entries.
@@ -67,8 +73,10 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   });
   const confirmDelete = async (entry: MemoryEntryInspect) => {
     const memoryEntryId = entry.memory_entry_id;
+    // The delete can end a Character Intent or make an older one current again, so only a new read shows it.
+    const author = entry.entry_type === "character" && entry.origin === "author_request";
     setStep(memoryEntryId, "sending");
-    setDeleting((now) => new Set(now).add(memoryEntryId));
+    setDeleting((now) => new Map(now).set(memoryEntryId, author ? entry.title : undefined));
     const result = await deleteMemoryEntryOnce({ baseUrl, fetchImpl, cryptoImpl, scope, memoryEntryId,
       version: entry.version, flight: flights.current.get(memoryEntryId) });
     if (result.flight === undefined) flights.current.delete(memoryEntryId);
@@ -77,8 +85,6 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     endDelete(memoryEntryId);
     if (result.outcome === "deleted") {
       removed.current.add(memoryEntryId);
-      // The delete can end a Character Intent or make an older one current again, so only a new read shows it.
-      const author = entry.entry_type === "character" && entry.origin === "author_request";
       setStep(memoryEntryId, undefined);
       setEntries((shown) => shown === "failed" || shown === undefined
         ? shown : withoutIntent(shown.filter((item) => item.memory_entry_id !== memoryEntryId), author ? [entry.title] : []));
@@ -89,6 +95,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
       return;
     }
     setStep(memoryEntryId, result.outcome);
+    setFailures((count) => count + 1);
     if (result.outcome === "changed") setReads((count) => count + 1);
   };
   const readAgain = () => {
@@ -96,8 +103,9 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     setReads((count) => count + 1);
   };
   const shown = typeof entries === "object" && deleting.size > 0
-    ? entries.filter((item) => !deleting.has(item.memory_entry_id)) : entries;
-  return { entries: shown, steps, readAgain, setStep, confirmDelete };
+    ? withoutIntent(entries.filter((item) => !deleting.has(item.memory_entry_id)),
+      [...deleting.values()].filter((title) => title !== undefined)) : entries;
+  return { entries: shown, steps, readAgain, setStep, confirmDelete, waiting: deleting.size > 0, failures };
 }
 
 /** The entries, with no intent result on a character entry with one of the titles `ended`. */

@@ -487,3 +487,30 @@ it("asks before a source link of a Memory entry leaves with a text that is not s
   const link = `/projects/${PROJECT}?conversation=${CONVERSATION}`;
   expect([stayed, navigated, puts(server.sent)]).toEqual([["Unsaved rule.", 1], [link, link], []]);
 });
+
+// ADR 0123: while a save waits, a link of the page keeps its target and waits, with no leave question. When the save is
+// applied, the page goes there. When it fails, the page stays and shows its sentence.
+it.each([
+  { name: "applied", text: "New rule.", answer: (): SaveAnswer => applied("2"), sentence: SENTENCE.applied, went: true },
+  { name: "unchanged", text: "Old rule.", answer: (): SaveAnswer => saved({ kind: "no_effect", reason: "text_unchanged" }),
+    sentence: SENTENCE.unchanged, went: true },
+  { name: "conflicted", text: "Stale rule.",
+    answer: (): SaveAnswer => saved({ kind: "conflicted", reason: "stale_instruction_revision" }),
+    sentence: SENTENCE.conflicted, went: false },
+])("keeps the target of 返回写作 during the wait of a save, and follows it only when the save is $name", async ({
+  text, answer, sentence, went }) => {
+  const server = fakeServer([answer()]);
+  const challenge = heldRequests(server.fetchImpl);
+  const navigated = await settingsPage(challenge.fetchImpl);
+  type(text);
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  click("[data-return-to-writing]");
+  const waiting = { navigated: [...navigated], question: confirmStep() };
+  challenge.release();
+  await answered();
+  await expect.poll(() => ({ navigated, outcome: outcome() }))
+    .toEqual({ navigated: went ? [`/projects/${PROJECT}`] : [], outcome: sentence });
+  expect({ waiting, question: confirmStep(), leave: leavePrompt() })
+    .toEqual({ waiting: { navigated: [], question: undefined }, question: undefined, leave: !went });
+});

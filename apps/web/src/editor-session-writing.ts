@@ -217,7 +217,13 @@ export function createEditorSessionWritingController({
   const listeners = new Set<() => void>();
   let state: EditorWritingSnapshot = { projection: journal, local: false, candidates: new Map(), settlements: 0,
     undoing: false };
-  const endUndoing = () => { if (state.undoing) publish({ undoing: false }); };
+  // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
+  let undoingOwner: (() => void) | undefined;
+  const endUndoing = (owner: () => void) => {
+    if (undoingOwner !== owner) return;
+    undoingOwner = undefined;
+    publish({ undoing: false });
+  };
 
   const publish = (next: Partial<EditorWritingSnapshot>): void => {
     state = { ...state, ...next };
@@ -654,9 +660,10 @@ export function createEditorSessionWritingController({
         abandoned = true;
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
-        endUndoing();
+        endUndoing(abandon);
       };
       abandonUndo = abandon;
+      undoingOwner = abandon;
       publish({ undoing: true });
       return (async () => {
         await flush();
@@ -690,13 +697,13 @@ export function createEditorSessionWritingController({
               return undefined;
           }
         } catch (error) {
-          endUndoing();
+          endUndoing(abandon);
           if (isCurrent()) onFailure(error);
           return undefined;
         }
       })().finally(() => {
         if (abandonUndo === abandon) abandonUndo = undefined;
-        endUndoing();
+        endUndoing(abandon);
       });
     },
     async runAfterQuiesce(condition, command) {
