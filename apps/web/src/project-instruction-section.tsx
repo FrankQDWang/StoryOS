@@ -43,7 +43,8 @@ export function ProjectInstructionSection({
   useEffect(() => { onUnsavedChange(unsaved); }, [onUnsavedChange, unsaved]);
   const save = async (base: SavedInstruction) => {
     setSaving(true);
-    setOutcome(undefined);
+    // The sentence of an applied save shows at the click (ADR 0123). The saved text gets `没有改动。` at the answer.
+    setOutcome(text === base.text ? undefined : "applied");
     const result = await saveProjectInstruction({ baseUrl, fetchImpl, cryptoImpl, scope, text,
       expected: base.revision, flight: flight.current });
     flight.current = result.flight;

@@ -454,7 +454,9 @@ export function WritingAssistantPanel({
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
           {reference === undefined && openFailed && opening === undefined && shownSend === undefined
             ? <p className="assistant-status">下一条消息将开始新对话。</p> : null}
-          {status.length > 0 ? <p role="status">{status}</p> : null}
+          {/* The sentence of an open shows from the click until the messages show (ADR 0123). */}
+          {status.length > 0 ? <p role="status">{status}</p>
+            : opening !== undefined && opening.read === undefined ? <p role="status">正在打开对话…</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy} current={reference} run={run}

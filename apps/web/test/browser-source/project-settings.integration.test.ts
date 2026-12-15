@@ -16,6 +16,7 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { announceProjectDeleted } from "../../src/project-deleted.ts";
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { heldRequests, recordPages } from "./at-click-support.ts";
 import {
   CHAPTER, OWNER, closeTrackedDatabases, createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse,
   trackDatabase,
@@ -88,7 +89,8 @@ function fakeServer(saves: SaveAnswer[] = [], entries: MemoryEntryInspect[] = []
       const answer = saves.shift();
       if (answer === undefined) throw new Error("no save answer");
       if (answer instanceof Error) throw answer;
-      return answer;
+      // Two tests use the same row, so each one gets a copy of its answer.
+      return answer instanceof Response ? answer.clone() : answer;
     }
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
@@ -131,6 +133,9 @@ async function settingsPage(fetchImpl: typeof fetch) {
 }
 
 const field = () => document.querySelector<HTMLTextAreaElement>("[data-project-instruction]");
+/** The save button is usable again: the save got its answer. The applied sentence shows at the click (ADR 0123). */
+const answered = () => expect.poll(() => document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")
+  ?.disabled).toBe(false);
 const outcome = () => document.querySelector("[data-project-instruction-outcome]")?.textContent;
 const confirmStep = () => document.querySelector("[data-settings-leave-confirm]")?.textContent;
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
@@ -331,9 +336,32 @@ it.each(rows)("shows the sentence of %s and sends the text with the revision tha
   await settingsPage(server.fetchImpl);
   type(text);
   click("[data-project-instruction-save]");
+  await answered();
   await expect.poll(outcome).toBe(sentence);
   const [request] = puts(server.sent);
   expect([request?.body, field()?.value]).toEqual([saveBody(request, text, "1"), text]);
+});
+
+// ADR 0123: the sentence of an applied save shows at the click, while the Command Challenge waits. The input stays
+// read-only and the leave question stays on until the answer. Each other end shows its sentence of `main`.
+it.each(rows)("shows the applied sentence at the click for %s, and then the sentence of the answer", async (_, text,
+  answer, sentence) => {
+  const server = fakeServer([answer]);
+  const challenge = heldRequests(server.fetchImpl);
+  await settingsPage(challenge.fetchImpl);
+  type(text);
+  const unchanged = text === "Old rule.";
+  const pages = recordPages(outcome);
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  expect({ outcome: outcome(), readOnly: field()?.readOnly, leave: leavePrompt(),
+    disabled: document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled })
+    .toEqual({ outcome: unchanged ? undefined : SENTENCE.applied, readOnly: true, leave: !unchanged, disabled: true });
+  challenge.release();
+  await answered();
+  expect({ pages: pages.stop(), text: field()?.value, leave: leavePrompt(), puts: puts(server.sent).length })
+    .toEqual({ pages: [undefined, ...new Set(unchanged ? [sentence] : [SENTENCE.applied, sentence])], text,
+      leave: !unchanged && sentence !== SENTENCE.applied, puts: 1 });
 });
 
 it("keeps the new revision after a save and sends the same idempotency key after a lost response", async () => {
@@ -347,6 +375,7 @@ it("keeps the new revision after a save and sends the same idempotency key after
   expect([document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled,
     field()?.readOnly]).toEqual([true, true]);
   answerFirst(applied("2"));
+  await answered();
   await expect.poll(outcome).toBe(SENTENCE.applied);
   // The empty text is a correct save, and the page has no unsaved change after it.
   expect([field()?.value, leavePrompt()]).toEqual(["", false]);
@@ -355,6 +384,7 @@ it("keeps the new revision after a save and sends the same idempotency key after
   click("[data-project-instruction-save]");
   await expect.poll(outcome).toBe(SENTENCE.unknown);
   click("[data-project-instruction-save]");
+  await answered();
   await expect.poll(outcome).toBe(SENTENCE.applied);
   const [first, lost, retry] = puts(server.sent);
   expect([first?.body, lost?.body, retry?.body, retry?.key === lost?.key, first?.key === lost?.key, navigated])
@@ -368,6 +398,7 @@ it("sends the next save with a new idempotency key and a new Challenge after a r
   click("[data-project-instruction-save]");
   await expect.poll(outcome).toBe(SENTENCE.unknown);
   click("[data-project-instruction-save]");
+  await answered();
   await expect.poll(outcome).toBe(SENTENCE.applied);
   const [refused, retry] = puts(server.sent);
   const challenges = server.sent.filter((request) => request.path.endsWith("/anti-forgery-challenges")).length;

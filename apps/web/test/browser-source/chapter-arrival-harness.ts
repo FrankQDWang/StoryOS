@@ -69,7 +69,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `release(name)`, which releases the earliest held request of that name. `refuse` answers each request of the given names with a refusal. A switch settles a new Snapshot,
  * which the Editor Session base and the switch response name. `activity` has the events of the Activity stream. With
  * `assistance`, the writing assistant is available. With `undo`, the Editor Session has an Author Action to undo, and
- * the Server refuses the Undo. `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
+ * the Server refuses the Undo, or answers it with `undoAnswer`. `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
  * With `limited`, the Server refuses the next
  * Challenge with a Challenge rate limit. With `emptyAfterSwitch`, the switch response names its Chapter, and each later
@@ -122,7 +122,8 @@ export function arrivalServer() {
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
-    activity: [] as { stream_sequence: string }[], assistance: false, undo: false, editKeys, lists: {} as Record<string, string>,
+    activity: [] as { stream_sequence: string }[], assistance: false, undo: false, undoAnswer: undefined as unknown,
+    editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
@@ -253,6 +254,7 @@ export function arrivalServer() {
       return jsonResponse({ ...await stateOf(sessionRead), schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === `POST ${P}/editor-sessions`) return jsonResponse(await session());
+    if (name === UNDO && server.undo && server.undoAnswer !== undefined) return jsonResponse(server.undoAnswer);
     if (name === UNDO && server.undo) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }

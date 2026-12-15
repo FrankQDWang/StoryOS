@@ -4,6 +4,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { heldRequests, recordPages } from "./at-click-support.ts";
 import { challenge } from "./historical-acknowledgement-fixture.ts";
 import { OWNER, deleteJournal, jsonResponse } from "./scenario.ts";
 
@@ -56,11 +57,12 @@ afterEach(async () => {
 });
 
 type Row = { id: string; title: string; revision: number; archived: boolean };
-type DeleteAnswer = "applied" | "stale" | "lost";
+type DeleteAnswer = "applied" | "stale" | "lost" | "unreachable";
 
 /**
  * A fake Server for the home page. `lists` gives the Projects of each list read in order; the last one repeats. A
- * `lost` delete applies, and its response does not reach the page; a later delete of that Project gets 404.
+ * `lost` delete applies, and its response does not reach the page; a later delete of that Project gets 404. With
+ * `unreachable`, the network refuses each Challenge.
  */
 function homeServer(projects: Row[], { answer = "applied", lists }: { answer?: DeleteAnswer; lists?: string[][] } = {}) {
   const deletes: { project: string; key: string | null; expected: string }[] = [];
@@ -89,6 +91,7 @@ function homeServer(projects: Row[], { answer = "applied", lists }: { answer?: D
       if (project === undefined) return jsonResponse(NOT_FOUND, 404);
     }
     if (project !== undefined && method === "POST" && path === `/api/v1/projects/${project.id}/anti-forgery-challenges`) {
+      if (answer === "unreachable") throw new TypeError("Failed to fetch");
       return jsonResponse(challenge());
     }
     if (project !== undefined && method === "DELETE" && path === `/api/v1/projects/${project.id}`) {
@@ -243,4 +246,35 @@ it("removes the copies of this tab when another tab deletes a Project that this 
   otherTab.postMessage({ owner_user_id: OWNER, project_id: FIRST });
   otherTab.close();
   await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
+});
+
+// ADR 0123 rule 2: `正在删除…` shows in the dialog from the click until the end of the delete, in the place of the failure.
+it.each([
+  { answer: "applied" as const, end: { question: undefined, status: undefined, error: undefined }, listed: [] },
+  { answer: "stale" as const, end: { question: undefined, status: undefined, error: undefined }, listed: ["First Novel"] },
+  { answer: "unreachable" as const, end: { question: QUESTION("First Novel"), status: undefined, error: "无法删除项目。" },
+    listed: ["First Novel"] },
+])("shows 正在删除… in the dialog from the click until the delete ends as $answer", async ({ answer, end, listed }) => {
+  const server = homeServer([{ id: FIRST, title: "First Novel", revision: 1, archived: false }], { answer });
+  const challenges = heldRequests(server.fetchImpl);
+  const { root, page, fromMenu, click } = await mountHomePage(challenges.fetchImpl);
+  await expect.poll(page).toMatchObject({ listed: ["First Novel"] });
+  await fromMenu(FIRST);
+  const shown = () => ({ question: page().question,
+    status: root.querySelector("[data-project-delete-confirm] [role=status]")?.textContent,
+    error: root.querySelector("[data-project-delete-error]")?.textContent });
+  const pages = recordPages(shown);
+  click("[data-project-delete-permanently]");
+  await expect.poll(challenges.held).toBe(1);
+  const waiting = shown();
+  challenges.release();
+  // A refused Challenge gets one retry after 2 seconds, and the sentence stays during it.
+  await expect.poll(shown, { timeout: 5_000 }).toEqual(end);
+  await expect.poll(() => page().listed).toEqual(listed);
+  expect({ waiting, pages: pages.stop(), deletes: server.deletes.length }).toEqual({
+    waiting: { question: QUESTION("First Novel"), status: "正在删除…", error: undefined },
+    pages: [{ question: QUESTION("First Novel") }, { question: QUESTION("First Novel"), status: "正在删除…" },
+      JSON.parse(JSON.stringify(end))],
+    deletes: answer === "unreachable" ? 0 : 1,
+  });
 });

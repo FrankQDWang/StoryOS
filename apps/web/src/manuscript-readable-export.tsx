@@ -14,6 +14,7 @@ import {
 type ReadyExportPage = Extract<GetHumanReadableManuscriptExportResponse, { status: "ready" }>;
 
 type ExportOutcome =
+  | { kind: "requested" }
   | { kind: "in_progress"; exportId: string; exportProfile: string }
   | { kind: "ready"; page: ReadyExportPage; downloadSha256: string }
   | { kind: "failed" }
@@ -46,6 +47,8 @@ export function ManuscriptReadableExportPanel({
     const generation = pollGeneration.current + 1;
     pollGeneration.current = generation;
     setBusy(true);
+    // The sentence of a started export shows at the click (ADR 0123), in the place of an earlier outcome.
+    setOutcome({ kind: "requested" });
     try {
       const accepted = await requestOwnedHumanReadableExport({
         baseUrl,
@@ -161,6 +164,7 @@ export function ManuscriptReadableExportPanel({
       {outcome?.kind === "unavailable" ? <p>无法导出可读稿件。</p> : null}
       {outcome?.kind === "failed" ? <p>可读稿件导出失败。</p> : null}
       {outcome?.kind === "outcome_unknown" ? <p>可读稿件导出结果未知。</p> : null}
+      {outcome?.kind === "requested" ? <p>可读稿件正在导出。</p> : null}
       {outcome?.kind === "in_progress" ? (
         <p data-export-id={outcome.exportId} data-export-profile={outcome.exportProfile}>
           可读稿件正在导出。

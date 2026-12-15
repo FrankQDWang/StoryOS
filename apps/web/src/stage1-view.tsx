@@ -1230,6 +1230,8 @@ function ProjectEditorView({
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
+  // The sentence of an Author Undo shows from its start to its end (ADR 0123).
+  const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
     if (!hasArrivalInput && writing === undefined) return;
     const prompt = (event: BeforeUnloadEvent) => {
@@ -1379,6 +1381,7 @@ function ProjectEditorView({
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
         {arrival !== undefined && !accepting && !hasArrivalInput ? "正在打开本章…"
+          : undoing ? "正在撤销…"
           : shownSaveState === "saved" ? "已保存"
           : shownSaveState === "saving" ? "保存中"
           : shownSaveState === "needs_attention" ? "需要处理"
@@ -1699,14 +1702,16 @@ function ProtectedReadyView({
   // The home page opens or creates one Project at a time. An open that is left behind could release the Web Lock of the
   // Editor Session that the page shows, and each open adds one history entry (#1992).
   const waiting = useRef(false);
-  const [opening, setOpening] = useState(false);
-  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void) => {
+  // The sentence of the open or the create shows from the click until its end (ADR 0123).
+  const [opening, setOpening] = useState<"正在打开项目…" | "正在创建项目…">();
+  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void,
+    sentence: "正在打开项目…" | "正在创建项目…") => {
     if (waiting.current) return;
     waiting.current = true;
-    setOpening(true);
+    setOpening(sentence);
     void open().then(take).finally(() => {
       waiting.current = false;
-      setOpening(false);
+      setOpening(undefined);
     });
   };
   // Two list reads can answer in the other order. The page shows an answer only when its read started after the read
@@ -1765,7 +1770,7 @@ function ProtectedReadyView({
                 data-project-id={item.project_scope.project_id}
                 data-open={item.open.kind}
                 data-revision={item.revision}
-                disabled={opening}
+                disabled={opening !== undefined}
                 onClick={() => {
                   // During the wait, an open could read the state from before the answer.
                   if (change.waits) return;
@@ -1774,7 +1779,7 @@ function ProtectedReadyView({
                     projectId: item.project_scope.project_id,
                     fetchImpl,
                     cryptoImpl,
-                  }), setCurrent);
+                  }), setCurrent, "正在打开项目…");
                 }}
               >
                 {change.title}
@@ -1805,15 +1810,16 @@ function ProtectedReadyView({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
           if (!title) return;
-          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated);
+          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated, "正在创建项目…");
         }}
       >
         <label>
           项目标题
           <input name="title" required maxLength={1024} />
         </label>
-        <button type="submit" disabled={opening}>创建项目</button>
+        <button type="submit" disabled={opening !== undefined}>创建项目</button>
       </form>
+      {opening === undefined ? null : <p role="status" data-home-opening="">{opening}</p>}
     </section>
   );
 }

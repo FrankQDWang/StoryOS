@@ -145,6 +145,12 @@ export function candidateRange(doc: ProseMirrorNode, reference: CandidateTextRef
   return { from: candidate.start + reference.start_offset, to: candidate.start + reference.end_offset };
 }
 
+/** True when the document shows the candidate of `reference`. */
+export function hasCandidate(doc: ProseMirrorNode, reference: CandidateTextReference): boolean {
+  return editorCandidates(doc, { from: 0, to: doc.content.size }).some(({ node }) =>
+    node.attrs.proposalId === reference.proposal_id && node.attrs.operationId === reference.operation_id);
+}
+
 /** The reference of a range in one candidate text, at the newest Proposal Revision of the editor document. */
 export function candidateTextReference(doc: ProseMirrorNode, range: EditorRange,
   chapterId: string): CandidateTextReference | undefined {

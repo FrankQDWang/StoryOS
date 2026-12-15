@@ -16,6 +16,7 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { recordPages } from "./at-click-support.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -503,6 +504,24 @@ it.each([
         controls: { send: true, newConversation: false, history: true } },
       conversation: { kind: "new" }, earlierShown: false, unexpected: [], unused: [] });
   });
+
+// ADR 0123 rule 2: `正在打开对话…` shows in the status line from the selection until the messages show, or until the
+// sentence of a failed open.
+const OPENING = "正在打开对话…";
+it.each([
+  ["opened", {}, [OPENING, null]],
+  ["failed", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null, [A3_SOURCES]: null }, [OPENING, OPEN_FAILED]],
+] as const)("shows 正在打开对话… from the selection until the open is %s", async (_, answers, shown) => {
+  const panel = await openPanel({ conversations: [A], answers });
+  panel.hold(A_READ);
+  const pages = recordPages(panel.status);
+  await panel.select(A);
+  const waiting = { status: panel.status(), exchanges: panel.exchanges() };
+  await panel.release(A_READ);
+  await expect.poll(panel.status).toBe(shown[1]);
+  expect({ waiting, pages: pages.stop(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+    waiting: { status: OPENING, exchanges: [] }, pages: [null, ...shown], unexpected: [], unused: [] });
+});
 
 // A read that fails with no answer, as the reads of a page that goes away fail in Chrome.
 const NO_ANSWER = () => { throw new TypeError("Failed to fetch"); };

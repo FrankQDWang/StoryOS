@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { recordPages } from "./at-click-support.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
@@ -44,7 +45,7 @@ function centre(element: Element): number {
  * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
  * progress.
  */
-async function openHome(holdOpen = false) {
+async function openHome(holdOpen = false, failLater?: Promise<void>) {
   const unexpected: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
     ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
@@ -59,6 +60,8 @@ async function openHome(holdOpen = false) {
     const route = routes.get(request);
     if (route !== undefined) return route();
     unexpected.push(request);
+    // With `failLater`, each other request waits for it, and then the network refuses it.
+    if (failLater !== undefined) { await failLater; throw new TypeError("Failed to fetch"); }
     throw new Error(`unexpected request: ${request}`);
   };
   document.body.innerHTML = '<main id="app"></main>';
@@ -168,4 +171,28 @@ it("shows the title buttons and the create button as disabled while a Project op
       create: { disabled: true, background: "rgb(163, 159, 150)", cursor: "default" } },
     unexpected: [],
   });
+});
+
+// ADR 0123 rule 2: one sentence below the create form from the click until the open or the create ends. A refused
+// first request ends it with the page of `main`.
+it.each([
+  { name: "an open", sentence: "正在打开项目…", first: `GET /api/v1/projects/${PROJECTS[0][0]}` },
+  { name: "a create", sentence: "正在创建项目…", first: "POST /api/v1/anti-forgery-challenges" },
+])("shows one sentence below the create form during $name, and the page of main after a failure", async ({ name,
+  sentence, first }) => {
+  let fail!: () => void;
+  const { root, unexpected } = await openHome(false, new Promise<void>((resolve) => { fail = resolve; }));
+  const shown = () => root.querySelector(".project-create + [data-home-opening]")?.textContent ?? null;
+  const pages = recordPages(shown);
+  if (name === "an open") root.querySelector<HTMLButtonElement>(".project-row > button[data-project-id]")!.click();
+  else {
+    root.querySelector<HTMLInputElement>(".project-create input[name=title]")!.value = "New Novel";
+    root.querySelector<HTMLButtonElement>(".project-create button")!.click();
+  }
+  await expect.poll(() => unexpected).toEqual([first]);
+  expect(shown()).toBe(sentence);
+  fail();
+  await expect.poll(() => root.querySelector(".home-page")).toBeNull();
+  expect({ pages: pages.stop(), heading: root.querySelector("h1")?.textContent })
+    .toEqual({ pages: [null, sentence, null], heading: "StoryOS 无法打开项目" });
 });
