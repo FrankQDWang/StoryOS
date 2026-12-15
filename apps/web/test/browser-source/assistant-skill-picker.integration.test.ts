@@ -72,10 +72,17 @@ afterEach(async () => {
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
   create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean;
-  conversation?: "held" | "failed" } = {}) {
+  conversation?: "held" | "failed"; settled?: boolean } = {}) {
   // With `saving`, the automatic save of the editor is in progress until `saved` or `saveFailed`.
   let saving = setup.saving === true;
   let saveFailed = false;
+  // With `settled`, the browser session has a settled Run, so `新对话` is open.
+  if (setup.settled === true) {
+    seedProseRequest({
+      scope, message: "Help with this passage.", chapterId: CHAPTER,
+      correlationId: "018f0000-0000-7001-8000-000000000c88", idempotencyKey: "018f0000-0000-7001-8000-000000000c89",
+      snapshotId: "018f0000-0000-7001-8000-000000000c8a", runId: RUNS[1], conversationId: CONVERSATION });
+  }
   if (setup.claimed === true) {
     seedProseRequest({
       scope, message: "Help with this passage.", chapterId: CHAPTER,
@@ -163,13 +170,14 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const panelHost = openPanelHost();
   const host = panelHost.host;
   // The panel is ready when it shows the availability and read the Skills, and shows a stored Run in progress.
-  const render = () => act(async () => {
-    panelHost.root.render(createElement(WritingAssistantPanel, {
+  // A test element around the panel shows the save state, so that a test sees the commit of a render.
+  const element = () => createElement("div", { "data-test-saving": String(saving) },
+    createElement(WritingAssistantPanel, {
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: !saving && !saveFailed, waitsForSave: saving,
         baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
-  });
+  const render = () => act(async () => { panelHost.root.render(element()); });
   const mount = async () => {
     const reads = skillReads;
     await render();
@@ -230,6 +238,24 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     saved: async () => {
       saving = false;
       await render();
+    },
+    /**
+     * The automatic save ends with no problem in a render outside `act`, as on a page. `afterCommit` runs when React
+     * committed that render, before its passive effects, which React runs in a later task.
+     */
+    savedBeforeEffects: async (afterCommit: () => void) => {
+      const committed = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          afterCommit();
+          resolve();
+        });
+        observer.observe(host, { attributes: true, subtree: true, attributeFilter: ["data-test-saving"] });
+      });
+      saving = false;
+      panelHost.root.render(element());
+      await committed;
+      await act(async () => {});
     },
     /** The automatic save ends in a problem, so no message can go. */
     saveFailed: async () => {
@@ -746,4 +772,27 @@ it.each([["while the Conversation read waits", "held"], ["when the open fails", 
       waiting: { text: "", message: "Help." },
       opened: { text: "Help.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null },
       text: "Help.", posts: 0 });
+  });
+
+// The order of fix 1 of the cross review: the save render commits, and the author clicks `新对话` before the passive
+// effects of that render run. The message went back, so the effect of that render with its old wait sends nothing.
+it("sends nothing when the author clicks 新对话 after the commit of the end of the save and before its effects",
+  async () => {
+    const panel = await openPanel({ saving: true, settled: true });
+    await expect.poll(panel.results).toEqual([RESULT]);
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    const waiting = { text: panel.view().text, message: panel.exchange().message };
+
+    await panel.savedBeforeEffects(() => {
+      document.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!.click();
+    });
+    await expect.poll(() => panel.sendDisabled()).toBe(false);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+    expect({ waiting, text: panel.view().text, chips: panel.view().chips, current: panel.view().current,
+      posts: panel.posts.length }).toEqual({ waiting: { text: "", message: "Help." }, text: "Help.",
+      chips: [["dialogue-style-guide", "移除技能"]], current: null, posts: 0 });
   });

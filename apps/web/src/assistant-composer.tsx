@@ -288,6 +288,9 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // goes back into the input with no sentence.
   useEffect(() => {
     if (waiting === undefined) return;
+    // An open or `新对话` gave the message back. An effect of a render before that change has the old wait, and it
+    // sends nothing.
+    if (taken.current === undefined) return;
     const selected = waiting.selected() && sameSelection(waiting.selection, current);
     if (context?.canSubmit !== true && canWait && selected) return;
     setWaiting(undefined);
