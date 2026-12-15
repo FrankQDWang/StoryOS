@@ -102,10 +102,11 @@ function fakeServer(applies?: Revision | Revision[]) {
   const switches: unknown[] = [];
   const edits: Record<string, unknown>[] = [];
   const keys: string[] = [];
-  // `unavailable` names the exact requests that the Server answers with 503.
+  // `unavailable` names the exact requests that the Server answers with 503, and `refused` those that it answers with
+  // 404, one time for each entry.
   const hooks: { beforeSwitch: (() => void)[]; beforeProjectRead: (() => void)[]; readHeadAtRequest?: boolean;
-    conflict?: "ownership_changed"; lostResponse?: boolean; outcome?: Outcome; unavailable: string[] } =
-    { beforeSwitch: [], beforeProjectRead: [], unavailable: [] };
+    conflict?: "ownership_changed"; lostResponse?: boolean; outcome?: Outcome; unavailable: string[];
+    refused: string[] } = { beforeSwitch: [], beforeProjectRead: [], unavailable: [], refused: [] };
   // The response of the applied Author Edit that did not come back, for the outcome Query.
   let lost: unknown;
   const gates: { chapter?: Promise<void>; project?: Promise<void>; edit?: Promise<void>; creation?: Promise<void>;
@@ -135,7 +136,13 @@ function fakeServer(applies?: Revision | Revision[]) {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(route);
     if (hooks.unavailable.includes(route)) {
+      hooks.unavailable.splice(hooks.unavailable.indexOf(route), 1);
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." }, 503);
+    }
+    if (hooks.refused.includes(route)) {
+      hooks.refused.splice(hooks.refused.indexOf(route), 1);
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Unavailable." },
+        404);
     }
     const project = `/api/v1/projects/${PROJECT}`;
     if (route === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
@@ -1371,7 +1378,8 @@ it.each([
     await closeDuringSaveAndSetB(server, "edit");
     server.hooks.outcome = outcome;
     if (failure === "open") failOpenOfTaken();
-    else server.hooks.unavailable.push(failure);
+    // The command gets 503 also at its one repeat.
+    else server.hooks.unavailable.push(...failure === SWITCH ? [SWITCH, SWITCH] : [failure]);
 
     await withView(server, async (root) => {
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: current === CHAPTER ? "雨夜。\n渡口。"
@@ -1381,6 +1389,43 @@ it.each([
     expect({ marks: await marks(), current: server.world.current, unexpected: server.unexpected }).toEqual({
       marks: mark === undefined ? {} : { [SESSION]: mark }, current, unexpected: [] });
   });
+
+// (e) of #2261: Set Current Chapter applies, and the Project read after it fails. The fallback reads the Server again,
+// so the new Session opens Chapter A, which the Server has current now. The 503 is transient: nothing is written, and the
+// next new tab takes the Session over.
+it("opens a new Session on the Chapter that the Server set current when the read after the command fails at a take-over",
+  async () => {
+    const server = fakeServer();
+    await closeDuringSaveAndSetB(server, "edit");
+    server.hooks.outcome = "rejected";
+    server.hooks.beforeSwitch.push(() => server.hooks.unavailable.push(PROJECT_READ));
+
+    await withView(server, async (root) => {
+      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
+        save: "saved", failure: "", stored: NEW_SESSION });
+    });
+    const first = { marks: await marks(), current: server.world.current, switches: server.switches.length };
+    await withView(server, async () => {
+      await expect.poll(() => sessionStorage.getItem(ACTIVE_KEY), { timeout: 10_000 }).toBe(SESSION);
+    });
+    expect({ first, unexpected: server.unexpected }).toEqual({
+      first: { marks: {}, current: CHAPTER, switches: 1 }, unexpected: [] });
+  });
+
+// Item 2 of the examination of #2261: the taken Session is on the Current Chapter, and the read of the Current Chapter
+// fails with 404. That read is not a step of the taken Session, so nothing is written, and the next new tab takes it.
+it("writes nothing at a take-over when the read of the Current Chapter fails", async () => {
+  const server = fakeServer();
+  await closeDuringSave(server, "edit");
+  server.hooks.outcome = "rejected";
+  server.hooks.refused.push(CHAPTER_READ);
+
+  await withView(server, async (root) => {
+    await expect.poll(() => shown(root).stored, { timeout: 10_000 }).toBe(NEW_SESSION);
+  });
+  expect({ marks: await marks(), refused: server.hooks.refused, unexpected: server.unexpected }).toEqual({
+    marks: {}, refused: [], unexpected: [] });
+});
 
 // Q1 of #2261: the take-over sets the Chapter of the closed tab current again, as a reload of that tab does.
 it("takes over a closed tab whose Chapter another tab set to not current, and sets its Chapter current again",

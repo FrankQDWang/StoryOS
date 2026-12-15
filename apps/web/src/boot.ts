@@ -286,27 +286,33 @@ async function openProjectWorkspace(
     // does not set its own Chapter current again, so it does not read both Chapters.
     let reading = used?.chapter
       ?? (keepChapter || shown !== undefined && discarded !== undefined ? undefined : readCurrent());
-    // A take-over that does not end ready at a step of this open ends, and the same load opens again with a new
-    // Session on the newest Project and Current Chapter that it knows of the Server (ADR 0122).
+    // A take-over that does not end ready at a step of this open ends, and the same load opens a new Session. The
+    // Server makes it on its Current Chapter (`editor_session.rs`), and a Set Current Chapter of this load can have
+    // changed that Chapter, so the load reads the Project and its Current Chapter again (ADR 0122).
     const taken = await opening.taken() !== undefined;
-    let server = { project, revision, chapter: readCurrent };
     const fallback = async (error: unknown): Promise<ControlledProjectState> => {
       leave = undefined;
       const next = await opening.leave(error);
-      const chapter = await server.chapter();
-      if (chapter.kind === "failed") {
+      try {
+        const now = await readSessionProject(queryOptions, projectId, "together");
+        if (now === undefined) return projectUnavailable();
+        const nowOpen = now.project.project.open;
+        if (nowOpen.kind !== "current_chapter") throw new Error("The Project has no Current Chapter");
+        const chapter = await readCurrentChapter(queryOptions, projectId, nowOpen.current_chapter_id, ownerUserId);
+        const opened = await next.finish(chapter, now.project);
+        return { kind: "project-ready", profile, project: now.project, revision: now.revision,
+          chapter: opened.chapter, editor: opened.editor, ...(reads === undefined ? {} : { reads }) };
+      } catch (failure) {
         void next.abandon();
-        throw chapter.error;
+        throw failure;
       }
-      const opened = await next.finish(chapter.value, server.project);
-      return { kind: "project-ready", profile, project: server.project, revision: server.revision,
-        chapter: opened.chapter, editor: opened.editor, ...(reads === undefined ? {} : { reads }) };
     };
     if (taken) leave = fallback;
     // Another tab set another Chapter current while this tab had text to send on its Chapter, or while this tab was
     // not at the front. The later action of this tab wins: it sets its Chapter current again and catches up there
     // (ADR 0107).
     // With a take-over, a throw of a step from here ends in `fallback`.
+    let readOfTaken = false;
     const other = used === undefined ? await opening.otherChapter(open.current_chapter_id, shown, keepChapter)
       : undefined;
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
@@ -317,9 +323,6 @@ async function openProjectWorkspace(
     if (back !== undefined && back.later === undefined) {
       ({ project, revision } = back.read);
       reading = Promise.resolve({ kind: "read", value: back.chapter });
-      // The Server has the Chapter of the stored Session current now.
-      const chapter = reading;
-      server = { project, revision, chapter: () => chapter };
     } else if (other?.withoutCommand || back?.later !== undefined) {
       // The result of a group of the stored Session is not known, so the Session sends no command (#1972). Or another
       // tab wrote a later Revision of the Chapter of a group with no Admission, and the command would move the base of
@@ -330,6 +333,7 @@ async function openProjectWorkspace(
         open: { kind: "current_chapter", current_chapter_id: other!.chapterId } } };
       reading = back?.later !== undefined ? Promise.resolve({ kind: "read", value: back.later })
         : settle(readCurrentChapter(queryOptions, projectId, other!.chapterId, ownerUserId));
+      readOfTaken = true;
     } else if (keepChapter && other !== undefined) {
       // The tab keeps its Chapter, so it does not open the Chapter that another tab set current.
       void opening.abandon();
@@ -337,7 +341,10 @@ async function openProjectWorkspace(
     }
     const chapter = await (reading ?? readCurrent());
     if (chapter.kind === "failed") {
-      if (!taken) void opening.abandon();
+      // Only a failure of a step of the taken Session has a class. A failed read of the Current Chapter ends the load
+      // also with no take-over, so it ends the take-over with no class, and nothing is written.
+      if (taken) return await fallback(readOfTaken ? chapter.error : undefined);
+      void opening.abandon();
       throw chapter.error;
     }
     const opened = await opening.finish(chapter.value, project, shown);

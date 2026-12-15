@@ -51,8 +51,12 @@ const partitionOf = (sessionId: string) => [OWNER, PROJECT, sessionId, binding.c
   scenario.profile.limit_profile_revision].join(":");
 const CLOSED = partitionOf(SESSION);
 
+// The requests that a fake Server of a test did not serve. Each test ends with none.
+const unexpected: string[] = [];
+
 afterEach(async () => {
   vi.restoreAllMocks();
+  const served = unexpected.splice(0);
   closeTrackedDatabases(databases);
   sessionStorage.removeItem(ACTIVE_KEY);
   releaseEditorSession(SESSION);
@@ -60,6 +64,7 @@ afterEach(async () => {
   creations = 0;
   createdAnswers.clear();
   await deleteJournal(scenario.journalName);
+  expect(served).toEqual([]);
 });
 
 /** The Chapter after a save of another tab: a later Revision with a second block. */
@@ -81,23 +86,28 @@ async function sha256(text: string): Promise<string> {
 
 /**
  * A fake Server that serves only the `allowed` requests of a test and records each request. A request that is not
- * allowed throws, and the test compares the list of requests. Each creation gives a new Editor Session and base
+ * allowed goes to `unexpected`, and it throws; the test compares the list of requests. Each creation gives a new Editor Session and base
  * snapshot, on the Revision of `later` when the test gives it. An Author Edit gets `answer`, or no answer. The
  * conflict names the later head of another tab, as the Server records it (`author_edit/replay.rs:42-51`).
  */
 function fakeServer(allowed: readonly string[], { answer, later, read, create }: { answer?: "conflicted";
-  later?: GetChapterResponse; read?: "unavailable" | "refused" | "invalid" | "lost" | "stalled";
+  later?: GetChapterResponse; read?: "unavailable" | "refused" | "invalid" | "lost" | "stalled" | "page";
   create?: "unavailable" } = {}) {
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(name);
-    if (!allowed.includes(name)) throw new Error(`unexpected request: ${name}`);
+    if (!allowed.includes(name)) {
+      unexpected.push(name);
+      throw new Error(`unexpected request: ${name}`);
+    }
     if (name === SESSION_READ) {
       if (read === "unavailable") return jsonResponse({ code: "service_unavailable" }, 503);
       // A request that gets no HTTP answer, as when the network fails.
       if (read === "lost") throw new TypeError("Failed to fetch");
       if (read === "stalled") return new Promise<Response>(() => {});
+      // An answer with status 200 whose body is not JSON, as from a proxy before the Server.
+      if (read === "page") return new Response("<html></html>", { headers: { "content-type": "text/html" } });
       if (read === "refused") return jsonResponse({ code: "resource_unavailable" }, 404);
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         ...read === "invalid" ? { project_scope: { ...scenario.project.project_scope, project_id: PROPOSAL } } : {} });
@@ -849,7 +859,8 @@ it.each(["scanned", "retained", "copying", "left"] as const)("takes over no part
 
 // Point 1 of the answer to the rules, the transient class: a load that can give another answer later writes nothing.
 // The same load opens a new Session, and the next new tab takes the partition over.
-it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lost"]] as const)(
+it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lost"],
+  ["a proxy answers with a page", "page"]] as const)(
   "opens a new Session and keeps the partition for the next new tab when %s at the take-over", async (_name, read) => {
     await closedTab("records");
     const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
@@ -932,7 +943,7 @@ it("ends the lock of the taken Session when the page stops the open", async () =
   sessionStorage.removeItem(ACTIVE_KEY);
   const server = fakeServer([CHALLENGE, SESSION_READ]);
   const opening = startEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
-    profile: scenario.profile, fetchImpl: server.fetchImpl });
+    profile: scenario.profile, fetchImpl: server.fetchImpl, takeOver: true });
   const taken = await opening.taken();
   await opening.abandon();
 

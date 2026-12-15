@@ -162,16 +162,17 @@ async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImp
 }
 
 /**
- * Tells if the next load gets the same end as `error`, the end of a take-over that did not open: an HTTP answer whose
- * status is not 401, 403, 408, 429, or 5xx, or a check of an answer or of the Journal, which the client throws as a
- * plain `Error`. Each other error is transient: a request with no answer (`TypeError`), a `DOMException` (an abort, a
- * time-out, an IndexedDB or storage error), and an unknown error. A wrong transient class costs one more attempt at
- * each new tab, and a wrong repeat class stops the send of the work for ever.
+ * Tells if the next load gets the same end as `error`, the end of a take-over that did not open: an HTTP answer with a
+ * status from 400 to 499 that is not 401, 403, 408, or 429, or a check of an answer or of the Journal, which the client
+ * throws as a plain `Error`. Each other error is transient: another status (5xx, or a body that is not JSON, as from a
+ * proxy), a request with no answer (`TypeError`), a `DOMException` (an abort, a time-out, an IndexedDB or storage
+ * error), and an unknown error or no error. A wrong transient class costs one more attempt at each new tab, and a wrong
+ * repeat class stops the send of the work for ever.
  */
 export function endRepeats(error: unknown): boolean {
   if (error instanceof StoryOSProtocolError) {
     const status = error.status as number | undefined;
-    return status !== undefined && status < 500 && ![401, 403, 408, 429].includes(status);
+    return status !== undefined && status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
   }
   return error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
 }

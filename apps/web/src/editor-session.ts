@@ -336,7 +336,7 @@ type EditorWorkspaceOptions = {
   cryptoImpl?: Crypto;
   /** False keeps the Challenge of a Session creation until `finish`. */
   earlyChallenge?: boolean;
-  /** False for an open that takes over no closed tab (ADR 0122). */
+  /** True for an open that takes over a closed tab when no Session is stored (ADR 0122). */
   takeOver?: boolean;
   /** The creation of an earlier start of the same load that no request used. */
   creation?: SessionCreation | undefined;
@@ -398,7 +398,7 @@ type EditorSessionStart =
 export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWorkspaceOpening {
   const {
     baseUrl, project, profile, fetchImpl = globalThis.fetch,
-    indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto, earlyChallenge = true, takeOver = true,
+    indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto, earlyChallenge = true, takeOver = false,
   } = options;
   const scope = project.project_scope;
   const started = (async (): Promise<EditorSessionStart> => {
@@ -553,7 +553,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
 export async function openEditorWorkspace(options: EditorWorkspaceOptions & {
   chapter: GetChapterResponse;
 }): Promise<EditorState> {
-  const opening = startEditorWorkspace(options);
+  const opening = startEditorWorkspace({ takeOver: true, ...options });
   const { editor } = await opening.finish(options.chapter);
   if (editor.kind === "editor-ready" || await opening.taken() === undefined) return editor;
   return (await (await opening.leave(editor.error)).finish(options.chapter)).editor;
