@@ -32,7 +32,7 @@ type SteeringReply = "conflicted" | "refused" | "unknown";
  * active at the reply and completes before a later event of the Run Watch.
  */
 type Interruption = "failed-refresh" | "reload-before-resend" | "reload-after-record" | "edit-before-reply"
-  | "active-at-reply";
+  | "active-at-reply" | "refused-resend" | "reload-during-resend";
 /** What the author does after the reload. */
 type AuthorStep = "send" | "edit";
 
@@ -56,6 +56,11 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   // The steering reply waits until the author edits the composer.
   let reply = () => {};
   const edited = new Promise<void>((resolve) => { reply = resolve; });
+  // With `reload-during-resend`, the tree read of the resend gets no answer, and the page reloads.
+  let holdTree = interruption === "reload-during-resend";
+  // With `refused-resend`, the Server refuses the resend after `refuse`.
+  let refuse = () => {};
+  const refusing = new Promise<void>((resolve) => { refuse = resolve; });
   const watch = runWatchFake();
   const unexpected: string[] = [];
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c55", selected: true,
@@ -70,6 +75,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     if (request === `GET ${PREFIX}/agent-runs/${RUN}/research-sources`) return jsonResponse({ ...sourcesFixture,
       project_scope: scope, run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] });
     if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
+    if (request === `GET ${PREFIX}/manuscript/tree` && holdTree && steered()) return new Promise<Response>(() => {});
     if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
@@ -103,6 +109,10 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
         effect: { kind: "conflicted", reason: "terminal_run" } });
     }
     if (held === "create") return new Promise<Response>(() => {});
+    if (interruption === "refused-resend") {
+      await refusing;
+      return jsonResponse({ code: "conversation_busy" }, 422);
+    }
     return jsonResponse({ ...createFixture, project_scope: scope,
       conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
   };
@@ -157,10 +167,25 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       reply();
       await settle();
     }
+    // The resend waits for its answer (ADR 0123).
+    const resending = { composer: host.querySelector("textarea")!.value,
+      chips: host.querySelectorAll("[data-selection-reference-label]").length,
+      messages: [...host.querySelectorAll(".assistant-author-message")].map((message) => message.textContent) };
+    if (interruption === "refused-resend") {
+      refuse();
+      await settle();
+    }
+    if (interruption === "reload-during-resend") {
+      // The author types while the resent message is on its way, and the page reloads before its request record.
+      await type("x");
+      await panel.reload();
+      holdTree = false;
+      await mount();
+    }
     if (step === "send") await send();
     if (step === "edit") await type(EDITED);
     return {
-      waiting,
+      waiting, resending,
       commands,
       status: host.querySelector("[role=status]")?.textContent ?? null,
       composer: host.querySelector("textarea")!.value,
@@ -268,4 +293,26 @@ it("keeps the message and tells that it is not sent when the read after a confli
   expect({ routes: result.commands.map((command) => command.route), status: result.status,
     composer: result.composer }).toEqual({ routes: ["steering-inputs"],
     status: "消息未发送，任务状态暂不可读取。请稍后重新发送。", composer: MESSAGE });
+});
+
+it("shows the resend of a message as a new AgentRun at its start, and gives the message back when the Server refuses "
+  + "it", async () => {
+  const result = await sendAfterCompletion("conflicted", "refused-resend");
+
+  expect({ routes: result.commands.map((command) => command.route), resending: result.resending,
+    status: result.status, composer: result.composer, chips: result.chips }).toEqual({
+    routes: ["steering-inputs", "agent-runs"],
+    resending: { composer: "", chips: 0, messages: ["Help with this passage.", MESSAGE] },
+    status: "本次请求未被接收。请检查当前章节和写作助手状态。", composer: MESSAGE, chips: 1 });
+});
+
+it("keeps the resend record of a message on its way when the author types, so a reload before the store gives the "
+  + "message back", async () => {
+  const result = await sendAfterCompletion("conflicted", "reload-during-resend");
+
+  expect({ routes: result.commands.map((command) => command.route), resending: result.resending,
+    status: result.status, composer: result.composer, chips: result.chips, retainedIntent: result.retainedIntent })
+    .toEqual({ routes: ["steering-inputs"],
+      resending: { composer: "", chips: 0, messages: ["Help with this passage.", MESSAGE] },
+      status: UNSENT, composer: MESSAGE, chips: 1, retainedIntent: true });
 });

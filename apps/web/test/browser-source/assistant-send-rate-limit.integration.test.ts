@@ -84,6 +84,7 @@ async function sendThroughRateLimit() {
       status: host.querySelector("[role=status]")?.textContent ?? null,
       composer: host.querySelector("textarea")?.value ?? null,
       runId: host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"),
+      message: host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent ?? null,
     }),
     async close() {
       await panel.close();
@@ -102,12 +103,13 @@ it("keeps a send in progress through a Challenge rate limit and sends the messag
 
     expect({ waiting, keys: new Set(send.challengeKeys).size, challenges: send.challengeKeys.length,
       routes: send.routes, view: send.view() }).toEqual({
-      waiting: { view: { dispatch: "sending", status: null, composer: MESSAGE, runId: "" }, timeouts: [38_000],
-        routes: [] },
+      // The exchange shows from the click (ADR 0123).
+      waiting: { view: { dispatch: "sending", status: null, composer: "", runId: "", message: MESSAGE },
+        timeouts: [38_000], routes: [] },
       keys: 1,
       challenges: 2,
       routes: ["agent-runs"],
-      view: { dispatch: "queued", status: null, composer: "", runId: RUN },
+      view: { dispatch: "queued", status: null, composer: "", runId: RUN, message: MESSAGE },
     });
   } finally {
     await send.close();
@@ -117,13 +119,16 @@ it("keeps a send in progress through a Challenge rate limit and sends the messag
 it("ends the wait of a send when the author leaves the Project and sends no request later", async () => {
   const send = await sendThroughRateLimit();
   try {
+    const waiting = send.view();
     await act(async () => send.root.unmount());
     // The timer callback of a cleared wait does nothing.
     send.timers[0]!.callback();
     for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 
-    expect({ cleared: send.timers.map((timer) => timer.cleared), challenges: send.challengeKeys.length,
-      routes: send.routes }).toEqual({ cleared: [true], challenges: 1, routes: [] });
+    expect({ waiting, cleared: send.timers.map((timer) => timer.cleared), challenges: send.challengeKeys.length,
+      routes: send.routes, recorded: sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) }).toEqual({
+      waiting: { dispatch: "sending", status: null, composer: "", runId: "", message: MESSAGE },
+      cleared: [true], challenges: 1, routes: [], recorded: null });
   } finally {
     await send.close();
   }

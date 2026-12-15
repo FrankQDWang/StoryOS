@@ -5,6 +5,7 @@ import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
+import { draftEntries } from "../../src/selection-reference-draft.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario } from "./scenario.ts";
 import {
@@ -3162,7 +3163,10 @@ it("sends no message of a send whose wait a new Conversation ends, and sends a n
     ended: { steps: { challenges: 0, runs: 0 }, message: "Help." }, conversation: "new" });
 });
 
-it("sends the Selection References of the send, also when the author removes one during the wait", async () => {
+// ADR 0123: the chip of a reference of the send does not show from the click, and the reference stays in the stored
+// draft until the admission.
+it("sends the Selection References of a send that waits for the save, and shows no chip of them during the wait",
+  async () => {
   const labels = (root: HTMLElement) => [...root.querySelectorAll("[data-selection-reference-label]")].length;
   const { workspace } = await sendDuringSave((server) => { server.acceptEdits = true; }, async (opened) => {
     const text = opened.editor().querySelector("p")!.firstChild!;
@@ -3173,12 +3177,12 @@ it("sends the Selection References of the send, also when the author removes one
     opened.root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
     await expect.poll(() => labels(opened.root)).toBe(1);
   });
-  workspace.root.querySelector<HTMLButtonElement>("[data-remove-selection-reference]")!.click();
-  await expect.poll(() => labels(workspace.root)).toBe(0);
+  const waiting = { chips: labels(workspace.root),
+    stored: draftEntries({ owner_user_id: OWNER, project_id: PROJECT }).length };
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
   const run = workspace.server.runRequests[0]!.body.create_agent_run_input as
     { working_target: { kind: string; references?: unknown[] } };
-  expect({ kind: run.working_target.kind, references: run.working_target.references?.length })
-    .toEqual({ kind: "selection_references", references: 1 });
+  expect({ waiting, kind: run.working_target.kind, references: run.working_target.references?.length })
+    .toEqual({ waiting: { chips: 0, stored: 1 }, kind: "selection_references", references: 1 });
 });

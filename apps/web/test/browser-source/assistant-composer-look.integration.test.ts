@@ -120,7 +120,8 @@ async function renderComposer(runState: "no-run" | "run-works") {
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       available: true, sending: false, skills: [SKILL],
       ...(runState === "run-works" ? { current: { runId: run.run_id, conversationId: run.conversation_id }, run } : {}),
-      onSend: () => {}, onRunControl: () => ({ refresh: async () => {}, selected: () => true }), onStatus: () => {},
+      onSend: () => false, onHold: () => () => {},
+      onRunControl: () => ({ refresh: async () => {}, selected: () => true }), onStatus: () => {},
     }));
   });
   const { host } = panel;
