@@ -158,15 +158,22 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal(await entry.locator(".memory-entry-text").textContent(), TEXT);
 
     // 5. The author deletes each entry with "删除" and "确认删除". Each entry leaves its section with no notice, and the
-    // section shows the sentence of its new state (#1824).
+    // section shows the sentence of its new state (#1824). The entry leaves at the click (ADR 0123), so the journey also
+    // waits for the answer of each delete.
+    const deleted = () => page.waitForResponse((reply) => reply.request().method() === "DELETE"
+      && new URL(reply.url()).pathname.includes("/memory-entries/"));
+    const firstDelete = deleted();
     await entry.locator("[data-memory-delete]").click();
     await entry.locator("[data-memory-delete-confirm]").click();
+    await firstDelete;
     await expect(page.locator("[data-character-name]")).toHaveCount(0);
     await expect(page.locator("[data-character-empty]")).toHaveText("助手还没有记住任何人物。");
     await page.locator('[data-settings-item="memory"]').click();
     const item = page.locator('[data-memory-group="foreshadowing"] [data-memory-entry]');
+    const secondDelete = deleted();
     await item.locator("[data-memory-delete]").click();
     await item.locator("[data-memory-delete-confirm]").click();
+    await secondDelete;
     await expect(page.locator("[data-memory-group]")).toHaveCount(0);
     await expect(page.locator("[data-memory-empty]")).toHaveText("助手还没有记住任何内容。");
     await expect(page.locator("[data-character-empty]")).toHaveText("助手还没有记住任何内容。");
