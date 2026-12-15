@@ -131,7 +131,7 @@ it("searches the current Chapter and manuscript with bounded Snapshot identity",
   row?.querySelector<HTMLButtonElement>("button[data-confirm-delete-chapter]")?.click();
   await expect.poll(() => {
     const next = appRoot(frame);
-    return next.querySelector(`[data-chapter-id="${chapterBId}"]`) === null
+    return next.querySelector("nav[aria-busy]") === null && next.querySelector(`[data-chapter-id="${chapterBId}"]`) === null
       && next.querySelector("h2")?.textContent === "Chapter A";
   }, { timeout: 15_000 }).toBe(true);
 

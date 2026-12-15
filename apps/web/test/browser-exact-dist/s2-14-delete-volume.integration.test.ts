@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 function volumeTitles(root: Element | null | undefined): string[] {
-  return [...(root?.querySelectorAll('nav[aria-label="稿件目录"] [data-volume-title]') ?? [])]
+  return [...(root?.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) [data-volume-title]') ?? [])]
     .map((node) => node.textContent?.trim() ?? "");
 }
 

@@ -1,0 +1,537 @@
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
+import createVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-volume.json";
+import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
+import deleteVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-volume.json";
+import openProposalsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-chapter-open-proposals.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
+import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
+import updateVolumeFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-volume.json";
+import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
+import { loadStoryOSWebState } from "../../src/app.ts";
+import { mountStage1View } from "../../src/stage1-view.tsx";
+import { focusManuscriptEnd, MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
+import {
+  challenge,
+  closeOpenedChapter,
+  historicalProblem,
+  openedChapterRoute,
+  VOLUME,
+} from "./historical-acknowledgement-fixture.ts";
+import { CHAPTER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase } from "./scenario.ts";
+
+// The tree shows each change of the author at the click, and a failure shows the tree from before the click with one
+// sentence (ADR 0123, #2294). Each test holds the answer of the Command Challenge while it reads the tree.
+
+const CHAPTER_B = "018f0000-0000-7001-8000-000000229402";
+const CHAPTER_C = "018f0000-0000-7001-8000-000000229403";
+const CREATED = "018f0000-0000-7001-8000-000000229404";
+const VOLUME_B = "018f0000-0000-7001-8000-000000229405";
+const CREATED_VOLUME = "018f0000-0000-7001-8000-000000229406";
+const API = `/api/v1/projects/${PROJECT}`;
+const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
+
+type Chapter = { chapter_id: string; title: string; order: string };
+type Volume = { volume_id: string; title: string; order: string; chapters: Chapter[] };
+type End = "applied" | "conflicted" | "refused" | "failure" | "no answer" | "historical" | "unopened";
+type Input = { title?: string; order?: string; placement?: { kind: "before" | "after"; chapter_id: string } };
+type Command = { schema: string; id: string };
+
+function held() {
+  let release!: () => void, arrive!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  const reached = new Promise<void>((resolve) => { arrive = resolve; });
+  return { reached, release, arrive, wait };
+}
+
+const numbered = <Item extends { order: string }>(items: Item[]) => items.map((item, index) => ({ ...item, order: String(index + 1) }));
+const idOf = (item: Volume | Chapter) => "chapter_id" in item ? item.chapter_id : item.volume_id;
+
+function commandOf(method: string, path: string): Command | undefined {
+  const sub = path.slice(API.length);
+  const chapter = [CHAPTER, CHAPTER_B, CHAPTER_C].find((id) => sub === `/chapters/${id}`);
+  const volume = [VOLUME, VOLUME_B].find((id) => sub === `/volumes/${id}`);
+  if (method === "PATCH" && chapter !== undefined) return { schema: "update-chapter", id: chapter };
+  if (method === "PATCH" && volume !== undefined) return { schema: "update-volume", id: volume };
+  if (method === "DELETE" && chapter !== undefined) return { schema: "delete-chapter", id: chapter };
+  if (method === "DELETE" && volume !== undefined) return { schema: "delete-volume", id: volume };
+  if (method === "POST" && sub === `/volumes/${VOLUME}/chapters`) return { schema: "create-chapter", id: VOLUME };
+  if (method === "POST" && sub === "/volumes") return { schema: "create-volume", id: CREATED_VOLUME };
+  return undefined;
+}
+
+/** The tree of the Server after an applied command. */
+function applied(volumes: Volume[], { schema, id }: Command, input: Input): Volume[] {
+  const move = <Item extends Volume | Chapter>(items: Item[]): Item[] => {
+    const at = items.findIndex((item) => idOf(item) === id);
+    if (at < 0) return items;
+    const next = [...items];
+    const [item] = next.splice(at, 1);
+    next.splice(Number(input.order) - 1, 0, { ...item!, title: input.title! });
+    return numbered(next);
+  };
+  if (schema === "delete-volume") return numbered(volumes.filter((volume) => volume.volume_id !== id));
+  if (schema === "delete-chapter") {
+    return volumes.map((volume) => ({ ...volume, chapters: numbered(volume.chapters.filter((chapter) => chapter.chapter_id !== id)) }));
+  }
+  if (schema === "create-volume") return numbered([...volumes, { volume_id: id, title: input.title!, order: "", chapters: [] }]);
+  if (schema === "update-volume") return move(volumes);
+  if (schema === "update-chapter") return volumes.map((volume) => ({ ...volume, chapters: move(volume.chapters) }));
+  return volumes.map((volume) => {
+    if (volume.volume_id !== id) return volume;
+    const next = [...volume.chapters];
+    const near = next.findIndex((chapter) => chapter.chapter_id === input.placement?.chapter_id);
+    next.splice(near < 0 ? next.length : input.placement?.kind === "after" ? near + 1 : near, 0,
+      { chapter_id: CREATED, title: input.title!, order: "" });
+    return { ...volume, chapters: numbered(next) };
+  });
+}
+
+/** The answer of `command` that ends with `end`. `volumes` is the Server tree after it. */
+function answer(command: Command, input: Input, end: End, volumes: Volume[], moves: boolean): Response {
+  if (end === "historical") return historicalProblem("The original acknowledgement cannot be recovered.");
+  if (end === "failure") return jsonResponse({ schema_id: "storyos.problem.v1", code: "unavailable", message: "no" }, 503);
+  if (end === "no answer") throw new TypeError("Failed to fetch");
+  if (end === "conflicted") return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+  if (end === "refused") {
+    const reason = { "update-chapter": moves ? "invalid_order" : "invalid_title",
+      "update-volume": moves ? "invalid_order" : "invalid_title", "create-volume": "invalid_title",
+      "create-chapter": "invalid_placement", "delete-chapter": "invalid_chapter_join", "delete-volume": "nonempty_volume",
+    }[command.schema];
+    return jsonResponse({ effect: { kind: "refused", reason } });
+  }
+  const order = (id: string) => volumes.flatMap((volume) => [volume, ...volume.chapters]).find((item) => idOf(item) === id)?.order;
+  const effect = {
+    "update-chapter": { ...updateChapterFixture.effect, chapter_id: command.id, title: input.title, order: input.order },
+    "update-volume": { ...updateVolumeFixture.effect, volume_id: command.id, title: input.title, order: input.order },
+    "create-chapter": { ...createChapterFixture.effect, chapter_id: CREATED, volume_id: VOLUME, title: input.title,
+      order: order(CREATED), current_chapter_id: CHAPTER },
+    "create-volume": { ...createVolumeFixture.effect, volume_id: CREATED_VOLUME, title: input.title, order: order(CREATED_VOLUME) },
+    "delete-chapter": { ...deleteChapterFixture.effect, chapter_id: command.id, volume_id: VOLUME },
+    "delete-volume": { ...deleteVolumeFixture.effect, volume_id: command.id },
+  }[command.schema];
+  return jsonResponse({ effect: { ...effect, tree_revision: "4" } });
+}
+
+let cleanup: (() => Promise<void>) | undefined;
+// A command that fails can keep its keys in the module for a new Enter, so each such test has its own tree revision.
+let unanswered = 100;
+afterEach(async () => { await cleanup?.(); cleanup = undefined; });
+
+/**
+ * Opens the Chapter `A` in a tree of the Volume `A` (Chapters A, B, C) and the Volume `B` with no Chapter. Each command
+ * ends with `end`, and an applied one is followed by a rename of the Chapter C to `C2` in another tab. The first
+ * Challenge waits for `gate.release`. `holdTree` holds the first tree read after the first command.
+ */
+async function open(end: End = "applied", options: { holdTree?: boolean } = {}) {
+  const scenario = createBrowserScenario();
+  const scope = scenario.project.project_scope;
+  let volumes: Volume[] = [
+    { volume_id: VOLUME, title: "Volume A", order: "1", chapters: [
+      { chapter_id: CHAPTER, title: "A", order: "1" }, { chapter_id: CHAPTER_B, title: "B", order: "2" },
+      { chapter_id: CHAPTER_C, title: "C", order: "3" }] },
+    { volume_id: VOLUME_B, title: "Volume B", order: "2", chapters: [] },
+  ];
+  const revision = end === "applied" || end === "unopened" ? "3" : String(unanswered += 1);
+  const gate = held();
+  const treeGate = held();
+  const sent: string[] = [];
+  const unexpected: string[] = [];
+  let recording = false;
+  let commands = 0;
+  let challenges = 0;
+  let commanded = false;
+  let readsAfter = 0;
+  const base = openedChapterRoute(scenario, "3", [], () => undefined);
+  const reads: Record<string, () => unknown> = {
+    [`GET ${API}/assistance`]: () => ({ ...assistanceFixture, project_scope: scope }),
+    [`GET ${API}/skills`]: () => ({ ...skillsFixture, project_scope: scope, skills: [] }),
+    [`GET ${API}/manuscript/statistics`]: () => ({ ...statisticsFixture, project_scope: scope }),
+    ...Object.fromEntries([CHAPTER, CHAPTER_C].map((id) => [`GET ${API}/chapters/${id}/open-proposals`,
+      () => ({ ...openProposalsFixture, project_scope: scope, chapter_id: id, proposals: [] })])),
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const method = init?.method ?? "GET";
+    const route = `${method} ${path}`;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : undefined;
+    // The keys of a command and its digest are new for each run, so the record leaves them out.
+    const { canonical_command_digest: _digest, idempotency_key: _key, ...shown } = body ?? {};
+    for (const [field, value] of Object.entries(shown)) {
+      if (typeof value !== "object" || value === null) continue;
+      const { correlation_id: _id, ...fields } = value as Record<string, unknown>;
+      shown[field] = fields;
+    }
+    if (recording) sent.push(`${route}${body === undefined ? "" : ` ${JSON.stringify(shown)}`}`);
+    if (route === `GET ${API}/manuscript/tree`) {
+      const read = volumes;
+      if (commanded) readsAfter += 1;
+      if (commanded && options.holdTree === true) { options.holdTree = false; treeGate.arrive(); await treeGate.wait; }
+      return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1", correlation_id: CREATED,
+        project_scope: scope, tree_revision: commanded ? "4" : revision,
+        snapshot: { snapshot_id: CREATED, project_scope: scope }, volumes: read });
+    }
+    if (route === `POST ${API}/anti-forgery-challenges`) {
+      // The open of the Editor Session also asks for a Challenge.
+      if (recording) challenges += 1;
+      if (recording && challenges === 1) { gate.arrive(); await gate.wait; }
+      return jsonResponse(challenge());
+    }
+    const command = commandOf(method, path);
+    if (command !== undefined) {
+      commands += 1;
+      commanded = true;
+      const given = (Object.values(body ?? {}).find((value) => typeof value === "object") ?? {}) as Input;
+      const moves = [...volumes, ...volumes.flatMap((volume) => volume.chapters)]
+        .some((item) => idOf(item) === command.id && item.title === given.title);
+      if (end === "applied" || end === "unopened") {
+        volumes = applied(volumes, command, given).map((volume) => ({ ...volume, chapters: volume.chapters.map((chapter) =>
+          chapter.chapter_id === CHAPTER_C ? { ...chapter, title: "C2" } : chapter) }));
+      }
+      return answer(command, given, end, volumes, moves);
+    }
+    if (reads[route] !== undefined) return jsonResponse(reads[route]());
+    // The switch to a new or another Chapter is not about these tests, so its Chapter read ends it.
+    if (route === `GET ${API}/chapters/${CREATED}` || route === `GET ${API}/chapters/${CHAPTER_C}`) {
+      return jsonResponse(NOT_FOUND, 404);
+    }
+    if (end === "unopened" && commanded && route === `GET ${API}`) throw new TypeError("Failed to fetch");
+    const response = await base(method, path);
+    if (response !== undefined) return response;
+    unexpected.push(route);
+    return jsonResponse(NOT_FOUND, 404);
+  };
+  const openDatabases = new Set<IDBDatabase>();
+  await deleteJournal(scenario.journalName);
+  // The open after a delete in an earlier test keeps a connection to the Journal, and the delete of the Journal above
+  // marks the Project deleted in this tab.
+  sessionStorage.removeItem(`deleted_project:${PROJECT}`);
+  document.body.innerHTML = '<main id="app"></main>';
+  const loaded = await loadStoryOSWebState({ documentImpl: document, fetchImpl, indexedDBImpl: indexedDB,
+    locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` }, cryptoImpl: crypto });
+  if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
+    trackDatabase(loaded.state.editor.database, openDatabases);
+  }
+  // The view stops at the end of the test, so an open after a delete does not go on into the next test.
+  const view = mountStage1View(loaded.root, loaded);
+  cleanup = async () => {
+    gate.release(); treeGate.release();
+    view.unmount();
+    await closeOpenedChapter(scenario, openDatabases);
+    expect(unexpected).toEqual([]);
+  };
+  const root = loaded.root;
+  const tree = () => root.querySelector('nav[aria-label="稿件目录"]')!;
+  await expect.poll(() => tree()?.querySelector(`[data-chapter-id="${CHAPTER_C}"]`) != null, { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) != null).toBe(true);
+  recording = true;
+  return {
+    root, tree, gate, treeGate, sent,
+    commands: () => commands,
+    challenges: () => challenges,
+    readsAfter: () => readsAfter,
+    /** Each Volume of the tree with the titles of its Chapters. */
+    outline: () => [...tree().querySelectorAll(":scope > ul > li")].map((volume) => [
+      title(volume.querySelector(":scope > .volume-row") ?? volume),
+      [...volume.querySelectorAll(":scope > ul > li")].map(title),
+    ]),
+    sentence: () => tree().querySelector("[data-rename-chapter-error], [data-rename-volume-error], [data-create-chapter-error], [data-create-volume-error]")?.textContent
+      ?? root.querySelector('[role="alert"]')?.textContent,
+    input: () => tree().querySelector<HTMLInputElement>("form input"),
+  };
+}
+
+type Opened = Awaited<ReturnType<typeof open>>;
+const title = (row: Element) => row.querySelector("[data-chapter-title], [data-volume-title]")?.textContent
+  ?? `✎${row.querySelector("input")?.value}`;
+const click = (root: ParentNode, selector: string) => root.querySelector<HTMLButtonElement>(selector)!.click();
+/** The outline after the tree read: another tab renamed the Chapter C. */
+const read = (outline: unknown[]) => JSON.parse(JSON.stringify(outline).replaceAll('"C"', '"C2"')) as unknown[];
+
+async function menu(page: Opened, row: string, action: string) {
+  click(page.root, `${row} [data-chapter-menu], ${row} [data-create-chapter-menu]`);
+  await expect.poll(() => document.querySelector(action) != null).toBe(true);
+  click(document, action);
+}
+
+async function type(page: Opened, title: string) {
+  await expect.poll(() => page.input() != null).toBe(true);
+  const input = page.input()!;
+  input.value = title;
+  input.form!.requestSubmit();
+}
+
+const CHAPTER_ROW = (id: string) => `li[data-chapter-id="${id}"]`;
+const VOLUME_ROW = (id: string) => `li[data-volume-id="${id}"] > .volume-row`;
+const createChapter = (row: string, placement: string) => async (page: Opened) => {
+  await menu(page, row, `[data-chapter-placement="${placement}"]`); await type(page, "New");
+};
+
+/** Each action of the tree, and the tree after it. */
+const ACTIONS: { name: string; act: (page: Opened) => Promise<void>; outline: unknown[] }[] = [
+  { name: "a rename of a Chapter", act: async (page) => {
+    await menu(page, CHAPTER_ROW(CHAPTER_B), "[data-begin-rename-chapter]"); await type(page, "New");
+  }, outline: [["Volume A", ["A", "New", "C"]], ["Volume B", []]] },
+  { name: "a rename of a Volume", act: async (page) => {
+    await menu(page, VOLUME_ROW(VOLUME_B), "[data-begin-rename-volume]"); await type(page, "New");
+  }, outline: [["Volume A", ["A", "B", "C"]], ["New", []]] },
+  { name: "a move up of a Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER_C), '[data-chapter-move="up"]'),
+    outline: [["Volume A", ["A", "C", "B"]], ["Volume B", []]] },
+  { name: "a move down of a Chapter", act: (page) => menu(page, CHAPTER_ROW(CHAPTER), '[data-chapter-move="down"]'),
+    outline: [["Volume A", ["B", "A", "C"]], ["Volume B", []]] },
+  { name: "a move up of a Volume", act: (page) => menu(page, VOLUME_ROW(VOLUME_B), '[data-volume-move="up"]'),
+    outline: [["Volume B", []], ["Volume A", ["A", "B", "C"]]] },
+  { name: "a move down of a Volume", act: (page) => menu(page, VOLUME_ROW(VOLUME), '[data-volume-move="down"]'),
+    outline: [["Volume B", []], ["Volume A", ["A", "B", "C"]]] },
+  { name: "a create of a Chapter", act: createChapter(VOLUME_ROW(VOLUME), "append"),
+    outline: [["Volume A", ["A", "B", "C", "New"]], ["Volume B", []]] },
+  { name: "a create before a Chapter", act: createChapter(CHAPTER_ROW(CHAPTER_B), "before"),
+    outline: [["Volume A", ["A", "New", "B", "C"]], ["Volume B", []]] },
+  { name: "a create after a Chapter", act: createChapter(CHAPTER_ROW(CHAPTER_B), "after"),
+    outline: [["Volume A", ["A", "B", "New", "C"]], ["Volume B", []]] },
+  { name: "a create of a Volume", act: async (page) => {
+    click(page.root, "[data-add-chapter]");
+    await expect.poll(() => document.querySelector("[data-create-volume-action]") != null).toBe(true);
+    click(document, "[data-create-volume-action]");
+    await type(page, "New");
+  }, outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", []]] },
+  { name: "a delete of a Chapter", act: async (page) => {
+    await menu(page, CHAPTER_ROW(CHAPTER_B), "[data-delete-chapter]");
+    click(page.root, `[data-confirm-delete-chapter="${CHAPTER_B}"]`);
+  }, outline: [["Volume A", ["A", "C"]], ["Volume B", []]] },
+  { name: "a delete of a Volume", act: async (page) => {
+    await menu(page, VOLUME_ROW(VOLUME_B), "[data-delete-volume]");
+    click(page.root, `[data-confirm-delete-volume="${VOLUME_B}"]`);
+  }, outline: [["Volume A", ["A", "B", "C"]]] },
+];
+const BEFORE = [["Volume A", ["A", "B", "C"]], ["Volume B", []]];
+const action = (name: string) => ACTIONS.find((row) => row.name === name)!;
+
+describe("a change of the manuscript tree at the click (ADR 0123)", () => {
+  it.each(ACTIONS)("shows $name at the click, before the answer of its Challenge, and after the tree read",
+    async ({ act, outline }) => {
+      const page = await open("applied", { holdTree: true });
+      await act(page);
+      await page.gate.reached;
+      const clicked = page.outline();
+      page.gate.release();
+      await page.treeGate.reached;
+      const answered = page.outline();
+      page.treeGate.release();
+      await expect.poll(() => page.outline()).toEqual(read(outline));
+      expect({ clicked, answered, commands: page.commands() }).toEqual({ clicked: outline, answered: outline, commands: 1 });
+    });
+
+  it("gives the new row of a create no menu and no address before the answer, so a click on it sends nothing", async () => {
+    const page = await open();
+    await action("a create of a Chapter").act(page);
+    await page.gate.reached;
+    const row = [...page.root.querySelectorAll<HTMLElement>("[data-chapter-title]")].find((title) => title.textContent === "New")!;
+    row.click();
+    expect([row.closest("li")?.querySelector("[data-chapter-menu]"), row.closest("[data-chapter-id]"),
+      page.sent.filter((entry) => !entry.startsWith("POST")).length]).toEqual([null, null, 0]);
+  });
+
+  it.each([
+    { name: "Chapter", rows: "li:is([data-new-chapter], [data-chapter-id])", text: "[data-chapter-title]" },
+    { name: "Volume", rows: ":scope > ul > li > .volume-row", text: "[data-volume-title]" },
+  ])("gives the new row of a $name the place and the look of the row after the answer", async ({ name, rows, text }) => {
+    const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+    const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+    document.head.append(styles);
+    onTestFinished(() => { styles.remove(); });
+    await loaded;
+    const page = await open();
+    await action(`a create of a ${name}`).act(page);
+    await page.gate.reached;
+    const look = () => {
+      const row = [...page.tree().querySelectorAll(rows)].at(-1)!;
+      const shown = row.querySelector<HTMLElement>(text)!;
+      return { title: shown.textContent, left: shown.getBoundingClientRect().left,
+        height: row.getBoundingClientRect().height, font: getComputedStyle(shown).font };
+    };
+    const before = look();
+    page.gate.release();
+    await expect.poll(() => page.tree().querySelector(`[data-chapter-id="${CREATED}"], [data-volume-id="${CREATED_VOLUME}"]`) != null)
+      .toBe(true);
+    expect(look()).toEqual(before);
+  });
+
+  const RENAMED_CHAPTER = [["Volume A", ["A", "✎New", "C"]], ["Volume B", []]];
+  const RENAMED_VOLUME = [["Volume A", ["A", "B", "C"]], ["✎New", []]];
+  const CREATED_CHAPTER = [["Volume A", ["A", "B", "C", "✎New"]], ["Volume B", []]];
+  const CREATED_VOLUME_FORM = [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["✎New", []]];
+  const FAILURES: { name: string; end: End; sentence: string; after: unknown[] }[] = [
+    { name: "a rename of a Chapter", end: "conflicted", sentence: "目录已改变，请刷新后重试。", after: RENAMED_CHAPTER },
+    { name: "a rename of a Chapter", end: "refused", sentence: "无法重命名章节。", after: RENAMED_CHAPTER },
+    { name: "a rename of a Chapter", end: "failure", sentence: "重命名未确认，标题已保留。请按 Enter 重试。", after: RENAMED_CHAPTER },
+    { name: "a rename of a Chapter", end: "no answer", sentence: "重命名未确认，标题已保留。请按 Enter 重试。", after: RENAMED_CHAPTER },
+    { name: "a rename of a Chapter", end: "historical", sentence: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, after: RENAMED_CHAPTER },
+    { name: "a rename of a Volume", end: "refused", sentence: "无法重命名卷。", after: RENAMED_VOLUME },
+    { name: "a move up of a Chapter", end: "conflicted", sentence: "目录已改变，请刷新后重试。", after: BEFORE },
+    { name: "a move up of a Chapter", end: "refused", sentence: "无法移动章节。", after: BEFORE },
+    { name: "a move up of a Volume", end: "refused", sentence: "无法移动卷。", after: BEFORE },
+    { name: "a move up of a Volume", end: "failure", sentence: "移动未确认。请重试。", after: BEFORE },
+    { name: "a create of a Chapter", end: "conflicted", sentence: "目录已改变，请取消后重新选择位置。", after: CREATED_CHAPTER },
+    { name: "a create of a Chapter", end: "refused", sentence: "无法在此位置创建章，请检查目录。", after: CREATED_CHAPTER },
+    { name: "a create of a Chapter", end: "failure", sentence: "创建未确认，标题已保留。请按 Enter 重试。", after: CREATED_CHAPTER },
+    { name: "a create of a Volume", end: "conflicted", sentence: "目录已改变，请刷新后重试。", after: CREATED_VOLUME_FORM },
+    { name: "a create of a Volume", end: "refused", sentence: "无法创建卷，请检查标题。", after: CREATED_VOLUME_FORM },
+    { name: "a create of a Volume", end: "no answer", sentence: "创建未确认，标题已保留。请按 Enter 重试。", after: CREATED_VOLUME_FORM },
+    { name: "a delete of a Chapter", end: "conflicted", sentence: "无法删除章节。", after: BEFORE },
+    { name: "a delete of a Chapter", end: "refused", sentence: "无法删除章节。", after: BEFORE },
+    { name: "a delete of a Volume", end: "failure", sentence: "无法删除卷。", after: BEFORE },
+  ];
+  it.each(FAILURES)("shows the tree from before the click, one sentence, and the typed title after $name ends $end",
+    async ({ name, end, sentence, after }) => {
+      const page = await open(end);
+      await action(name).act(page);
+      await page.gate.reached;
+      expect(page.outline()).toEqual(action(name).outline);
+      page.gate.release();
+      await expect.poll(() => page.sentence()).toBe(sentence);
+      expect(page.outline()).toEqual(after);
+    });
+
+  it("gives back the typed text of a failed rename, and sends the text with no outer spaces", async () => {
+    const page = await open("refused");
+    await menu(page, CHAPTER_ROW(CHAPTER_B), "[data-begin-rename-chapter]");
+    await type(page, "  New ");
+    await page.gate.reached;
+    expect(page.outline()).toEqual(action("a rename of a Chapter").outline);
+    page.gate.release();
+    await expect.poll(() => page.sentence()).toBe("无法重命名章节。");
+    expect([page.input()?.value, page.sent.filter((entry) => entry.includes('"title":"New"')).length]).toEqual(["  New ", 1]);
+  });
+
+  it("changes nothing at the click of a delete of a Volume with Chapters, and shows the refusal", async () => {
+    const page = await open("refused");
+    await menu(page, VOLUME_ROW(VOLUME), "[data-delete-volume]");
+    click(page.root, `[data-confirm-delete-volume="${VOLUME}"]`);
+    await page.gate.reached;
+    expect(page.outline()).toEqual(BEFORE);
+    page.gate.release();
+    await expect.poll(() => page.sentence()).toBe("无法删除卷。");
+    expect(page.outline()).toEqual(BEFORE);
+  });
+
+  it("shows the tree from before the click and the sentence when the quiet step of a delete refuses", async () => {
+    const page = await open();
+    const editor = page.root.querySelector<HTMLElement>(MANUSCRIPT_EDITOR_SELECTOR)!;
+    focusManuscriptEnd(editor, window);
+    editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    await action("a delete of a Chapter").act(page);
+    const clicked = page.outline();
+    await expect.poll(() => page.sentence()).toBe("无法删除章节：请先完成当前输入。");
+    expect({ clicked, outline: page.outline(), commands: page.commands() })
+      .toEqual({ clicked: action("a delete of a Chapter").outline, outline: BEFORE, commands: 0 });
+    editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+  });
+
+  it("shows the blocked page, as before, when the open after an applied delete fails", async () => {
+    const page = await open("unopened");
+    await action("a delete of a Chapter").act(page);
+    await page.gate.reached;
+    page.gate.release();
+    await expect.poll(() => page.root.querySelector('section[role="alert"] h1')?.textContent).toBe("StoryOS 无法打开项目");
+  });
+
+  it("keeps a rename in the tree while the author opens another Chapter, and ends it with the tree read", async () => {
+    const page = await open();
+    await action("a rename of a Chapter").act(page);
+    await page.gate.reached;
+    click(page.root, `button[data-chapter-id="${CHAPTER_C}"]`);
+    await expect.poll(() => page.sent.includes(`GET ${API}/chapters/${CHAPTER_C}`)).toBe(true);
+    expect(page.outline()).toEqual(action("a rename of a Chapter").outline);
+    page.gate.release();
+    await expect.poll(() => page.outline()).toEqual(read(action("a rename of a Chapter").outline));
+    expect(page.commands()).toBe(1);
+  });
+
+  it.each([
+    { name: "in the editor", focus: true },
+    { name: "nowhere", focus: false },
+  ])("gives the focus to the typed title after a failed rename only when the focus is nowhere: $name",
+    async ({ focus }) => {
+      const page = await open("conflicted");
+      await action("a rename of a Chapter").act(page);
+      await page.gate.reached;
+      const editor = page.root.querySelector<HTMLElement>(`${MANUSCRIPT_EDITOR_SELECTOR} [contenteditable="true"], ${MANUSCRIPT_EDITOR_SELECTOR}[contenteditable="true"]`)!;
+      if (focus) editor.focus(); else (document.activeElement as HTMLElement | null)?.blur();
+      page.gate.release();
+      await expect.poll(() => page.sentence()).toBe("目录已改变，请刷新后重试。");
+      expect([page.input()?.value, document.activeElement === (focus ? editor : page.input())]).toEqual(["New", true]);
+      // One Enter sends the typed title one time, and the close of the form at the click sends nothing.
+      page.input()!.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => page.commands()).toBe(2);
+      await expect.poll(() => page.input()?.value).toBe("New");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect([page.commands(), page.challenges()]).toEqual([2, 2]);
+    });
+
+  it("sends no second change of the tree before the tree read after the answer, and keeps a refused title in its form",
+    async () => {
+      const page = await open("applied", { holdTree: true });
+      await action("a move up of a Chapter").act(page);
+      await page.gate.reached;
+      // During the wait for the answer.
+      await action("a rename of a Volume").act(page);
+      expect(page.input()?.value).toBe("New");
+      page.gate.release();
+      await page.treeGate.reached;
+      // Between the answer and the tree read after it.
+      await action("a delete of a Chapter").act(page);
+      expect({ commands: page.commands(), outline: page.outline() })
+        .toEqual({ commands: 1, outline: [["Volume A", ["A", "C", "B"]], ["✎New", []]] });
+      page.treeGate.release();
+      await expect.poll(() => page.readsAfter()).toBe(1);
+      expect(page.commands()).toBe(1);
+    });
+
+  it.each(ACTIONS)("sends the requests of $name as before the change", async ({ name, act }) => {
+    const page = await open();
+    page.gate.release();
+    await act(page);
+    await expect.poll(() => page.readsAfter()).toBe(1);
+    // The open after a delete reads in parallel, so the record stops at the command and its tree read.
+    const command = page.sent.findIndex((entry) => /^(PATCH|POST|DELETE) [^ ]*\/(chapters|volumes)/.test(entry));
+    const read = page.sent.findIndex((entry, index) => index > command && entry === TREE_READ);
+    expect([...page.sent.slice(0, command + 1), page.sent[read]]).toEqual(REQUESTS[name]);
+  });
+});
+
+const TREE_READ = `GET ${API}/manuscript/tree`;
+const ENVELOPE = { client_contract_revision: "storyos.web-client.release-1.v3",
+  security_policy_revision: "storyos.web-security-policy.release-1.v1" };
+/** The Challenge and the command of one tree command, on the tree revision `3`. */
+const sentCommand = (method: string, route: string, path: string, schema: string, input: Record<string, unknown>) => [
+  `POST ${API}/anti-forgery-challenges ${JSON.stringify({ method, route_template: `/api/v1/projects/{project_id}/${route}`,
+    command_schema: `storyos.command.${schema}.request.v1` })}`,
+  `${method} ${API}/${path} ${JSON.stringify({ command_schema: `storyos.command.${schema}.request.v1`,
+    [`${schema.replace("-", "_")}_input`]: { ...input, expected_tree_revision: "3", ...ENVELOPE } })}`,
+];
+const update = (item: "chapter" | "volume", id: string, title: string, order: string) => [...sentCommand("PATCH",
+  `${item}s/{${item}_id}`, `${item}s/${id}`, `update-${item}`, { title, order }), TREE_READ];
+const created = (input: Record<string, unknown>) => [...sentCommand("POST", "volumes/{volume_id}/chapters",
+  `volumes/${VOLUME}/chapters`, "create-chapter", input), TREE_READ];
+const REQUESTS: Record<string, string[]> = {
+  "a rename of a Chapter": update("chapter", CHAPTER_B, "New", "2"),
+  "a rename of a Volume": update("volume", VOLUME_B, "New", "2"),
+  "a move up of a Chapter": update("chapter", CHAPTER_C, "C", "2"),
+  "a move down of a Chapter": update("chapter", CHAPTER, "A", "2"),
+  "a move up of a Volume": update("volume", VOLUME_B, "Volume B", "1"),
+  "a move down of a Volume": update("volume", VOLUME, "Volume A", "2"),
+  "a create of a Chapter": created({ title: "New" }),
+  "a create before a Chapter": created({ title: "New", placement: { kind: "before", chapter_id: CHAPTER_B } }),
+  "a create after a Chapter": created({ title: "New", placement: { kind: "after", chapter_id: CHAPTER_B } }),
+  "a create of a Volume": [...sentCommand("POST", "volumes", "volumes", "create-volume", { title: "New" }), TREE_READ],
+  "a delete of a Chapter": [TREE_READ, ...sentCommand("DELETE", "chapters/{chapter_id}", `chapters/${CHAPTER_B}`,
+    "delete-chapter", {}), TREE_READ],
+  "a delete of a Volume": [TREE_READ, ...sentCommand("DELETE", "volumes/{volume_id}", `volumes/${VOLUME_B}`,
+    "delete-volume", {}), TREE_READ],
+};

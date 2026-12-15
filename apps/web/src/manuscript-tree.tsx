@@ -9,13 +9,16 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
+import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
+/** The form of a new Volume. At the click it becomes the row of the new Volume (ADR 0123). */
 function CreateVolumeForm({
   projectId,
   treeRevision,
   baseUrl,
   fetchImpl,
   cryptoImpl,
+  changes,
   onCreated,
   onCancel,
   onPendingChanged,
@@ -25,18 +28,24 @@ function CreateVolumeForm({
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
+  changes: TreeChanges;
   onCreated: () => void;
   onCancel: () => void;
   onPendingChanged: (pending: boolean) => void;
 }) {
-  const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
+  const [failure, setFailure] = useState<{ sentence: string; title: string; focus: boolean }>();
   const pending = useRef(false);
   const closed = useRef(false);
-  const [saving, setSaving] = useState(false);
   const submit = (value: string) => {
     const title = value.trim();
     if (!title || pending.current || closed.current) return;
-    pending.current = true; onPendingChanged(true); setSaving(true);
+    const change = changes.begin({ kind: "create-volume", title });
+    if (change === undefined) return;
+    pending.current = true; onPendingChanged(true); setFailure(undefined);
+    const fail = (sentence: string) => {
+      change.end();
+      setFailure({ sentence, title: value, focus: focusIsFree() });
+    };
     void createOwnedVolume({
       baseUrl,
       fetchImpl,
@@ -45,35 +54,43 @@ function CreateVolumeForm({
       title,
       expectedTreeRevision: treeRevision,
     }).then((created) => {
-      setHistoricalUnavailable(false);
-      if (created.effect.kind !== "authoritative_applied") return;
-      closed.current = true;
-      onCreated();
+      if (created.effect.kind === "authoritative_applied") {
+        closed.current = true;
+        change.applied(created.effect.volume_id);
+        onCreated();
+      } else fail(created.effect.kind === "conflicted" ? TREE_CHANGED_SENTENCE : "无法创建卷，请检查标题。");
     }).catch((error: unknown) => {
-      if (historicalAcknowledgementUnavailable(error)) {
-        setHistoricalUnavailable(true);
-      }
-    }).finally(() => { pending.current = false; onPendingChanged(false); setSaving(false); });
+      fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+        : "创建未确认，标题已保留。请按 Enter 重试。");
+    }).finally(() => { pending.current = false; onPendingChanged(false); });
   };
+  // The row has no identity before the answer, so it has no menu, and its expand button does nothing.
+  const waiting = changes.newItem;
+  if (waiting?.kind === "create-volume") {
+    return <li data-new-volume=""><div className="volume-row">
+      <button type="button" data-volume-expand="" aria-hidden="true" tabIndex={-1}>▾</button>
+      <div className="volume-row-actions"><span data-volume-title>{waiting.title}</span></div>
+    </div></li>;
+  }
   return (
-    <form
+    <li className="inline-volume-creation"><form
       data-create-volume={projectId}
       onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("volume-title") ?? "")); }}
     >
-      <input autoFocus name="volume-title" aria-label="卷标题" placeholder="卷标题" required maxLength={1024}
-        readOnly={saving} onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
+      <input autoFocus={failure?.focus ?? true} name="volume-title" aria-label="卷标题" placeholder="卷标题" required
+        maxLength={1024} defaultValue={failure?.title} onBlur={(event) => submit(event.currentTarget.value)}
+        onKeyDown={(event) => {
           if (event.key === "Escape" && !pending.current) { closed.current = true; onCancel(); }
         }} />
-      {historicalUnavailable
-        ? <p data-create-volume-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p>
-        : null}
-    </form>
+      {failure === undefined ? null : <p data-create-volume-error>{failure.sentence}</p>}
+    </form></li>
   );
 }
 
 export function ManuscriptTree({
   projectId,
   tree,
+  changes,
   baseUrl,
   fetchImpl,
   cryptoImpl,
@@ -86,7 +103,9 @@ export function ManuscriptTree({
   onRemoveVolume,
 }: {
   projectId: string;
+  /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
+  changes: TreeChanges;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -103,7 +122,8 @@ export function ManuscriptTree({
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const [creatingVolume, setCreatingVolume] = useState(false);
   const begin = (volumeId: string, placement?: CreateChapterPlacement) => {
-    if (pendingCreation.current) return;
+    // A create form does not open while a change of the tree waits.
+    if (pendingCreation.current || changes.waits()) return;
     setMenu(undefined); setCreatingVolume(false);
     setCreation({ volumeId, revision: tree.tree_revision, ...(placement === undefined ? {} : { placement }) });
     setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== volumeId)));
@@ -117,15 +137,18 @@ export function ManuscriptTree({
   const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
   const renderCreation = () => creation === undefined ? null : <InlineCreateChapter
     projectId={projectId} volumeId={creation.volumeId} treeRevision={creation.revision}
-    placement={creation.placement} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
+    placement={creation.placement} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} changes={changes}
     onPendingChanged={(pending) => { pendingCreation.current = pending; }}
     onCancel={() => setCreation(undefined)} onCreated={(chapterId) => { setCreation(undefined); onChapterCreated(chapterId); }} />;
   return (
-    <nav aria-label="稿件目录">
+    <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
       <div className="tree-heading">目录<button type="button" data-add-chapter
         aria-label="目录菜单" onClick={openMenu}>＋</button></div>
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
-        <button type="button" data-create-volume-action onClick={() => { if (pendingCreation.current) return; setCreation(undefined); setCreatingVolume(true); }}>创建卷</button>
+        <button type="button" data-create-volume-action onClick={() => {
+          if (pendingCreation.current || changes.waits()) return;
+          setCreation(undefined); setCreatingVolume(true);
+        }}>创建卷</button>
         <button type="button" data-chapter-placement="append" disabled={tree.volumes.length === 0}
           onClick={() => begin(tree.volumes[tree.volumes.length - 1]!.volume_id)}>
           创建章{tree.volumes.length === 0 ? "（请先创建卷）" : null}</button>
@@ -168,6 +191,7 @@ export function ManuscriptTree({
                   baseUrl={baseUrl}
                   fetchImpl={fetchImpl}
                   cryptoImpl={cryptoImpl}
+                  changes={changes}
                   onUpdated={onVolumeUpdated}
                   creationActions={<button type="button" data-chapter-placement="append"
                     onClick={() => begin(volume.volume_id)}>创建章</button>}
@@ -195,6 +219,7 @@ export function ManuscriptTree({
                     baseUrl={baseUrl}
                     fetchImpl={fetchImpl}
                     cryptoImpl={cryptoImpl}
+                    changes={changes}
                     onUpdated={onVolumeUpdated}
                     creationActions={<>
                       <button type="button" data-chapter-placement="before"
@@ -212,10 +237,10 @@ export function ManuscriptTree({
             </li>
           );
         })}
-        {creatingVolume ? <li className="inline-volume-creation"><CreateVolumeForm projectId={projectId}
+        {creatingVolume ? <CreateVolumeForm projectId={projectId}
           treeRevision={tree.tree_revision} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
-          onPendingChanged={(pending) => { pendingCreation.current = pending; }}
-          onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /></li> : null}
+          changes={changes} onPendingChanged={(pending) => { pendingCreation.current = pending; }}
+          onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /> : null}
       </ul>
     </nav>
   );

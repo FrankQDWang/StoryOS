@@ -1,8 +1,13 @@
 import { expect } from "vitest";
 import { MANUSCRIPT_EDITOR_SELECTOR } from "./manuscript-surface.ts";
 
+/** During the wait of a change of the tree, a tree command sends nothing (ADR 0123). */
+const treeIsFree = (root: ParentNode | null | undefined) =>
+  expect.poll(() => root?.querySelector("nav[aria-busy]") ?? null, { timeout: 15_000 }).toBeNull();
+
 export async function beginInlineChapterCreation(root: ParentNode | null | undefined, volumeId?: string) {
   if (root?.querySelector("form[data-create-chapter]")) return;
+  await treeIsFree(root);
   await expect.poll(() => root?.querySelector("li[data-volume-id]")?.tagName).toBe("LI");
   const selector = volumeId === undefined ? "[data-add-chapter]" : `[data-create-chapter-menu="${volumeId}"]`;
   await expect.poll(() => root?.querySelector<HTMLButtonElement>(selector)?.disabled).toBe(false);
@@ -16,6 +21,7 @@ export async function beginInlineChapterCreation(root: ParentNode | null | undef
 
 export async function beginInlineVolumeCreation(root: ParentNode | null | undefined) {
   if (root?.querySelector("form[data-create-volume]")) return;
+  await treeIsFree(root);
   await expect.poll(() => root?.querySelector("[data-add-chapter]")?.tagName).toBe("BUTTON");
   root?.querySelector<HTMLButtonElement>("[data-add-chapter]")?.click();
   await expect.poll(() => root?.querySelector("[data-create-volume-action]")?.tagName).toBe("BUTTON");
@@ -24,6 +30,7 @@ export async function beginInlineVolumeCreation(root: ParentNode | null | undefi
 }
 
 export async function beginTreeAction(root: ParentNode | null | undefined, rowSelector: string, action: string) {
+  await treeIsFree(root);
   await expect.poll(() => root?.querySelector(rowSelector)?.querySelector("[data-project-menu], [data-create-chapter-menu], [data-chapter-menu]")?.tagName).toBe("BUTTON");
   const row = root?.querySelector(rowSelector);
   row?.querySelector<HTMLButtonElement>("[data-project-menu], [data-create-chapter-menu], [data-chapter-menu]")?.click();

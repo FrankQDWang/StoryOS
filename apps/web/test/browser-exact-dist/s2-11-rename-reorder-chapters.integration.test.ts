@@ -13,7 +13,7 @@ import {
 } from "../support/exact-dist-frame.ts";
 
 function chapterTitles(root: Element | null | undefined): string[] {
-  return [...(root?.querySelectorAll('nav[aria-label="稿件目录"] [data-chapter-title]') ?? [])]
+  return [...(root?.querySelectorAll('nav[aria-label="稿件目录"]:not([aria-busy]) [data-chapter-title]') ?? [])]
     .map((node) => node.textContent?.trim() ?? "");
 }
 

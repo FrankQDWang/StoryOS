@@ -7,15 +7,16 @@ import {
 import { ChapterCreationMenu } from "./chapter-creation-menu.tsx";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
+import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
 /** The texts and the menu attribute of each kind of tree item. */
 const TREE_ITEM = {
   chapter: {
-    titleLabel: "章标题", menuLabel: "章菜单", menuAttribute: "data-chapter-menu",
+    titleLabel: "章标题", menuLabel: "章菜单", menuAttribute: "data-chapter-menu", noun: "章节",
     deleteLabel: "删除章节", confirmLabel: "确认删除此章节？",
   },
   volume: {
-    titleLabel: "卷标题", menuLabel: "卷菜单", menuAttribute: "data-create-chapter-menu",
+    titleLabel: "卷标题", menuLabel: "卷菜单", menuAttribute: "data-create-chapter-menu", noun: "卷",
     deleteLabel: "删除卷", confirmLabel: "确认删除此卷？",
   },
 } as const;
@@ -36,6 +37,7 @@ export function TreeItemActions({
   baseUrl,
   fetchImpl,
   cryptoImpl,
+  changes,
   onUpdated,
   creationActions,
 }: {
@@ -56,6 +58,8 @@ export function TreeItemActions({
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
+  changes: TreeChanges;
+  /** Runs after an applied answer. It reads the tree. */
   onUpdated: () => void;
   creationActions?: ReactNode;
 }) {
@@ -64,7 +68,6 @@ export function TreeItemActions({
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const pending = useRef(false);
-  const [saving, setSaving] = useState(false);
   const openMenu = (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
@@ -72,31 +75,40 @@ export function TreeItemActions({
       y: event.type === "contextmenu" ? event.clientY : rect.bottom + 4 });
   };
   const [pendingRemoval, setPendingRemoval] = useState(false);
-  const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
+  // A failed rename gives the typed text back to the form (ADR 0123).
+  const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean }>();
   const currentOrder = Number(order);
   const canMove = Number.isInteger(currentOrder) && currentOrder >= 1;
-  const submitUpdate = (nextTitle: string, nextOrder: string) => {
-    if (pending.current || !nextTitle.trim()) return;
-    pending.current = true; setSaving(true);
+  // While another change of the tree waits, a submit sends nothing and the form stays open.
+  const submitUpdate = (typed: string, nextOrder: string) => {
+    const nextTitle = typed.trim();
+    if (pending.current || !nextTitle) return;
+    const move = nextOrder !== order;
+    const change = changes.begin(move ? { kind: "move", item: kind, id: itemId, order: nextOrder }
+      : { kind: "rename", item: kind, id: itemId, title: nextTitle });
+    if (change === undefined) return;
+    pending.current = true;
+    setFailure(undefined); setEditing(false); setMenu(undefined);
+    const fail = (sentence: string) => {
+      change.end();
+      setFailure({ sentence, focus: focusIsFree(), ...(move ? {} : { title: typed }) });
+      if (!move) setEditing(true);
+    };
     const update = { baseUrl, fetchImpl, cryptoImpl, projectId, title: nextTitle, order: nextOrder,
       expectedTreeRevision };
     void (kind === "chapter"
       ? updateOwnedChapter({ ...update, chapterId: itemId })
       : updateOwnedVolume({ ...update, volumeId: itemId })
     ).then((updated) => {
-      setHistoricalUnavailable(false);
-      if (
-        updated.effect.kind !== "authoritative_applied"
-        && updated.effect.kind !== "no_effect"
-      ) {
-        return;
-      }
-      setEditing(false); setMenu(undefined); onUpdated();
+      if (updated.effect.kind === "authoritative_applied" || updated.effect.kind === "no_effect") {
+        change.applied();
+        onUpdated();
+      } else if (updated.effect.kind === "conflicted") fail(TREE_CHANGED_SENTENCE);
+      else fail(move ? `无法移动${text.noun}。` : `无法重命名${text.noun}。`);
     }).catch((error: unknown) => {
-      if (historicalAcknowledgementUnavailable(error)) {
-        setHistoricalUnavailable(true);
-      }
-    }).finally(() => { pending.current = false; setSaving(false); });
+      fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+        : move ? "移动未确认。请重试。" : "重命名未确认，标题已保留。请按 Enter 重试。");
+    }).finally(() => { pending.current = false; });
   };
   const content = <>
     {editing ? (
@@ -104,16 +116,16 @@ export function TreeItemActions({
         {...data(`rename-${kind}`)}
         onSubmit={(event) => {
           event.preventDefault();
-          const nextTitle = String(new FormData(event.currentTarget).get(`${kind}-title`) ?? "").trim();
-          if (!nextTitle) return;
-          submitUpdate(nextTitle, order);
+          submitUpdate(String(new FormData(event.currentTarget).get(`${kind}-title`) ?? ""), order);
         }}
       >
         <label>
-          <input autoFocus name={`${kind}-title`} aria-label={text.titleLabel} required maxLength={1024}
-            defaultValue={title} readOnly={saving}
-            onBlur={(event) => submitUpdate(event.currentTarget.value.trim(), order)}
-            onKeyDown={(event) => { if (event.key === "Escape" && !pending.current) setEditing(false); }} />
+          <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
+            maxLength={1024} defaultValue={failure?.title ?? title}
+            onBlur={(event) => submitUpdate(event.currentTarget.value, order)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }
+            }} />
         </label>
       </form>
     ) : kind === "volume" || onSelectChapter === undefined ? <span {...data(`${kind}-title`, true)}>{title}</span> : (
@@ -126,7 +138,7 @@ export function TreeItemActions({
     {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
       {creationActions}
       <button type="button" {...data(`begin-rename-${kind}`)}
-        onClick={() => { setMenu(undefined); setEditing(true); }}>重命名</button>
+        onClick={() => { setMenu(undefined); setFailure(undefined); setEditing(true); }}>重命名</button>
       <button
         type="button"
         {...data(`${kind}-move`, "up")}
@@ -152,9 +164,7 @@ export function TreeItemActions({
       {onRemove !== undefined ? <button type="button" {...data(`delete-${kind}`)}
         onClick={() => { setMenu(undefined); setPendingRemoval(true); }}>{text.deleteLabel}</button> : null}
     </ChapterCreationMenu>}
-    {historicalUnavailable
-      ? <p {...data(`rename-${kind}-error`, true)}>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p>
-      : null}
+    {failure === undefined ? null : <p {...data(`rename-${kind}-error`, true)}>{failure.sentence}</p>}
     {onRemove !== undefined ? (
       pendingRemoval ? (
         <>

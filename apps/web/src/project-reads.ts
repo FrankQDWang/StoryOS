@@ -2,15 +2,13 @@ import {
   getProjectAssistance,
   getStatistics,
   listSkills,
-  type GetManuscriptTreeResponse,
   type GetProjectAssistanceResponse,
   type GetStatisticsResponse,
   type ListSkillsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { readManuscriptTree } from "./manuscript-tree-read.ts";
+import { startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 
 type EarlyReadValues = {
-  tree: GetManuscriptTreeResponse;
   statistics: GetStatisticsResponse;
   assistance: GetProjectAssistanceResponse;
   skills: ListSkillsResponse;
@@ -23,6 +21,7 @@ type EarlyReadValues = {
  */
 export interface ProjectReads {
   take<Key extends keyof EarlyReadValues>(key: Key): Promise<EarlyReadValues[Key]> | undefined;
+  takeTree(): TreeRead | undefined;
 }
 
 /**
@@ -31,8 +30,9 @@ export interface ProjectReads {
  */
 export function startProjectReads(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch },
   { panels = false }: { panels?: boolean } = {}): ProjectReads {
+  let tree: TreeRead | undefined = startTreeRead(options);
+  tree.tree.catch(() => {});
   const reads: { [Key in keyof EarlyReadValues]?: Promise<EarlyReadValues[Key]> } = {
-    tree: readManuscriptTree(options),
     statistics: getStatistics(options),
     ...(panels ? { assistance: getProjectAssistance(options), skills: listSkills(options) } : {}),
   };
@@ -42,6 +42,11 @@ export function startProjectReads(options: { baseUrl: string; projectId: string;
     take(key) {
       const read = reads[key];
       delete reads[key];
+      return read;
+    },
+    takeTree() {
+      const read = tree;
+      tree = undefined;
       return read;
     },
   };
