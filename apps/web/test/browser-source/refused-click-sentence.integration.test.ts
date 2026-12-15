@@ -135,6 +135,7 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
 type Transport = ReturnType<typeof transportFor>;
 type Tab = Awaited<ReturnType<typeof renderTab>>;
 
+const REJECTION_REFUSED = "此次拒绝未生效，请检查当前候选文字。";
 /** The text of the status line of `proposal`, or `null` with no status line. */
 const statusText = (host: HTMLElement, proposal: Proposal) =>
   host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent ?? null;
@@ -408,12 +409,13 @@ it("a settled sentence of a Proposal whose Operation stays open does not show on
 });
 
 // Table 3: a click that the page does not refuse removes the sentence at the click, before its command goes out. The
-// resolved Rejection then closes the Proposal.
+// click also takes the candidate and its status away (ADR 0123). The refused Rejection shows the Proposal again, with
+// the sentence of the refusal and no sentence of the copy.
 it("a later Rejection click that the page does not refuse removes the sentence of the failed copy", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = recoveryConflict(workspace);
-  const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
+  const transport = transportFor(workspace, proposal, [rejected({ kind: "refused", reason: "not_eligible" })]);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
       transport.control.read = { proposalId: proposal.proposal_id, hold: false };
@@ -428,7 +430,8 @@ it("a later Rejection click that the page does not refuse removes the sentence o
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected }).toEqual({ during: RECOVERY, after: null, commands: 1, unexpected: [] });
+        unexpected: transport.unexpected }).toEqual({ during: null, after: REJECTION_REFUSED, commands: 1,
+        unexpected: [] });
     });
   } finally {
     await test.close();
@@ -856,14 +859,14 @@ it("a copy whose read fails after a later copy succeeded shows no sentence of th
 });
 
 // Rule 2 (round 1): a decision click that the page does not refuse is a later click than a copy whose read waits.
-// A copy before them that succeeded shows the copy sentence, which goes when the late failure writes its sentence to
-// `decisionMessages`.
+// The late failure of the copy writes its sentence to `decisionMessages`. The refused Rejection shows the Proposal
+// again, with the sentence of the refusal and no sentence of the copy.
 it("a copy whose read fails after a later Rejection click shows no sentence of the failed copy", async () => {
   await updateClipboardPermission({ action: "grant" });
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = recoveryConflict(workspace);
-  const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
+  const transport = transportFor(workspace, proposal, [rejected({ kind: "refused", reason: "not_eligible" })]);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
       await userEvent.click(await controlOf(tab.host, proposal, "复制"));
@@ -874,26 +877,26 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
       transport.control.hold = "rejections";
       await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
       await expect.poll(() => transport.control.held.length).toBe(2);
+      // The read of the copy fails first, and its handler runs in the next tasks. Then the Rejection gets its answer.
       transport.control.held.shift()!();
-      await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
       transport.control.hold = undefined;
       transport.release();
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ after: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected }).toEqual({ after: null, commands: 1, unexpected: [] });
+        unexpected: transport.unexpected }).toEqual({ after: REJECTION_REFUSED, commands: 1, unexpected: [] });
     });
   } finally {
     await test.close();
   }
 });
 
-// Rule 2 (round 1): a copy during the flush of a Rejection is a later click, so the Rejection that the flush then
-// refuses shows no `请先保存候选文字。`. `decisionMessages` gets that sentence as on 2e916820, so the copy sentence goes
-// too, and the status line shows only the condition.
-it("a Rejection whose flush ends with the text not saved after a later copy shows no sentence of the unsaved text",
+// Rule 2 (round 1) and ADR 0123: the candidate of a Rejection goes at the click, so during the flush the author cannot
+// copy it, and no copy can be a later click. The Rejection that the flush then refuses shows the candidate again with
+// its condition. `decisionMessages` gets `请先保存候选文字。` as on 2e916820.
+it("a Rejection whose flush ends with the text not saved shows the candidate again after a flush with no copy control",
   async () => {
-    await updateClipboardPermission({ action: "grant" });
     const test = await openJournalAppendTestWorkspace();
     const { workspace } = test;
     const proposal = recoveryConflict(workspace);
@@ -903,14 +906,14 @@ it("a Rejection whose flush ends with the text not saved after a later copy show
         await typeInParagraph(tab.host);
         await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
         await expect.poll(() => transport.control.held.length).toBeGreaterThan(0);
-        await userEvent.click(await controlOf(tab.host, proposal, "复制"));
-        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
+        expect({ card: tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`),
+          status: statusText(tab.host, proposal) }).toEqual({ card: null, status: null });
         transport.release();
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), calls, commands: transport.commands.length,
-          unexpected: transport.unexpected }).toEqual({ status: RECOVERY, calls: ["onAccepted false", "onDecisionEnd"],
-          commands: 0, unexpected: [] });
+          unexpected: transport.unexpected }).toEqual({ status: `${RECOVERY}请先保存候选文字。`,
+          calls: ["onAccepted false", "onDecisionEnd"], commands: 0, unexpected: [] });
       });
     } finally {
       await test.close();

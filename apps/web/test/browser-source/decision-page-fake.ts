@@ -3,9 +3,9 @@ import { expect } from "vitest";
 
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal, StoryOSProtocolError }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
+import { digestAcceptProposal, digestApplyAuthorEdit, digestRejectProposalOperations, digestWithdrawProposal,
+  RELEASE_1_OPERATIONS, StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AcceptProposalRequest, ApplyAuthorEditRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
@@ -13,7 +13,8 @@ import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposa
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
-import { jsonResponse, withOpenProposalList } from "./scenario.ts";
+import { createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, withOpenProposalList }
+  from "./scenario.ts";
 
 // The fake Server of the page tests of the decisions (#2183, #2186, #2188): one Proposal that the decisions change, and
 // other Proposals that only the list and the reads give.
@@ -76,14 +77,17 @@ function rateLimited(answer: string): Response {
 function appliedEffect(workspace: EditorReadyState, proposal: Proposal, selected: string[]) {
   const operation = proposal.operations.find((item) => item.operation_id === selected[0]);
   const blocks = workspace.openedProjection.blocks;
-  if (operation === undefined || selected.length !== 1
-    || blocks.length !== 1 || blocks[0]!.block_kind !== "paragraph" || operation.candidate_text.includes("\n")
-    || blocks[0]!.manuscript_block_id !== operation.manuscript_block_id) {
+  if (operation === undefined || selected.length !== 1 || operation.candidate_text.includes("\n")
+    || blocks.some((block) => block.block_kind !== "paragraph")
+    || !blocks.some((block) => block.manuscript_block_id === operation.manuscript_block_id)) {
     throw new Error("The fake applies one candidate line to one paragraph Block only");
   }
+  // The body has the text of each paragraph Block, one line each.
+  const applied = blocks.map((block) => block.manuscript_block_id === operation.manuscript_block_id
+    ? { ...block, text: operation.candidate_text } : block);
   return { ...acceptanceFixture.effect, authoritative_revision: {
-    revision_id: acceptanceFixture.effect.authoritative_revision.revision_id, body: operation.candidate_text,
-    blocks: [{ ...blocks[0]!, text: operation.candidate_text }] } };
+    revision_id: acceptanceFixture.effect.authoritative_revision.revision_id,
+    body: applied.map((block) => block.text).join("\n"), blocks: applied } };
 }
 
 /** The route and the command schema of each decision (crates/storyos-contracts/src/release1_accept_proposal.rs:9-16,
@@ -101,6 +105,25 @@ export const COMMANDS = {
     digest: (body: string) => digestWithdrawProposal(JSON.parse(body) as WithdrawProposalRequest, crypto) },
 } as const;
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/**
+ * The reason of each settled effect that is not resolved, as the contract permits them
+ * (generated/typescript/storyos-public-release-1/client.d.mts: RejectProposalOperationsEffect, WithdrawProposalEffect).
+ */
+const REASONS: Record<Route, Record<string, readonly string[]>> = {
+  acceptances: {},
+  rejections: { conflicted: ["changed_head"], refused: ["wrong_scope", "wrong_admission", "stale_proposal_revision",
+    "not_eligible", "operation_not_pending", "duplicate_identities", "missing_required_dependencies",
+    "incomplete_bundle_closure"] },
+  withdrawals: { conflicted: ["changed_head"], refused: ["wrong_scope", "wrong_admission", "stale_proposal_revision"],
+    no_effect: ["unsupported_cause", "terminal_supersession", "closure_not_open"] },
+};
+const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
+/**
+ * The options of the fake for the decisions that show at the click (ADR 0123). `holdDecisions`: each good decision
+ * Challenge waits until `release`. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
+ * Proposal Revision that each Author Edit in a candidate makes, in order.
+ */
+export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; revisions?: string[] };
 /** A request that the fake does not serve. */
 class UnexpectedRequest extends Error {}
 /** The planned `lost` answer: the fetch rejects with a `TypeError`, as with no connection. */
@@ -112,7 +135,7 @@ class LostConnection extends TypeError {}
  * when the connection fails after the Server got the command.
  */
 export function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[], others: Proposal[] = [],
-  challengeAnswers: ChallengeAnswer[] = []) {
+  challengeAnswers: ChallengeAnswer[] = [], options: FakeOptions = {}) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const proposalPath = `${project}/proposals/${proposal.proposal_id}`;
@@ -120,7 +143,17 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // (crates/storyos-adapter-postgres/src/open_proposal_list.rs:59-63). The read of each other Proposal stays.
   const open = others.filter((item) => item.operations.some((operation) => operation.resolution === "pending"));
   const list = { proposals: [proposal, ...open], completeness: "complete" as const };
-  const challenges = new Map<string, { nonce: string; route: Route; digest: string }>();
+  // The current Revision of the Proposal: an Author Edit in a candidate, or `revise`, makes the next one.
+  let current = proposal;
+  const setCurrent = (next: Proposal) => {
+    current = next;
+    list.proposals = list.proposals.map((item) => item.proposal_id === next.proposal_id ? next : item);
+  };
+  const revisions = [...options.revisions ?? []];
+  const holds = { decisions: [] as (() => void)[], edits: [] as (() => void)[], reads: [] as (() => void)[],
+    holdReads: false };
+  const editorSession = createBrowserScenario().session;
+  const challenges = new Map<string, { nonce: string; route: Route | "author-edits"; digest: string }>();
   const unexpected: string[] = [];
   const events: string[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
@@ -138,8 +171,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   };
   // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
   // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
-  const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true } =
-    { challenges: 0 };
+  const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true;
+    rejectedIds: string[] } = { challenges: 0, rejectedIds: [] };
   const resolve = (resolution: "applied" | "rejected" | "withdrawn") => {
     state.resolution = resolution;
     list.proposals = open;
@@ -157,12 +190,48 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   };
   // A resolved Withdrawal closes the Proposal and keeps its Operations
   // (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:143-146).
-  const read = () => state.resolution === undefined ? { ...proposal, latest_acceptance_refusal: refusal() }
-    : state.resolution === "withdrawn" ? { ...proposal, closure: "withdrawn", latest_acceptance_refusal: refusal() }
-    : { ...proposal, operation_resolution: state.resolution, reservation_state: "resolved",
+  // A resolved Rejection of some pending Operations resolves only them, and the Proposal stays open.
+  const read = () => state.resolution === undefined ? { ...current, latest_acceptance_refusal: refusal(),
+    operations: current.operations.map((operation) => state.rejectedIds.includes(operation.operation_id)
+      ? { ...operation, resolution: "rejected", reservation_state: "resolved" } : operation) }
+    : state.resolution === "withdrawn" ? { ...current, closure: "withdrawn", latest_acceptance_refusal: refusal() }
+    : { ...current, operation_resolution: state.resolution, reservation_state: "resolved",
       latest_acceptance_refusal: refusal(),
-      operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
+      operations: current.operations.map((operation) => ({ ...operation,
+        resolution: state.rejectedIds.includes(operation.operation_id) ? "rejected" : state.resolution!,
         reservation_state: "resolved" })) };
+  /**
+   * As the Server for an Author Edit in a candidate (crates/storyos-server/src/apply_author_edit.rs): each
+   * `replace_selection` changes the candidate text of the target Operation, and the Proposal gets its next Revision
+   * (`proposal_revised`).
+   */
+  const authorEdit = async (request: Request, key: string): Promise<Response> => {
+    const body = JSON.parse(await request.text()) as ApplyAuthorEditRequest;
+    const target = body.proposal_target;
+    const revised = revisions.shift();
+    const operation = current.operations.find((item) => item.operation_id === target?.operation_id);
+    if (target === undefined || target === null || target.proposal_id !== current.proposal_id
+      || target.revision_id !== current.revision_id || revised === undefined || operation === undefined) {
+      return refuse(request, "an Author Edit that the fake does not give");
+    }
+    let text = operation.candidate_text;
+    for (const primitive of body.author_edit_units.flatMap((unit) => unit.normalized_primitives)) {
+      if (primitive.kind !== "replace_selection") return refuse(request, "an Author Edit that the fake does not give");
+      text = `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
+    }
+    const operations = current.operations.map((item) => item.operation_id === operation.operation_id
+      ? { ...item, candidate_text: text } : item);
+    setCurrent({ ...current, revision_id: revised, operations,
+      candidate_text: operations[0]!.candidate_text });
+    if (options.holdEdits === true) await new Promise<void>((resolve) => { holds.edits.push(resolve); });
+    const applied = createAppliedAuthorEditResponse({ request: body, receiptId: revised,
+      commandDigest: await digestApplyAuthorEdit(body), idempotencyKey: key });
+    const head = body.expected_authoritative_revision_id;
+    return jsonResponse({ ...applied, effect: { kind: "proposal_revised", proposal_revision_id: revised,
+      author_action_sequence: "1" }, receipt: { ...applied.receipt, result: "proposal_revised", prior_heads: [head],
+      resulting_heads: [head], proposal_revision_ids: [revised], authoritative_revision_ids: [],
+      authoritative_commit_ids: [], author_action_sequence: "1" } });
+  };
   const listed = withOpenProposalList(() => Promise.reject(new Error("Not the list")), workspace, list);
   const refuse = (request: Request, reason: string): never => {
     unexpected.push(`${request.method} ${request.url} ${reason}`);
@@ -172,10 +241,16 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const url = new URL(request.url);
     const { method } = request;
     if (url.origin !== location.origin || url.search !== "") return refuse(request, "");
+    if (method === "GET" && (url.pathname === listPath || url.pathname === proposalPath) && holds.holdReads) {
+      await new Promise<void>((resolve) => { holds.reads.push(resolve); });
+    }
     if (method === "GET" && url.pathname === listPath) return listed(request);
     if (method === "GET" && url.pathname === proposalPath) {
       events.push(`read ${state.resolution ?? "pending"}`);
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
+    }
+    if (method === "GET" && url.pathname === `${project}/editor-sessions/${editorSession.editor_session.editor_session_id}`) {
+      return jsonResponse({ ...editorSession, schema_id: "storyos.query.editor-session.response.v2" });
     }
     const other = others.find((item) => method === "GET" && url.pathname === `${project}/proposals/${item.proposal_id}`);
     if (other !== undefined) {
@@ -185,8 +260,9 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       if (!sendsJson(request)) return refuse(request, "content type");
       const body = await request.json() as { method?: string; route_template?: string; command_schema?: string;
         canonical_command_digest?: { value_hex_lowercase?: string }; idempotency_key?: string };
-      const route = (Object.keys(COMMANDS) as Route[]).find((name) => COMMANDS[name].template === body.route_template
-        && COMMANDS[name].schema === body.command_schema);
+      const route = body.route_template === AUTHOR_EDIT.routeTemplate && body.command_schema === AUTHOR_EDIT.requestSchema
+        ? "author-edits" as const : (Object.keys(COMMANDS) as Route[]).find((name) =>
+          COMMANDS[name].template === body.route_template && COMMANDS[name].schema === body.command_schema);
       const key = body.idempotency_key ?? "";
       const digest = body.canonical_command_digest?.value_hex_lowercase ?? "";
       if (route === undefined || body.method !== "POST" || !UUID_V7.test(key) || !/^[0-9a-f]{64}$/.test(digest)) {
@@ -203,11 +279,26 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       }
       if (plan === "revoked") return rejectRevoked();
       if (plan !== "ok") return rateLimited(plan);
-      state.challenges += 1;
+      if (route !== "author-edits" && options.holdDecisions === true) {
+        await new Promise<void>((resolve) => { holds.decisions.push(resolve); });
+      }
+      if (route !== "author-edits") state.challenges += 1;
       const nonce = challenges.get(key)?.nonce ?? (challenges.size + 1).toString(16).padStart(64, "0");
       challenges.set(key, { nonce, route, digest });
       return jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
+    }
+    if (method === "POST" && url.pathname === `${project}/manuscript/author-edits`) {
+      const key = request.headers.get("idempotency-key") ?? "";
+      const challenge = challenges.get(key);
+      const body = await request.clone().text();
+      if (challenge?.route !== "author-edits"
+        || challenge.nonce !== (request.headers.get("x-storyos-anti-forgery") ?? "") || !sendsJson(request)
+        || challenge.digest !== (await digestApplyAuthorEdit(JSON.parse(body) as ApplyAuthorEditRequest))
+          .value_hex_lowercase) {
+        return refuse(request, "not the Challenge of its key");
+      }
+      return authorEdit(request, key);
     }
     const route = (Object.keys(COMMANDS) as Route[]).find((name) => method === "POST"
       && url.pathname === `${proposalPath}/${name}`);
@@ -216,7 +307,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const nonce = request.headers.get("x-storyos-anti-forgery") ?? "";
     const body = await request.text();
     const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string;
-      selected_operation_ids?: string[]; selected_pending_operation_ids?: string[] }>)
+      selected_operation_ids?: string[]; selected_pending_operation_ids?: string[]; proposal_revision_id?: string }>)
       .find((value) => typeof value === "object");
     const challenge = challenges.get(key);
     const planned = answers[0];
@@ -236,9 +327,17 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       || selected.some((id) => !proposal.operations.some((item) => item.operation_id === id)))) {
       return refuse(request, "an Operation that is not of the Proposal");
     }
-    // The fake gives a Withdrawal only the resolved effect.
-    if (route === "withdrawals" && typeof planned[1] !== "string" && planned[1].kind !== "resolved") {
-      return refuse(request, "a Withdrawal answer that the fake does not give");
+    // A settled effect that is not resolved has a reason that the contract permits.
+    if (route !== "acceptances" && typeof planned[1] !== "string" && planned[1].kind !== "resolved"
+      && !(REASONS[route][planned[1].kind] ?? []).includes(planned[1].reason ?? "")) {
+      return refuse(request, "an answer that the contract does not permit");
+    }
+    // The Server refuses a decision of a Proposal Revision that is not current
+    // (crates/storyos-core/src/reject_proposal_operations.rs:67).
+    const stale = input?.proposal_revision_id !== current.revision_id;
+    if (route !== "acceptances"
+      && stale !== (typeof planned[1] !== "string" && planned[1].reason === "stale_proposal_revision")) {
+      return refuse(request, "a Proposal Revision that the planned answer does not have");
     }
     commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
     answers.shift();
@@ -248,12 +347,23 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (answer === "revoked") return rejectRevoked();
     if (typeof answer === "string") return problem(route, answer);
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
-    if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
+    // `{ kind: "lost", applies: true }`: the Server applies the Acceptance, and its answer does not come.
+    if (answer.kind === "lost") throw new LostConnection("Failed to fetch");
+    const pending = current.operations.filter((item) => item.resolution === "pending"
+      && !state.rejectedIds.includes(item.operation_id));
+    if (answer.kind === "resolved" && route === "rejections"
+      && pending.some((item) => !selected.includes(item.operation_id))) {
+      state.rejectedIds.push(...selected);
+    } else if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
     // The Revision of an open Proposal stores `valid` (crates/storyos-adapter-postgres/src/open_block_proposal.rs:258).
     // The read gives the validation of a failure over it (crates/storyos-adapter-postgres/src/get_proposal.rs:22), and
     // the Withdrawal keeps the stored value.
-    if (route === "withdrawals") return jsonResponse(await withdrawalAnswer(body, key, workspace, proposal, "valid"));
+    if (route === "withdrawals") {
+      const resolved = await withdrawalAnswer(body, key, workspace, current, "valid");
+      return jsonResponse(answer.kind === "resolved" ? resolved
+        : { ...resolved, effect, receipt: { ...resolved.receipt, result: answer.kind } });
+    }
     return jsonResponse(route === "acceptances"
       ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
         answer.kind === "applied" ? appliedEffect(workspace, proposal, selected) : effect)
@@ -270,7 +380,20 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, events, state, challengeKeys, requests, rejected: () => rejected };
+  return { fetchImpl, unexpected, commands, events, state, challengeKeys, requests, rejected: () => rejected,
+    /** The number of decision Challenges that wait for `release`. */
+    held: () => holds.decisions.length,
+    release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },
+    heldEdits: () => holds.edits.length,
+    releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
+    /** From now, each read of the Proposal and of the list waits until `releaseReads`. */
+    holdReads: () => { holds.holdReads = true; },
+    heldReads: () => holds.reads.length,
+    releaseReads: () => { holds.holdReads = false; for (const resolve of holds.reads.splice(0)) resolve(); },
+    /** Another source makes the next Proposal Revision with this candidate text of the first Operation. */
+    revise: (revisionId: string, text: string) => setCurrent({ ...current, revision_id: revisionId,
+      candidate_text: text, operations: current.operations.map((item, index) => index === 0
+        ? { ...item, candidate_text: text } : item) }) };
 }
 
 /**

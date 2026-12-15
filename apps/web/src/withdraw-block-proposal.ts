@@ -237,12 +237,14 @@ function withdrawFailureMessage(error: unknown): string {
     ? error.message : "撤回结果尚未确认。请重试同一操作。";
 }
 
+export const WITHDRAWN_MESSAGE = "已撤回，正文保持不变。";
+const UNCHANGED = { conflicted: "正文已变化，撤回未完成。", no_effect: "此次撤回没有改变候选文字。",
+  refused: "撤回未生效，请检查当前候选文字。" } as const;
+/** The sentences of a settled Withdrawal that did not change the Proposal. */
+export const WITHDRAW_UNCHANGED_MESSAGES: readonly string[] = Object.values(UNCHANGED);
+
 function withdrawEffectMessage(kind: WithdrawProposalResponse["effect"]["kind"]): string {
-  if (kind === "resolved") return "已撤回，正文保持不变。";
-  if (kind === "conflicted") return "正文已变化，撤回未完成。";
-  if (kind === "no_effect") return "此次撤回没有改变候选文字。";
-  if (kind === "refused") return "撤回未生效，请检查当前候选文字。";
-  return "撤回结果尚未确认。请重试同一操作。";
+  return kind === "resolved" ? WITHDRAWN_MESSAGE : UNCHANGED[kind];
 }
 
 export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
@@ -252,6 +254,8 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   displayedRevisionId: string | undefined;
   eligible: boolean;
   sessionReady: boolean;
+  /** Takes the candidates of the Proposal away after the checks (ADR 0123). */
+  takeAway: (proposalId: string) => void;
 }): void {
   if (input.busy) return;
   if (input.pending) {
@@ -266,6 +270,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
     return;
   }
   input.markBusy(input.target.proposalId);
+  input.takeAway(input.target.proposalId);
   void (async () => {
     try {
       const response = await withdrawDisplayedBlockProposal({
@@ -308,7 +313,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
         workspace, proposalId: input.proposalId, wait: input.wait,
       });
       input.report(input.proposalId, response.effect.kind === "resolved"
-        ? "已撤回，正文保持不变。"
+        ? WITHDRAWN_MESSAGE
         : "撤回结果尚未确认。请重试同一操作。");
       if (response.effect.kind === "resolved") {
         input.withdrawn(response.receipt.proposal_id);
