@@ -770,3 +770,56 @@ fn assert_writer_free_documents(generated: &GeneratedFiles) {
         assert!(!response.is_valid(&with_writer), "{operation_id}");
     }
 }
+
+#[test]
+fn the_generated_operations_constant_has_one_row_for_each_operation() {
+    let generated = super::generated_files()
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let text = |path: &str| String::from_utf8(generated[path].clone()).expect("UTF-8 artifact");
+    let expected = registered_operations()
+        .map(|registered| {
+            let operation = registered.operation;
+            [
+                operation.operation_id.to_owned(),
+                operation.method.as_str().to_owned(),
+                operation.path.to_owned(),
+                operation.request_schema.to_owned(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    for (path, start, separator) in [
+        (
+            "generated/typescript/storyos-public-release-1/client.mjs",
+            "export const RELEASE_1_OPERATIONS = Object.freeze({\n",
+            ", ",
+        ),
+        (
+            "generated/typescript/storyos-public-release-1/client.d.mts",
+            "export declare const RELEASE_1_OPERATIONS: {\n",
+            "; ",
+        ),
+    ] {
+        let source = text(path);
+        let block = &source[source.find(start).expect("the constant is present") + start.len()..];
+        let rows = block[..block.find("\n}").expect("the constant ends")]
+            .lines()
+            .map(|line| operation_row(line, separator))
+            .collect::<Vec<_>>();
+        assert_eq!(rows, expected, "{path}");
+    }
+}
+
+/// The operation id, the method, the route template, and the request schema of one row.
+fn operation_row(line: &str, separator: &str) -> [String; 4] {
+    let line = line.trim().trim_start_matches("readonly ");
+    let (id, rest) = line.split_once(": ").expect("a row has an id");
+    let fields = &rest[rest.find("{ ").expect("a row has fields") + 2..rest.rfind(" }").unwrap()];
+    let value = |field: &str| {
+        let text = field.split_once(": ").expect("a field has a value").1;
+        serde_json::from_str::<String>(text).expect("a value is a JSON string")
+    };
+    let values = fields.split(separator).map(value).collect::<Vec<_>>();
+    let [method, route, schema] = <[String; 3]>::try_from(values).expect("a row has three fields");
+    [id.to_owned(), method, route, schema]
+}
