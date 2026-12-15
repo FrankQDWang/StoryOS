@@ -33,6 +33,8 @@ type Decision = { name: string; control: string; retry: string; plan: (answer: A
   before: (id: string) => Page; unconfirmed: (id: string) => Page; reloaded: (id: string) => Page;
   /** The card controls that stay during the wait: the copy is not a decision. */
   kept: string[];
+  /** A first call takes the candidate away at the click (ADR 0123, #2295): a reject and a withdrawal. */
+  away?: true;
   /**
    * The calls of `onAccepted` and `onDecisionEnd`, and the stored records, after the end of a decision that settled,
    * and after the end of a decision whose command got a 503. Accept and Reject send the command one time after a 503,
@@ -53,14 +55,14 @@ const DECISIONS: Decision[] = [
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
     unconfirmed: (id) => retryPage(id, "false", ["重试接受"], "接受结果暂不可确认。请刷新检查，或重试同一操作。", "重试接受"),
     reloaded: (id) => retryPage(id, "false", ["重试接受"], "接受结果尚未确认。请重试同一操作。", "重试接受") },
-  { name: "Rejection", control: "× 拒绝", retry: "重试拒绝", plan: rejected, settled: { kind: "resolved" },
+  { name: "Rejection", control: "× 拒绝", retry: "重试拒绝", plan: rejected, settled: { kind: "resolved" }, away: true,
     proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
     ends: { settled: { calls: ["onDecisionEnd"], stored: [] },
       "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
     unconfirmed: (id) => retryPage(id, "false", ["重试拒绝"], "拒绝结果尚未确认。请重试同一操作。", "重试拒绝"),
     reloaded: (id) => retryPage(id, "false", ["重试拒绝"], "拒绝结果尚未确认。请重试同一操作。", "重试拒绝") },
-  { name: "Withdrawal", control: "撤回", retry: "重试撤回", plan: withdrawn, settled: { kind: "resolved" },
+  { name: "Withdrawal", control: "撤回", retry: "重试撤回", plan: withdrawn, settled: { kind: "resolved" }, away: true,
     proposal: recoveryConflict, stored: "withdrawal unresolved", kept: ["复制"], noAnswer: "withdrawal unresolved nonce",
     ends: { settled: { calls: ["onAccepted false", "onDecisionEnd"], stored: ["withdrawal settled nonce"] },
       "503": { calls: ["onDecisionEnd"], stored: ["withdrawal unresolved nonce"] } },
@@ -71,10 +73,16 @@ const DECISIONS: Decision[] = [
 ];
 /** The page after a decision that settled: the card goes, and the editor is editable. */
 const SETTLED: Page = { editable: "true", cards: [], controls: [], statuses: [] };
-/** The page during the wait of a decision: `retry` is the retry button of the status during the wait of a retry. */
-const waitPage = (decision: Decision, id: string, retry?: string): Page => ({ editable: "false", cards: [id],
-  controls: decision.kept.map((label) => [id, label]),
-  statuses: [[id, `${WAIT}${retry ?? ""}`, retry === undefined ? [] : [retry]]] });
+/**
+ * The page during the wait of a decision: `retry` is the retry button of the status during the wait of a retry. A first
+ * call of a reject or a withdrawal took its candidate away at the click, and a retry keeps it.
+ */
+const waitPage = (decision: Decision, id: string, retry?: string): Page => retry === undefined && decision.away
+  ? { editable: "false", cards: [], controls: [], statuses: [[id, WAIT, []]] }
+  : retry === undefined ? { editable: "false", cards: [id], controls: decision.kept.map((label) => [id, label]),
+    statuses: [[id, WAIT, []]] }
+  : { editable: "false", cards: [id], controls: decision.kept.map((label) => [id, label]),
+    statuses: [[id, `${WAIT}${retry}`, [retry]]] };
 
 /** Timers that keep each callback until `fire`, and record each delay, each handle, and each cleared handle. */
 function heldTimers() {
@@ -130,12 +138,14 @@ async function display(workspace: EditorReadyState, proposal: Proposal, fetchImp
 
 /**
  * Waits until the decision waits or ends, and expects that it waits with the timers of the display: one timer of the
- * delay of the 429. A wait with other timers, or no wait, fails here at once.
+ * delay of the 429. A wait with other timers, or no wait, fails here at once. `atClick` is the status that the click
+ * shows before the wait: a first call shows no status while its candidate is away.
  */
 async function waitsWithTheTimersOfTheDisplay(host: HTMLElement, timers: ReturnType<typeof heldTimers>,
-  before: unknown) {
+  before: unknown, atClick: unknown = before) {
   await expect.poll(() => timers.delays.length + globalWaitCount()
-    + (JSON.stringify(page(host).statuses) === JSON.stringify(before) ? 0 : 1)).toBeGreaterThan(0);
+    + ([before, atClick].some((shown) => JSON.stringify(page(host).statuses) === JSON.stringify(shown)) ? 0 : 1))
+    .toBeGreaterThan(0);
   expect({ timers: timers.delays, global: globalWaitCount() }).toEqual({ timers: [SECONDS * 1000], global: 0 });
 }
 
@@ -162,7 +172,7 @@ async function click(decision: Decision, answer: Answer, wait: boolean, after: (
       const before = page(tab.host).statuses;
       await click(card(proposal), decision.control);
       if (wait) {
-        await waitsWithTheTimersOfTheDisplay(tab.host, timers, before);
+        await waitsWithTheTimersOfTheDisplay(tab.host, timers, before, []);
         await expect.poll(() => page(tab.host)).toEqual(waitPage(decision, id));
         expect({ challenges: transport.challengeKeys.length, commands: transport.commands.length, calls })
           .toEqual({ challenges: 1, commands: 0, calls: [] });
@@ -202,14 +212,15 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
     [`429 ${SECONDS}`, `429 ${SECONDS}`, `429 ${SECONDS}`, "ok"]);
   const calls: string[] = [];
   /** Clicks `label` in `selector`, waits, and unmounts. Then it waits for the end of the call. */
-  const unmountDuringTheWait = async (selector: string, label: string, page_: (id: string) => Page) => {
+  const unmountDuringTheWait = async (selector: string, label: string, page_: (id: string) => Page,
+    atClick?: unknown) => {
     const timers = heldTimers();
     let requests = 0;
     await display(workspace, proposal, transport.fetchImpl, timers, calls, async (tab, click, unmount) => {
       await expect.poll(() => page(tab.host)).toEqual(page_(id));
       const before = page(tab.host).statuses;
       await click(selector, label);
-      await waitsWithTheTimersOfTheDisplay(tab.host, timers, before);
+      await waitsWithTheTimersOfTheDisplay(tab.host, timers, before, atClick ?? before);
       requests = transport.requests.length;
       await unmount();
     });
@@ -221,7 +232,7 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
       calls: [...calls] };
   };
   try {
-    expect(await unmountDuringTheWait(card(proposal), decision.control, decision.before)).toEqual({
+    expect(await unmountDuringTheWait(card(proposal), decision.control, decision.before, [])).toEqual({
       cleared: [1000], handles: [1000], requests: [], challenges: 1, commands: 0, stored: [decision.stored], calls: [] });
     expect(await unmountDuringTheWait(status(proposal), decision.retry, decision.reloaded)).toEqual({
       cleared: [1000], handles: [1000], requests: [], challenges: 2, commands: 0, stored: [decision.stored], calls: [] });

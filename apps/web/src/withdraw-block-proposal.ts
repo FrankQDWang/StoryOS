@@ -252,6 +252,8 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   displayedRevisionId: string | undefined;
   eligible: boolean;
   sessionReady: boolean;
+  /** Takes the candidates of the Proposal away at the click, after the checks (ADR 0123). A retry does not call it. */
+  shown?: ((proposalId: string) => void) | undefined;
 }): void {
   if (input.busy) return;
   if (input.pending) {
@@ -266,6 +268,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
     return;
   }
   input.markBusy(input.target.proposalId);
+  input.shown?.(input.target.proposalId);
   void (async () => {
     try {
       const response = await withdrawDisplayedBlockProposal({

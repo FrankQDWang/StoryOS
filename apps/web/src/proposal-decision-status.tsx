@@ -16,7 +16,7 @@ export const WAIT_MESSAGE = "操作有些频繁，稍等片刻会自动继续。
 
 export function ProposalDecisionStatus({
   proposalId, proposal, reload, waiting, problem, rejectionResult, sessionOpen, sessionBlocked,
-  pendingRejection, pendingWithdraw, pendingAcceptance, decisionMessage, acceptanceRefusal, refusedClick,
+  pendingRejection, pendingWithdraw, pendingAcceptance, away, decisionMessage, acceptanceRefusal, refusedClick,
   acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
 }: {
   proposalId: string;
@@ -32,6 +32,11 @@ export function ProposalDecisionStatus({
   pendingRejection: boolean;
   pendingWithdraw: boolean;
   pendingAcceptance: boolean;
+  /**
+   * Each pending Operation of the Proposal went away at a click of a reject or a withdrawal whose answer waits
+   * (ADR 0123). Then the status shows only the reload sentence and the sentence of a wait.
+   */
+  away?: boolean | undefined;
   decisionMessage: string | undefined;
   /** Only a refusal of the current Proposal Revision. */
   acceptanceRefusal: AcceptanceRefusalStatus | undefined;
@@ -50,7 +55,7 @@ export function ProposalDecisionStatus({
   // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
   const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
-  const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (pendingRejection
+  const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (away === true ? undefined : pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
     : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
       : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect

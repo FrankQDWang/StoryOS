@@ -1070,8 +1070,9 @@ it.each([
   const before = server.log.started.length;
   const shownRevision = () => workspace.root.querySelector("[data-authoritative-revision-id]")
     ?.getAttribute("data-authoritative-revision-id");
+  // The card of a rejection goes at the click (ADR 0123), so the rejection is done only after its command started.
   const done = () => workspace.shown().title === title && shownRevision() === revision
-    && workspace.root.querySelector(".block-proposal") === null;
+    && workspace.root.querySelector(".block-proposal") === null && (name !== REJECTION || server.count(REJECTION) > 0);
   // The fake holds each request from the click to the new view, so the observer sees the page at each step.
   server.holdEach(true);
 
@@ -1504,7 +1505,9 @@ it("shows the sentence of a refused rejection of an earlier Proposal revision un
   await expect.poll(() => view.reject()?.disabled).toBe(false);
   view.reject()!.click();
 
-  await expect.poll(view.card).toBeNull();
+  // The card goes at the click (ADR 0123), so the test waits also for the command.
+  await expect.poll(() => ({ card: view.card(), sent: server.log.rejectedRevisions.length }))
+    .toEqual({ card: null, sent: 2 });
   expect({ revisions: server.log.rejectedRevisions, refused, unexpected: server.log.unexpected }).toEqual({
     revisions: [PROPOSAL.revision_id, REVISED_PROPOSAL.revision_id], refused: sorted(REFUSED_LATER),
     unexpected: [] });

@@ -320,7 +320,8 @@ it("rejects an open Block Proposal whose target Block is not in the Chapter Head
         editable: surface()?.querySelectorAll("[contenteditable=true]").length })
         .toEqual({ accept: 0, candidate: 0, editable: 0 });
       await act(async () => { surface()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]")?.click(); });
-      await expect.poll(() => surface()).toBeNull();
+      // The surface goes at the click (ADR 0123), so the test waits for the command.
+      await expect.poll(() => ({ sent: rejections.length, surface: surface() })).toEqual({ sent: 1, surface: null });
       expect({ rejections: rejections.map(({ reject_proposal_operations_input: value }) =>
         [value.proposal_revision_id, value.selected_pending_operation_ids]), failures: tab.failures })
         .toEqual({ rejections: [[open.revision_id, [open.operations[0]!.operation_id]]], failures: [] });
@@ -727,7 +728,8 @@ it("removes the strike-through and the card of a removal Operation after its Rej
       await expect.poll(() => card()?.querySelectorAll("button[data-proposal-reject]").length).toBe(1);
       expect(struck()).toEqual(["Base"]);
       await act(async () => { card()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]")?.click(); });
-      await expect.poll(card).toBeNull();
+      // The card goes at the click (ADR 0123), so the test waits for the command.
+      await expect.poll(() => ({ sent: transport.commands.length, card: card() })).toEqual({ sent: 1, card: null });
       expect({ struck: struck(), commands: transport.commands.map(({ route }) => route),
         unexpected: transport.unexpected, failures: tab.failures })
         .toEqual({ struck: [], commands: ["rejections"], unexpected: [], failures: [] });
