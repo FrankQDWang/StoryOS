@@ -241,9 +241,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const url = new URL(request.url);
     const { method } = request;
     if (url.origin !== location.origin || url.search !== "") return refuse(request, "");
+    if (method === "GET" && (url.pathname === listPath || url.pathname === proposalPath) && holds.holdReads) {
+      await new Promise<void>((resolve) => { holds.reads.push(resolve); });
+    }
     if (method === "GET" && url.pathname === listPath) return listed(request);
     if (method === "GET" && url.pathname === proposalPath) {
-      if (holds.holdReads) await new Promise<void>((resolve) => { holds.reads.push(resolve); });
       events.push(`read ${state.resolution ?? "pending"}`);
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
     }
@@ -384,7 +386,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },
     heldEdits: () => holds.edits.length,
     releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
-    /** From now, each read of the Proposal waits until `releaseReads`. */
+    /** From now, each read of the Proposal and of the list waits until `releaseReads`. */
     holdReads: () => { holds.holdReads = true; },
     heldReads: () => holds.reads.length,
     releaseReads: () => { holds.holdReads = false; for (const resolve of holds.reads.splice(0)) resolve(); },

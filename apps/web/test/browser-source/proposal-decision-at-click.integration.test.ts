@@ -425,12 +425,22 @@ it("gives the candidate reference of the message draft the Proposal Revision of 
     // During the wait the reference stays. On `main` it can already have the next Revision there.
     expect(references(workspace).map((item) => item.kind === "proposal_candidate_text"
       && [item.proposal_id, item.operation_id])).toEqual([[ID, FIRST_OPERATION]]);
-    // The read of the reopen after the refusal waits. The candidate shows again first, with its new Revision.
+    // The reads of the reopen after the refusal wait. The candidate shows again first, with its new Revision, and
+    // the draft has that Revision on the first page that shows it.
+    let atReturn: unknown;
+    const record = new MutationObserver(() => {
+      if (atReturn === undefined && view.card()?.getAttribute("data-proposal-revision-id") === REVISED) {
+        atReturn = references(workspace);
+      }
+    });
+    record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
     fake.holdReads();
     fake.release();
     await expect.poll(() => ({ revision: view.card()?.getAttribute("data-proposal-revision-id"),
       reads: fake.heldReads() > 0 })).toEqual({ revision: REVISED, reads: true });
-    expect(references(workspace)).toEqual([referenceOf(workspace, REVISED)]);
+    record.disconnect();
+    expect({ atReturn, now: references(workspace) })
+      .toEqual({ atReturn: [referenceOf(workspace, REVISED)], now: [referenceOf(workspace, REVISED)] });
     fake.releaseReads();
     await ended(fake, "rejections");
     await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, REJECT_REFUSED, []]]);
