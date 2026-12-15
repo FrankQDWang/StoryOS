@@ -55,7 +55,7 @@ import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx"
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
-import { type TreeChanges, useTreeChanges } from "./tree-change.ts";
+import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
@@ -240,7 +240,9 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
-  useTabTitle(workspaceTabTitle(title, shownTree?.volumes.flatMap((volume) => volume.chapters)
+  // The title of a Project rename shows from the click to the answer (ADR 0123).
+  const [pendingTitle, setPendingTitle] = useState<string>();
+  useTabTitle(workspaceTabTitle(pendingTitle ?? title, shownTree?.volumes.flatMap((volume) => volume.chapters)
     .find((chapter) => chapter.chapter_id === shownChapter.chapterId)?.title ?? shownChapter.title));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
@@ -296,7 +298,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       tree={(
         <>
           <RenameProjectForm
-                title={title}
+                title={pendingTitle ?? title}
+                onRenaming={setPendingTitle}
                 workspace
                 projectId={projectId}
                 revision={revision}
@@ -1436,6 +1439,8 @@ function ProjectEditorView({
   );
 }
 
+const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";
+
 function RenameProjectForm({
   title, workspace = false,
   projectId,
@@ -1444,7 +1449,10 @@ function RenameProjectForm({
   fetchImpl,
   cryptoImpl,
   onRenamed,
-  onArchived,
+  onRenaming,
+  waiting = false,
+  error,
+  onArchive,
   onDelete,
 }: {
   title?: string;
@@ -1455,43 +1463,43 @@ function RenameProjectForm({
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   onRenamed: (title: string, revision: string) => void;
-  /** With this, the menu also archives the Project, and this runs after the answer. */
-  onArchived?: () => void;
+  /** The typed title at the click, and `undefined` at the end of the command. */
+  onRenaming: (title: string | undefined) => void;
+  /** Another action on this Project waits for the Server. */
+  waiting?: boolean;
+  /** The sentence of a failed archive. */
+  error?: string | undefined;
+  /** With this, the menu also archives the Project. */
+  onArchive?: () => void;
   /** With this, the menu also has 删除, which runs this. */
   onDelete?: () => void;
 }) {
-  const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
+  const [failure, setFailure] = useState<{ title: string; sentence: string }>();
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const pending = useRef(false);
   const cancelled = useRef(false);
   const [saving, setSaving] = useState(false);
-  const submit = (value: string) => {
-    const title = value.trim();
+  const submit = (typed: string) => {
+    const title = typed.trim();
     if (revision === undefined || !title || pending.current || cancelled.current) return;
-    pending.current = true; setSaving(true);
+    // The form closes at the click, so its blur sends nothing.
+    pending.current = true; setSaving(true); setFailure(undefined); setEditing(false); onRenaming(title);
+    const fail = (sentence: string) => { setFailure({ title: typed, sentence }); setEditing(true); };
     void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId, title, expectedProjectRevision: revision })
       .then((updated) => {
-        setHistoricalUnavailable(false);
-        if (updated.effect.kind !== "authoritative_applied") return;
-        setEditing(false); onRenamed(updated.project.title, updated.effect.revision);
+        if (updated.effect.kind === "conflicted") fail(PROJECT_CHANGED_SENTENCE);
+        else if (updated.effect.kind === "authoritative_applied") onRenamed(updated.project.title, updated.effect.revision);
       }).catch((error: unknown) => {
-        if (historicalAcknowledgementUnavailable(error)) setHistoricalUnavailable(true);
-      }).finally(() => { pending.current = false; setSaving(false); });
+        fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+          : "重命名未确认，标题已保留。请按 Enter 重试。");
+      }).finally(() => { pending.current = false; setSaving(false); onRenaming(undefined); });
   };
-  const archive = () => {
-    setMenu(undefined);
-    if (revision === undefined || title === undefined || onArchived === undefined || pending.current) return;
-    pending.current = true; setSaving(true);
-    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId, title, expectedProjectRevision: revision,
-      archived: true })
-      .then(() => { setHistoricalUnavailable(false); onArchived(); })
-      .catch((error: unknown) => {
-        if (historicalAcknowledgementUnavailable(error)) setHistoricalUnavailable(true);
-      }).finally(() => { pending.current = false; setSaving(false); });
-  };
+  const busy = revision === undefined || saving || waiting;
+  const sentence = failure?.sentence ?? error;
   return (
-    <div className={workspace ? "project-heading" : undefined} data-project-id={projectId} onContextMenu={(event) => {
+    <div className={workspace ? "project-heading" : undefined} data-project-id={projectId} aria-busy={saving || undefined}
+      onContextMenu={(event) => {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY });
     }}>
       {workspace ? <ProjectListLink /> : null}
@@ -1500,25 +1508,24 @@ function RenameProjectForm({
       data-rename={projectId}
       onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("rename-title") ?? "")); }}
     >
-      <input autoFocus name="rename-title" aria-label="项目标题" required maxLength={1024} defaultValue={title}
-        readOnly={saving} onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
-          if (event.key === "Escape" && !pending.current) { cancelled.current = true; setEditing(false); }
+      <input autoFocus={failure === undefined || focusIsFree()} name="rename-title" aria-label="项目标题" required
+        maxLength={1024} defaultValue={failure?.title ?? title}
+        onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
+          if (event.key === "Escape" && !pending.current) { cancelled.current = true; setEditing(false); setFailure(undefined); }
         }} />
     </form> : workspace ? <h1>{title}</h1> : null}
       <button type="button" data-project-menu aria-label="项目菜单" onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect(); setMenu({ x: rect.left, y: rect.bottom + 4 });
       }}>⋯</button>
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
-        <button type="button" data-begin-rename-project disabled={revision === undefined}
-          onClick={() => { cancelled.current = false; setEditing(true); }}>重命名</button>
-        {onArchived === undefined ? null : <button type="button" data-archive-project
-          disabled={revision === undefined || saving} onClick={archive}>归档</button>}
+        <button type="button" data-begin-rename-project disabled={busy}
+          onClick={() => { cancelled.current = false; setFailure(undefined); setEditing(true); }}>重命名</button>
+        {onArchive === undefined ? null : <button type="button" data-archive-project
+          disabled={busy} onClick={() => { setMenu(undefined); onArchive(); }}>归档</button>}
         {onDelete === undefined ? null : <button type="button" data-delete-project
-          disabled={revision === undefined || saving} onClick={() => { setMenu(undefined); onDelete(); }}>删除</button>}
+          disabled={busy} onClick={() => { setMenu(undefined); onDelete(); }}>删除</button>}
       </ChapterCreationMenu>}
-      {historicalUnavailable
-        ? <p data-rename-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p>
-        : null}
+      {sentence === undefined ? null : <p data-rename-error>{sentence}</p>}
     </div>
   );
 }
@@ -1555,7 +1562,8 @@ function EmptyProjectReadyView({
     setTitle(project.project.title);
     setRevision(openedRevision);
   }
-  useTabTitle(workspaceTabTitle(title, undefined));
+  const [pendingTitle, setPendingTitle] = useState<string>();
+  useTabTitle(workspaceTabTitle(pendingTitle ?? title, undefined));
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
@@ -1578,7 +1586,8 @@ function EmptyProjectReadyView({
       tree={(
         <>
             <RenameProjectForm
-              title={title}
+              title={pendingTitle ?? title}
+              onRenaming={setPendingTitle}
               workspace
               projectId={project.project.project_id}
               revision={revision}
@@ -1745,31 +1754,19 @@ async function createNewProject(
 }
 
 /** One row of the archived section: the title, which does not open the Project, and its restore control (ADR 0120). */
-function ArchivedProjectRow({ item, baseUrl, fetchImpl, cryptoImpl, onRestored, onDelete }: {
+function ArchivedProjectRow({ item, waiting, error, onRestore, onDelete }: {
   item: ProjectListItem;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
-  onRestored: () => void;
+  waiting: boolean;
+  error: string | undefined;
+  onRestore: () => void;
   onDelete: () => void;
 }) {
-  const [saving, setSaving] = useState(false);
-  const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
-  const restore = () => {
-    setSaving(true);
-    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: item.project_scope.project_id,
-      title: item.title, expectedProjectRevision: item.revision, archived: false })
-      .then(() => { setHistoricalUnavailable(false); onRestored(); })
-      .catch((error: unknown) => {
-        if (historicalAcknowledgementUnavailable(error)) setHistoricalUnavailable(true);
-      }).finally(() => { setSaving(false); });
-  };
   return (
-    <li className="project-row">
+    <li className="project-row" aria-busy={waiting || undefined}>
       <span data-archived-project-id={item.project_scope.project_id}>{item.title}</span>
-      <button type="button" data-restore-project disabled={saving} onClick={restore}>恢复</button>
-      <button type="button" data-delete-project disabled={saving} onClick={onDelete}>删除</button>
-      {historicalUnavailable ? <p data-rename-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p> : null}
+      <button type="button" data-restore-project disabled={waiting} onClick={onRestore}>恢复</button>
+      <button type="button" data-delete-project disabled={waiting} onClick={onDelete}>删除</button>
+      {error === undefined ? null : <p data-rename-error>{error}</p>}
     </li>
   );
 }
@@ -1815,15 +1812,55 @@ function ProtectedReadyView({
   }, [baseUrl, fetchImpl]);
   const [deleting, setDeleting] = useState<ProjectListItem>();
   const refreshLibrary = () => { readLibrary(() => {}); };
-  const listed = library?.filter((item) => !item.archived) ?? [];
-  const archived = library?.filter((item) => item.archived) ?? [];
+  // The change of each Project from the click to the answer, and the sentence of a failed archive or restore, which
+  // stays with the list because the row moves to the other section at the click (ADR 0123).
+  const [changes, setChanges] = useState(new Map<string, { title?: string; archived?: boolean }>());
+  const [errors, setErrors] = useState(new Map<string, string>());
+  const put = <T,>(set: (change: (now: Map<string, T>) => Map<string, T>) => void, id: string, value?: T) => {
+    set((now) => {
+      const next = new Map(now);
+      if (value === undefined) next.delete(id); else next.set(id, value);
+      return next;
+    });
+  };
+  const change = (id: string, value?: { title?: string; archived?: boolean }) => {
+    put(setChanges, id, value);
+    if (value !== undefined) put(setErrors, id);
+  };
+  // An answer goes into the shown list, and a list read that started before it shows nothing.
+  const settle = (id: string, values: Partial<ProjectListItem>) => {
+    shownRead.current = lastRead.current + 1;
+    setLibrary((now) => now?.map((item) => item.project_scope.project_id === id ? { ...item, ...values } : item) ?? now);
+  };
+  const actions = useRef(new Set<string>());
+  const archive = (item: ProjectListItem, archived: boolean) => {
+    const id = item.project_scope.project_id;
+    if (actions.current.has(id) || changes.has(id)) return;
+    actions.current.add(id);
+    change(id, { archived });
+    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: id, title: item.title,
+      expectedProjectRevision: item.revision, archived })
+      .then((updated) => {
+        if (updated.effect.kind === "conflicted") put(setErrors, id, PROJECT_CHANGED_SENTENCE);
+        else settle(id, updated.effect.kind === "authoritative_applied"
+          ? { archived, title: updated.effect.title, revision: updated.effect.revision } : { archived });
+        refreshLibrary();
+      }).catch((error: unknown) => {
+        put(setErrors, id, historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+          : archived ? "归档未确认。请重试。" : "恢复未确认。请重试。");
+      }).finally(() => { actions.current.delete(id); change(id); });
+  };
+  const shown = library?.map((item) => ({ ...item, ...changes.get(item.project_scope.project_id) }));
+  const listed = shown?.filter((item) => !item.archived) ?? [];
+  const archived = shown?.filter((item) => item.archived) ?? [];
   return (
     <section className="home-page">
       <h1>StoryOS</h1>
       {listed.length > 0 ? (
         <ul className="project-list">
           {listed.map((item) => (
-            <li key={item.project_scope.project_id} className="project-row">
+            <li key={item.project_scope.project_id} className="project-row"
+              aria-busy={changes.has(item.project_scope.project_id) || undefined}>
               <button
                 type="button"
                 data-project-id={item.project_scope.project_id}
@@ -1848,8 +1885,11 @@ function ProtectedReadyView({
                 baseUrl={baseUrl}
                 fetchImpl={fetchImpl}
                 cryptoImpl={cryptoImpl}
-                onRenamed={refreshLibrary}
-                onArchived={refreshLibrary}
+                onRenaming={(title) => { change(item.project_scope.project_id, title === undefined ? undefined : { title }); }}
+                onRenamed={(title, revision) => { settle(item.project_scope.project_id, { title, revision }); refreshLibrary(); }}
+                waiting={changes.has(item.project_scope.project_id)}
+                error={errors.get(item.project_scope.project_id)}
+                onArchive={() => { archive(item, true); }}
                 onDelete={() => { setDeleting(item); }}
               />
             </li>
@@ -1861,9 +1901,9 @@ function ProtectedReadyView({
           <summary>已归档（{archived.length}）</summary>
           <ul className="project-list">
             {archived.map((item) => (
-              <ArchivedProjectRow key={item.project_scope.project_id} item={item} baseUrl={baseUrl}
-                fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} onRestored={refreshLibrary}
-                onDelete={() => { setDeleting(item); }} />
+              <ArchivedProjectRow key={item.project_scope.project_id} item={item}
+                waiting={changes.has(item.project_scope.project_id)} error={errors.get(item.project_scope.project_id)}
+                onRestore={() => { archive(item, false); }} onDelete={() => { setDeleting(item); }} />
             ))}
           </ul>
         </details>

@@ -1,9 +1,9 @@
 import { expect } from "vitest";
 import { MANUSCRIPT_EDITOR_SELECTOR } from "./manuscript-surface.ts";
 
-/** During the wait of a change of the tree, a tree command sends nothing (ADR 0123). */
-const treeIsFree = (root: ParentNode | null | undefined) =>
-  expect.poll(() => root?.querySelector("nav[aria-busy]") ?? null, { timeout: 15_000 }).toBeNull();
+/** During the wait of a change for the Server, a second action sends nothing (ADR 0123). */
+export const treeIsFree = (root: ParentNode | null | undefined) =>
+  expect.poll(() => root?.querySelector("[aria-busy]") ?? null, { timeout: 15_000 }).toBeNull();
 
 export async function beginInlineChapterCreation(root: ParentNode | null | undefined, volumeId?: string) {
   if (root?.querySelector("form[data-create-chapter]")) return;
