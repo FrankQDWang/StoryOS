@@ -7,7 +7,7 @@ use storyos_application::{
     issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::PROJECT_EXPORT_TABLES;
+use storyos_core::{PROJECT_EXPORT_TABLES, project_export_table_path};
 use tokio_postgres::NoTls;
 
 use crate::PostgresProjectReader;
@@ -42,37 +42,23 @@ async fn each_project_export_table_is_a_live_table() {
         .collect();
 
     let missing: Vec<&str> = PROJECT_EXPORT_TABLES
-        .into_iter()
-        .filter(|table| !live.contains(*table))
+        .iter()
+        .map(|table| table.name)
+        .filter(|name| !live.contains(*name))
         .collect();
-
     assert_eq!(missing, Vec::<&str>::new());
+
+    let listed = |name: &str| PROJECT_EXPORT_TABLES.iter().any(|table| table.name == name);
     for global in ["tool_registration_revisions", "tool_registration_tools"] {
-        assert!(live.contains(global) && !PROJECT_EXPORT_TABLES.contains(&global));
+        assert!(live.contains(global) && !listed(global));
     }
     // The archive does not hold the Embedding Attempts of the Project (ADR 0095).
-    assert!(
-        live.contains("embedding_attempts")
-            && !super::EXPORT_TABLES
-                .iter()
-                .any(|(table, _)| *table == "embedding_attempts")
-    );
+    assert!(live.contains("embedding_attempts") && !listed("embedding_attempts"));
     // StoryOS builds the passage vectors again from the Chapters, so the archive does not hold
     // them or their index work (ADR 0095).
-    assert!(
-        live.contains("passage_index_work")
-            && !PROJECT_EXPORT_TABLES.contains(&"passage_index_work")
-            && !super::EXPORT_TABLES
-                .iter()
-                .any(|(table, _)| *table == "passage_index_work")
-    );
-    assert!(
-        live.contains("passage_vectors")
-            && !PROJECT_EXPORT_TABLES.contains(&"passage_vectors")
-            && !super::EXPORT_TABLES
-                .iter()
-                .any(|(table, _)| *table == "passage_vectors")
-    );
+    for rebuilt in ["passage_index_work", "passage_vectors"] {
+        assert!(live.contains(rebuilt) && !listed(rebuilt));
+    }
 }
 
 #[tokio::test]
@@ -212,6 +198,12 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
     };
     let files = zip_store_files(&zip_bytes);
     let paths: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
+    let mut table_paths: Vec<String> = PROJECT_EXPORT_TABLES
+        .iter()
+        .map(|table| project_export_table_path(table.name))
+        .collect();
+    table_paths.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
+    assert_eq!(paths, table_paths);
     assert!(
         !paths.iter().any(|path| path.contains("challenge")),
         "challenge secrets must stay out of the archive: {paths:?}"
