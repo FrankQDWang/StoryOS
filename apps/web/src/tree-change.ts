@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type {
   CreateChapterPlacement,
@@ -75,6 +75,23 @@ export function changedTree(tree: Tree, change: TreeChange): Tree {
       }));
     }
   }
+}
+
+/**
+ * The title of a create that the author submitted while another change of the tree waits (ADR 0123 rule 6). The form
+ * shows its row, and sends it one time when the wait ends, before a later click. An unmount drops it with no request.
+ * `send` gives false when no change can start.
+ */
+export function useSubmitThatWaits(changes: TreeChanges, send: (title: string) => boolean,
+  onPendingChanged: (pending: boolean) => void) {
+  const [waiting, setWaiting] = useState<string>();
+  const held = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    held.current = waiting;
+    if (waiting !== undefined && !changes.waits() && send(waiting)) setWaiting(undefined);
+  });
+  useLayoutEffect(() => () => { if (held.current !== undefined) onPendingChanged(false); }, []);
+  return { waiting, wait: (title: string) => { onPendingChanged(true); setWaiting(title); } };
 }
 
 /** The sentence of a tree command that the Server refused because the tree changed. */

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
@@ -26,6 +27,8 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
+/** The Chapter of a create in Volume A. */
+export const CHAPTER_D = "018f0000-0000-7001-8000-000000230801";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -83,7 +86,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of Chapter C applies.
+ * removal of Chapter C applies, and a create of a Chapter at the end of Volume A applies as Chapter D.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
@@ -390,6 +393,12 @@ export function arrivalServer() {
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.deleteChapter) {
+      const title = (JSON.parse(String(init?.body)) as { create_chapter_input: { title: string } }).create_chapter_input.title;
+      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000230802", title, body: "" };
+      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: CHAPTER_D, volume_id: VOLUME, title,
+        order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: "3" } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,

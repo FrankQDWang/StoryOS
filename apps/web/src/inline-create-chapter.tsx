@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { focusIsFree, type TreeChanges } from "./tree-change.ts";
+import { focusIsFree, type TreeChanges, useSubmitThatWaits } from "./tree-change.ts";
 
 /** The form of a new Chapter. At the click it becomes the row of the new Chapter (ADR 0123). */
 export function InlineCreateChapter(props: {
@@ -14,11 +14,10 @@ export function InlineCreateChapter(props: {
   const closed = useRef(false);
   const [error, setError] = useState("");
   const [typed, setTyped] = useState<{ title: string; focus: boolean }>();
-  const submit = (title: string) => {
-    if (!title.trim() || pending.current || closed.current) return;
+  const send = (title: string) => {
     const change = props.changes.begin({ kind: "create-chapter", volumeId: props.volumeId,
       placement: props.placement, title: title.trim() });
-    if (change === undefined) return;
+    if (change === undefined) return false;
     pending.current = true; props.onPendingChanged(true); setError("");
     const fail = (sentence: string) => {
       change.end();
@@ -35,11 +34,19 @@ export function InlineCreateChapter(props: {
       }).catch((cause: unknown) => {
         fail(historicalAcknowledgementUnavailable(cause) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "创建未确认，标题已保留。请按 Enter 重试。");
       }).finally(() => { pending.current = false; props.onPendingChanged(false); });
+    return true;
+  };
+  const later = useSubmitThatWaits(props.changes, send, props.onPendingChanged);
+  const submit = (title: string) => {
+    if (!title.trim() || pending.current || closed.current) return;
+    if (!props.changes.waits()) { send(title); return; }
+    pending.current = true; later.wait(title);
   };
   // The row has no identity before the answer, so it has no menu, and a click on it does nothing.
-  const waiting = props.changes.newItem;
-  if (waiting?.kind === "create-chapter") {
-    return <li data-new-chapter=""><button type="button" data-chapter-title>{waiting.title}</button></li>;
+  const newItem = props.changes.newItem;
+  const waiting = newItem?.kind === "create-chapter" ? newItem.title : later.waiting?.trim();
+  if (waiting !== undefined) {
+    return <li data-new-chapter=""><button type="button" data-chapter-title>{waiting}</button></li>;
   }
   return <li className="inline-chapter-creation">
     <form data-create-chapter={props.volumeId} onSubmit={(event) => {

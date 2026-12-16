@@ -430,13 +430,16 @@ it("sends the requests of each action of the home list as before", async () => {
 
 /**
  * The open Project in the workspace with the Chapter A, or in the Empty Project view. A delete of the Chapter A makes
- * the Project empty, and a create of a Chapter gives it the Chapter A. Each Update Project ends with `end`.
+ * the Project empty, and a create of a Chapter gives it the Chapter A. Each Update Project ends with `end`. `holdOpen`
+ * holds each read of the Project after such a delete or create until its `release`.
  */
-async function opened(start: "workspace" | "Empty Project view", end: End = "applied") {
+async function opened(start: "workspace" | "Empty Project view", end: End = "applied",
+  holdOpen?: { wait: Promise<void>; arrive: () => void }) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   const API = `/api/v1/projects/${PROJECT}`;
   let empty = start !== "workspace";
+  let changed = false;
   const project = { title: "Project A", revision: revisions += 10 };
   const gate = gates();
   const { sent, record } = recorder();
@@ -454,6 +457,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
           revision: String(project.revision), open: open() }] });
     }
     if (name === `GET ${API}`) {
+      if (changed && holdOpen !== undefined) { holdOpen.arrive(); await holdOpen.wait; }
       return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, title: project.title, open: open() } });
     }
     if (name === `POST ${API}/anti-forgery-challenges`) return gate.pass(init);
@@ -468,11 +472,11 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
       return jsonResponse({ ...openProposalsFixture, project_scope: scope, chapter_id: CHAPTER, proposals: [] });
     }
     if (name === `DELETE ${API}/chapters/${CHAPTER}`) {
-      empty = true;
+      empty = true; changed = true;
       return jsonResponse({ effect: { ...deleteChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME } });
     }
     if (name === `POST ${API}/volumes/${VOLUME}/chapters`) {
-      empty = false;
+      empty = false; changed = true;
       return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: CHAPTER, volume_id: VOLUME,
         title: "Chapter A", order: "1", current_chapter_id: CHAPTER } });
     }
@@ -572,7 +576,7 @@ it.each(PLACES)("sends the requests of a rename in the $place as before, with no
 });
 
 /** Changes the view during the wait: a delete of the Chapter A, or a create of a first Chapter. */
-async function changeView(view: Opened, from: "workspace" | "Empty Project view") {
+async function changeView(view: Opened, from: "workspace" | "Empty Project view", wait = true) {
   const click = (selector: string) => view.root.querySelector<HTMLButtonElement>(selector)!.click();
   const after = async (selector: string) => {
     await expect.poll(() => document.querySelector(selector) != null).toBe(true);
@@ -582,7 +586,7 @@ async function changeView(view: Opened, from: "workspace" | "Empty Project view"
     click(`li[data-chapter-id="${CHAPTER}"] [data-chapter-menu]`);
     await after("[data-delete-chapter]");
     await after(`[data-confirm-delete-chapter="${CHAPTER}"]`);
-    await view.ready("Empty Project view");
+    if (wait) await view.ready("Empty Project view");
     return;
   }
   click(`[data-create-chapter-menu="${VOLUME}"]`);
@@ -591,8 +595,31 @@ async function changeView(view: Opened, from: "workspace" | "Empty Project view"
   const input = view.root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
   input.value = "Chapter A";
   input.form!.requestSubmit();
-  await view.ready("workspace");
+  if (wait) await view.ready("workspace");
 }
+
+// #2308: the view with no Chapter and the workspace have each their own tree. While the read after a create of the
+// first Chapter, or a delete of the last Chapter, can change the view, a create form does not open, as on `main`: the
+// form would go away with its title at the change.
+it.each(PLACES)("opens no create form in the $place while the read can change the view", async ({ place }) => {
+  let release!: () => void, arrive!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  const reached = new Promise<void>((resolve) => { arrive = resolve; });
+  const view = await opened(place, "applied", { wait, arrive });
+  view.release();
+  await changeView(view, place, false);
+  await reached;
+  view.root.querySelector<HTMLButtonElement>("[data-add-chapter]")!.click();
+  await expect.poll(() => document.querySelector("[data-create-volume-action]") != null).toBe(true);
+  document.querySelector<HTMLButtonElement>("[data-create-volume-action]")!.click();
+  // The form renders after the click, so the test waits for it a short time.
+  const during = await expect.poll(() => view.root.querySelector("form[data-create-volume]") != null, { timeout: 500 })
+    .toBe(true).then(() => true, () => false);
+  release();
+  await view.ready(PLACES.find((each) => each.place !== place)!.place);
+  expect({ during, after: view.root.querySelector("form[data-create-volume]") != null })
+    .toEqual({ during: false, after: false });
+});
 
 it.each(PLACES.flatMap(({ place }) => (["applied", "failure"] as const).map((end) => ({ place, end }))))(
   "keeps a rename that ends $end when the $place changes to the other view during the wait", async ({ place, end }) => {
