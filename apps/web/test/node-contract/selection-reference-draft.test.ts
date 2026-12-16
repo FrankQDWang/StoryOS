@@ -8,7 +8,7 @@ import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import {
   acceptDraftCandidates, acceptedCandidateTexts, addDraftReferences, holdCandidateReferences, proposalOfRead,
-  releaseCandidateReferences, sentDraftEntries,
+  releaseAcceptedCandidates, releaseCandidateReferences, sentDraftEntries,
   showAcceptedSplits, clearDraftReferences, copiedReferences, pasteReferences, draftCanAdd, draftEntries, rebaseDraftReferences, removeDraftReference, setRunReferences,
   trackableDraftReferences, trackDraftReferences, type DraftReference,
 } from "../../src/selection-reference-draft.ts";
@@ -308,6 +308,23 @@ for (const [name, text, kept] of [["the same text keeps it", "雨停了。", tru
     releaseCandidateReferences(project, PROPOSAL!, false);
     assert.deepEqual({ during, after: draftEntries(project).map((item) => item.reference) },
       { during: [candidateEntry(1, 3).reference], after: kept ? [candidateEntry(1, 3).reference] : [] });
+  });
+}
+
+// ADR 0123 and #2296: after an applied Acceptance, the hold of its accepted Operations ends, and the hold of the other
+// Operations of the Proposal stays. An edit that takes away the candidate of a held Operation keeps its reference.
+for (const [name, accepted, kept] of [["ends the hold of an accepted Operation", [OPERATION!], false],
+  ["keeps the hold of another Operation", ["018f0000-0000-7001-8000-000000229601"], true]] as const) {
+  test(`the end of an applied Acceptance ${name}`, () => {
+    const project = scope();
+    addDraftReferences(project, [candidateEntry(1, 3)]);
+    holdCandidateReferences(project, PROPOSAL!, [OPERATION!, "018f0000-0000-7001-8000-000000229601"]);
+    releaseAcceptedCandidates(project, PROPOSAL!, accepted);
+    const shown = withCandidate("雨停了。");
+    trackDraftReferences(project, CHAPTER, new Set(), shown.tr.delete(5, shown.doc.content.size), tree);
+    assert.deepEqual(draftEntries(project).map((item) => item.reference),
+      kept ? [candidateEntry(1, 3).reference] : []);
+    releaseCandidateReferences(project, PROPOSAL!, false);
   });
 }
 

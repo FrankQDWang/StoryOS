@@ -1,3 +1,4 @@
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { afterEach, expect, it } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -43,43 +44,61 @@ async function editorHost() {
     await act(async () => { root.render(createElement(ManuscriptEditor, { key: editors, blocks, editable: false,
       heldBlocks, proposals })); });
   });
-  /** The top-level node of the Block `blockId` in the document. */
-  const block = (blockId: string) => host.querySelectorAll<HTMLElement>("[data-manuscript-editor] > *")
-    .item(BLOCKS.findIndex((item) => item.manuscript_block_id === blockId));
+  /** The text of each Block of the document of the editor. */
+  const saved = () => {
+    const doc = host.querySelector<TiptapEditorHTMLElement>("[data-manuscript-editor]")?.editor?.state.doc;
+    if (doc === undefined) throw new Error("The editor has no document.");
+    return Array.from({ length: doc.childCount }, (_, index) => doc.child(index).textContent);
+  };
   /** The text and the place of each top-level node that the page shows. */
   const shown = () => [...host.querySelectorAll<HTMLElement>("[data-manuscript-editor] > *")]
     .filter((node) => node.getClientRects().length > 0).map((node) => {
       const { top, height } = node.getBoundingClientRect();
       return { text: node.innerText, top, height };
     });
-  return { host, show, shown, block };
+  return { host, show, shown, saved };
 }
 
 const other: BlockProposalProjection = { proposalId: OTHER, operationId: OTHER, revisionId: OTHER, blockId: FIRST,
   sourceRunId: OTHER, sourceDecisionId: OTHER, text: "Other text.", eligible: false, expectedHeads: [OTHER] };
 
+const NEW = ["018f0000-0000-7001-8000-000000229605", "018f0000-0000-7001-8000-000000229606"];
+const paragraph = (manuscript_block_id: string, text: string): ManuscriptParagraph => ({ manuscript_block_id, text });
+// Each row has the Blocks before the Acceptance, the held Blocks, and the Blocks that the Server installs
+// (`accepted_chapter_blocks`, crates/storyos-core/src/accepted_chapter.rs).
 it.each([
-  { name: "a replacement", held: { blockId: FIRST, text: "Accepted text." }, installed: "Accepted text." },
-  { name: "an empty text", held: { blockId: FIRST, text: "" }, installed: "" },
-  { name: "a text with a line break", held: { blockId: SECOND, text: "One line.\nTwo lines." },
-    installed: "One line.\nTwo lines." },
-  { name: "a removal", held: { blockId: SECOND, removal: true as const }, installed: undefined },
-] as { name: string; held: HeldBlock; installed: string | undefined }[])(
-  "shows the page of the installed state for $name, with the saved text in the document", async ({ held,
+  { name: "a replacement", blocks: BLOCKS, held: [{ blockId: FIRST, text: "Accepted text." }],
+    installed: [paragraph(FIRST, "Accepted text."), BLOCKS[1]!, BLOCKS[2]!] },
+  { name: "an empty text", blocks: BLOCKS, held: [{ blockId: FIRST, text: "" }],
+    installed: [paragraph(FIRST, ""), BLOCKS[1]!, BLOCKS[2]!] },
+  { name: "a text with line feeds and empty parts", blocks: BLOCKS,
+    held: [{ blockId: SECOND, text: "\nOne line.\n\nTwo lines.\n" }],
+    installed: [BLOCKS[0]!, paragraph(SECOND, "One line."), paragraph(NEW[0]!, "Two lines."), BLOCKS[2]!] },
+  { name: "a heading with a second part",
+    blocks: [{ ...paragraph(FIRST, "Title"), block_kind: "heading" }, BLOCKS[1]!],
+    held: [{ blockId: FIRST, text: "New title\nA paragraph." }],
+    installed: [{ ...paragraph(FIRST, "New title"), block_kind: "heading" }, paragraph(NEW[0]!, "A paragraph."),
+      BLOCKS[1]!] },
+  { name: "a text with only line feeds", blocks: BLOCKS, held: [{ blockId: SECOND, text: "\n\n" }],
+    installed: [BLOCKS[0]!, paragraph(SECOND, ""), BLOCKS[2]!] },
+  { name: "a removal", blocks: BLOCKS, held: [{ blockId: SECOND, removal: true }],
+    installed: [BLOCKS[0]!, BLOCKS[2]!] },
+  { name: "a removal of each Block", blocks: BLOCKS,
+    held: BLOCKS.map((block) => ({ blockId: block.manuscript_block_id, removal: true })),
+    installed: [paragraph(FIRST, "")] },
+  { name: "an empty text of an empty Block", blocks: [BLOCKS[0]!, paragraph(SECOND, ""), BLOCKS[2]!],
+    held: [{ blockId: SECOND, text: "" }], installed: [BLOCKS[0]!, paragraph(SECOND, ""), BLOCKS[2]!] },
+] as { name: string; blocks: ManuscriptParagraph[]; held: HeldBlock[]; installed: ManuscriptParagraph[] }[])(
+  "shows the page of the installed state for $name, with the saved text in the document", async ({ blocks, held,
     installed }) => {
   const editor = await editorHost();
-  await editor.show(BLOCKS);
-  const before = editor.shown();
-  await editor.show(BLOCKS, [held]);
+  await editor.show(blocks);
+  await editor.show(blocks, held);
   const heldPage = editor.shown();
-  // The document keeps the saved text of the Block under the shown text.
-  const saved = editor.block(held.blockId).textContent;
-  await editor.show(BLOCKS.flatMap((block) => block.manuscript_block_id !== held.blockId ? [block]
-    : installed === undefined ? [] : [{ ...block, text: installed }]), [], [], true);
-  expect({ held: heldPage, saved }).toEqual({ held: editor.shown(),
-    saved: `${"removal" in held ? "" : held.text}${BLOCKS.find((block) =>
-      block.manuscript_block_id === held.blockId)!.text}` });
-  expect(heldPage).not.toEqual(before);
+  // The document of the editor keeps the saved text under the shown text.
+  const saved = editor.saved();
+  await editor.show(installed, [], [], true);
+  expect({ held: heldPage, saved }).toEqual({ held: editor.shown(), saved: blocks.map((block) => block.text) });
 });
 
 it("keeps the card of a second candidate of the same Block, and its place, from the held page to the installed page",

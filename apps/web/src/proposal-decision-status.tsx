@@ -33,7 +33,7 @@ export function ProposalDecisionStatus({
   pendingWithdraw: boolean;
   pendingAcceptance: boolean;
   /**
-   * A click on Reject or Withdraw took each pending candidate of the Proposal away (ADR 0123). Then the status shows
+   * A click on Accept, Reject, or Withdraw took each pending candidate of the Proposal away (ADR 0123). Then the status shows
    * only the reload sentence, the sentence of a wait, or the sentence of the text check.
    */
   away: boolean;

@@ -37,6 +37,8 @@ type Decision = { name: string; control: string; retry: string; plan: (answer: A
   away?: true;
   /** The status at the click of a first call, before the wait, when it is not empty: an Accept shows its sentence. */
   atClick?: (id: string) => unknown;
+  /** A retry of the status line also takes the candidate away at the click: an Accept (ADR 0123, #2296). */
+  retryAway?: true;
   /**
    * The calls of `onAccepted` and `onDecisionEnd`, and the stored records, after the end of a decision that settled,
    * and after the end of a decision whose command got a 503. Accept and Reject send the command one time after a 503,
@@ -51,7 +53,7 @@ const retryPage = (id: string, editable: string, controls: string[], status: str
   editable, cards: [id], controls: controls.map((label) => [id, label]), statuses: [[id, `${status}${retry}`, [retry]]] });
 const DECISIONS: Decision[] = [
   { name: "Acceptance", control: "✓ 接受", retry: "重试接受", plan: accepted, settled: { kind: "applied" }, away: true,
-    atClick: (id) => [[id, "已接受，正文已更新。", []]], proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
+    atClick: (id) => [[id, "已接受，正文已更新。", []]], retryAway: true, proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
     ends: { settled: { calls: ["onAccepted true", "onDecisionEnd"], stored: [] },
       "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
@@ -237,16 +239,19 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
     expect(await unmountDuringTheWait(card(proposal), decision.control, decision.before, decision.atClick?.(id) ?? []))
       .toEqual({
       cleared: [1000], handles: [1000], requests: [], challenges: 1, commands: 0, stored: [decision.stored], calls: [] });
-    expect(await unmountDuringTheWait(status(proposal), decision.retry, decision.reloaded)).toEqual({
+    expect(await unmountDuringTheWait(status(proposal), decision.retry, decision.reloaded,
+      decision.retryAway ? decision.atClick?.(id) : undefined)).toEqual({
       cleared: [1000], handles: [1000], requests: [], challenges: 2, commands: 0, stored: [decision.stored], calls: [] });
     const last = heldTimers();
     await display(workspace, proposal, transport.fetchImpl, last, calls, async (tab, click) => {
       await expect.poll(() => page(tab.host)).toEqual(decision.reloaded(id));
       const before = page(tab.host).statuses;
       await click(status(proposal), decision.retry);
-      await waitsWithTheTimersOfTheDisplay(tab.host, last, before);
-      await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, true]]);
-      expect(page(tab.host)).toEqual(waitPage(decision, id, decision.retry));
+      await waitsWithTheTimersOfTheDisplay(tab.host, last, before,
+        decision.retryAway ? decision.atClick?.(id) : undefined);
+      await expect.poll(() => statusButtons(tab.host, proposal))
+        .toEqual(decision.retryAway ? [] : [[decision.retry, true]]);
+      expect(page(tab.host)).toEqual(waitPage(decision, id, decision.retryAway ? undefined : decision.retry));
       await act(async () => { last.fire(); });
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await expect.poll(() => page(tab.host)).toEqual(SETTLED);

@@ -1,8 +1,11 @@
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { act } from "react";
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { TimerHandle } from "../../src/challenge-admission-wait.ts";
+import type { EditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { WAIT_MESSAGE } from "../../src/proposal-decision-status.tsx";
 import { addDraftReferences, clearDraftReferences, draftEntries, removeDraftReference }
@@ -15,7 +18,8 @@ import { SECOND_BLOCK, candidateFor, openTwoBlockWorkspace, page, renderTab, wit
   from "./proposal-display-harness.ts";
 import { BLOCK } from "./scenario.ts";
 
-// A reject and a withdrawal of a Proposal show at the click (ADR 0123, #2295): the candidate goes before the answer.
+// A reject, a withdrawal, and an accept of a Proposal show at the click (ADR 0123, #2295, #2296): the candidate goes
+// before the answer.
 
 type Route = "rejections" | "withdrawals" | "acceptances";
 type Fake = ReturnType<typeof server>;
@@ -110,10 +114,12 @@ async function typeInCandidate(view: View, fake: Fake, operation: string, text: 
 async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, answers: Planned[],
   check: (view: View, fake: Fake, workspace: EditorReadyState) => Promise<void>,
   options: { two?: true; challenges?: ChallengeAnswer[]; fake?: FakeOptions;
-    props?: Parameters<typeof renderTab>[4]; references?: true; onAccepted?: Parameters<typeof renderTab>[3] } = {}) {
+    props?: Parameters<typeof renderTab>[4]; references?: true; onAccepted?: Parameters<typeof renderTab>[3];
+    others?: (workspace: EditorReadyState) => Proposal[] } = {}) {
   const test = options.two ? await openTwoBlockWorkspace() : await openJournalAppendTestWorkspace();
   const shownProposal = proposal(test.workspace);
-  const fake = server(test.workspace, shownProposal, answers, [], options.challenges ?? [],
+  const fake = server(test.workspace, shownProposal, answers, options.others?.(test.workspace) ?? [],
+    options.challenges ?? [],
     { holdDecisions: true, ...options.fake });
   await withActEnvironment(async () => {
     // As the app does (stage1-view.tsx), the editor tracks the references of the message draft.
@@ -223,10 +229,13 @@ it.each(["reject", "accept"] as const)("shows the candidate again with the refus
   await withDisplay(candidateFor, [], async (view, fake) => {
     const before = page(view.tab.host);
     unsaved = true;
+    const earlier = blockTexts(view);
     await view.click(control);
-    expect(page(view.tab.host)).toMatchObject({ cards: [], statuses: control === "accept" ? [[ID, ACCEPTED, []]] : [] });
+    expect(acceptPage(view)).toMatchObject({ cards: [], statuses: control === "accept" ? [[ID, ACCEPTED, []]] : [],
+      texts: control === "accept" ? [CANDIDATE] : earlier });
     await act(async () => { saved(); });
     await expect.poll(() => page(view.tab.host).statuses.length).toBe(1);
+    expect(blockTexts(view)).toEqual(earlier);
     // The text is saved after the refusal, so the controls are available again.
     unsaved = false;
     await view.tab.rerender();
@@ -524,6 +533,27 @@ const removal = (workspace: EditorReadyState) => {
 const ACCEPT_UNCONFIRMED = { controls: [[ID, "重试接受"]], editable: "false",
   statuses: [[ID, "接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受", ["重试接受"]]] };
 const authorEdits = (fake: Fake) => fake.requests.filter((request) => request.endsWith("/author-edits"));
+/** The text of each Block of the document of the editor: the saved text under a held form. */
+const savedTexts = (view: View) => {
+  const doc = view.tab.host.querySelector<TiptapEditorHTMLElement>("[data-manuscript-editor]")?.editor?.state.doc;
+  if (doc === undefined) throw new Error("The editor has no document.");
+  return Array.from({ length: doc.childCount }, (_, index) => doc.child(index))
+    .filter((node) => node.type.name !== "blockProposal").map((node) => node.textContent);
+};
+type Writing = EditorSessionWritingController;
+/** Sends each held Author Edit at once, and waits until the writing controller has no request. */
+const settledWriting = async (writing: Writing) => {
+  await act(async () => { await writing.flush(); await writing.whenIdle(); });
+};
+/** Records the text of the first shown Block on each page from now. */
+const firstTexts = (view: View) => {
+  const shown = new Set<string | undefined>([blockTexts(view)[0]]);
+  const record = new MutationObserver(() => { shown.add(blockTexts(view)[0]); });
+  record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
+  return { stop: () => { record.disconnect(); return [...shown]; } };
+};
+const RELOAD = "接受结果已记录。请刷新查看当前正文。";
+const failedReopen = async (settled: boolean) => { if (settled) throw new Error("The reopen failed."); };
 
 it.each([
   { name: "conflicted", answers: [accepted({ kind: "conflicted" })], after: {} },
@@ -563,27 +593,86 @@ it.each([
   }, { two: true });
 });
 
-it("keeps the accepted text of an applied Operation of an independent group on each page with no install", async () => {
-  await withDisplay((workspace) => twoOperations(workspace, "independent"), [accepted({ kind: "applied" })],
+it("keeps the accepted text of an applied Operation of an independent group on each page until the install",
+  async () => {
+    await withDisplay((workspace) => twoOperations(workspace, "independent"), [accepted({ kind: "applied" })],
+      async (view, fake) => {
+        await view.click("accept");
+        await expect.poll(fake.held).toBe(1);
+        // The other Operation keeps its card, with no control during the wait, as on `main`.
+        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
+          texts: [CANDIDATE, "Second"] });
+        const shown = firstTexts(view);
+        fake.release();
+        // The install shows the Revision of the answer. The fake resolves each Operation of an applied Proposal.
+        await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
+          .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });
+        expect(shown.stop()).toEqual([CANDIDATE]);
+      }, { two: true });
+  });
+
+/** A second open Proposal of the second Block. */
+const OTHER_PROPOSAL = "018f0000-0000-7001-8000-000000229505";
+const otherProposal = (workspace: EditorReadyState) => {
+  const base = candidateFor(workspace);
+  return [{ ...base, proposal_id: OTHER_PROPOSAL, manuscript_block_id: SECOND_BLOCK,
+    operations: base.operations.map((operation) => ({ ...operation, operation_id: OTHER_PROPOSAL,
+      manuscript_block_id: SECOND_BLOCK, candidate_text: "Other." })) } as Proposal];
+};
+
+it("takes no input and starts no other decision after an applied Accept whose reopen fails", async () => {
+  let writing: Writing | undefined;
+  await withDisplay(candidateFor, [accepted({ kind: "applied" })],
+    async (view, fake) => {
+      await expect.poll(() => page(view.tab.host).controls).toContainEqual([OTHER_PROPOSAL, "✓ 接受"]);
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await ended(fake, "acceptances");
+      await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, RELOAD, []]]);
+      const before = { page: acceptPage(view), saved: savedTexts(view) };
+      // A Backspace at the start of the next Block would join it to the held Block.
+      const editor = view.tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+      const next = editor.querySelectorAll(":scope > p")[1]!;
+      await act(async () => { editor.focus(); getSelection()!.collapse(next.firstChild, 0); });
+      await userEvent.keyboard("{Backspace}X");
+      await settledWriting(writing!);
+      // The card of the other Proposal has no decision control while the Block is held.
+      expect({ page: acceptPage(view), saved: savedTexts(view), edits: authorEdits(fake) }).toEqual({ ...before,
+        edits: [] });
+      expect(before.page).toMatchObject({ editable: "false", cards: [OTHER_PROPOSAL], controls: [],
+        texts: [CANDIDATE, "Second"] });
+    }, { two: true, onAccepted: failedReopen, props: (shown) => { writing = shown; return {}; },
+      others: otherProposal });
+});
+
+it.each(["the card", "the status line"] as const)("shows the accepted text at the click of the retry of %s, and keeps "
+  + "it until the install", async (place) => {
+  await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })],
     async (view, fake) => {
       await view.click("accept");
       await expect.poll(fake.held).toBe(1);
-      // The other Operation keeps its card, with no control during the wait, as on `main`.
-      expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
-        texts: [CANDIDATE, "Second"] });
-      const shownFirst = new Set<string | undefined>();
-      const record = new MutationObserver(() => { shownFirst.add(blockTexts(view)[0]); });
-      record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
       fake.release();
-      await ended(fake, "acceptances");
-      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
-      record.disconnect();
-      expect([...shownFirst]).toEqual([CANDIDATE]);
+      await expect.poll(() => acceptPage(view)).toMatchObject({ ...ACCEPT_UNCONFIRMED, texts: ["Base", "Second"] });
+      const shown = firstTexts(view);
+      if (place === "the card") await view.click("accept");
+      else {
+        await act(async () => {
+          view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+        });
+      }
+      // A retry sends the stored command with no new Challenge.
+      expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
+        statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
+      await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
+        .toMatchObject({ form: null, page: { editable: "true", cards: [], texts: [CANDIDATE, "Second"] } });
+      expect(shown.stop()).toEqual(["Base", CANDIDATE]);
     }, { two: true });
 });
 
 it("changes nothing and sends nothing for typing, a paste, and the Undo key while the accepted Block is held",
   async () => {
+    let writing: Writing | undefined;
     await withDisplay(candidateFor, [accepted({ kind: "conflicted" })], async (view, fake) => {
       await view.click("accept");
       await expect.poll(fake.held).toBe(1);
@@ -596,14 +685,13 @@ it("changes nothing and sends nothing for typing, a paste, and the Undo key whil
       data.setData("text/plain", "Pasted.");
       editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
       await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
-      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 100); }); });
+      await settledWriting(writing!);
       // The document keeps the saved text under the shown text.
-      expect({ page: acceptPage(view), saved: editor.querySelector("p")!.textContent, focused: document.activeElement
-        === editor, edits: authorEdits(fake) }).toEqual({ page: held, saved: `${CANDIDATE}Base`, focused: false,
-        edits: [] });
+      expect({ page: acceptPage(view), saved: savedTexts(view), focused: document.activeElement === editor,
+        edits: authorEdits(fake) }).toEqual({ page: held, saved: ["Base", "Second"], focused: false, edits: [] });
       fake.release();
       await ended(fake, "acceptances");
-    }, { two: true });
+    }, { two: true, props: (shown) => { writing = shown; return {}; } });
   });
 
 it("keeps the candidate reference of the message draft during the wait of an Accept, and after a conflict",
@@ -648,11 +736,23 @@ it("keeps the accepted text with the sentence to reload when the reopen after an
     await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, "接受结果已记录。请刷新查看当前正文。", []]]);
     await ended(fake, "acceptances");
     record.disconnect();
-    // The editor takes input again, as on `main`, but not the held Block.
-    expect({ shownFirst: [...shownFirst], page: acceptPage(view), held: view.tab.host
-      .querySelector("[data-manuscript-editor] > p")?.getAttribute("contenteditable") }).toMatchObject({
-      shownFirst: [CANDIDATE], page: { cards: [], editable: "true", texts: [CANDIDATE, "Second"] }, held: "false" });
+    // While the Block is held, the editor takes no input: the document has the earlier text under the held form.
+    expect({ shownFirst: [...shownFirst], page: acceptPage(view) }).toMatchObject({
+      shownFirst: [CANDIDATE], page: { cards: [], editable: "false", texts: [CANDIDATE, "Second"] } });
   }, { two: true, onAccepted: async (settled) => { if (settled) throw new Error("The reopen failed."); } });
+});
+
+// After an Acceptance with no answer that the Server applied, the page can show the Revision of the Acceptance with the
+// retry. The retry then gets an applied answer with the Revision that the display shows.
+it("ends the accepted form of an applied Accept whose answer has the Revision that the display shows", async () => {
+  await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake) => {
+    await view.click("accept");
+    await expect.poll(fake.held).toBe(1);
+    expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+    fake.release();
+    await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
+      .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });
+  }, { two: true, props: { authoritativeRevisionId: acceptanceFixture.effect.authoritative_revision.revision_id } });
 });
 
 it("ends the accepted form of an applied Accept when the display shows another Revision", async () => {
