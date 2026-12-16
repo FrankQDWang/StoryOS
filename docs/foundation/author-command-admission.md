@@ -115,7 +115,7 @@ The closed Release 1 action classes are:
 | --- | --- | --- |
 | `direct_editor_action` | immediate direct manipulation in the manuscript editor | typing, paste, delete, deterministic structural edit |
 | `explicit_editor_command` | an explicit editor control over fully displayed current state | Proposal accept/reject/withdraw, Author Undo |
-| `explicit_project_command` | an explicit project control over fully displayed current scope | export, project settings, Project delete |
+| `explicit_project_command` | an explicit project control over fully displayed current scope | export, project settings, Project Deletion |
 | `agent_run_start` | an explicit author control that starts an AgentRun over fully displayed current scope | `createAgentRun` |
 | `agent_run_control` | an explicit author control over one fully displayed current AgentRun | `pauseAgentRun`, `cancelAgentRun`, `steerAgentRun` |
 
@@ -124,10 +124,10 @@ They do not admit the work of the Run. Agent, Tool, MCP, extension, Worker,
 Provider, replay, and recovery producers use their own typed causes. They do
 not receive an `AuthorCommandAdmissionId`.
 
-Project delete has the class `explicit_project_command`, but it creates no
-`AuthorCommandAdmission` and no Receipt, because it removes those rows of its
-Project. [Section 7.1.1 of the protocol](versioned-command-query-artifact-event-protocol.md#711-command-settlement-and-proposaldraft-coverage)
-gives its request checks and its response.
+Project Deletion has the class `explicit_project_command`, but it creates no
+`AuthorCommandAdmission` and no Receipt.
+[Section 7.1.1 of the protocol](versioned-command-query-artifact-event-protocol.md#711-command-settlement-and-proposaldraft-coverage)
+owns this exception.
 
 ## 4. Lifecycle and terminal settlement
 
