@@ -33,6 +33,12 @@ import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, typ
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
 
+/** The sentences of an Acceptance that the Server did not apply because the text or its check changed. */
+const NOT_ACCEPTED_SENTENCES = {
+  invalid: "候选文字的验证已失效，请检查当前结果。",
+  conflicted: "正文已变化，候选文字尚未接受。",
+} as const;
+
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
 const ignoreChanges = () => () => {};
@@ -696,8 +702,7 @@ export function BlockProposalDisplay({
         }
         const message = {
           applied: "已接受，正文已更新。",
-          invalid: "候选文字的验证已失效，请检查当前结果。",
-          conflicted: "正文已变化，候选文字尚未接受。",
+          ...NOT_ACCEPTED_SENTENCES,
           refused: "此次接受已被拒绝，候选文字仍保留。",
         }[response.effect.kind];
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(target.proposalId);
@@ -712,6 +717,7 @@ export function BlockProposalDisplay({
         }
         setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
         setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
+        notAccepted(target.proposalId, click, response);
         if (response.effect.kind === "refused") {
           const refusal = { revisionId: target.revisionId, reason: response.effect.reason, earlier: false };
           setAcceptanceRefusals((current) => ({ ...current, [target.proposalId]: refusal }));
@@ -771,14 +777,27 @@ export function BlockProposalDisplay({
         && receipt.selected_operation_ids.includes(operation.operation_id))
       .map((operation) => operation.manuscript_block_id);
 
+  /**
+   * The sentence of an answer that did not accept the candidate and that the status line of `main` does not show: it
+   * shows as the sentence of a refused click, after the candidate comes back (ADR 0123 rule 4).
+   */
+  const notAccepted = (proposalId: string, click: number, response: AcceptProposalResponse) => {
+    if (response.effect.kind === "conflicted" || response.effect.kind === "invalid") {
+      refuseClick(proposalId, click, NOT_ACCEPTED_SENTENCES[response.effect.kind]);
+    }
+  };
+
   const retryPending = (proposalId: string) => {
     const workspace = editorProps.persistWorkspace;
     if (busy() || workspace === undefined) return;
-    startDecision(proposalId);
+    const click = startDecision(proposalId);
     const opened = openWait(proposalId);
-    // The retry of the status line is the same action as the retry of the card: the accepted form shows at the click.
+    // The retry of the status line shows the accepted form at the click, as the retry of the card, only when the
+    // Operations of the stored command are certain: one candidate waits for the retry, or the group is atomic. Else
+    // the page of `main` shows until the answer.
     const retried = projections.filter((item) => item.proposalId === proposalId && item.retryPending === true);
-    const token = retried.length === 0 ? undefined
+    const certain = retried.length === 1 || (retried.length > 1 && retried.every((item) => item.atomicBundle));
+    const token = !certain ? undefined
       : holdAtClick(proposalId, retried[0]!.revisionId, retried.map((item) => item.operationId));
     let applied = false;
     void (async () => {
@@ -805,6 +824,7 @@ export function BlockProposalDisplay({
             response.effect.authoritative_revision.revision_id);
           appliedHeld(token, response);
         }
+        notAccepted(proposalId, click, response);
         if (response.effect.kind === "refused") {
           const refusal = { revisionId: response.receipt.proposal_revision_id,
             reason: response.effect.reason, earlier: false };

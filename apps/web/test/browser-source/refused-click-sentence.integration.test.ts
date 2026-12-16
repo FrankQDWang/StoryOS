@@ -388,9 +388,10 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
 });
 
 // Rule 3: a value of `decisionMessages` that is not one of the four sentences does not show in the branch of the
-// condition (proposal-decision-status.tsx:73-75). A conflicted Acceptance keeps its Operation pending.
-it("a settled sentence of a Proposal whose Operation stays open does not show on its status line, as on "
-  + "2e916820", async () => {
+// condition (proposal-decision-status.tsx:73-75). A conflicted Acceptance keeps its Operation pending. Since #2296
+// (ADR 0123 rule 4), its sentence shows as the sentence of a refused click, after the candidate comes back.
+it("a settled sentence of a Proposal whose Operation stays open shows only as the sentence of a refused click",
+  async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -401,7 +402,8 @@ it("a settled sentence of a Proposal whose Operation stays open does not show on
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected }).toEqual({ status: null, commands: 1, unexpected: [] });
+        unexpected: transport.unexpected }).toEqual({ status: "正文已变化，候选文字尚未接受。", commands: 1,
+        unexpected: [] });
     });
   } finally {
     await test.close();

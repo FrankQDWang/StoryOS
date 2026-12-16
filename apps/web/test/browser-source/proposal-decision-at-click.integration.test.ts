@@ -568,11 +568,14 @@ const heldReopen = () => {
       await reopened;
     } };
 };
+// ADR 0123 rule 4: the sentence of an answer that did not accept, after the candidate comes back.
+const CONFLICTED = "正文已变化，候选文字尚未接受。";
+const INVALID = "候选文字的验证已失效，请检查当前结果。";
 const failedReopen = async (settled: boolean) => { if (settled) throw new Error("The reopen failed."); };
 
 it.each([
-  { name: "conflicted", answers: [accepted({ kind: "conflicted" })], after: {} },
-  { name: "invalid", answers: [accepted({ kind: "invalid" })], after: {} },
+  { name: "conflicted", answers: [accepted({ kind: "conflicted" })], after: { statuses: [[ID, CONFLICTED, []]] } },
+  { name: "invalid", answers: [accepted({ kind: "invalid" })], after: { statuses: [[ID, INVALID, []]] } },
   { name: "refused", answers: [accepted(STALE)],
     after: { statuses: [[ID, "此次接受已被拒绝，候选文字仍保留。", []]] } },
   { name: "a 503", answers: [accepted("503")], after: ACCEPT_UNCONFIRMED },
@@ -604,7 +607,7 @@ it.each([
     await expect.poll(fake.held).toBe(1);
     expect(acceptPage(view)).toMatchObject({ cards: [], statuses: [[ID, ACCEPTED, []]], texts: held });
     fake.release();
-    await expect.poll(() => acceptPage(view)).toEqual(before);
+    await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, CONFLICTED, []]] });
   }, { two: true });
 });
 
@@ -701,6 +704,83 @@ it.each([
         .toMatchObject({ form: null, page: { editable: "true", cards: [], texts: [CANDIDATE, "Second"] } });
       expect(shown.stop()).toEqual(["Base", CANDIDATE]);
     }, { two: true, onAccepted: reopen.onAccepted });
+});
+
+// ADR 0123 rule 4: the retry of the status line also shows the sentence of an answer that did not accept. As the
+// sentence of a refused click, it ends at the next click on a control of the Proposal.
+it.each([
+  { name: "conflicted", kind: "conflicted", sentence: CONFLICTED },
+  { name: "invalid", kind: "invalid", sentence: INVALID },
+] as const)("shows the sentence of a $name answer to the retry of the status line until the next click",
+  async ({ kind, sentence }) => {
+    await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted({ kind }), accepted({ kind })],
+      async (view, fake) => {
+        const before = acceptPage(view);
+        await view.click("accept");
+        await expect.poll(fake.held).toBe(1);
+        fake.release();
+        await expect.poll(() => acceptPage(view)).toMatchObject(ACCEPT_UNCONFIRMED);
+        await act(async () => {
+          view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+        });
+        expect(acceptPage(view)).toMatchObject({ cards: [], texts: [CANDIDATE, "Second"] });
+        await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
+        await view.click("accept");
+        expect(acceptPage(view)).toMatchObject({ statuses: [[ID, ACCEPTED, []]] });
+        await expect.poll(fake.held).toBe(1);
+        fake.release();
+        await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
+      }, { two: true });
+  });
+
+// ADR 0123: the stored command of an independent group has one Operation, but the status line cannot read it, so its
+// retry shows the page of `main` at the click. The other Block never shows its candidate as accepted.
+it("shows the page of the click of main at the retry of the status line of an independent group", async () => {
+  const reopen = heldReopen();
+  await withDisplay((workspace) => twoOperations(workspace, "independent"),
+    [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })], async (view, fake) => {
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
+      const before = acceptPage(view);
+      const second = [blockTexts(view)[1]];
+      const record = new MutationObserver(() => {
+        const now = blockTexts(view)[1];
+        if (second.at(-1) !== now) second.push(now);
+      });
+      record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
+      await act(async () => {
+        view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+      });
+      const atRetry = acceptPage(view);
+      await expect.poll(reopen.calls).toBe(1);
+      reopen.release();
+      await expect.poll(() => acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
+      record.disconnect();
+      expect({ atRetry, held: view.tab.host.querySelector("[data-accepted-text]"), second, commands: answered(fake) })
+        .toEqual({ atRetry: { ...before, controls: [] }, held: null, second: ["Second"], commands: 3 });
+    }, { two: true, onAccepted: reopen.onAccepted });
+});
+
+// The stored command of an atomic group has each Operation, so the retry of its status line shows the accepted form.
+// The fake gives a `conflicted` answer, so the candidates come back with the sentence at the end.
+it("shows the accepted form at the retry of the status line of an atomic group", async () => {
+  await withDisplay((workspace) => twoOperations(workspace, "atomic"),
+    [accepted("lost"), accepted("lost"), accepted({ kind: "conflicted" })], async (view, fake) => {
+      const before = acceptPage(view);
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
+      await act(async () => {
+        view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+      });
+      expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
+        texts: [CANDIDATE, "Second."] });
+      await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, CONFLICTED, []]] });
+      expect(answered(fake)).toBe(3);
+    }, { two: true });
 });
 
 // After an Acceptance with no answer that the Server applied, the page can show the Revision of the Acceptance with the
