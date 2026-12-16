@@ -615,8 +615,24 @@ Every Release 1 editor command in the catalog
 excludes `Accepted` from its acknowledgement union; `Accepted` remains an
 asynchronous-operation acknowledgement for the catalogued long-running
 Agent-run, Proposal production, human-readable manuscript export, and portable
-Project Archive export operations, and for the planned Project deletion and
-Project Archive import operations.
+Project Archive export operations, and for the planned Project Archive import
+operation.
+
+`deleteProject` is the exception to the rules of this document that require an
+Author Command Admission, a Receipt, or the original acknowledgement on a retry
+(sections 5.2, 7.3 to 7.6, and 19)
+([ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)).
+The Host, Origin, session, content-type, and challenge checks of
+[section 5.2](#52-state-changing-requests) apply to it. It settles in one
+synchronous transaction, and it keeps no settlement record. Its HTTP `200`
+[response](../../crates/storyos-contracts/src/release1_delete_project.rs) says
+that the Project is deleted, or that the expected Project revision is stale and
+nothing changed. It has no Receipt, operation reference, or settlement Query.
+The `committed` acknowledgement of its catalog entry names this response, and
+not the `Committed` member of [section 7.5](#75-command-acknowledgement).
+
+A retry after the delete gets `404`. A retry after a stale revision is a new
+check of the same request, because the first request consumed no nonce.
 
 ### 7.1.2 Planned operations of later Stages
 
@@ -863,8 +879,9 @@ identity, or existence-bearing detail.
 
 Once a schema-valid authorized command enters its first domain attempt, every
 success, refusal, invalidity, conflict, and no-effect settlement creates one
-immutable typed Receipt. Infrastructure uncertainty is never fabricated as a
-domain result.
+immutable typed Receipt, except for `deleteProject`
+([section 7.1.1](#711-command-settlement-and-proposaldraft-coverage)).
+Infrastructure uncertainty is never fabricated as a domain result.
 
 ## 8. Query protocol
 
@@ -3064,6 +3081,8 @@ An implementation conforms only if all of these remain true:
 3. Commands use exact idempotency digest binding and explicit concurrency
    preconditions; duplicates cannot create another logical effect, and every
    admitted domain settlement returns its stable typed Receipt path.
+   `deleteProject` has no admission and no Receipt
+   ([section 7.1.1](#711-command-settlement-and-proposaldraft-coverage)).
 4. `Committed` means the complete owning transaction committed; `Accepted`
    means only durable asynchronous admission. Committed refusal, conflict,
    invalidity, and no-effect are Receipt-bearing settlements, not lost Problems.
