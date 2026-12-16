@@ -153,6 +153,7 @@ it("shows no 正在撤销… and sends no Undo for the key in an Arriving Chapte
   const pages = recordPages(() => workspace.footer());
   focusManuscriptEnd(workspace.editor(), window);
   await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   workspace.server.release(READ_B);
   await expect.poll(() => (workspace.ready() as { arriving?: string }).arriving).toBeUndefined();
   expect({ pages: pages.stop(), undos: workspace.server.requests.filter((name) => name === UNDO) })
