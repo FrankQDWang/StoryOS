@@ -99,7 +99,11 @@ export async function verifyConflictedProposalRecovery(input: {
     const expectedProse = (await getChapter(read)).chapter.current_revision.blocks
       .map((block) => block.manuscript_block_id === proposal.manuscript_block_id ? proposal.candidate_text : block.text)
       .join("\n");
+    // The accepted text shows at the click (ADR 0123), so the end of the Accept is its answer.
+    const answered = observer.waitForResponse((response) => response.request().method() === "POST"
+      && response.url().includes("/acceptances"));
     await restored.locator("button[data-proposal-accept]").click();
+    assert.equal((await answered).status(), 200);
     await observer.locator(`[data-proposal-id="${proposalId}"]`).waitFor({ state: "detached" });
     await observer.locator(`[data-manuscript-editor] p[data-id="${proposal.manuscript_block_id}"]`)
       .filter({ hasText: proposal.candidate_text }).waitFor();
