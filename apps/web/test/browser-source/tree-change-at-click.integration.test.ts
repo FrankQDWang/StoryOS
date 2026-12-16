@@ -326,6 +326,24 @@ describe("a change of the manuscript tree at the click (ADR 0123)", () => {
       expect({ clicked, answered, commands: page.commands() }).toEqual({ clicked: outline, answered: outline, commands: 1 });
     });
 
+  // #2308: after the answer of a create of a Volume, the change waits for the tree read that started after the answer.
+  // A click on 创建章 of the new Volume during that wait opens the form at once (ADR 0123).
+  it("opens the create form of a Chapter at the click while the tree read after a create of a Volume waits", async () => {
+    const page = await open("applied", { holdTree: true });
+    await action("a create of a Volume").act(page);
+    await page.gate.reached;
+    page.gate.release();
+    await page.treeGate.reached;
+    await expect.poll(() => page.root.querySelector(VOLUME_ROW(CREATED_VOLUME)) != null).toBe(true);
+    await menu(page, VOLUME_ROW(CREATED_VOLUME), '[data-chapter-placement="append"]');
+    const atClick = { form: page.tree().querySelector(`form[data-create-chapter="${CREATED_VOLUME}"]`) != null,
+      outline: page.outline() };
+    page.treeGate.release();
+    await expect.poll(() => page.outline()).toEqual(read([["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["✎"]]]));
+    expect({ atClick, commands: page.commands() }).toEqual({ atClick: { form: true,
+      outline: [["Volume A", ["A", "B", "C"]], ["Volume B", []], ["New", ["✎"]]] }, commands: 1 });
+  });
+
   it("gives the new row of a create no menu and no address before the answer, so a click on it sends nothing", async () => {
     const page = await open();
     await action("a create of a Chapter").act(page);
