@@ -556,6 +556,18 @@ const firstTexts = (view: View) => {
   return { stop: () => { record.disconnect(); return shown; } };
 };
 const RELOAD = "接受结果已记录。请刷新查看当前正文。";
+/** A reopen that waits until `release`, as the reads of the reopen of the app do. The tab installs after it. */
+const heldReopen = () => {
+  let release!: () => void;
+  let calls = 0;
+  const reopened = new Promise<void>((resolve) => { release = resolve; });
+  return { calls: () => calls, release: () => { act(() => { release(); }); },
+    onAccepted: async (settled: boolean) => {
+      if (!settled) return;
+      calls += 1;
+      await reopened;
+    } };
+};
 const failedReopen = async (settled: boolean) => { if (settled) throw new Error("The reopen failed."); };
 
 it.each([
@@ -598,6 +610,7 @@ it.each([
 
 it("keeps the accepted text of an applied Operation of an independent group on each page until the install",
   async () => {
+    const reopen = heldReopen();
     await withDisplay((workspace) => twoOperations(workspace, "independent"), [accepted({ kind: "applied" })],
       async (view, fake) => {
         await view.click("accept");
@@ -607,11 +620,14 @@ it("keeps the accepted text of an applied Operation of an independent group on e
           texts: [CANDIDATE, "Second"] });
         const shown = firstTexts(view);
         fake.release();
+        await expect.poll(reopen.calls).toBe(1);
+        expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+        reopen.release();
         // The install shows the Revision of the answer. The fake resolves each Operation of an applied Proposal.
         await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
           .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });
         expect(shown.stop()).toEqual([CANDIDATE]);
-      }, { two: true });
+      }, { two: true, onAccepted: reopen.onAccepted });
   });
 
 /** A second open Proposal of the second Block. */
@@ -655,6 +671,7 @@ it.each([
   { name: "the status line with a 503", place: "status", answer: "503" },
 ] as { name: string; place: "card" | "status"; answer: Answer }[])("shows the accepted text at the click of the retry "
   + "of $name, and keeps it until the install or the failure", async ({ place, answer }) => {
+  const reopen = heldReopen();
   await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted(answer)],
     async (view, fake) => {
       await view.click("accept");
@@ -677,10 +694,13 @@ it.each([
         expect(shown.stop()).toEqual(["Base", CANDIDATE, "Base"]);
         return;
       }
+      await expect.poll(reopen.calls).toBe(1);
+      expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+      reopen.release();
       await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
         .toMatchObject({ form: null, page: { editable: "true", cards: [], texts: [CANDIDATE, "Second"] } });
       expect(shown.stop()).toEqual(["Base", CANDIDATE]);
-    }, { two: true });
+    }, { two: true, onAccepted: reopen.onAccepted });
 });
 
 // After an Acceptance with no answer that the Server applied, the page can show the Revision of the Acceptance with the
