@@ -138,8 +138,8 @@ export function addDraftReferences(scope: ProjectScope, added: readonly Omit<Dra
 }
 
 // The candidates that a click on Accept, Reject, or Withdraw took away while its answer waits (ADR 0123), for each
-// draft: `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate stays
-// in the draft, and `awayTexts` keeps its text, with its Operation, for the return of the candidate.
+// draft: `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate
+// stays in the draft, and `awayTexts` keeps its text, with its Operation, for the return of the candidate.
 const heldCandidates = new Map<string, Set<string>>();
 const awayTexts = new Map<string, { operation: string; text: string }>();
 

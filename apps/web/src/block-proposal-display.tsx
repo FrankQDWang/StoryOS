@@ -171,8 +171,8 @@ export function BlockProposalDisplay({
       listStart: listReadStarts.current };
     setSettledOperations((current) => [...current.filter(earlierReadsShown), settled]);
   };
-  // The candidates that a click on Accept, Reject, or Withdraw took away (ADR 0123). Their candidate references stay in the
-  // message draft while the answer waits.
+  // The candidates that a click on Accept, Reject, or Withdraw took away (ADR 0123). Their candidate references stay in
+  // the message draft while the answer waits.
   const [takenAway, setTakenAway] = useState<readonly TakenAway[]>([]);
   const takenAwayIds = useRef(new Set<string>());
   // The Proposals whose click got a resolved answer. While no candidate of such a Proposal is on the page, a read from

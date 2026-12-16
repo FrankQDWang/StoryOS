@@ -101,13 +101,16 @@ it.each([
   expect({ held: heldPage, saved }).toEqual({ held: editor.shown(), saved: blocks.map((block) => block.text) });
 });
 
-it("keeps the card of a second candidate of the same Block, and its place, from the held page to the installed page",
+it("keeps the card of a second candidate of the same Block, and its place, from the held page to the installed page "
+  + "of a candidate with two parts",
   async () => {
     const editor = await editorHost();
-    const held = { blockId: FIRST, text: "Accepted text." };
+    // The new Block of the second part shows after the card of the first part, as the installed state has it.
+    const held = { blockId: FIRST, text: "Accepted text.\nA new part." };
     await editor.show(BLOCKS, [held], [other]);
     const heldPage = editor.shown();
-    await editor.show([{ ...BLOCKS[0]!, text: held.text }, ...BLOCKS.slice(1)], [], [other], true);
+    await editor.show([paragraph(FIRST, "Accepted text."), paragraph(NEW[0]!, "A new part."), ...BLOCKS.slice(1)], [],
+      [other], true);
     expect(heldPage).toEqual(editor.shown());
     expect(heldPage[1]?.text).toContain("Other text.");
   });
