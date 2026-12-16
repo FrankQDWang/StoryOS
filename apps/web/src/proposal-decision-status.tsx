@@ -16,8 +16,8 @@ export const WAIT_MESSAGE = "操作有些频繁，稍等片刻会自动继续。
 
 export function ProposalDecisionStatus({
   proposalId, proposal, reload, waiting, problem, rejectionResult, sessionOpen, sessionBlocked,
-  pendingRejection, pendingWithdraw, pendingAcceptance, away, decisionMessage, acceptanceRefusal, refusedClick,
-  acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
+  pendingRejection, pendingWithdraw, pendingAcceptance, away, accepted, decisionMessage, acceptanceRefusal,
+  refusedClick, acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
 }: {
   proposalId: string;
   proposal: BlockProposalInspect | undefined;
@@ -37,6 +37,8 @@ export function ProposalDecisionStatus({
    * only the reload sentence, the sentence of a wait, or the sentence of the text check.
    */
   away: boolean;
+  /** An Acceptance shows its accepted form until the install of the new state (ADR 0123). It shows after a wait. */
+  accepted: boolean;
   decisionMessage: string | undefined;
   /** Only a refusal of the current Proposal Revision. */
   acceptanceRefusal: AcceptanceRefusalStatus | undefined;
@@ -56,8 +58,9 @@ export function ProposalDecisionStatus({
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
   const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
   if (away) {
-    const shown = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (!acceptanceChecked && proposal !== undefined
-      && proposal.operations.every((operation) => operation.resolution !== "pending") ? "正在同步正文。" : undefined);
+    const shown = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (accepted ? "已接受，正文已更新。" : undefined)
+      ?? (!acceptanceChecked && proposal !== undefined
+        && proposal.operations.every((operation) => operation.resolution !== "pending") ? "正在同步正文。" : undefined);
     return shown === undefined ? null : <p data-proposal-decision={proposalId} role="status">{shown}</p>;
   }
   const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (pendingRejection

@@ -8,6 +8,7 @@ import type { ArrivalSink } from "./arrival-input.ts";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
+import type { HeldBlock } from "./accepted-at-click.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseCandidateReferences } from "./selection-reference-draft.ts";
@@ -192,6 +193,19 @@ export function BlockProposalDisplay({
   useEffect(() => () => {
     for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false);
   }, []);
+  // The Blocks of each Acceptance from the click until the install of the new state (ADR 0123). The entry of an
+  // Acceptance that is not applied ends at its answer. The entry of an applied Acceptance ends only when the editor
+  // shows another Revision, also after a failed reopen, so the earlier text does not come back. The editor takes no
+  // input for the same time as before: `accepting` holds it until the end of the decision.
+  type HeldAcceptance = { token: number; proposalId: string; revisionId: string; blocks: readonly HeldBlock[] };
+  const [held, setHeld] = useState<readonly HeldAcceptance[]>([]);
+  const heldTokens = useRef(0);
+  const shownHeld = held.filter((item) => item.revisionId === authoritativeRevisionId);
+  const isHeld = (proposalId: string) => shownHeld.some((item) => item.proposalId === proposalId);
+  const endHeld = (token: number, proposalId: string) => {
+    setHeld((current) => current.filter((item) => item.token !== token));
+    endTakeAway(proposalId, false);
+  };
   const isTakenAway = (proposal: BlockProposalInspect, operationId: string) => takenAwayAtClick(takenAway, proposal,
     operationId, proposal.operations.flatMap((item) =>
       writing?.candidates.get(`${proposal.proposal_id}:${item.operation_id}`)?.revisions ?? []));
@@ -601,12 +615,24 @@ export function BlockProposalDisplay({
     }
     const click = startDecision(target.proposalId);
     const opened = openWait(target.proposalId);
+    const operationIds = target.operationIds ?? [target.operationId];
+    let token: number | undefined;
+    let applied = false;
     void (async () => {
       try {
         if (editorProps.writing?.hasIncompleteInput()) {
           refuseClick(target.proposalId, click, "请先完成当前输入。");
           throw new Error("请先完成当前输入。");
         }
+        // The accepted form shows at the click, before the first wait (ADR 0123).
+        heldTokens.current += 1;
+        token = heldTokens.current;
+        takeAway({ proposalId: target.proposalId, revisionId: target.revisionId, operationIds });
+        setHeld((current) => [...current, { token: token!, proposalId: target.proposalId,
+          revisionId: authoritativeRevisionId, blocks: projections.filter((item) =>
+            item.proposalId === target.proposalId && operationIds.includes(item.operationId))
+            .map((item) => item.removal === true ? { blockId: item.blockId, removal: true as const }
+              : { blockId: item.blockId, text: item.text }) }]);
         await editorProps.writing?.flush();
         const projection = editorProps.writing?.snapshot().projection;
         if (!pendingAcceptances.includes(target.proposalId)
@@ -642,6 +668,8 @@ export function BlockProposalDisplay({
           refused: "此次接受已被拒绝，候选文字仍保留。",
         }[response.effect.kind];
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(target.proposalId);
+        applied = response.effect.kind === "applied";
+        if (!applied) endHeld(token, target.proposalId);
         if (response.effect.kind === "applied") {
           refreshedAcceptance.current.add(target.proposalId);
           // A reference to the accepted candidate text now refers to the same text in the Chapter.
@@ -657,7 +685,6 @@ export function BlockProposalDisplay({
         // The reopen of an applied Acceptance shows a new editor part, which reads the open suggestions and the
         // Proposals. This display reads them again only when it stays (#1937). When it stays, the accepted Operations
         // do not show from the reads before the Acceptance (#1979).
-        const applied = response.effect.kind === "applied";
         const reopens = refresh && applied;
         const readAgain = () => {
           if (applied) {
@@ -673,6 +700,7 @@ export function BlockProposalDisplay({
       } catch (error) {
         // The call ended by the cancel of its wait: the display is gone, and nothing of the page changes (#2188 rule 4).
         if (opened.wait.cancelled === true) return;
+        if (token !== undefined && !applied) endHeld(token, target.proposalId);
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
@@ -970,6 +998,7 @@ export function BlockProposalDisplay({
           && (editorProps.arrival !== undefined || inputChecked || (locators.length === 0
             && recoveredProposalIds.length === 0 && writing?.projection.unsettled_intent_count === 0))}
         proposals={projections}
+        heldBlocks={shownHeld.flatMap((item) => item.blocks)}
         onCandidateSettled={(proposalId) => {
           if (typeof proposalId === "string" && proposalId.length > 0) {
             setRecoveredProposalIds((current) => current.includes(proposalId)
@@ -993,7 +1022,8 @@ export function BlockProposalDisplay({
           pendingRejection={pendingRejections.includes(locator.proposalId)}
           pendingWithdraw={pendingWithdrawals.includes(locator.proposalId)}
           pendingAcceptance={pendingAcceptances.includes(locator.proposalId)}
-          away={awayAtClick(proposal)}
+          away={awayAtClick(proposal) || isHeld(locator.proposalId)}
+          accepted={isHeld(locator.proposalId)}
           decisionMessage={listedIds?.has(locator.proposalId) !== true
             && decisionMessages[locator.proposalId] === settledMessages[locator.proposalId]
             ? undefined : decisionMessages[locator.proposalId]}

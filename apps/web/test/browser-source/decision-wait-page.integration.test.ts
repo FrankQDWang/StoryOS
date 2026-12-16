@@ -33,8 +33,10 @@ type Decision = { name: string; control: string; retry: string; plan: (answer: A
   before: (id: string) => Page; unconfirmed: (id: string) => Page; reloaded: (id: string) => Page;
   /** The card controls that stay during the wait: the copy is not a decision. */
   kept: string[];
-  /** A first call takes the candidate away at the click (ADR 0123, #2295): a reject and a withdrawal. */
+  /** A first call takes the candidate away at the click (ADR 0123): each decision of this file. */
   away?: true;
+  /** The status at the click of a first call, before the wait, when it is not empty: an Accept shows its sentence. */
+  atClick?: (id: string) => unknown;
   /**
    * The calls of `onAccepted` and `onDecisionEnd`, and the stored records, after the end of a decision that settled,
    * and after the end of a decision whose command got a 503. Accept and Reject send the command one time after a 503,
@@ -48,8 +50,8 @@ type End = { calls: string[]; stored: string[] };
 const retryPage = (id: string, editable: string, controls: string[], status: string, retry: string): Page => ({
   editable, cards: [id], controls: controls.map((label) => [id, label]), statuses: [[id, `${status}${retry}`, [retry]]] });
 const DECISIONS: Decision[] = [
-  { name: "Acceptance", control: "✓ 接受", retry: "重试接受", plan: accepted, settled: { kind: "applied" },
-    proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
+  { name: "Acceptance", control: "✓ 接受", retry: "重试接受", plan: accepted, settled: { kind: "applied" }, away: true,
+    atClick: (id) => [[id, "已接受，正文已更新。", []]], proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
     ends: { settled: { calls: ["onAccepted true", "onDecisionEnd"], stored: [] },
       "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
@@ -172,7 +174,7 @@ async function click(decision: Decision, answer: Answer, wait: boolean, after: (
       const before = page(tab.host).statuses;
       await click(card(proposal), decision.control);
       if (wait) {
-        await waitsWithTheTimersOfTheDisplay(tab.host, timers, before, []);
+        await waitsWithTheTimersOfTheDisplay(tab.host, timers, before, decision.atClick?.(id) ?? []);
         await expect.poll(() => page(tab.host)).toEqual(waitPage(decision, id));
         expect({ challenges: transport.challengeKeys.length, commands: transport.commands.length, calls })
           .toEqual({ challenges: 1, commands: 0, calls: [] });
@@ -232,7 +234,8 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
       calls: [...calls] };
   };
   try {
-    expect(await unmountDuringTheWait(card(proposal), decision.control, decision.before, [])).toEqual({
+    expect(await unmountDuringTheWait(card(proposal), decision.control, decision.before, decision.atClick?.(id) ?? []))
+      .toEqual({
       cleared: [1000], handles: [1000], requests: [], challenges: 1, commands: 0, stored: [decision.stored], calls: [] });
     expect(await unmountDuringTheWait(status(proposal), decision.retry, decision.reloaded)).toEqual({
       cleared: [1000], handles: [1000], requests: [], challenges: 2, commands: 0, stored: [decision.stored], calls: [] });

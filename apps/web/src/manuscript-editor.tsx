@@ -3,6 +3,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
+import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
 
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
@@ -55,6 +56,8 @@ export interface ManuscriptEditorProps {
   onPlaceShown?: ((place: ManuscriptPlace) => void) | undefined;
   blocks: readonly ManuscriptParagraph[];
   proposals?: readonly BlockProposalProjection[];
+  /** The Blocks of an Acceptance that show their accepted form until the install of the new state (ADR 0123). */
+  heldBlocks?: readonly HeldBlock[];
   editable: boolean;
   /** The writing controller of the current-writer Editor Session. */
   writing?: EditorSessionWritingController | undefined;
@@ -122,6 +125,7 @@ function syncManuscriptSurface(
 export function ManuscriptEditor({
   blocks,
   proposals = [],
+  heldBlocks = [],
   editable,
   writing,
   onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown,
@@ -374,6 +378,12 @@ export function ManuscriptEditor({
     rebaseDraftReferences(referenceSource.scope, referenceSource.chapterId, trackedReferencesRef.current,
       referenceSource.revisionId);
   }, [referenceSource?.saved, referenceSource?.revisionId]);
+
+  const heldKey = JSON.stringify(heldBlocks);
+  useEffect(() => {
+    if (editor === null) return;
+    editor.view.dispatch(editor.state.tr.setMeta(heldBlocksKey, heldBlocks).setMeta("addToHistory", false));
+  }, [editor, heldKey]);
 
   useEffect(() => {
     // A projection during IME composition replaces the composed text. The capture at its end renders again.

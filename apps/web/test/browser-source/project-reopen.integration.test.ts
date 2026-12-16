@@ -2439,3 +2439,61 @@ it.each([
     expect({ during, after: status(), sameEditor: editor() === before, unexpected: server.log.unexpected })
       .toEqual({ during: "请先保存候选文字。", after: "请先保存候选文字。", sameEditor: true, unexpected: [] });
   });
+
+// #2296: an applied Acceptance shows the accepted text at the click and keeps it until the install of the new state
+// (ADR 0123). The record has the shown text and the place of the target Block on each page from the click.
+function acceptedRecord(root: HTMLElement) {
+  const pages: { text: string | undefined; top: number; height: number; card: boolean }[] = [];
+  const take = () => {
+    const shown = [...root.querySelectorAll<HTMLElement>("[data-manuscript-editor] > :not(.block-proposal)")]
+      .filter((node) => node.getClientRects().length > 0)[0];
+    const rect = shown?.getBoundingClientRect();
+    const next = { text: shown?.innerText, top: rect?.top ?? 0, height: rect?.height ?? 0,
+      card: root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`) !== null };
+    if (JSON.stringify(pages.at(-1)) !== JSON.stringify(next)) pages.push(next);
+  };
+  const observer = new MutationObserver(take);
+  observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+  return { pages, take, stop: () => observer.disconnect() };
+}
+
+it.each([
+  { name: "whose response has the Editor Session state", responseState: true },
+  { name: "that opens the Project again", responseState: false },
+])("shows the accepted text from the click to the installed state of an applied acceptance $name, with one change of "
+  + "the text", async ({ responseState }) => {
+  const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, ...responseState ? [] : [SESSION_READ]],
+    commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, acceptance: "applied", responseState });
+  const workspace = await openWorkspace(server);
+  const accept = () => workspace.root.querySelector<HTMLButtonElement>(
+    `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
+  await expect.poll(() => accept()?.disabled).toBe(false);
+  server.hold([ACCEPTANCE]);
+  if (!responseState) server.holdAfter(ACCEPTANCE, reopenReads(CHAPTER));
+  const record = acceptedRecord(workspace.root);
+  accept()!.click();
+  await expect.poll(() => server.held()).toBe(1);
+  record.take();
+  const held = record.pages.at(-1);
+  server.hold([]);
+  server.release();
+  if (!responseState) {
+    // The reads of the reopen wait, and the page keeps the accepted text.
+    await expect.poll(server.inFlight).toEqual(reopenReads(CHAPTER).sort());
+    record.take();
+    expect(record.pages.at(-1)).toEqual(held);
+    server.release();
+  }
+  const revision = () => workspace.root.querySelector("[data-authoritative-revision-id]")
+    ?.getAttribute("data-authoritative-revision-id");
+  await expect.poll(revision).toBe(ACCEPTED_REVISION);
+  await expect.poll(() => workspace.root.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable"))
+    .toBe("true");
+  await expect.poll(server.inFlight).toEqual([]);
+  record.take();
+  record.stop();
+  // Each page from the click shows the accepted text at the same place, with no card.
+  expect({ held, pages: record.pages, unexpected: server.log.unexpected }).toEqual({
+    held: { text: PROPOSAL.candidate_text, top: held!.top, height: held!.height, card: false },
+    pages: [held], unexpected: [] });
+});
