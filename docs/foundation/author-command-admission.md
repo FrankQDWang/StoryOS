@@ -124,6 +124,11 @@ They do not admit the work of the Run. Agent, Tool, MCP, extension, Worker,
 Provider, replay, and recovery producers use their own typed causes. They do
 not receive an `AuthorCommandAdmissionId`.
 
+Project delete has the class `explicit_project_command`, but it creates no
+`AuthorCommandAdmission` and no Receipt, because it removes those rows of its
+Project. [Section 7.1.1 of the protocol](versioned-command-query-artifact-event-protocol.md#711-command-settlement-and-proposaldraft-coverage)
+gives its request checks and its response.
+
 ## 4. Lifecycle and terminal settlement
 
 An admission has one append-only lifecycle:

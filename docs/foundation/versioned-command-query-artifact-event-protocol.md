@@ -615,8 +615,20 @@ Every Release 1 editor command in the catalog
 excludes `Accepted` from its acknowledgement union; `Accepted` remains an
 asynchronous-operation acknowledgement for the catalogued long-running
 Agent-run, Proposal production, human-readable manuscript export, and portable
-Project Archive export operations, and for the planned Project deletion and
-Project Archive import operations.
+Project Archive export operations, and for the planned Project Archive import
+operation.
+
+`deleteProject` is the exception among the served commands: it keeps no record
+([ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)).
+The request checks of [section 5.2](#52-state-changing-requests) apply to it,
+but it creates no Author Command Admission. It settles in one synchronous
+transaction. Its HTTP `200` response is the
+[response type of the command](../../crates/storyos-contracts/src/release1_delete_project.rs)
+and not a member of the union of
+[section 7.5](#75-command-acknowledgement). The response says that the Project
+is deleted, or that the expected Project revision is stale and nothing changed.
+The response has no Receipt, operation reference, or settlement Query. A retry
+after the delete gets `404`.
 
 ### 7.1.2 Planned operations of later Stages
 
