@@ -251,7 +251,8 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
         decision.retryAway ? decision.atClick?.(id) : undefined);
       await expect.poll(() => statusButtons(tab.host, proposal))
         .toEqual(decision.retryAway ? [] : [[decision.retry, true]]);
-      expect(page(tab.host)).toEqual(waitPage(decision, id, decision.retryAway ? undefined : decision.retry));
+      await expect.poll(() => page(tab.host))
+        .toEqual(waitPage(decision, id, decision.retryAway ? undefined : decision.retry));
       await act(async () => { last.fire(); });
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await expect.poll(() => page(tab.host)).toEqual(SETTLED);
@@ -353,6 +354,7 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))(
         await click(status(proposal), decision.retry);
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
+        await expect.poll(() => page(tab.host).controls).toEqual([[id, decision.retry]]);
         shown = page(tab.host);
         expect(tab.failures).toEqual([]);
       });
