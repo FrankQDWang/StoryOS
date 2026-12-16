@@ -9,12 +9,11 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
-import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges, useSubmitThatWaits } from "./tree-change.ts";
+import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
 
 /** The form of a new Volume. At the click it becomes the row of the new Volume (ADR 0123). */
 function CreateVolumeForm({
   projectId,
-  treeRevision,
   baseUrl,
   fetchImpl,
   cryptoImpl,
@@ -24,7 +23,6 @@ function CreateVolumeForm({
   onPendingChanged,
 }: {
   projectId: string;
-  treeRevision: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -36,10 +34,12 @@ function CreateVolumeForm({
   const [failure, setFailure] = useState<{ sentence: string; title: string; focus: boolean }>();
   const pending = useRef(false);
   const closed = useRef(false);
+  const revisions = useCreateRevision();
   const send = (value: string) => {
     const title = value.trim();
     const change = changes.begin({ kind: "create-volume", title });
     if (change === undefined) return false;
+    const revision = revisions.take(change.revision);
     pending.current = true; onPendingChanged(true); setFailure(undefined);
     const fail = (sentence: string) => {
       change.end();
@@ -51,7 +51,7 @@ function CreateVolumeForm({
       cryptoImpl,
       projectId,
       title,
-      expectedTreeRevision: treeRevision,
+      expectedTreeRevision: revision,
     }).then((created) => {
       if (created.effect.kind === "authoritative_applied") {
         closed.current = true;
@@ -59,6 +59,7 @@ function CreateVolumeForm({
         onCreated();
       } else fail(created.effect.kind === "conflicted" ? TREE_CHANGED_SENTENCE : "无法创建卷，请检查标题。");
     }).catch((error: unknown) => {
+      revisions.keep(revision);
       fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
         : "创建未确认，标题已保留。请按 Enter 重试。");
     }).finally(() => { pending.current = false; onPendingChanged(false); });
@@ -146,7 +147,7 @@ export function ManuscriptTree({
   const volumeCount = tree.volumes.length;
   const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
   const renderCreation = () => creation === undefined ? null : <InlineCreateChapter
-    projectId={projectId} volumeId={creation.volumeId} treeRevision={tree.tree_revision}
+    projectId={projectId} volumeId={creation.volumeId}
     placement={creation.placement} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} changes={changes}
     onPendingChanged={(pending) => { pendingCreation.current = pending; }}
     onCancel={() => setCreation(undefined)} onCreated={(chapterId) => { setCreation(undefined); onChapterCreated(chapterId); }} />;
@@ -248,7 +249,7 @@ export function ManuscriptTree({
           );
         })}
         {creatingVolume ? <CreateVolumeForm projectId={projectId}
-          treeRevision={tree.tree_revision} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
+          baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
           changes={changes} onPendingChanged={(pending) => { pendingCreation.current = pending; }}
           onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /> : null}
       </ul>

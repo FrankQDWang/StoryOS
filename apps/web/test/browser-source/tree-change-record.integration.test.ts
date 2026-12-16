@@ -133,3 +133,17 @@ it("numbers the tree read of an open when it starts, not when the view takes it"
   const later = startTreeRead(options);
   expect(early.takeTree()!.sequence).toBeLessThan(later.sequence);
 });
+
+// #2308: a create takes the tree revision at its send. A send between the take of a read and the next render uses the
+// revision of that read, not the revision of the last render.
+it("gives a change the revision of the last tree read, also before the next render", async () => {
+  const page = await record();
+  const read = page.start();
+  const before = page.changes();
+  let revision: string | undefined;
+  await page.step(() => {
+    before.take(read, tree("Other", "7"));
+    revision = before.begin({ kind: "create-chapter", volumeId: "V", title: "New" })?.revision;
+  });
+  expect(revision).toBe("7");
+});

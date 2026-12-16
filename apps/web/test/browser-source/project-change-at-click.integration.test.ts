@@ -612,9 +612,9 @@ it.each(PLACES)("opens no create form in the $place while the read can change th
   view.root.querySelector<HTMLButtonElement>("[data-add-chapter]")!.click();
   await expect.poll(() => document.querySelector("[data-create-volume-action]") != null).toBe(true);
   document.querySelector<HTMLButtonElement>("[data-create-volume-action]")!.click();
-  // The form renders after the click, so the test waits for it a short time.
-  const during = await expect.poll(() => view.root.querySelector("form[data-create-volume]") != null, { timeout: 500 })
-    .toBe(true).then(() => true, () => false);
+  // The form renders after the click, before the next frame.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const during = view.root.querySelector("form[data-create-volume]") != null;
   release();
   await view.ready(PLACES.find((each) => each.place !== place)!.place);
   expect({ during, after: view.root.querySelector("form[data-create-volume]") != null })

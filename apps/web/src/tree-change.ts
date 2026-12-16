@@ -87,11 +87,25 @@ export function useSubmitThatWaits(changes: TreeChanges, send: (title: string) =
   const [waiting, setWaiting] = useState<string>();
   const held = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    held.current = waiting;
-    if (waiting !== undefined && !changes.waits() && send(waiting)) setWaiting(undefined);
+    if (held.current !== undefined && !changes.waits() && send(held.current)) {
+      held.current = undefined;
+      setWaiting(undefined);
+    }
   });
   useLayoutEffect(() => () => { if (held.current !== undefined) onPendingChanged(false); }, []);
-  return { waiting, wait: (title: string) => { onPendingChanged(true); setWaiting(title); } };
+  return { waiting, wait: (title: string) => { held.current = title; onPendingChanged(true); setWaiting(title); } };
+}
+
+/**
+ * The tree revision of a create. A send that has no answer keeps its revision, and the next send uses it, so it is the
+ * same command with the same idempotency key, and the Server creates no second item. An answer drops it.
+ */
+export function useCreateRevision() {
+  const kept = useRef<string | undefined>(undefined);
+  return {
+    take: (base: string) => { const revision = kept.current ?? base; kept.current = undefined; return revision; },
+    keep: (revision: string) => { kept.current = revision; },
+  };
 }
 
 /** The sentence of a tree command that the Server refused because the tree changed. */
@@ -102,6 +116,8 @@ export const focusIsFree = (): boolean => document.activeElement === null || doc
 
 /** A step after the end changes nothing. */
 export type TreeChangeEnd = {
+  /** The tree revision of the tree that the change starts on. */
+  revision: string;
   /** The Server applied the change, or it had no effect. */
   applied: (id?: string) => void;
   end: () => void;
@@ -169,6 +185,7 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
       let phase: "waiting" | "applied" | "ended" = "waiting";
       const mine = () => current.current.record?.token === token ? current.current.record : undefined;
       return {
+        revision: now.tree.tree_revision,
         applied: (id) => {
           const at = mine();
           if (phase !== "waiting") return;

@@ -2949,9 +2949,13 @@ it("opens a create form during a deletion, sends the create after it, and opens 
     .toEqual({ marked: CHAPTER_D, title: "Chapter D" });
   await expect.poll(() => workspace.saveState()).toBe("saved");
   const removed = workspace.server.requests.indexOf(remove);
+  const tree = () => [...workspace.root.querySelectorAll(".tree-panel li[data-chapter-id]")]
+    .map((row) => row.getAttribute("data-chapter-id"));
+  // The delete moved the tree revision from 3 to 4, and the create goes on 4.
   expect({ during, order: removed >= 0 && removed < workspace.server.requests.indexOf(creates()[0]!),
-    unexpected: workspace.server.unexpected }).toEqual({ during: { creates: 0, marked: CHAPTER, title: "Chapter A" },
-    order: true, unexpected: [] });
+    revisions: workspace.server.createRevisions, tree: tree(), unexpected: workspace.server.unexpected })
+    .toEqual({ during: { creates: 0, marked: CHAPTER, title: "Chapter A" }, order: true, revisions: ["4"],
+      tree: [CHAPTER, CHAPTER_B, CHAPTER_D], unexpected: [] });
 });
 
 // #1992: during a switch, the tab title names the Chapter whose text the editor part shows. The
