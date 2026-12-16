@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type {
   CreateChapterPlacement,
@@ -77,6 +77,37 @@ export function changedTree(tree: Tree, change: TreeChange): Tree {
   }
 }
 
+/**
+ * The title of a create that the author submitted while another change of the tree waits (ADR 0123 rule 6). The form
+ * shows its row, and sends it one time when the wait ends, before a later click. An unmount drops it with no request.
+ * `send` gives false when no change can start.
+ */
+export function useSubmitThatWaits(changes: TreeChanges, send: (title: string) => boolean,
+  onPendingChanged: (pending: boolean) => void) {
+  const [waiting, setWaiting] = useState<string>();
+  const held = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (held.current !== undefined && !changes.waits() && send(held.current)) {
+      held.current = undefined;
+      setWaiting(undefined);
+    }
+  });
+  useLayoutEffect(() => () => { if (held.current !== undefined) onPendingChanged(false); }, []);
+  return { waiting, wait: (title: string) => { held.current = title; onPendingChanged(true); setWaiting(title); } };
+}
+
+/**
+ * The tree revision of a create. A send that has no answer keeps its revision, and the next send uses it, so it is the
+ * same command with the same idempotency key, and the Server creates no second item. An answer drops it.
+ */
+export function useCreateRevision() {
+  const kept = useRef<string | undefined>(undefined);
+  return {
+    take: (base: string) => { const revision = kept.current ?? base; kept.current = undefined; return revision; },
+    keep: (revision: string) => { kept.current = revision; },
+  };
+}
+
 /** The sentence of a tree command that the Server refused because the tree changed. */
 export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
 
@@ -85,6 +116,8 @@ export const focusIsFree = (): boolean => document.activeElement === null || doc
 
 /** A step after the end changes nothing. */
 export type TreeChangeEnd = {
+  /** The tree revision of the tree that the change starts on. */
+  revision: string;
   /** The Server applied the change, or it had no effect. */
   applied: (id?: string) => void;
   end: () => void;
@@ -152,6 +185,7 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
       let phase: "waiting" | "applied" | "ended" = "waiting";
       const mine = () => current.current.record?.token === token ? current.current.record : undefined;
       return {
+        revision: now.tree.tree_revision,
         applied: (id) => {
           const at = mine();
           if (phase !== "waiting") return;

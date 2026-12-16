@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
@@ -26,6 +27,8 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
+/** The Chapter of a create in Volume A. */
+export const CHAPTER_D = "018f0000-0000-7001-8000-000000230801";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -83,7 +86,10 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of Chapter C applies.
+ * removal of Chapter C applies, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
+ * (`create_chapter.rs` of `storyos-core`), the create conflicts on an earlier tree revision, and keeps the Current
+ * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
+ * tree command gives the next tree revision.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
@@ -108,6 +114,7 @@ export function arrivalServer() {
     [CHAPTER_C]: { revision: "018f0000-0000-7001-8000-000000000806", title: "Chapter C", body: "Gamma" },
   };
   let current = CHAPTER;
+  let treeRevision = 3;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
   const holding = new Set<string>();
   const holdingAnswers = new Set<string>();
@@ -127,7 +134,7 @@ export function arrivalServer() {
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
-    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false,
+    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
     deleted: false,
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
@@ -222,7 +229,7 @@ export function arrivalServer() {
     }
     if (name === `GET ${P}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: "3",
+        correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
         volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: Object.keys(texts)
           .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) }] });
@@ -391,11 +398,23 @@ export function arrivalServer() {
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
+    if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.deleteChapter) {
+      const { title, expected_tree_revision: expected } = (JSON.parse(String(init?.body)) as {
+        create_chapter_input: { title: string; expected_tree_revision: string } }).create_chapter_input;
+      server.createRevisions.push(expected);
+      if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000230802", title, body: "" };
+      treeRevision += 1;
+      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: CHAPTER_D, volume_id: VOLUME, title,
+        order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
+    }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
+      delete texts[CHAPTER_C];
+      treeRevision += 1;
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
-        effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME } });
+        effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
     }
     const switchInput = name !== SWITCH ? undefined : (JSON.parse(String(init?.body)) as {
       set_current_chapter_input: { chapter_id: string; expected_current_chapter_id: string } }).set_current_chapter_input;
@@ -440,8 +459,9 @@ export function arrivalServer() {
       const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
         .update_chapter_input;
       texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
+      treeRevision += 1;
       return jsonResponse({ effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
-        order: input.order, tree_revision: "3" } });
+        order: input.order, tree_revision: String(treeRevision) } });
     }
     // The tests are not about these panels.
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {
