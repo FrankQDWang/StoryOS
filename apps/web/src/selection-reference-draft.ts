@@ -137,11 +137,11 @@ export function addDraftReferences(scope: ProjectScope, added: readonly Omit<Dra
   return keys;
 }
 
-// The candidates that a click on Reject or Withdraw took away while its answer waits (ADR 0123), for each draft:
-// `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate stays in the
-// draft, and `awayTexts` keeps its text for the return of the candidate.
+// The candidates that a click on Accept, Reject, or Withdraw took away while its answer waits (ADR 0123), for each
+// draft: `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate
+// stays in the draft, and `awayTexts` keeps its text, with its Operation, for the return of the candidate.
 const heldCandidates = new Map<string, Set<string>>();
-const awayTexts = new Map<string, string>();
+const awayTexts = new Map<string, { operation: string; text: string }>();
 
 function held(scope: ProjectScope, reference: CandidateTextReference): boolean {
   const set = heldCandidates.get(selectionReferencesKey(scope));
@@ -171,6 +171,19 @@ export function releaseCandidateReferences(scope: ProjectScope, proposalId: stri
   for (const item of [...set]) if (item.startsWith(`${proposalId}:`)) set.delete(item);
   for (const entry of gone) awayTexts.delete(entry.key);
   if (gone.length > 0) write(scope, { ...draft, entries: draft.entries.filter((entry) => !gone.includes(entry)) });
+}
+
+/**
+ * Ends the hold of the accepted Operations of an applied Acceptance, after `acceptDraftCandidates` moved their
+ * references to the Chapter text. The hold of the other Operations of the Proposal stays.
+ */
+export function releaseAcceptedCandidates(scope: ProjectScope, proposalId: string,
+  operationIds: readonly string[]): void {
+  const set = heldCandidates.get(selectionReferencesKey(scope));
+  for (const id of operationIds) set?.delete(`${proposalId}:${id}`);
+  for (const [key, away] of awayTexts) {
+    if (operationIds.some((id) => away.operation === `${proposalId}:${id}`)) awayTexts.delete(key);
+  }
 }
 
 export function removeDraftReference(scope: ProjectScope, key: string): void {
@@ -317,7 +330,8 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
       next = mapped === undefined ? undefined : candidateTextReference(transaction.doc, mapped, chapterId);
     }
     if (next === undefined && held(scope, reference)) {
-      awayTexts.set(entry.key, transaction.before.textBetween(range.from, range.to));
+      awayTexts.set(entry.key, { operation: `${reference.proposal_id}:${reference.operation_id}`,
+        text: transaction.before.textBetween(range.from, range.to) });
       return entry;
     }
     if (next === undefined) return undefined;
@@ -326,7 +340,7 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
   // In the transaction that shows a candidate again after a click took it away: the same referenced text moves the
   // reference to the shown Proposal Revision, and other text removes it.
   const returned = (entry: DraftReference, reference: CandidateTextReference): DraftReference | undefined => {
-    const text = awayTexts.get(entry.key);
+    const text = awayTexts.get(entry.key)?.text;
     const candidate = text === undefined ? undefined : findCandidate(transaction.doc, reference);
     if (text === undefined || candidate === undefined) return entry;
     awayTexts.delete(entry.key);
@@ -378,7 +392,7 @@ export function acceptedCandidateTexts(
  * The parts of a candidate that the Server makes into blocks: the text between line feeds that is not empty
  * (ADR 0106). Each part has its start offset in the candidate.
  */
-function candidateParts(text: string): { start: number; text: string }[] {
+export function candidateParts(text: string): { start: number; text: string }[] {
   const parts: { start: number; text: string }[] = [];
   let start = 0;
   for (const part of text.split("\n")) {

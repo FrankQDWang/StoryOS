@@ -1,8 +1,11 @@
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { act } from "react";
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { TimerHandle } from "../../src/challenge-admission-wait.ts";
+import type { EditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { WAIT_MESSAGE } from "../../src/proposal-decision-status.tsx";
 import { addDraftReferences, clearDraftReferences, draftEntries, removeDraftReference }
@@ -15,9 +18,10 @@ import { SECOND_BLOCK, candidateFor, openTwoBlockWorkspace, page, renderTab, wit
   from "./proposal-display-harness.ts";
 import { BLOCK } from "./scenario.ts";
 
-// A reject and a withdrawal of a Proposal show at the click (ADR 0123, #2295): the candidate goes before the answer.
+// A reject, a withdrawal, and an accept of a Proposal show at the click (ADR 0123, #2295, #2296): the candidate goes
+// before the answer.
 
-type Route = "rejections" | "withdrawals";
+type Route = "rejections" | "withdrawals" | "acceptances";
 type Fake = ReturnType<typeof server>;
 const ID = proposalFixture.proposal.proposal_id;
 const FIRST_OPERATION = proposalFixture.proposal.operations[0]!.operation_id;
@@ -28,6 +32,8 @@ const ELSEWHERE = "018f0000-0000-7001-8000-000000229504";
 const STALE = { kind: "refused", reason: "stale_proposal_revision" };
 const RECOVERY = "候选文字的恢复材料冲突，正文保持不变。";
 const REJECT_REFUSED = "此次拒绝未生效，请检查当前候选文字。";
+const ACCEPTED = "已接受，正文已更新。";
+const CANDIDATE = proposalFixture.proposal.operations[0]!.candidate_text;
 
 /** A Proposal that the author can withdraw: its condition is a recovery conflict. */
 const REF: string = "proposal_recovery_conflict_ref";
@@ -45,9 +51,9 @@ const twoOperations = (workspace: EditorReadyState, bundle: "atomic" | "independ
 
 /** The display of `proposal`, with each page that it showed, and a click on a control of one of its cards. */
 async function shown(workspace: EditorReadyState, proposal: Proposal, fake: Fake,
-  props: Parameters<typeof renderTab>[4] = {}) {
+  props: Parameters<typeof renderTab>[4] = {}, onAccepted: Parameters<typeof renderTab>[3] = async () => {}) {
   const tab = await renderTab(workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
-    decisionId: proposal.source.decision_id }], fake.fetchImpl, async () => {}, props);
+    decisionId: proposal.source.decision_id }], fake.fetchImpl, onAccepted, props);
   const pages: string[] = [];
   const observer = new MutationObserver(() => {
     const now = JSON.stringify(page(tab.host));
@@ -108,10 +114,12 @@ async function typeInCandidate(view: View, fake: Fake, operation: string, text: 
 async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, answers: Planned[],
   check: (view: View, fake: Fake, workspace: EditorReadyState) => Promise<void>,
   options: { two?: true; challenges?: ChallengeAnswer[]; fake?: FakeOptions;
-    props?: Parameters<typeof renderTab>[4]; references?: true } = {}) {
+    props?: Parameters<typeof renderTab>[4]; references?: true; onAccepted?: Parameters<typeof renderTab>[3];
+    others?: (workspace: EditorReadyState) => Proposal[] } = {}) {
   const test = options.two ? await openTwoBlockWorkspace() : await openJournalAppendTestWorkspace();
   const shownProposal = proposal(test.workspace);
-  const fake = server(test.workspace, shownProposal, answers, [], options.challenges ?? [],
+  const fake = server(test.workspace, shownProposal, answers, options.others?.(test.workspace) ?? [],
+    options.challenges ?? [],
     { holdDecisions: true, ...options.fake });
   await withActEnvironment(async () => {
     // As the app does (stage1-view.tsx), the editor tracks the references of the message draft.
@@ -122,7 +130,7 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
     const view = await shown(test.workspace, shownProposal, fake, options.references
       ? Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(options.props ?? {}),
         ...Object.getOwnPropertyDescriptors(references) })
-      : options.props ?? {});
+      : options.props ?? {}, options.onAccepted);
     try {
       await check(view, fake, test.workspace);
       expect({ unexpected: fake.unexpected, failures: view.tab.failures }).toEqual({ unexpected: [], failures: [] });
@@ -200,10 +208,11 @@ it.each([
   });
 });
 
-it("shows the candidate on each page from a click that an incomplete input refuses", async () => {
+it.each(["reject", "accept"] as const)("shows the candidate on each page from a click of %s that an incomplete input "
+  + "refuses", async (control) => {
   await withDisplay(candidateFor, [], async (view, fake) => {
     const atClick = view.pages().length;
-    await view.click("reject");
+    await view.click(control);
     await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, "请先完成当前输入。", []]]);
     const pages = [...view.pages().slice(atClick), page(view.tab.host)];
     expect({ cards: pages.map((item) => item.cards), posts: fake.requests.filter((item) => item.startsWith("POST")) })
@@ -211,7 +220,8 @@ it("shows the candidate on each page from a click that an incomplete input refus
   }, { props: (writing) => ({ writing: { ...writing, hasIncompleteInput: () => true } }) });
 });
 
-it("shows the candidate again with the refusal of a reject before its unsaved candidate text is saved", async () => {
+it.each(["reject", "accept"] as const)("shows the candidate again with the refusal of a %s before its unsaved "
+  + "candidate text is saved", async (control) => {
   // After the click, the save gives a projection with input that is not settled.
   let unsaved = false;
   let saved!: () => void;
@@ -219,10 +229,13 @@ it("shows the candidate again with the refusal of a reject before its unsaved ca
   await withDisplay(candidateFor, [], async (view, fake) => {
     const before = page(view.tab.host);
     unsaved = true;
-    await view.click("reject");
-    expect(page(view.tab.host)).toMatchObject({ cards: [], statuses: [] });
+    const earlier = blockTexts(view);
+    await view.click(control);
+    expect(acceptPage(view)).toMatchObject({ cards: [], statuses: control === "accept" ? [[ID, ACCEPTED, []]] : [],
+      texts: control === "accept" ? [CANDIDATE] : earlier });
     await act(async () => { saved(); });
     await expect.poll(() => page(view.tab.host).statuses.length).toBe(1);
+    expect(blockTexts(view)).toEqual(earlier);
     // The text is saved after the refusal, so the controls are available again.
     unsaved = false;
     await view.tab.rerender();
@@ -501,4 +514,304 @@ it.each(["rejections", "withdrawals"] as const)("sends the requests of main for 
       `GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`,
       `GET ${project}/proposals/${ID}`]);
   });
+});
+
+// An Accept shows the accepted form at the click (ADR 0123, #2296): the candidate text as text of the Chapter, or no
+// Block for a removal, with no card. The editor takes no input, as on `main`, until the end.
+/** The text that the page shows for each Block. */
+const blockTexts = (view: View) => [...view.tab.host.querySelectorAll<HTMLElement>(
+  "[data-manuscript-editor] > :not(.block-proposal)")].filter((node) => node.getClientRects().length > 0)
+  .map((node) => node.innerText);
+/** The page and the shown Block texts. */
+const acceptPage = (view: View) => ({ ...page(view.tab.host), texts: blockTexts(view) });
+const removal = (workspace: EditorReadyState) => {
+  const base = candidateFor(workspace);
+  return { ...base, operations: base.operations.map((operation) => ({ ...operation, operation_kind: "removal",
+    candidate_text: "", explanation: "Not needed." })) } as Proposal;
+};
+/** The path of `main` for a result that is not confirmed: the candidate with the retry control. */
+const ACCEPT_UNCONFIRMED = { controls: [[ID, "重试接受"]], editable: "false",
+  statuses: [[ID, "接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受", ["重试接受"]]] };
+const authorEdits = (fake: Fake) => fake.requests.filter((request) => request.endsWith("/author-edits"));
+/** The text of each Block of the document of the editor: the saved text under a held form. */
+const savedTexts = (view: View) => {
+  const doc = view.tab.host.querySelector<TiptapEditorHTMLElement>("[data-manuscript-editor]")?.editor?.state.doc;
+  if (doc === undefined) throw new Error("The editor has no document.");
+  return Array.from({ length: doc.childCount }, (_, index) => doc.child(index))
+    .filter((node) => node.type.name !== "blockProposal").map((node) => node.textContent);
+};
+type Writing = EditorSessionWritingController;
+/** Sends each held Author Edit at once, and waits until the writing controller has no request. */
+const settledWriting = async (writing: Writing) => {
+  await act(async () => { await writing.flush(); await writing.whenIdle(); });
+};
+/** Records each change of the text of the first shown Block from now. */
+const firstTexts = (view: View) => {
+  const shown = [blockTexts(view)[0]];
+  const record = new MutationObserver(() => {
+    const now = blockTexts(view)[0];
+    if (shown.at(-1) !== now) shown.push(now);
+  });
+  record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
+  return { stop: () => { record.disconnect(); return shown; } };
+};
+const RELOAD = "接受结果已记录。请刷新查看当前正文。";
+/** A reopen that waits until `release`, as the reads of the reopen of the app do. The tab installs after it. */
+const heldReopen = () => {
+  let release!: () => void;
+  let calls = 0;
+  const reopened = new Promise<void>((resolve) => { release = resolve; });
+  return { calls: () => calls, release: () => { act(() => { release(); }); },
+    onAccepted: async (settled: boolean) => {
+      if (!settled) return;
+      calls += 1;
+      await reopened;
+    } };
+};
+// ADR 0123 rule 4: the sentence of an answer that did not accept, after the candidate comes back.
+const CONFLICTED = "正文已变化，候选文字尚未接受。";
+const INVALID = "候选文字的验证已失效，请检查当前结果。";
+const failedReopen = async (settled: boolean) => { if (settled) throw new Error("The reopen failed."); };
+
+it.each([
+  { name: "conflicted", answers: [accepted({ kind: "conflicted" })], after: { statuses: [[ID, CONFLICTED, []]] } },
+  { name: "invalid", answers: [accepted({ kind: "invalid" })], after: { statuses: [[ID, INVALID, []]] } },
+  { name: "refused", answers: [accepted(STALE)],
+    after: { statuses: [[ID, "此次接受已被拒绝，候选文字仍保留。", []]] } },
+  { name: "a 503", answers: [accepted("503")], after: ACCEPT_UNCONFIRMED },
+  { name: "no answer", answers: [accepted("lost"), accepted("lost")], after: ACCEPT_UNCONFIRMED },
+] as { name: string; answers: Planned[]; after: object }[])(
+  "shows the accepted text at the click of Accept, and the candidate again at the end $name", async ({ answers,
+    after }) => {
+  await withDisplay(candidateFor, answers, async (view, fake) => {
+    const before = acceptPage(view);
+    await view.click("accept");
+    await expect.poll(fake.held).toBe(1);
+    expect(acceptPage(view)).toEqual({ ...before, cards: [], controls: [], editable: "false",
+      statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
+    fake.release();
+    await expect.poll(() => ({ commands: answered(fake), page: acceptPage(view) }))
+      .toEqual({ commands: answers.length, page: { ...before, ...after } });
+  }, { two: true });
+});
+
+it.each([
+  { name: "a removal", proposal: removal, held: ["Second"] },
+  { name: "an atomic group", proposal: (workspace: EditorReadyState) => twoOperations(workspace, "atomic"),
+    held: [CANDIDATE, "Second."] },
+] as { name: string; proposal: (workspace: EditorReadyState) => Proposal; held: string[] }[])(
+  "shows the accepted form of $name at the click, and the candidates again at the end", async ({ proposal, held }) => {
+  await withDisplay(proposal, [accepted({ kind: "conflicted" })], async (view, fake) => {
+    const before = acceptPage(view);
+    await view.click("accept");
+    await expect.poll(fake.held).toBe(1);
+    expect(acceptPage(view)).toMatchObject({ cards: [], statuses: [[ID, ACCEPTED, []]], texts: held });
+    fake.release();
+    await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, CONFLICTED, []]] });
+  }, { two: true });
+});
+
+it("keeps the accepted text of an applied Operation of an independent group on each page until the install",
+  async () => {
+    const reopen = heldReopen();
+    await withDisplay((workspace) => twoOperations(workspace, "independent"), [accepted({ kind: "applied" })],
+      async (view, fake) => {
+        await view.click("accept");
+        await expect.poll(fake.held).toBe(1);
+        // The other Operation keeps its card, with no control during the wait, as on `main`.
+        expect(acceptPage(view)).toMatchObject({ cards: [ID], controls: [], statuses: [[ID, ACCEPTED, []]],
+          texts: [CANDIDATE, "Second"] });
+        const shown = firstTexts(view);
+        fake.release();
+        await expect.poll(reopen.calls).toBe(1);
+        expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+        reopen.release();
+        // The install shows the Revision of the answer. The fake resolves each Operation of an applied Proposal.
+        await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
+          .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });
+        expect(shown.stop()).toEqual([CANDIDATE]);
+      }, { two: true, onAccepted: reopen.onAccepted });
+  });
+
+/** A second open Proposal of the second Block. */
+const OTHER_PROPOSAL = "018f0000-0000-7001-8000-000000229505";
+const otherProposal = (workspace: EditorReadyState) => {
+  const base = candidateFor(workspace);
+  return [{ ...base, proposal_id: OTHER_PROPOSAL, manuscript_block_id: SECOND_BLOCK,
+    operations: base.operations.map((operation) => ({ ...operation, operation_id: OTHER_PROPOSAL,
+      manuscript_block_id: SECOND_BLOCK, candidate_text: "Other." })) } as Proposal];
+};
+
+it("takes no input and starts no other decision after an applied Accept whose reopen fails", async () => {
+  let writing: Writing | undefined;
+  await withDisplay(candidateFor, [accepted({ kind: "applied" })],
+    async (view, fake) => {
+      await expect.poll(() => page(view.tab.host).controls).toContainEqual([OTHER_PROPOSAL, "✓ 接受"]);
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await ended(fake, "acceptances");
+      await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, RELOAD, []]]);
+      const before = { page: acceptPage(view), saved: savedTexts(view) };
+      // A Backspace at the start of the next Block would join it to the held Block.
+      const editor = view.tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+      const next = editor.querySelectorAll(":scope > p")[1]!;
+      await act(async () => { editor.focus(); getSelection()!.collapse(next.firstChild, 0); });
+      await userEvent.keyboard("{Backspace}X");
+      await settledWriting(writing!);
+      // The card of the other Proposal has no decision control while the Block is held.
+      expect({ page: acceptPage(view), saved: savedTexts(view), edits: authorEdits(fake) }).toEqual({ ...before,
+        edits: [] });
+      expect(before.page).toMatchObject({ editable: "false", cards: [OTHER_PROPOSAL], controls: [],
+        texts: [CANDIDATE, "Second"] });
+    }, { two: true, onAccepted: failedReopen, props: (shown) => { writing = shown; return {}; },
+      others: otherProposal });
+});
+
+it.each([
+  { name: "the card", place: "card", answer: { kind: "applied" } },
+  { name: "the status line", place: "status", answer: { kind: "applied" } },
+  { name: "the status line with a 503", place: "status", answer: "503" },
+] as { name: string; place: "card" | "status"; answer: Answer }[])("shows the accepted text at the click of the retry "
+  + "of $name, and keeps it until the install or the failure", async ({ place, answer }) => {
+  const reopen = heldReopen();
+  await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted(answer)],
+    async (view, fake) => {
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await expect.poll(() => acceptPage(view)).toMatchObject({ ...ACCEPT_UNCONFIRMED, texts: ["Base", "Second"] });
+      const shown = firstTexts(view);
+      if (place === "card") await view.click("accept");
+      else {
+        await act(async () => {
+          view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+        });
+      }
+      // A retry sends the stored command with no new Challenge.
+      expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
+        statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
+      if (answer === "503") {
+        await expect.poll(() => acceptPage(view)).toMatchObject({ cards: [ID], controls: [[ID, "重试接受"]],
+          statuses: [[ID, "接受结果暂不可确认。请重试同一操作。重试接受", ["重试接受"]]], texts: ["Base", "Second"] });
+        expect(shown.stop()).toEqual(["Base", CANDIDATE, "Base"]);
+        return;
+      }
+      await expect.poll(reopen.calls).toBe(1);
+      expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+      reopen.release();
+      await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
+        .toMatchObject({ form: null, page: { editable: "true", cards: [], texts: [CANDIDATE, "Second"] } });
+      expect(shown.stop()).toEqual(["Base", CANDIDATE]);
+    }, { two: true, onAccepted: reopen.onAccepted });
+});
+
+// ADR 0123 rule 4: the retry of the status line also shows the sentence of an answer that did not accept. As the
+// sentence of a refused click, it ends at the next click on a control of the Proposal.
+it.each([
+  { name: "conflicted", kind: "conflicted", sentence: CONFLICTED },
+  { name: "invalid", kind: "invalid", sentence: INVALID },
+] as const)("shows the sentence of a $name answer to the retry of the status line until the next click",
+  async ({ kind, sentence }) => {
+    await withDisplay(candidateFor, [accepted("lost"), accepted("lost"), accepted({ kind }), accepted({ kind })],
+      async (view, fake) => {
+        const before = acceptPage(view);
+        await view.click("accept");
+        await expect.poll(fake.held).toBe(1);
+        fake.release();
+        await expect.poll(() => acceptPage(view)).toMatchObject(ACCEPT_UNCONFIRMED);
+        await act(async () => {
+          view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+        });
+        expect(acceptPage(view)).toMatchObject({ cards: [], texts: [CANDIDATE, "Second"] });
+        await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
+        await view.click("accept");
+        expect(acceptPage(view)).toMatchObject({ statuses: [[ID, ACCEPTED, []]] });
+        await expect.poll(fake.held).toBe(1);
+        fake.release();
+        await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
+      }, { two: true });
+  });
+
+// ADR 0123: the stored command of an independent group has one Operation, but the status line cannot read it, so its
+// retry shows the page of `main` at the click. The other Block never shows its candidate as accepted.
+it("shows the page of the click of main at the retry of the status line of an independent group", async () => {
+  const reopen = heldReopen();
+  await withDisplay((workspace) => twoOperations(workspace, "independent"),
+    [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })], async (view, fake) => {
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
+      const before = acceptPage(view);
+      const second = [blockTexts(view)[1]];
+      const record = new MutationObserver(() => {
+        const now = blockTexts(view)[1];
+        if (second.at(-1) !== now) second.push(now);
+      });
+      record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
+      await act(async () => {
+        view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+      });
+      const atRetry = acceptPage(view);
+      await expect.poll(reopen.calls).toBe(1);
+      reopen.release();
+      await expect.poll(() => acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
+      record.disconnect();
+      expect({ atRetry, held: view.tab.host.querySelector("[data-accepted-text]"), second, commands: answered(fake) })
+        .toEqual({ atRetry: { ...before, controls: [] }, held: null, second: ["Second"], commands: 3 });
+    }, { two: true, onAccepted: reopen.onAccepted });
+});
+
+// The stored command of an atomic group has each Operation, so the retry of its status line shows the accepted form.
+// The fake gives a `conflicted` answer, so the candidates come back with the sentence at the end.
+it("shows the accepted form at the retry of the status line of an atomic group", async () => {
+  await withDisplay((workspace) => twoOperations(workspace, "atomic"),
+    [accepted("lost"), accepted("lost"), accepted({ kind: "conflicted" })], async (view, fake) => {
+      const before = acceptPage(view);
+      await view.click("accept");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
+      await act(async () => {
+        view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
+      });
+      expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
+        texts: [CANDIDATE, "Second."] });
+      await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, CONFLICTED, []]] });
+      expect(answered(fake)).toBe(3);
+    }, { two: true });
+});
+
+// After an Acceptance with no answer that the Server applied, the page can show the Revision of the Acceptance with the
+// retry. The retry then gets an applied answer with the Revision that the display shows.
+it("ends the accepted form of an applied Accept whose answer has the Revision that the display shows", async () => {
+  await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake) => {
+    await view.click("accept");
+    await expect.poll(fake.held).toBe(1);
+    expect(acceptPage(view)).toMatchObject({ editable: "false", texts: [CANDIDATE, "Second"] });
+    fake.release();
+    await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
+      .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });
+  }, { two: true, props: { authoritativeRevisionId: acceptanceFixture.effect.authoritative_revision.revision_id } });
+});
+
+it("ends the accepted form of an applied Accept when the display shows another Revision", async () => {
+  let installed: { authoritativeRevisionId: string; blocks: readonly unknown[] } | undefined;
+  await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake, workspace) => {
+    await view.click("accept");
+    await expect.poll(fake.held).toBe(1);
+    fake.release();
+    await ended(fake, "acceptances");
+    expect(view.tab.host.querySelector("[data-accepted-text]")).not.toBeNull();
+    installed = { authoritativeRevisionId: "018f0000-0000-7001-8000-000000229605",
+      blocks: workspace.openedProjection.blocks.map((block, index) => index === 0 ? { ...block, text: CANDIDATE }
+        : block) };
+    await view.tab.rerender();
+    await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), texts: blockTexts(view) }))
+      .toEqual({ form: null, texts: [CANDIDATE, "Second"] });
+  }, { two: true, props: (writing) => Object.defineProperties({}, {
+    authoritativeRevisionId: { enumerable: true,
+      get: () => installed?.authoritativeRevisionId ?? writing.snapshot().projection.authoritative_revision_id },
+    blocks: { enumerable: true, get: () => installed?.blocks ?? writing.snapshot().projection.blocks } }) });
 });

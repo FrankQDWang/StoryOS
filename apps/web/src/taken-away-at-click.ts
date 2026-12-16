@@ -1,6 +1,6 @@
 /**
- * The candidates that a click on Reject or Withdraw took off the page before the answer of the Server (ADR 0123). The
- * display keeps the entries in its state.
+ * The candidates that a click on Accept, Reject, or Withdraw took off the page before the answer of the Server
+ * (ADR 0123). The display keeps the entries in its state.
  */
 export type TakenAway = {
   proposalId: string;

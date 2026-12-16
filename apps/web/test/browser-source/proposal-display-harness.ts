@@ -1,4 +1,4 @@
-import { act, createElement, useSyncExternalStore } from "react";
+import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { AcceptProposalResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -20,8 +20,9 @@ export function candidateFor(workspace: EditorReadyState): Proposal {
 }
 
 // One tab of the author: the display gets only the locators of this tab and reads the rest from the transport.
-// `onAccepted` is the reopen after a decision; by default it does nothing. `props` are more props of the display, or a
-// function that gives them from the writing controller of the tab.
+// `onAccepted` is the reopen after a decision; by default it does nothing. After an `onAccepted` of an applied
+// Acceptance that does not throw, the tab installs the Revision of the answer, as the app does (`stage1-view.tsx`).
+// `props` are more props of the display, or a function that gives them from the writing controller of the tab.
 export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch,
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void> = async () => {},
   props: object | ((writing: ReturnType<typeof createEditorSessionWritingController>) => object) = {}) {
@@ -31,12 +32,24 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   const more = typeof props === "function" ? props(writing) : props;
+  type Installed = { revisionId: string; blocks: { manuscript_block_id: string; text: string }[] };
+  let install: (installed: Installed) => void = () => {};
+  const reopen = async (settled: boolean, accepted?: AcceptProposalResponse) => {
+    await onAccepted(settled, accepted);
+    if (accepted?.effect.kind === "applied") {
+      const { revision_id: revisionId, blocks } = accepted.effect.authoritative_revision;
+      install({ revisionId, blocks: blocks.map(({ manuscript_block_id, text }) => ({ manuscript_block_id, text })) });
+    }
+  };
   function View() {
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
+    const [installed, setInstalled] = useState<Installed>();
+    install = setInstalled;
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
-      chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
-      locators, refreshKey: 0, safeToProject: true, onAccepted,
-      blocks: projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
+      chapterId: workspace.session.base_snapshot.chapter_id,
+      authoritativeRevisionId: installed?.revisionId ?? projection.authoritative_revision_id,
+      locators, refreshKey: 0, safeToProject: true, onAccepted: reopen,
+      blocks: installed?.blocks ?? projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, onFailure: (error) => { failures.push(error); }, ...more });
   }
   await act(async () => { root.render(createElement(View)); });

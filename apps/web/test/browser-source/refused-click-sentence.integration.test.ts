@@ -388,9 +388,10 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
 });
 
 // Rule 3: a value of `decisionMessages` that is not one of the four sentences does not show in the branch of the
-// condition (proposal-decision-status.tsx:73-75). A conflicted Acceptance keeps its Operation pending.
-it("a settled sentence of a Proposal whose Operation stays open does not show on its status line, as on "
-  + "2e916820", async () => {
+// condition (proposal-decision-status.tsx:73-75). A conflicted Acceptance keeps its Operation pending. Since #2296
+// (ADR 0123 rule 4), its sentence shows as the sentence of a refused click, after the candidate comes back.
+it("a settled sentence of a Proposal whose Operation stays open shows only as the sentence of a refused click",
+  async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -401,7 +402,8 @@ it("a settled sentence of a Proposal whose Operation stays open does not show on
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
-        unexpected: transport.unexpected }).toEqual({ status: null, commands: 1, unexpected: [] });
+        unexpected: transport.unexpected }).toEqual({ status: "正文已变化，候选文字尚未接受。", commands: 1,
+        unexpected: [] });
     });
   } finally {
     await test.close();
@@ -603,8 +605,8 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
 // (proposal-decision-status.tsx:68), also one of the four sentences, before and during a click on the retry control,
 // as on 2e916820. A second tab of the author sent the Acceptance and got no answer: the first tab finds its stored
 // record at the read after its own refused click.
-it("a Proposal whose Acceptance has no known result shows the sentence of a refused click with the retry control, "
-  + "before and during the retry, as on 2e916820", async () => {
+it("a Proposal whose Acceptance has no known result shows the sentence of a refused click with the retry control "
+  + "before the retry, as on 2e916820, and the accepted form during the retry", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
@@ -633,8 +635,9 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
       transport.control.hold = undefined;
       transport.release();
       await expect.poll(() => statusText(tab.host, proposal)).toBe(null);
+      // The retry of the status line shows the accepted form at the click (ADR 0123, #2296).
       expect({ during, commands: transport.commands.length, unexpected: transport.unexpected })
-        .toEqual({ during: retryPage(true), commands: 3, unexpected: [] });
+        .toEqual({ during: { text: "已接受，正文已更新。", buttons: [] }, commands: 3, unexpected: [] });
     });
   } finally {
     await test.close();

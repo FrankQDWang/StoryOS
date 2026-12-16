@@ -2,6 +2,7 @@ import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
+import { heldBlocksPlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
 
@@ -238,7 +239,7 @@ export const blockProposalDecoration = TiptapNode.create({
     return [{ tag: "div[data-proposal-id]" }];
   },
   addProseMirrorPlugins() {
-    return [proposalChangeMarks()];
+    return [proposalChangeMarks(), heldBlocksPlugin()];
   },
   renderHTML({ node }) {
     const eligible = node.attrs.eligible === true;
