@@ -20,6 +20,7 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // The requests of one send of the writing assistant (#2059).
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -374,7 +375,7 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
 const stored = () => JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as unknown;
 const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
 // The send button shows only when the author can send.
-const sendEnabled = () => document.querySelector("button.send-button") !== null;
+const sendEnabled = () => authorCanSend();
 
 it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
   + "again, and the author can send", async () => {

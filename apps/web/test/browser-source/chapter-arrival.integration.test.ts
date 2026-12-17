@@ -14,11 +14,10 @@ import {
   RUN, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
 import { searchManuscriptFor } from "../support/manuscript-search.ts";
+import { authorCanSend } from "./send-control.ts";
 
 useArrivalWorkspace();
 
-/** True when the send button shows: the author can send the message of the field. */
-const sendShown = (root: ParentNode) => root.querySelector("button.send-button") !== null;
 /** The read of the outcome of the Author Edit that the network refused. */
 const outcomeRead = (server: { editKeys: Set<string> }) =>
   `GET ${P}/manuscript/author-edit-outcomes/${[...server.editKeys].join()}`;
@@ -306,7 +305,7 @@ it("sends no message to the assistant during the arrival", async () => {
   const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
   message.dispatchEvent(new Event("input", { bubbles: true }));
-  const send = () => sendShown(workspace.root);
+  const send = () => authorCanSend(workspace.root);
   await expect.poll(send).toBe(true);
   workspace.server.hold(READ_B);
 
@@ -786,7 +785,7 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
   message.dispatchEvent(new Event("input", { bubbles: true }));
-  const send = () => sendShown(workspace.root);
+  const send = () => authorCanSend(workspace.root);
   await expect.poll(send).toBe(true);
   workspace.server.hold(READ_B);
   const before = workspace.server.requests.length;
@@ -2773,7 +2772,7 @@ it("keeps the editor read-only after an unknown result of the command of a Propo
     const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
     message.dispatchEvent(new Event("input", { bubbles: true }));
-    const send = () => sendShown(workspace.root);
+    const send = () => authorCanSend(workspace.root);
     await expect.poll(send).toBe(true);
     workspace.server.lostSwitch = 2;
     const before = workspace.server.requests.length;
@@ -3007,7 +3006,7 @@ async function sendDuringSave(prepare: (server: ReturnType<typeof arrivalServer>
   });
   await before(workspace);
   const message = typeMessage(workspace.root, "Help.");
-  const send = () => sendShown(workspace.root);
+  const send = () => authorCanSend(workspace.root);
   await expect.poll(() => send()).toBe(true);
   workspace.server.holdAnswer(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
@@ -3089,7 +3088,7 @@ it("hides the send button during the automatic save while an arrival also blocks
   });
   await workspace.copy(CHAPTER_B);
   typeMessage(workspace.root, "Help.");
-  const send = () => sendShown(workspace.root);
+  const send = () => authorCanSend(workspace.root);
   await expect.poll(() => send()).toBe(true);
   workspace.server.holdAnswer(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");

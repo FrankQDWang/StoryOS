@@ -5,6 +5,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { recordPages } from "./at-click-support.ts";
+import { baseColour } from "./base-colour.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
@@ -15,12 +16,8 @@ const PROJECTS = [
   ["018f0000-0000-7001-8000-000000199302", "Second Novel"],
   ["018f0000-0000-7001-8000-000000199303", "Third Novel"],
 ] as const;
-const INK = "rgb(35, 34, 30)";
-const LINE = "rgb(236, 233, 229)";
-const MUTED = "rgb(119, 117, 110)";
-const CANVAS = "rgb(251, 251, 250)";
-const HOVER = "rgb(240, 238, 234)";
-const FAINT = "rgb(170, 167, 160)";
+// The colours of ui-base.css, which `beforeAll` reads from their variables.
+let INK: string, LINE: string, LINE_STRONG: string, MUTED: string, CANVAS: string, HOVER: string, FAINT: string;
 // The system font gives the Latin letters and the digits, then PingFang SC gives the Chinese text.
 const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
 
@@ -32,6 +29,13 @@ beforeAll(async () => {
     document.head.append(styles);
     await loaded;
   }
+  INK = baseColour("--ink");
+  LINE = baseColour("--line");
+  LINE_STRONG = baseColour("--line-strong");
+  MUTED = baseColour("--muted");
+  CANVAS = baseColour("--canvas");
+  HOVER = baseColour("--fill");
+  FAINT = baseColour("--faint");
 });
 
 afterEach(() => { document.body.replaceChildren(); });
@@ -118,7 +122,7 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     rows: [true, true, true],
     list: LINE,
     between: LINE,
-    create: { beside: true, label: MUTED, input: "rgb(223, 220, 215)",
+    create: { beside: true, label: MUTED, input: LINE_STRONG,
       button: { background: INK, colour: CANVAS } },
     unexpected: [],
   });

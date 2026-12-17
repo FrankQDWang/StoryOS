@@ -13,6 +13,7 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // ADR 0110: the choice button of the model and the Reasoning Effort, its menu, and the kept choice.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -334,9 +335,7 @@ const CURRENT: ProjectAssistanceModel = { ...MODEL, reasoning_efforts: ["low", "
   default_reasoning_effort: "low" };
 const REFUSED = "本次请求未被接收。请检查当前章节和写作助手状态。";
 const statusLine = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.host.querySelector("[role=status]")?.textContent;
-/** True when the send button shows: the author can send the message of the field. */
-const sendShown = (panel: Awaited<ReturnType<typeof openPanel>>) =>
-  panel.host.querySelector("button.send-button") !== null;
+const sendShown = (panel: Awaited<ReturnType<typeof openPanel>>) => authorCanSend(panel.host);
 
 it("keeps the model button in its place from the click on the arrow until the AgentRun ends", async () => {
   const panel = await openPanel({ model: MODEL }, { holdCreate: true });

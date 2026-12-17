@@ -11,6 +11,7 @@ import { addDraftReferences, clearDraftReferences, draftEntries } from "../../sr
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // The labels of the composer and of a sent message, and the time below an answer (#2341).
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -113,7 +114,7 @@ it("keeps the send control and the conversation visible with the most labels in 
     expect([chip.top >= list.top, chip.bottom <= list.bottom]).toEqual([true, true]);
   }
   await userEvent.type(field, "再短一些");
-  await expect.poll(() => host.querySelector(".send-button") !== null).toBe(true);
+  await expect.poll(() => authorCanSend(host)).toBe(true);
   const panelBox = host.getBoundingClientRect();
   const labels = host.querySelector<HTMLElement>(".composer-references")!;
   const send = host.querySelector(".send-button")!.getBoundingClientRect();
