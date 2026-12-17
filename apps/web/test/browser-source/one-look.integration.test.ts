@@ -58,6 +58,12 @@ it("gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, 
   await act(async () => { shown.unmount(); });
   all.remove();
 
+  // The open Chapter has one bar of 2 px, and the text of each Chapter starts 60 px from the edge of the tree.
+  const open = root.querySelector<HTMLElement>("button[data-chapter-id][aria-current='true']")!;
+  const bars = [open.parentElement!, open].map((part) => getComputedStyle(part).borderLeftWidth);
+  const text = open.getBoundingClientRect().left + parseFloat(getComputedStyle(open).paddingLeft)
+    + parseFloat(getComputedStyle(open).borderLeftWidth) - root.querySelector(".tree-panel")!.getBoundingClientRect().left;
+  expect({ bars, text }).toEqual({ bars: ["2px", "0px"], text: 60 });
   expect({ chapter: look(chapter), volume: look(volume), settings: look(settings),
     export: getComputedStyle(root.querySelector(".export-entry")!).borderRadius,
     arrow: look(root.querySelector("[data-volume-expand]")!).text, page: lines(root), module })
