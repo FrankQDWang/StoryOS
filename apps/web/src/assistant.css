@@ -184,7 +184,7 @@
 .proposal-locations p { margin: 0 0 21px; }
 .proposal-location { display: block; width: 100%; text-align: left; }
 .location-title { display: block; color: var(--ink-soft); line-height: 1.8; }
-.location-title > span { float: right; color: var(--faint); }
+.location-title > svg { float: right; margin-top: 6px; color: var(--faint); }
 .proposal-location:hover .location-title { text-decoration: underline; text-underline-offset: 4px; }
 .location-reason { display: block; margin-top: 3px; color: var(--muted); font-size: var(--text-12); }
 

@@ -45,7 +45,7 @@ export function ProjectSettingsLink({ projectId, onOpen }: {
 }) {
   const name = useHoverName("项目设置");
   return <>
-    <a className="project-settings-link" href={projectSettingsPath(projectId)} aria-label="项目设置"
+    <a className="symbol-button" href={projectSettingsPath(projectId)} aria-label="项目设置"
       data-project-settings-link="" onPointerEnter={name.enter} onPointerLeave={name.hide} onPointerDown={name.hide}
       onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

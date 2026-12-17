@@ -428,6 +428,8 @@ export function ManuscriptEditor({
         }
         editor.commands.setTextSelection(target ?? position + 1);
         editor.view.focus();
+        // The candidate of a jump gets the landing mark, one time for each jump.
+        if (marksLanding) showLandingMark(editor.view, position);
         focusedProposalRef.current = identity;
       }
       const candidate = editor.view.nodeDOM(position);
@@ -435,7 +437,7 @@ export function ManuscriptEditor({
         candidate.scrollIntoView({ block: "nearest" });
       }
     });
-  }, [editor, proposals, focusProposal, editable]);
+  }, [editor, proposals, focusProposal, editable, marksLanding]);
 
   useEffect(() => {
     if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;

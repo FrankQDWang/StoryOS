@@ -128,7 +128,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
   const { root, unexpected } = await openHome();
   const row = root.querySelector<HTMLElement>(".project-row")!;
   const title = row.querySelector<HTMLButtonElement>("button[data-project-id]")!;
-  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-row-menu]")!;
   // An earlier step or test can leave the pointer over the row. Move it to the heading, outside each row (#2013).
   await userEvent.hover(root.querySelector(".home-page h1")!);
   await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
@@ -164,7 +164,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
 it("keeps the ⋯ of a row while its menu is open, and shows its name at hover", async () => {
   const { root } = await openHome();
   const row = root.querySelector<HTMLElement>(".project-row")!;
-  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-row-menu]")!;
   await userEvent.hover(root.querySelector(".home-page h1")!);
   await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
   row.querySelector<HTMLButtonElement>("button[data-project-id]")!.focus();
@@ -185,16 +185,16 @@ it("shows the title buttons and the create button as disabled while a Project op
     titles: titles.map((title) => ({ disabled: title.disabled, colour: getComputedStyle(title).color,
       cursor: getComputedStyle(title).cursor })),
     create: { disabled: create.disabled, background: getComputedStyle(create).backgroundColor,
-      cursor: getComputedStyle(create).cursor },
+      colour: getComputedStyle(create).color, cursor: getComputedStyle(create).cursor },
   });
   const before = look();
   titles[0]!.click();
   await expect.poll(() => create.disabled).toBe(true);
   expect({ before, waiting: look(), unexpected }).toEqual({
     before: { titles: titles.map(() => ({ disabled: false, colour: INK, cursor: "pointer" })),
-      create: { disabled: false, background: INK, cursor: "pointer" } },
+      create: { disabled: false, background: INK, colour: CANVAS, cursor: "pointer" } },
     waiting: { titles: titles.map(() => ({ disabled: true, colour: MUTED, cursor: "default" })),
-      create: { disabled: true, background: FAINT, cursor: "default" } },
+      create: { disabled: true, background: HOVER, colour: FAINT, cursor: "default" } },
     unexpected: [],
   });
 });

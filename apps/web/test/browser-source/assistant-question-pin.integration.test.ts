@@ -252,7 +252,7 @@ it("places the copy and the edge above the composer again when an open fold make
   const panel = await openPanel(short);
   await expect.poll(() => panel.view().querySelector("[data-assistant-steps]")).not.toBeNull();
   const view = panel.view();
-  const more = () => view.closest("[data-conversation-more]")?.getAttribute("data-conversation-more") === "true";
+  const more = () => getComputedStyle(view, "::after").opacity === "1";
   const line = view.querySelector<HTMLButtonElement>("[data-assistant-steps]")!;
   const before = { at: panel.at(line), scrolls: view.scrollHeight > view.clientHeight, more: more() };
   await act(async () => line.click());

@@ -5,6 +5,7 @@ import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { heldBlocksPlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
+import { decisionSymbol } from "./ui-symbols-dom.ts";
 
 export type BlockProposalProjection = {
   proposalId: string;
@@ -281,11 +282,11 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-accept": node.attrs.proposalId,
       ...all,
       contenteditable: "false",
-    }, retryPending ? "重试接受" : "✓ 接受"]] : []),
+    }, ...retryPending ? ["重试接受"] : [decisionSymbol("accept"), "接受"]]] : []),
     ...(rejectEligible || retryRejection ? [["button", {
       type: "button", class: "block-proposal-reject",
       "data-proposal-reject": node.attrs.proposalId, ...all, contenteditable: "false",
-    }, retryRejection ? "重试拒绝" : "× 拒绝"]] : []),
+    }, ...retryRejection ? ["重试拒绝"] : [decisionSymbol("reject"), "拒绝"]]] : []),
     ...(withdrawEligible ? [["button", {
       type: "button", class: "block-proposal-withdraw",
       "data-proposal-withdraw": node.attrs.proposalId, contenteditable: "false",

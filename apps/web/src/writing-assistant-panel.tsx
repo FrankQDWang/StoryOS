@@ -201,7 +201,6 @@ export function WritingAssistantPanel({
   const [started, setStarted] = useState(false);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
-  const [conversationMore, setConversationMore] = useState(false);
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
   // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
   const followNewest = useRef(true);
@@ -242,26 +241,21 @@ export function WritingAssistantPanel({
     const view = conversationView.current;
     if (view === null) return;
     const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
-    // The edge above the composer shows while more of the conversation follows below the view. The copy of the
-    // question at the top goes with the same place.
-    const more = () => {
-      setConversationMore(!atBottom());
-      placeQuestionPin(view);
-    };
+    const placePin = () => placeQuestionPin(view);
     const placed = () => {
       followNewest.current = atBottom();
-      more();
+      placePin();
     };
     // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
-    // as an open fold or a late read does, gives the edge and the copy. It does not move the view.
-    const resized = new ResizeObserver(more);
+    // as an open fold or a late read does, places the copy of the question again. It does not move the view.
+    const resized = new ResizeObserver(placePin);
     const watch = () => {
       for (const part of view.children) resized.observe(part);
     };
     const follow = () => {
       watch();
       if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
-      more();
+      placePin();
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
@@ -492,7 +486,7 @@ export function WritingAssistantPanel({
       data-assistant-run-id={opening === undefined ? reference?.runId ?? "" : ""}
       data-assistant-request-id={reference?.correlationId ?? ""}
       aria-label={collapsed ? "写作助手已收起" : "写作助手对话"}>
-      <div className="assistant-body" hidden={collapsed} data-conversation-more={conversationMore}>
+      <div className="assistant-body" hidden={collapsed}>
         <header className="agent-header">
           <strong>写作助手</strong>
           <SymbolButton name="新对话" data-assistant-new-conversation=""
@@ -507,7 +501,7 @@ export function WritingAssistantPanel({
             onSelect={(conversationId) => requests?.select(conversationId)} onClose={() => setListOpen(false)} />
             : null}
         </header>
-        <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
+        <div className="assistant-conversation soft-edge" aria-live="polite" ref={conversationView}>
           <QuestionPin />
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>

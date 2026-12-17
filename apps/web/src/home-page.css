@@ -13,8 +13,8 @@
 .project-row:has(form[data-rename]) > div { flex: 1; padding-left: 8px; }
 .project-row form[data-rename] { flex: 1; min-width: 0; }
 .project-row form[data-rename] input { width: 100%; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-14) var(--font-serif); }
-.project-row [data-project-menu] { opacity: 0; color: var(--muted); font-size: var(--text-17); }
-.project-row:hover [data-project-menu], .project-row [data-project-menu]:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+.project-row [data-project-row-menu] { opacity: 0; }
+.project-row:hover [data-project-row-menu], .project-row [data-project-row-menu]:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
 /* The archived Projects: a collapsed section under the list, each row with its restore control (ADR 0120). */
 .archived-projects { margin: 0 0 24px; }
 .archived-projects summary { margin: 0 0 8px; color: var(--muted); font-size: var(--text-12); cursor: pointer; }
@@ -23,9 +23,9 @@
 .project-create { display: flex; align-items: flex-end; gap: 8px; }
 .project-create label { flex: 1; display: grid; gap: 6px; color: var(--muted); font-size: var(--text-12); }
 .project-create input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface); color: var(--ink); font-size: var(--text-13); }
-.project-create button { padding: 8px 16px; border: 0; border-radius: var(--radius-6); background: var(--ink); color: var(--canvas); cursor: pointer; }
+.project-create button { padding: 8px 16px; border: 0; border-radius: var(--radius-8); background: var(--ink); color: var(--canvas); cursor: pointer; }
 /* While a Project opens or is created, the home page starts no other one (#1992), and its buttons look disabled. */
-.project-create button:disabled { background: var(--faint); cursor: default; }
+.project-create button:disabled { background: var(--fill); color: var(--faint); cursor: default; }
 /* The page of a deleted Project. */
 [data-project-deleted] h1 { font: 500 var(--text-20) var(--font-serif); }
 [data-project-deleted] a { color: var(--ink-soft); }

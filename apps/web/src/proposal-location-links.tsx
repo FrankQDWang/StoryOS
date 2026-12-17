@@ -2,6 +2,7 @@ import type {
   GetManuscriptTreeResponse, ProseChangeLocationInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProposalDestination } from "./proposal-navigation.ts";
+import { OpenSymbol } from "./ui-symbols.tsx";
 
 /** The change locations of one Proposal, and a return to the source Chapter. */
 export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavigate }: {
@@ -20,7 +21,7 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
           proposalId: outcome.proposal_id, operationId: outcome.operation_id,
           revisionId: location.current?.revision_id ?? outcome.revision_id, blockId: location.manuscript_block_id,
         } })}><span className="location-title">{tree?.volumes.flatMap(volume => volume.chapters).find(chapter => chapter.chapter_id === location.chapter_id)?.title}
-            · 第{locations.slice(0, index + 1).filter(item => item.chapter_id === location.chapter_id).length}处修改<span aria-hidden="true">↗</span></span>
+            · 第{locations.slice(0, index + 1).filter(item => item.chapter_id === location.chapter_id).length}处修改<OpenSymbol /></span>
           <span className="location-reason">{location.explanation}</span></button></p>;
     })}
     {locations.length > 0 ? <button type="button" data-proposal-return=""

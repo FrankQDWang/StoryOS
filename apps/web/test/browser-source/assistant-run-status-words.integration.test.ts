@@ -195,5 +195,5 @@ it("names the control back to the Chapter of the request `回到原来的章节`
     selected: true, text: "改了一处。", producer_input: "[]", locations: [location], continuation: { kind: "absent" },
     authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } } }]);
 
-  await expect.poll(() => panel.shown().buttons).toEqual(["· 第1处修改↗保持叙述的语气。", "回到原来的章节", "复制"]);
+  await expect.poll(() => panel.shown().buttons).toEqual(["· 第1处修改保持叙述的语气。", "回到原来的章节", "复制"]);
 });

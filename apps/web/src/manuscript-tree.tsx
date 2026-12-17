@@ -12,7 +12,7 @@ import {
 } from "./historical-acknowledgement.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
-import { PlusSymbol } from "./ui-symbols.tsx";
+import { FoldSymbol, PlusSymbol } from "./ui-symbols.tsx";
 
 const PLUS_MENU_WIDTH = 232;
 
@@ -80,7 +80,7 @@ function CreateVolumeForm({
   const waiting = changes.newItem?.kind === "create-volume" ? changes.newItem.title : later.waiting?.trim();
   if (waiting !== undefined) {
     return <li data-new-volume=""><div className="volume-row">
-      <button type="button" data-volume-expand="" aria-hidden="true" tabIndex={-1}>▾</button>
+      <button type="button" data-volume-expand="" aria-hidden="true" tabIndex={-1}><FoldSymbol /></button>
       <div className="volume-row-actions"><span data-volume-title>{waiting}</span></div>
     </div></li>;
   }
@@ -185,7 +185,7 @@ export function ManuscriptTree({
         ] }]} /> : null}
     </>, plusSlot)}
     <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
-      <ul>
+      <ul className="tree-list soft-edge">
         {tree.volumes.map((volume) => {
           const expanded = !collapsedVolumes.has(volume.volume_id);
           return (
@@ -210,7 +210,7 @@ export function ManuscriptTree({
                   });
                 }}
               >
-                {expanded ? "▾" : "▸"}
+                <FoldSymbol />
               </button>
               <TreeItemActions
                   kind="volume"

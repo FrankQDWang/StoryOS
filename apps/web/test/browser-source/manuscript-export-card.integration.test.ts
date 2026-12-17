@@ -67,7 +67,7 @@ async function exportPage(route: Route) {
   // The card is in document.body, outside the application root.
   const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
   const start = () => dialog()?.querySelector<HTMLButtonElement>("[data-export-start]") ?? null;
-  const cancel = () => dialog()?.querySelector<HTMLButtonElement>(".export-cancel") ?? null;
+  const cancel = () => dialog()?.querySelector<HTMLButtonElement>(".card-cancel") ?? null;
   await expect.poll(() => entry() !== null).toBe(true);
   /** The card as the author sees it: closed, or its sentence and its main button. */
   const card = () => {

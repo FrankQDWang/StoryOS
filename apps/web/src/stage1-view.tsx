@@ -78,6 +78,7 @@ import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx"
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
+import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText } from "./save-state-line.tsx";
@@ -1345,10 +1346,12 @@ function ProjectEditorView({
     ? state.editor.session.base_snapshot.materialized_revision : selectedChapter.chapter.current_revision;
   return (
     <>
-      {switchWaiting !== undefined ? <p role="status">{CHAPTER_SWITCH_WAITING_SENTENCE}</p>
-        : (switchRecovery ?? proposalNotice) === undefined ? null : (
-          <p role="alert">{switchRecovery ?? proposalNotice}</p>
-        )}
+      <div className="manuscript-notice">
+        {switchWaiting !== undefined ? <p role="status">{CHAPTER_SWITCH_WAITING_SENTENCE}</p>
+          : (switchRecovery ?? proposalNotice) === undefined ? null : (
+            <p role="alert">{switchRecovery ?? proposalNotice}</p>
+          )}
+      </div>
       <h2>{shownTitle}</h2>
       <ArrivalNoticeSlot notice={unsavedNotice} />
       <BlockProposalDisplay
@@ -1518,11 +1521,11 @@ function RenameProjectForm({ change, projectId, onDelete }: {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, flip: event.clientY });
     }}>
       {rename.form}
-      <SymbolButton ref={control} className="" data-project-menu="" name="项目菜单" aria-haspopup="menu"
+      <SymbolButton ref={control} data-project-row-menu="" name="项目菜单" aria-haspopup="menu"
         aria-expanded={menu !== undefined} onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         setMenu(menu === undefined ? { x: rect.left, y: rect.bottom + 4, flip: rect.top - 4 } : undefined);
-      }}>⋯</SymbolButton>
+      }}><MoreSymbol /></SymbolButton>
       {menu === undefined ? null : <Menu label="项目菜单" marker="data-project-actions" control={control}
         onClose={() => setMenu(undefined)}
         place={() => ({ ...menu, width: PROJECT_ACTIONS_WIDTH, edge: "left", side: "below" })}

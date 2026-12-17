@@ -52,28 +52,28 @@ type End = { calls: string[]; stored: string[] };
 const retryPage = (id: string, editable: string, controls: string[], status: string, retry: string): Page => ({
   editable, cards: [id], controls: controls.map((label) => [id, label]), statuses: [[id, `${status}${retry}`, [retry]]] });
 const DECISIONS: Decision[] = [
-  { name: "Acceptance", control: "✓ 接受", retry: "重试接受", plan: accepted, settled: { kind: "applied" }, away: true,
+  { name: "Acceptance", control: "接受", retry: "重试接受", plan: accepted, settled: { kind: "applied" }, away: true,
     atClick: (id) => [[id, "已接受，正文已更新。", []]], retryAway: true, proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
     ends: { settled: { calls: ["onAccepted true", "onDecisionEnd"], stored: [] },
       "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
-    before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
+    before: (id) => ({ editable: "true", cards: [id], controls: [[id, "接受"], [id, "拒绝"]], statuses: [] }),
     unconfirmed: (id) => retryPage(id, "false", ["重试接受"], "接受结果暂不可确认。请刷新检查，或重试同一操作。", "重试接受"),
     reloaded: (id) => retryPage(id, "false", ["重试接受"], "接受结果尚未确认。请重试同一操作。", "重试接受") },
-  { name: "Rejection", control: "× 拒绝", retry: "重试拒绝", plan: rejected, settled: { kind: "resolved" }, away: true,
+  { name: "Rejection", control: "拒绝", retry: "重试拒绝", plan: rejected, settled: { kind: "resolved" }, away: true,
     proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
     ends: { settled: { calls: ["onDecisionEnd"], stored: [] },
       "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
-    before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
+    before: (id) => ({ editable: "true", cards: [id], controls: [[id, "接受"], [id, "拒绝"]], statuses: [] }),
     unconfirmed: (id) => retryPage(id, "false", ["重试拒绝"], "拒绝结果尚未确认。请重试同一操作。", "重试拒绝"),
     reloaded: (id) => retryPage(id, "false", ["重试拒绝"], "拒绝结果尚未确认。请重试同一操作。", "重试拒绝") },
   { name: "Withdrawal", control: "撤回", retry: "重试撤回", plan: withdrawn, settled: { kind: "resolved" }, away: true,
     proposal: recoveryConflict, stored: "withdrawal unresolved", kept: ["复制"], noAnswer: "withdrawal unresolved nonce",
     ends: { settled: { calls: ["onAccepted false", "onDecisionEnd"], stored: ["withdrawal settled nonce"] },
       "503": { calls: ["onDecisionEnd"], stored: ["withdrawal unresolved nonce"] } },
-    before: (id) => ({ editable: "true", cards: [id], controls: [[id, "× 拒绝"], [id, "撤回"], [id, "复制"]],
+    before: (id) => ({ editable: "true", cards: [id], controls: [[id, "拒绝"], [id, "撤回"], [id, "复制"]],
       statuses: [[id, "候选文字的恢复材料冲突，正文保持不变。", []]] }),
-    unconfirmed: (id) => retryPage(id, "true", ["× 拒绝", "复制"], "撤回结果尚未确认。请重试同一操作。", "重试撤回"),
-    reloaded: (id) => retryPage(id, "true", ["× 拒绝", "复制"], "撤回结果尚未确认。请重试同一操作。", "重试撤回") },
+    unconfirmed: (id) => retryPage(id, "true", ["拒绝", "复制"], "撤回结果尚未确认。请重试同一操作。", "重试撤回"),
+    reloaded: (id) => retryPage(id, "true", ["拒绝", "复制"], "撤回结果尚未确认。请重试同一操作。", "重试撤回") },
 ];
 /** The page after a decision that settled: the card goes, and the editor is editable. */
 const SETTLED: Page = { editable: "true", cards: [], controls: [], statuses: [] };

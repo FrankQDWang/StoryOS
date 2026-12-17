@@ -661,7 +661,7 @@ it("shows a removal Operation as its struck Block and a card with the sentence, 
   document.head.append(styles);
   await loaded;
   const removalCard = { struck: ["Base"], card: ["", "建议删除这一段", REMOVAL_EXPLANATION],
-    buttons: ["✓ 接受", "× 拒绝"], editable: false, note: null,
+    buttons: ["接受", "拒绝"], editable: false, note: null,
     look: { strike: "line-through", grey: true, candidate: "none" } };
   await withActEnvironment(async () => {
     try {
@@ -671,7 +671,7 @@ it("shows a removal Operation as its struck Block and a card with the sentence, 
         ["removal on an earlier base", { ...removal, base_authoritative_revision_id: EARLIER_BASE },
           { ...removalCard, card: [...removalCard.card, REMOVAL_NOTE], note: REMOVAL_NOTE }],
         // A replacement keeps its candidate, shows no explanation, and stays editable.
-        ["replacement", replacement, { struck: [], card: [replacement.candidate_text], buttons: ["✓ 接受", "× 拒绝"],
+        ["replacement", replacement, { struck: [], card: [replacement.candidate_text], buttons: ["接受", "拒绝"],
           editable: true, note: null, look: { strike: "none", grey: false, candidate: "block" } }],
       ] as const) {
         const shown = await display(test.workspace, proposal);
@@ -704,7 +704,7 @@ it("keeps Reject of a removal whose target left the Chapter after the Acceptance
     const shown = await display(test.workspace, proposal);
     const surface = () => shown.tab.host.querySelector(`[data-proposal-unavailable="${proposal.proposal_id}"]`);
     try {
-      await expect.poll(() => surface()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("× 拒绝");
+      await expect.poll(() => surface()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("拒绝");
       expect({ text: surface()?.firstChild?.textContent, failures: shown.tab.failures })
         .toEqual({ text: "候选文字暂不可用，请检查当前章节和正文。", failures: [] });
     } finally {

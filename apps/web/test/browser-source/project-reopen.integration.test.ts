@@ -1345,6 +1345,41 @@ it("reads the list and only the Proposal of a location click, and no other of th
   expect({ requests, unexpected: server.log.unexpected }).toEqual({ requests: expected, unexpected: [] });
 });
 
+// #2343: a jump to a Proposal shows the landing mark on its candidate one time.
+it("marks the candidate of a location click one time", async () => {
+  const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
+    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+  proposalResult: true, proposals: true, other: true, another: true, runSource: true });
+  const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+  const link = () => workspace.root.querySelector<HTMLButtonElement>(
+    `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+  const ready = (proposal: { proposal_id: string }) => workspace.root.querySelector(
+    `.block-proposal[data-proposal-id="${proposal.proposal_id}"]`)?.getAttribute("data-proposal-eligibility");
+  await expect.poll(() => [link()?.disabled, ...[PROPOSAL, OTHER, ANOTHER].map(ready)])
+    .toEqual([false, "eligible", "eligible", "eligible"]);
+  await expect.poll(server.inFlight).toEqual([]);
+  // Each change of the marked elements, as the names of their marks. A second mark has the other name.
+  const marks: string[][] = [];
+  const read = () => [...workspace.root.querySelectorAll<HTMLElement>(".landing-mark")]
+    .map((element) => [element.dataset.proposalId ?? element.tagName,
+      ...[...element.classList].filter((name) => name.startsWith("landing-mark"))].join(" "));
+  const watch = new MutationObserver(() => {
+    const now = read();
+    if (JSON.stringify(now) !== JSON.stringify(marks.at(-1) ?? [])) marks.push(now);
+  });
+  watch.observe(workspace.root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+
+  link()!.click();
+
+  await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
+    .toEqual({ title: "Chapter A", save: "saved", failure: "", inFlight: [] });
+  await expect.poll(() => marks.length).toBeGreaterThan(0);
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  watch.disconnect();
+  expect({ marks, unexpected: server.log.unexpected })
+    .toEqual({ marks: [[`${PROPOSAL.proposal_id} landing-mark landing-mark-1`]], unexpected: [] });
+});
+
 it("reads only the suggestions after a rejection", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], commands: [SESSION_CREATE, REJECTION],
     proposals: true, other: true });
@@ -2183,12 +2218,12 @@ it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 30,
-    card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}✓ 接受× 拒绝` },
+    card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}接受拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
     // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,
     // so the row has no count and polls the screen (#2139).
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 5, transactions: undefined,
-    card: `${OTHER.proposal_id}:${OTHER.candidate_text}✓ 接受× 拒绝` },
+    card: `${OTHER.proposal_id}:${OTHER.candidate_text}接受拒绝` },
 ])("shows the same screen after the $decision with no read that repeats a read of the action", async ({ command,
   button, revision, reads, requests, transactions, card }) => {
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
