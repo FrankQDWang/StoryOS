@@ -58,6 +58,8 @@ function focusBlock(
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+  // The editor reads the new selection now, as after a click, and not after the next key.
+  realm.document.dispatchEvent(new realm.Event("selectionchange"));
 }
 
 it("moves and retypes Blocks with stable identity and refuses copy as a move", async () => {

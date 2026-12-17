@@ -248,7 +248,7 @@ export function canRetypeBlock(doc: ProseMirrorNode, blockId: string): boolean {
   return !candidate;
 }
 
-/** True when the change from `doc` to `next` names no Block with an open candidate. */
+/** True when the change from `doc` to `next` is an edit, and the edit names no Block with an open candidate. */
 function leavesCandidates(doc: ProseMirrorNode, next: ProseMirrorNode): boolean {
   const before = readManuscriptParagraphs(doc);
   const after = readManuscriptParagraphs(next);
@@ -303,7 +303,7 @@ export function blockEdit(state: EditorState, kind: BlockEditKind, position: num
     // A structural origin, as for a move: the next letter starts its own Undo step.
     transaction.setMeta(STORYOS_ORIGIN, "join_blocks");
   }
-  return transaction.docChanged && leavesCandidates(doc, transaction.doc) ? transaction : undefined;
+  return leavesCandidates(doc, transaction.doc) ? transaction : undefined;
 }
 
 /** The selection of the page (#2019), the top-level position of its Block, and the position of its start. */

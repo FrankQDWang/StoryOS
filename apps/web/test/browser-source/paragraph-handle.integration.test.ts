@@ -5,7 +5,7 @@ import type { Editor } from "@tiptap/core";
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import { publishComposerPort, type ComposerPort } from "../../src/composer-port.ts";
 import type { CapturedManuscriptEdit } from "../../src/manuscript-doc.ts";
-import { capturedManuscriptEditFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
+import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
 import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
@@ -80,12 +80,15 @@ const choose = async (action: string) => {
   await frames(2);
 };
 
-/** Records each captured Author Edit of the editor. */
+/** Records each captured Author Edit of the editor, with the origin of its transaction in `origins`. */
 function recordEdits(editor: HTMLElement) {
-  const edits: CapturedManuscriptEdit[] = [];
+  const edits: CapturedManuscriptEdit[] & { origins: string[] } = Object.assign([], { origins: [] });
   tiptapOf(editor).on("transaction", ({ transaction }) => {
     const edit = capturedManuscriptEditFromTransaction(transaction);
-    if (edit !== undefined) edits.push(edit);
+    if (edit === undefined) return;
+    edits.push(edit);
+    // A deletion with no origin of its own counts as typing and joins the next letter in one Undo step.
+    edits.origins.push(originFromTransaction(transaction, { from: 0, to: 1, text: "" }));
   });
   return edits;
 }
@@ -188,7 +191,8 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
     await choose(action);
     const { $from } = tiptapOf(editor).state.selection;
     const result = { edits: edits.map((edit) => edit.kind === "contiguous_replacement"
-      ? edit.primitives.map((primitive) => primitive.kind).join("+") : edit.kind), blocks: shownBlocks(editor), menu: menu() === null,
+      ? edit.primitives.map((primitive) => primitive.kind).join("+") : edit.kind), origins: edits.origins,
+      blocks: shownBlocks(editor), menu: menu() === null,
       focus: document.activeElement === editor, caret: BLOCK_IDS.indexOf($from.parent.attrs.id as string) };
     await unmountEditor();
     return result;
@@ -210,24 +214,24 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
     deleteFirstNoText: await run("delete", 0, [{ heading: "" }, ""]),
     deleteFirstEqualText: await run("delete", 0, [{ heading: "甲。" }, "甲。"]),
   }).toEqual({
-    retype: { edits: ["retype_block"], blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
-    up: { edits: ["move_block"], blocks: ["1:p:乙。", "0:p:甲。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
-    down: { edits: ["move_block"], blocks: ["0:p:甲。", "2:p:丙。", "1:p:乙。"], menu: true, focus: true, caret: 1 },
-    deleteMiddle: { edits: ["join_blocks+replace_block_selection"], blocks: ["0:p:甲。", "2:p:丙。"], menu: true, focus: true,
+    retype: { edits: ["retype_block"], origins: ["retype_block"], blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
+    up: { edits: ["move_block"], origins: ["move_block"], blocks: ["1:p:乙。", "0:p:甲。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
+    down: { edits: ["move_block"], origins: ["move_block"], blocks: ["0:p:甲。", "2:p:丙。", "1:p:乙。"], menu: true, focus: true, caret: 1 },
+    deleteMiddle: { edits: ["join_blocks+replace_block_selection"], origins: ["join_blocks"], blocks: ["0:p:甲。", "2:p:丙。"], menu: true, focus: true,
       caret: 2 },
-    deleteEmpty: { edits: ["join_blocks"], blocks: ["0:p:甲。", "2:p:丙。"], menu: true, focus: true, caret: 2 },
-    deleteLast: { edits: ["join_blocks+replace_block_selection"], blocks: ["0:p:甲。", "1:p:乙。"], menu: true, focus: true,
+    deleteEmpty: { edits: ["join_blocks"], origins: ["join_blocks"], blocks: ["0:p:甲。", "2:p:丙。"], menu: true, focus: true, caret: 2 },
+    deleteLast: { edits: ["join_blocks+replace_block_selection"], origins: ["join_blocks"], blocks: ["0:p:甲。", "1:p:乙。"], menu: true, focus: true,
       caret: 1 },
-    deleteOnly: { edits: ["replace_block_selection"], blocks: ["0:h:"], menu: true, focus: true, caret: 0 },
-    deleteFirst: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:乙。", "2:p:丙。"],
+    deleteOnly: { edits: ["replace_block_selection"], origins: ["join_blocks"], blocks: ["0:h:"], menu: true, focus: true, caret: 0 },
+    deleteFirst: { edits: ["join_blocks+replace_block_selection+retype_block"], origins: ["join_blocks"], blocks: ["0:p:乙。", "2:p:丙。"],
       menu: true, focus: true, caret: 0 },
-    deleteFirstSameKind: { edits: ["join_blocks+replace_block_selection"], blocks: ["0:p:乙。", "2:p:丙。"],
+    deleteFirstSameKind: { edits: ["join_blocks+replace_block_selection"], origins: ["join_blocks"], blocks: ["0:p:乙。", "2:p:丙。"],
       menu: true, focus: true, caret: 0 },
-    deleteFirstEmpty: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:乙。", "2:p:丙。"],
+    deleteFirstEmpty: { edits: ["join_blocks+replace_block_selection+retype_block"], origins: ["join_blocks"], blocks: ["0:p:乙。", "2:p:丙。"],
       menu: true, focus: true, caret: 0 },
-    deleteFirstNoText: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:"],
+    deleteFirstNoText: { edits: ["join_blocks+replace_block_selection+retype_block"], origins: ["join_blocks"], blocks: ["0:p:"],
       menu: true, focus: true, caret: 0 },
-    deleteFirstEqualText: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:甲。"],
+    deleteFirstEqualText: { edits: ["join_blocks+replace_block_selection+retype_block"], origins: ["join_blocks"], blocks: ["0:p:甲。"],
       menu: true, focus: true, caret: 0 },
   });
 });
@@ -303,14 +307,20 @@ it("shows no handle and opens no menu during the hand-over of an Arriving Chapte
   expect({ hovered, menu: menu() }).toEqual({ hovered: null, menu: null });
 });
 
-it("moves the handle with its Block when the panel gets another size", async () => {
+it("moves the handle with its Block when the panel gets another width, as when a panel opens or a divider moves", async () => {
   const { editor, panel } = await showEditor(blocks("甲。", "乙。"));
+  // The editor has at most 850 px: from a wide panel to a wider one, it moves and keeps its own width.
+  const workspace = panel.closest<HTMLElement>(".workspace")!;
+  workspace.style.setProperty("--assistant-panel-width", "80px");
+  await frames(3);
   await hover(blockElement(editor, 1));
   const before = handle()!.getBoundingClientRect().left;
-  panel.style.paddingLeft = "200px";
+  const width = editor.getBoundingClientRect().width;
+  workspace.style.setProperty("--assistant-panel-width", "0px");
   await expect.poll(() => Math.round(handle()!.getBoundingClientRect().left)).not.toBe(Math.round(before));
-  expect(Math.round(blockElement(editor, 1).getBoundingClientRect().left - handle()!.getBoundingClientRect().right))
-    .toBe(8);
+  expect({ width: editor.getBoundingClientRect().width === width,
+    gap: Math.round(blockElement(editor, 1).getBoundingClientRect().left - handle()!.getBoundingClientRect().right) })
+    .toEqual({ width: true, gap: 8 });
 });
 
 it("hides the handle while the author types, presses, or composes, and in a read-only editor", async () => {
