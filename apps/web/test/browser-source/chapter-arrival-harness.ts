@@ -88,7 +88,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of Chapter C applies, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
+ * removal of Chapter C applies (when C is current, the first Chapter becomes current), and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
  * (`create_chapter.rs` of `storyos-core`), the create conflicts on an earlier tree revision, and keeps the Current
  * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
  * tree command gives the next tree revision.
@@ -156,6 +156,7 @@ export function arrivalServer() {
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
+    currentChapter: () => current,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
@@ -229,6 +230,10 @@ export function arrivalServer() {
       const text = texts[chapterId]!;
       return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position,
         chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
+    }
+    // The Server does not find a deleted Chapter.
+    if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
     if (listed !== undefined && server.refuse.has(name)) {
@@ -438,6 +443,7 @@ export function arrivalServer() {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
       delete texts[CHAPTER_C];
+      if (current === CHAPTER_C) current = Object.keys(texts)[0]!;
       treeRevision += 1;
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
@@ -711,7 +717,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   };
   // Each read of the open answered before a test starts, so no read of the open comes after `requests.length`. A read
   // that the test holds in `prepare` waits until the test releases it.
-  const openReads = [openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
+  const openReads = [openProposals(server.currentChapter()), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
     ACTIVITY, `GET ${P}/manuscript/statistics`];
   if (editable) {
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))

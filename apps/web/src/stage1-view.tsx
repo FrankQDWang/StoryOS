@@ -135,6 +135,11 @@ interface ProjectEditorHandle {
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
+  /**
+   * Waits for the save of the input that this part has at the call, after the end of its structure command and of its
+   * hand-over. True when the Server has that input. Nothing when the part ended first: the next part then has it.
+   */
+  saved: () => Promise<boolean | undefined>;
 }
 
 /** The state of the editor part that the contents list and the assistant panel show. */
@@ -291,6 +296,18 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [shownTree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
+  // The state that a click of 导出 shows: the change of the tree and the save of the editor part. Both waits start at the
+  // click. A part that ends first gives the wait to the next part, which has its input (#2342).
+  const shownSaved = async () => {
+    const tree = changes.settled();
+    let part = editor.current;
+    let saved = await (part?.saved() ?? true);
+    while (saved === undefined && editor.current !== part) {
+      part = editor.current;
+      saved = await (part?.saved() ?? true);
+    }
+    return await tree && saved === true;
+  };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
@@ -367,6 +384,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               baseUrl={baseUrl}
               fetchImpl={fetchImpl}
               cryptoImpl={cryptoImpl}
+              shownSaved={shownSaved}
             />
           </div>
         </>
@@ -508,6 +526,31 @@ function ProjectEditorView({
     inputRef.current = undefined;
     handOverRef.current = undefined;
   }, []);
+  // The waits of `saved`. The end of a structure command, of a hand-over, of a flush, and of this part wakes them.
+  const savedWaits = useRef(new Set<() => void>());
+  const wake = () => {
+    const waits = [...savedWaits.current];
+    savedWaits.current.clear();
+    for (const resolve of waits) resolve();
+  };
+  const endedRef = useRef(false);
+  // The count of the ends of Arrival Input that went to the notice and not to the save.
+  const lostRef = useRef(0);
+  useLayoutEffect(() => {
+    endedRef.current = false;
+    return () => {
+      if (inputRef.current?.hasInput() === true || handOverRef.current?.hasInput() === true) lostRef.current += 1;
+      endedRef.current = true;
+      wake();
+    };
+  }, []);
+  const until = async (done: () => boolean) => {
+    while (!done() && !endedRef.current) await new Promise<void>((resolve) => { savedWaits.current.add(resolve); });
+  };
+  const structureEnded = () => {
+    structureInFlightRef.current = false;
+    wake();
+  };
   // The wait of the current switch, from the click to its end. Closing the view ends it.
   const switchWaitRef = useRef<{ wait: ChallengeAdmissionWait; waiting: boolean } | undefined>(undefined);
   useEffect(() => () => { switchWaitRef.current?.wait.cancel(); }, []);
@@ -550,8 +593,10 @@ function ProjectEditorView({
     if (capture && writing !== undefined && !readOnlyRef.current && !navigationCommandRef.current) {
       for (const item of typed.held()) writing.capture(item.edit, item.origin, item.blocks);
     } else if (typed.hasInput()) {
+      lostRef.current += 1;
       unsavedNotice.show({ chapterId: typed.chapterId, blocks: typed.blocks() });
     }
+    wake();
   };
   // The answer of the read of the open suggestions of this editor decides the hand-over, after an open IME
   // composition ended. A complete list with no Proposal gives the input to the writing controller. A Proposal, an
@@ -789,7 +834,7 @@ function ProjectEditorView({
       switchWaitRef.current = undefined;
       setSwitchWaiting(undefined);
       endArrival();
-      structureInFlightRef.current = false;
+      structureEnded();
     }
     // A selection waits until the hand-over ended (ADR 0105).
     if (handOverRef.current !== undefined) return waitFor({ chapterId, contents, place }, selectedChapterIdRef.current);
@@ -1062,7 +1107,7 @@ function ProjectEditorView({
         );
       } finally {
         // A cancelled wait belongs to an earlier click or to a view that closed.
-        if (!cancelled) structureInFlightRef.current = false;
+        if (!cancelled) structureEnded();
         // A switch that reached the editor starts this part again. Each other end shows the earlier Chapter again.
         if (!cancelled && generation === switchGenerationRef.current) {
           endArrival();
@@ -1165,7 +1210,7 @@ function ProjectEditorView({
             : `无法删除${noun}。`,
         );
       } finally {
-        structureInFlightRef.current = false;
+        structureEnded();
         // The tree read of the open ends an applied delete.
         if (!reopened) change.end();
       }
@@ -1227,8 +1272,26 @@ function ProjectEditorView({
     if (!structureInFlightRef.current) switchGenerationRef.current += 1;
     void selectChapter(clicked.chapterId, false, clicked);
   };
+  const saved = async (): Promise<boolean | undefined> => {
+    const lost = lostRef.current;
+    let flushed: boolean | undefined;
+    void (async () => {
+      // The input of a hand-over goes to the writing controller at the end of the hand-over.
+      await until(() => handOverRef.current === undefined);
+      if (writing !== undefined && !endedRef.current) {
+        await writing.whenComposed();
+        flushed = await writing.flush();
+      } else {
+        flushed = true;
+      }
+      wake();
+    })();
+    await until(() => flushed !== undefined && !structureInFlightRef.current);
+    if (lostRef.current !== lost) return false;
+    return endedRef.current ? undefined : flushed;
+  };
   const own: ProjectEditorHandle = {
-    selectChapter, takesSelection, showPlace,
+    selectChapter, takesSelection, showPlace, saved,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
     navigateProposal: (destination) => {

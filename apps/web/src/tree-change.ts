@@ -147,6 +147,11 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   newItem: NewTreeItem | undefined;
   /** While a change waits, each other tree command sends nothing (ADR 0123). */
   waits: () => boolean;
+  /**
+   * Resolves at the end of the change that waits now: true when the Server applied it or it had no effect, false when
+   * it failed or its outcome is unknown. True at once when no change waits.
+   */
+  settled: () => Promise<boolean>;
   begin: (change: TreeChange) => TreeChangeEnd | undefined;
   /** Gives false for a read older than the taken one. */
   take: (sequence: number, read: Tree) => boolean;
@@ -163,7 +168,16 @@ export function useTreeChanges(started: () => number): TreeChanges;
 export function useTreeChanges(started: () => number, initial?: Tree): TreeChanges {
   const [state, setState] = useState<TreeState>({ tree: initial, taken: 0, record: undefined });
   const current = useRef(state);
-  const put = (next: TreeState) => { current.current = next; setState(next); };
+  // The waiters of `settled` for each change. The end of a record gives them its result.
+  const ends = useRef(new Map<object, ((applied: boolean) => void)[]>());
+  const put = (next: TreeState) => {
+    const ended = current.current.record;
+    current.current = next;
+    setState(next);
+    if (ended === undefined || next.record?.token === ended.token) return;
+    for (const resolve of ends.current.get(ended.token) ?? []) resolve(ended.answeredAt !== undefined);
+    ends.current.delete(ended.token);
+  };
   const { tree, record } = state;
   const shown = useMemo(() => record === undefined || tree === undefined ? tree : changedTree(record.base, record.change),
     [tree, record]);
@@ -177,6 +191,11 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
     shown,
     newItem,
     waits: () => current.current.record !== undefined,
+    settled: () => {
+      const token = current.current.record?.token;
+      return token === undefined ? Promise.resolve(true)
+        : new Promise((resolve) => { ends.current.set(token, [...ends.current.get(token) ?? [], resolve]); });
+    },
     begin: (next) => {
       const now = current.current;
       if (now.record !== undefined || now.tree === undefined) return undefined;

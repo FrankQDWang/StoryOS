@@ -60,7 +60,12 @@ export interface EditorSessionWritingController {
   subscribe(listener: () => void): () => void;
   /** Reads the Journal and installs the result if no input was captured and nothing was installed during the read. */
   refresh(): Promise<PendingEditProjection>;
-  flush(): Promise<void>;
+  /**
+   * Sends the input that was captured before the call, and waits for its save. True when that input is saved. False
+   * when the save stopped, failed, needs the author, or has an unknown outcome. Input after the call does not make the
+   * wait longer.
+   */
+  flush(): Promise<boolean>;
   whenIdle(): Promise<void>;
   /**
    * Starts one Author Undo. Does nothing while an Undo is in progress.
@@ -584,7 +589,7 @@ export function createEditorSessionWritingController({
   };
 
   /** Resolves when each input captured before the call is settled, needs attention, or has a still-unknown outcome. */
-  const flush = async (): Promise<void> => {
+  const flush = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
     const through = appendedTotal + unjournaled;
@@ -597,8 +602,10 @@ export function createEditorSessionWritingController({
       // The request, the Challenge wait, and its retry end first.
       while (waitEnded !== undefined && !stopped && !failed) await waitEnded;
       // A settled group can leave a later run. A still-unknown outcome settles no group, so the flush ends.
-      if (stopped || failed || attention || inputStopped || appendedTotal >= through && unsettledBefore() <= 0
-        || state.settlements === settlementsBefore) return;
+      const saved = appendedTotal >= through && unsettledBefore() <= 0;
+      if (stopped || failed || attention || inputStopped || saved || state.settlements === settlementsBefore) {
+        return saved && !stopped && !failed && !attention;
+      }
     }
   };
 

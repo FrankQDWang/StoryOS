@@ -15,7 +15,9 @@ import { WorkspaceCard } from "./workspace-card.tsx";
 
 type ExportOutcome =
   | { kind: "idle" }
+  | { kind: "waiting" }
   | { kind: "requested" }
+  | { kind: "not_saved" }
   | { kind: "in_progress"; exportId: string; exportProfile: string }
   | { kind: "ready"; exportId: string; exportProfile: string }
   | { kind: "failed" }
@@ -26,6 +28,9 @@ type ExportOutcome =
 type ReadyExportPage = Extract<GetHumanReadableManuscriptExportResponse, { status: "ready" }>;
 
 /** The name of the downloaded file: the Project title, with `_` for each character that a file name cannot have. */
+/** The card sentence when the save or the change of the tree that the click showed did not end on the Server. */
+export const NOT_SAVED_SENTENCE = "稿件还没有保存好，这次没有导出。";
+
 export const exportFileName = (title: string) => `${title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "_")}.txt`;
 
 /**
@@ -40,6 +45,7 @@ export function ManuscriptExport({
   baseUrl,
   fetchImpl,
   cryptoImpl,
+  shownSaved,
 }: {
   projectId: string;
   /** The Project title, which names the file. */
@@ -49,6 +55,11 @@ export function ManuscriptExport({
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
+  /**
+   * Starts at the click the waits for the state that the click shows: true when the Server has it. The command goes only
+   * after true, because the Server fixes the exported version at the command (#2342).
+   */
+  shownSaved?: () => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<ExportOutcome>({ kind: "idle" });
@@ -79,9 +90,16 @@ export function ManuscriptExport({
     if (busy) return;
     const current = generation.current + 1;
     generation.current = current;
-    // 正在导出… shows at the click (ADR 0123).
-    setOutcome({ kind: "requested" });
+    // 正在导出… shows at the click (ADR 0123), also during the wait for the state that the click shows.
+    setOutcome({ kind: shownSaved === undefined ? "requested" : "waiting" });
     try {
+      const saved = await shownSaved?.() ?? true;
+      if (generation.current !== current) return;
+      if (!saved) {
+        setOutcome({ kind: "not_saved" });
+        return;
+      }
+      if (shownSaved !== undefined) setOutcome({ kind: "requested" });
       const accepted = await requestOwnedHumanReadableExport({ baseUrl, fetchImpl, cryptoImpl, projectId });
       if (generation.current !== current) return;
       const exportId = accepted.operation_ref?.kind === "human_readable_manuscript_export"
@@ -137,8 +155,9 @@ export function ManuscriptExport({
     return undefined;
   }
 
-  const busy = outcome.kind === "requested" || outcome.kind === "in_progress";
-  const failed = outcome.kind === "failed" || outcome.kind === "outcome_unknown" || outcome.kind === "unavailable";
+  const busy = outcome.kind === "waiting" || outcome.kind === "requested" || outcome.kind === "in_progress";
+  const failed = outcome.kind === "failed" || outcome.kind === "outcome_unknown" || outcome.kind === "unavailable"
+    || outcome.kind === "not_saved";
   const exportRef = outcome.kind === "in_progress" || outcome.kind === "ready" ? outcome : undefined;
   return (
     <div data-readable-export="" data-export-outcome={outcome.kind} data-export-id={exportRef?.exportId}
@@ -151,7 +170,7 @@ export function ManuscriptExport({
         <WorkspaceCard title="导出稿件" className="export-card" opener={entry} onClose={closeCard} foot={(
           <>
             <p role="status" data-readable-export-error={outcome.kind === "historical" ? "" : undefined}>
-              {failed ? "这次没有导出成功。" : outcome.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : null}
+              {outcome.kind === "not_saved" ? NOT_SAVED_SENTENCE : failed ? "这次没有导出成功。" : outcome.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : null}
             </p>
             <button ref={cancel} type="button" className="export-cancel" onClick={closeCard}>取消</button>
             {outcome.kind === "historical" ? null : (
