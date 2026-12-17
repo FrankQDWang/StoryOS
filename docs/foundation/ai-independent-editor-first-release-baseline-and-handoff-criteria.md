@@ -328,7 +328,7 @@ initialization through export, not merely prove one write path.
 | S2-REQ-008 | Sustain a long writing session with responsive local input, repeated chapter switches, reload, controlled upgrade, and the measured cold-open, search, journal, Snapshot, replay, storage, and restore envelope adopted by the relevant owner. | Web Editor Session, PostgreSQL, retention, protocol, and measurement owners |
 | S2-REQ-009 | Adopt Tiptap and ProseMirror in the production Protected Web Client through a StoryOS-owned adapter, with an exact dependency graph and production adoption decision. Deliver the approved fixed three-column workspace: manuscript tree, central editor, and collapsible adjacent Agent area. Keep the quiet visual direction, stable Block identity, versioned coordinates, and reconstructible projection boundary. Unavailable AI cannot prevent writing. | Web Editor Session and Core owners, consuming the approved workspace design and editor-mechanics evidence |
 
-The [approved workspace](../design/storyos-three-column-writing-workspace.md)
+The [UI standards](../design/ui-standards.md)
 and [Tiptap/ProseMirror research](../research/tiptap-prosemirror-proposal-mechanics.md)
 are required design inputs. Prototype dependencies and successful prototype
 tests do not establish production adoption. The production adapter must join
