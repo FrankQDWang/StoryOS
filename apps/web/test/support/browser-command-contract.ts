@@ -26,10 +26,15 @@ type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
 
 /**
  * `click_block_end` and `click_block_start` click at the end or at the start of the manuscript block at `block`, then
- * press `key` at once.
+ * press `key` at once. `pointer_down` moves the mouse 3 page px inside the left edge of the first element of `selector`
+ * in the test frame, at the middle of its height, and presses its button. `pointer_up` releases the button where the
+ * mouse is. `space_down` and `space_up` press and release Space on the focused element, so a test can change the page
+ * between the two halves of a press.
  */
 export type TrustedInputRequest =
   | Readonly<{ operation: TrustedKey }>
+  | Readonly<{ operation: "pointer_down"; selector: string }>
+  | Readonly<{ operation: "pointer_up" | "space_down" | "space_up" }>
   | Readonly<{ operation: "insert_text"; text: string }>
   | Readonly<{ operation: "click_block_end" | "click_block_start"; block: number; key: TrustedKey }>;
 
@@ -166,6 +171,14 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
       operation,
       text: boundedText(property(request, "text"), "trusted input text"),
     };
+  }
+  if (operation === "pointer_down") {
+    const request = exactObject(value, ["operation", "selector"], "trusted input request");
+    return { operation, selector: boundedText(property(request, "selector"), "trusted input selector") };
+  }
+  if (operation === "pointer_up" || operation === "space_down" || operation === "space_up") {
+    exactObject(value, ["operation"], "trusted input request");
+    return { operation };
   }
   if (operation === "click_block_end" || operation === "click_block_start") {
     const request = exactObject(value, ["operation", "block", "key"], "trusted input request");

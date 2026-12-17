@@ -110,7 +110,8 @@ export function AnswerActions({ sentAt, now, newest }: { sentAt: string | undefi
     data-copy-refused={copy === "refused" ? "" : undefined}>
     <SymbolButton name={copy === "copied" ? "已复制" : "复制"} data-copy-answer="" onClick={copyAnswer}>
       {copy === "copied" ? <CopiedSymbol /> : <CopySymbol />}</SymbolButton>
-    {shownTime === undefined ? null : <time dateTime={sentAt} onPointerEnter={full.enter} onPointerLeave={full.hide}>
+    {shownTime === undefined ? null : <time aria-live="off" dateTime={sentAt} onPointerEnter={full.enter}
+      onPointerLeave={full.hide}>
       {relativeTime(shownTime, now)}</time>}
     {copy === "refused" ? <span role="status">{COPY_REFUSED_SENTENCE}</span> : null}
     {full.tip}
