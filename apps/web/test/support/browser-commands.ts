@@ -317,7 +317,24 @@ export const storyOSBrowserCommands = {
         await context.page.keyboard.press(trustedKeys[request.key]);
         return { kind: "trusted_input_applied" } as const;
       }
+      if (request.operation === "pointer_down") {
+        // The position is in page pixels, as the box of Playwright is: on the element, and not on a symbol in it.
+        const element = (await context.frame()).locator(request.selector).first();
+        const box = await element.boundingBox();
+        if (box === null) throw new Error(`no box for ${request.selector}`);
+        await element.hover({ position: { x: Math.min(3, box.width / 2), y: box.height / 2 } });
+        await context.page.mouse.down();
+        return { kind: "trusted_input_applied" } as const;
+      }
+      if (request.operation === "pointer_up") {
+        await context.page.mouse.up();
+        return { kind: "trusted_input_applied" } as const;
+      }
       await focusedApplicationFrame(context);
+      if (request.operation === "space_down" || request.operation === "space_up") {
+        await context.page.keyboard[request.operation === "space_down" ? "down" : "up"]("Space");
+        return { kind: "trusted_input_applied" } as const;
+      }
       if (request.operation === "insert_text") {
         await context.page.keyboard.insertText(request.text);
       } else {
