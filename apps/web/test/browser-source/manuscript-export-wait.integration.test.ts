@@ -8,7 +8,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -55,6 +55,13 @@ const fileView = (text: string) => {
   const chapters = lines.filter((line) => line.startsWith("## ")).map((line) => line.slice(3));
   return { chapters, counts: `${lines.filter((line) => line.startsWith("# ")).length} 卷 ${chapters.length} 章` };
 };
+/** Records each outcome of the card from now. */
+function watchOutcomes() {
+  const seen: (string | null | undefined)[] = [];
+  new MutationObserver(() => { seen.push(outcome()); }).observe(document.querySelector("[data-readable-export]")!,
+    { attributes: true, attributeFilter: ["data-export-outcome"] });
+  return seen;
+}
 const downloaded = async () => new TextDecoder().decode((await files!.downloads()).at(-1)!.bytes);
 
 async function removeChapterC() {
@@ -107,6 +114,15 @@ it.each([
     prepare: (server: Server) => { server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       workspace.stopIdle();
+      await workspace.typeAtEnd("!");
+    } },
+  // Input abandons the Undo before its command, so the Undo no longer shows, and the save of the input goes.
+  { name: "an Author Undo that input abandons", held: CHALLENGE, input: "Base!", opened: "Chapter A",
+    prepare: (server: Server) => { server.undo = true; server.acceptEdits = true; },
+    start: async (workspace: Workspace) => {
+      focusManuscriptEnd(workspace.editor(), window);
+      await applyTrustedInput({ operation: "undo_latest_author_action" });
+      await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
       await workspace.typeAtEnd("!");
     } },
   // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.
@@ -177,9 +193,10 @@ it.each([
     expect(made).toEqual([]);
 
     // 重试 starts the waits again.
+    const seen = watchOutcomes();
     click("[data-export-start]");
     if (after === undefined) {
-      await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
+      await expect.poll(() => seen).toEqual(["waiting", "not_saved"]);
       expect(made).toEqual([]);
     } else {
       await expect.poll(() => files!.count()).toBe(1);
@@ -289,4 +306,10 @@ it.each([
 
   await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
   expect({ made, unexpected: workspace.server.unexpected }).toEqual({ made: [], unexpected: [] });
+
+  // The editor shows 需要处理, so 重试 gives the sentence again.
+  const seen = watchOutcomes();
+  click("[data-export-start]");
+  await expect.poll(() => seen).toEqual(["waiting", "not_saved"]);
+  expect({ save: workspace.saveState(), made }).toEqual({ save: "needs_attention", made: [] });
 });

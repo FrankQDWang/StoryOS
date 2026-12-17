@@ -136,7 +136,7 @@ interface ProjectEditorHandle {
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
-  /** Saves the input of the writing controller of this part. True when its shown save state is saved. */
+  /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
 }
 
@@ -422,6 +422,9 @@ function ProjectEditorView({
   // A failed Activity read stops this editor part, also when the writing controller publishes later (#2043).
   const [activityStopped, setActivityStopped] = useState(false);
   const saveState = activityStopped ? "needs_attention" : writingSaveState;
+  // The export reads the shown save state at the end of its wait (#2342).
+  const saveStateRef = useRef(saveState);
+  saveStateRef.current = saveState;
   const [editorFailure, setEditorFailure] = useState<string>();
   const [readOnly, setReadOnlyState] = useState(state.editor.kind !== "editor-ready");
   // The input state of the editor now. The hand-over reads it when it decides (ADR 0105).
@@ -1251,7 +1254,7 @@ function ProjectEditorView({
     saved: async () => {
       if (writing === undefined) return true;
       await writing.whenComposed();
-      return writing.flush();
+      return await writing.flush() && saveStateRef.current !== "needs_attention";
     },
     navigateProposal: (destination) => {
       if (handOverComposing()) {
