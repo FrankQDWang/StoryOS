@@ -310,13 +310,37 @@ impl ExposedTool {
             ToolOperation::RecordCharacterIntent => crate::record_character_intent::parameters(),
             ToolOperation::UpdatePlan => crate::update_plan::parameters(),
             ToolOperation::StartSubrun => crate::start_subrun::parameters(),
+            // TRIAL-USED-MEMORY: the list `used_memory` of the probe of the Memory reference line.
             ToolOperation::Finish => json!({
                 "type": "object",
-                "properties": {"answer": {
-                    "type": "string",
-                    "description": "The complete final answer, also a question that you must ask.",
-                }},
-                "required": ["answer"],
+                "properties": {
+                    "answer": {
+                        "type": "string",
+                        "description": "The complete final answer, also a question that you must ask.",
+                    },
+                    "used_memory": {
+                        "type": "array",
+                        "description": "Each Memory entry whose text you used for the answer or \
+                                        for the proposed change. An empty list when you used no entry.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "entry": {
+                                    "type": "integer",
+                                    "description": "The id of the entry in the section Memory index.",
+                                },
+                                "sentence": {
+                                    "type": "string",
+                                    "description": "The one sentence of the entry text that you used, \
+                                                    copied exactly.",
+                                },
+                            },
+                            "required": ["entry", "sentence"],
+                            "additionalProperties": false,
+                        },
+                    },
+                },
+                "required": ["answer", "used_memory"],
                 "additionalProperties": false,
             }),
             ToolOperation::WebSearch | ToolOperation::WebFetch => json!({

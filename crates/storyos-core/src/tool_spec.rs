@@ -270,6 +270,18 @@ struct FetchArguments {
 #[serde(deny_unknown_fields)]
 struct FinishArguments {
     answer: String,
+    // TRIAL-USED-MEMORY: the probe reads the list from the raw items of the Model Attempt.
+    #[allow(dead_code)]
+    used_memory: Vec<UsedMemory>,
+}
+
+/// TRIAL-USED-MEMORY: one Memory entry that the answer used.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct UsedMemory {
+    entry: i64,
+    sentence: String,
 }
 
 /// The strict JSON Schema of the arguments of an exact search (`search_manuscript` and
@@ -352,7 +364,7 @@ impl ToolSpec {
                 Ok(ToolIntake::WebFetch { urls })
             }
             ToolOperation::Finish => {
-                let FinishArguments { answer } = FinishArguments::deserialize(arguments)
+                let FinishArguments { answer, .. } = FinishArguments::deserialize(arguments)
                     .map_err(|_| IntakeRefusal::Malformed)?;
                 // PostgreSQL refuses U+0000 in `jsonb`, which keeps the arguments.
                 if answer.contains('\0') {
