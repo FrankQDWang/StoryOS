@@ -6,6 +6,7 @@ export const storyOSBrowserCommandNames = {
   frameRequests: "storyosFrameRequests",
   imeComposition: "storyosImeComposition",
   projectReceipts: "storyosProjectReceipts",
+  reducedMotion: "storyosReducedMotion",
   trustedInput: "storyosTrustedInput",
   productionHost: "storyosProductionHost",
   settleWorkerOnce: "storyosSettleWorkerOnce",
@@ -41,6 +42,9 @@ export type ClientSessionCookieRequest =
 export type ImeCompositionResult = Readonly<{ kind: "ime_composition_applied" }>;
 export type TrustedInputResult = Readonly<{ kind: "trusted_input_applied" }>;
 export type ClipboardPermissionResult = Readonly<{ kind: "clipboard_permission_updated" }>;
+/** The `prefers-reduced-motion` value of the page. */
+export type ReducedMotionRequest = Readonly<{ reducedMotion: "reduce" | "no-preference" }>;
+export type ReducedMotionResult = Readonly<{ kind: "reduced_motion_updated" }>;
 export type TestProgressRequest = Readonly<{ step: "start" | "end"; id: string; name: string }>;
 export type TestProgressResult = Readonly<{ kind: "test_progress_recorded" }>;
 export type ClientSessionCookieResult = Readonly<{ kind: "client_session_cookie_updated" }>;
@@ -191,6 +195,15 @@ export function parseClipboardPermissionRequest(value: unknown): ClipboardPermis
   return { action };
 }
 
+export function parseReducedMotionRequest(value: unknown): ReducedMotionRequest {
+  const request = exactObject(value, ["reducedMotion"], "reduced motion request");
+  const reducedMotion = property(request, "reducedMotion");
+  if (reducedMotion !== "reduce" && reducedMotion !== "no-preference") {
+    throw new TypeError("reduced motion value is unsupported");
+  }
+  return { reducedMotion };
+}
+
 export function parseClientSessionCookieRequest(value: unknown): ClientSessionCookieRequest {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("Client Session cookie request must be an object");
@@ -233,6 +246,10 @@ export function parseTrustedInputResult(value: unknown): TrustedInputResult {
 
 export function parseClipboardPermissionResult(value: unknown): ClipboardPermissionResult {
   return parseResult(value, "clipboard_permission_updated", "clipboard permission");
+}
+
+export function parseReducedMotionResult(value: unknown): ReducedMotionResult {
+  return parseResult(value, "reduced_motion_updated", "reduced motion");
 }
 
 export function parseTestProgressRequest(value: unknown): TestProgressRequest {

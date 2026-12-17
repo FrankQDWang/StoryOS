@@ -64,6 +64,7 @@
 .assistant-conversation-current { color: var(--muted); font-size: var(--text-12); }
 
 .assistant-conversation-list .assistant-status { padding: 6px 8px; }
+.assistant-conversation > [role="status"] { padding: 0 28px; }
 
 .assistant-status {
   padding: 24px 28px;
@@ -75,6 +76,7 @@
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .assistant-exchange {

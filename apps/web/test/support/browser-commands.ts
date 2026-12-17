@@ -6,6 +6,7 @@ import {
   parseAuthorEditSubmissionHoldRequest,
   parseClientSessionCookieRequest,
   parseClipboardPermissionRequest,
+  parseReducedMotionRequest,
   parseCommandChallengeRateWindowsRequest,
   parseFrameRequestsRequest,
   parseImeCompositionRequest,
@@ -344,6 +345,12 @@ export const storyOSBrowserCommands = {
       }
       await context.context.clearPermissions();
       return { kind: "clipboard_permission_updated" } as const;
+    },
+  ),
+  [storyOSBrowserCommandNames.reducedMotion]: defineBrowserCommand<[request: unknown]>(
+    async (context, value) => {
+      await context.page.emulateMedia(parseReducedMotionRequest(value));
+      return { kind: "reduced_motion_updated" } as const;
     },
   ),
   [storyOSBrowserCommandNames.clientSessionCookie]: defineBrowserCommand<[request: unknown]>(

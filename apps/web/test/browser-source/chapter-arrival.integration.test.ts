@@ -17,6 +17,8 @@ import { openSearch } from "../support/open-search.ts";
 
 useArrivalWorkspace();
 
+/** True when the send button shows: the author can send the message of the field. */
+const sendShown = (root: ParentNode) => root.querySelector("button.send-button") !== null;
 /** The read of the outcome of the Author Edit that the network refused. */
 const outcomeRead = (server: { editKeys: Set<string> }) =>
   `GET ${P}/manuscript/author-edit-outcomes/${[...server.editKeys].join()}`;
@@ -310,18 +312,18 @@ it("sends no message to the assistant during the arrival", async () => {
   const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
   message.dispatchEvent(new Event("input", { bubbles: true }));
-  const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")?.disabled;
-  await expect.poll(send).toBe(false);
+  const send = () => sendShown(workspace.root);
+  await expect.poll(send).toBe(true);
   workspace.server.hold(READ_B);
 
   workspace.button(CHAPTER_B).click();
 
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  const during = { title: workspace.shown().title, disabled: send() };
+  const during = { title: workspace.shown().title, send: send() };
   workspace.server.release(READ_B);
-  await expect.poll(() => ({ editable: workspace.shown().editable, disabled: send() }))
-    .toEqual({ editable: true, disabled: false });
-  expect(during).toEqual({ title: "Chapter B", disabled: true });
+  await expect.poll(() => ({ editable: workspace.shown().editable, send: send() }))
+    .toEqual({ editable: true, send: true });
+  expect(during).toEqual({ title: "Chapter B", send: false });
 });
 
 it.each([
@@ -790,8 +792,8 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
   message.dispatchEvent(new Event("input", { bubbles: true }));
-  const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")?.disabled;
-  await expect.poll(send).toBe(false);
+  const send = () => sendShown(workspace.root);
+  await expect.poll(send).toBe(true);
   workspace.server.hold(READ_B);
   const before = workspace.server.requests.length;
   workspace.button(CHAPTER_B).click();
@@ -812,7 +814,7 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   const reference = () => workspace.root.querySelector("[data-add-selection-reference]")?.tagName;
   select();
   await expect.poll(() => getSelection()!.toString()).toBe("Be");
-  const waiting = { ...workspace.ready(), disabled: send(), reference: reference() };
+  const waiting = { ...workspace.ready(), send: send(), reference: reference() };
   workspace.server.acceptEdits = true;
   workspace.server.release(openProposals(CHAPTER_B));
   await expect.poll(workspace.runIdle).toBe(true);
@@ -820,11 +822,11 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   // After the hand-over, the same selection gives the control of a Selection Reference.
   select();
 
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), disabled: send(),
-    reference: reference() })).toEqual({ ...READY, body: "Beta?!", save: "saved", disabled: false, reference: "BUTTON" });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send(),
+    reference: reference() })).toEqual({ ...READY, body: "Beta?!", save: "saved", send: true, reference: "BUTTON" });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
     ...SAVE_B);
-  expect(waiting).toEqual({ ...READY, body: "Beta?!", arriving: "true", disabled: true, reference: undefined });
+  expect(waiting).toEqual({ ...READY, body: "Beta?!", arriving: "true", send: false, reference: undefined });
   });
 
 it("hands the Arrival Input over only after an IME composition in the editor of the Chapter ends", async () => {
@@ -2775,21 +2777,21 @@ it("keeps the editor read-only after an unknown result of the command of a Propo
     const message = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
     message.dispatchEvent(new Event("input", { bubbles: true }));
-    const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")?.disabled;
-    await expect.poll(send).toBe(false);
+    const send = () => sendShown(workspace.root);
+    await expect.poll(send).toBe(true);
     workspace.server.lostSwitch = 2;
     const before = workspace.server.requests.length;
     workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
     await expect.poll(() => workspace.server.requests.filter((name) => name === SWITCH).length).toBe(2);
 
     // The editor accepts no input, and no message to the assistant can go out.
-    await expect.poll(() => ({ ...workspace.ready(), disabled: send() })).toEqual({ ...STOPPED_UNKNOWN, editable: false,
-      alert: "无法打开写作会话。", disabled: true });
+    await expect.poll(() => ({ ...workspace.ready(), send: send() })).toEqual({ ...STOPPED_UNKNOWN, editable: false,
+      alert: "无法打开写作会话。", send: false });
     const stopped = workspace.server.requests.length;
     workspace.button(CHAPTER_B).click();
 
-    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), disabled: send() })).toEqual({ ...READY,
-      save: "saved", disabled: false });
+    await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send() })).toEqual({ ...READY,
+      save: "saved", send: true });
     // The read of the Project shows Chapter C, so the command of Chapter B expects Chapter C.
     await expectRequests(workspace.server, before, [READ_C, "GET /api/v1/protocol", `GET ${P}`,
       "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, SWITCH, SWITCH], [],
@@ -3009,16 +3011,16 @@ async function sendDuringSave(prepare: (server: ReturnType<typeof arrivalServer>
   });
   await before(workspace);
   const message = typeMessage(workspace.root, "Help.");
-  const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")!;
-  await expect.poll(() => send().disabled).toBe(false);
+  const send = () => sendShown(workspace.root);
+  await expect.poll(() => send()).toBe(true);
   workspace.server.holdAnswer(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   // The send button stays available during the save, and Enter sends.
-  const saving = { save: workspace.saveState(), disabled: send().disabled };
+  const saving = { save: workspace.saveState(), send: send() };
   message.focus();
   await userEvent.keyboard("{Enter}");
-  await expect.poll(() => send().disabled).toBe(true);
+  await expect.poll(() => send()).toBe(false);
   return { workspace, message, send, saving };
 }
 
@@ -3055,7 +3057,7 @@ it.each([
     await expect.poll(() => runStarts(workspace.server).length).toBe(1);
     await expect.poll(workspace.saveState).toBe("saved");
     expect({ saving, waiting, runs: runStarts(workspace.server), body: manuscriptBody(workspace.editor()) }).toEqual({
-      saving: { save: "saving", disabled: false },
+      saving: { save: "saving", send: true },
       waiting: { challenges: 0, runs: 0 },
       runs: [{ edits, message: "Help." }],
       body,
@@ -3066,46 +3068,46 @@ it("ends the wait of a send whose save ends in a problem, and sends only a new s
   const { workspace, message, send } = await sendDuringSave((server) => { server.reconfirmEdits = true; });
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(workspace.saveState).toBe("needs_attention");
-  const problem = { message: message.value, disabled: send().disabled, footer: workspace.footer() };
+  const problem = { message: message.value, send: send(), footer: workspace.footer() };
   // The author keeps the recovery content and goes on with the current text. The editor opens again, and the assistant
   // stays, so a wait that the problem did not end would send now.
   workspace.server.reconfirmEdits = false;
   await expect.poll(() => workspace.root.querySelector("[data-local-recovery-continue]")).not.toBeNull();
   workspace.root.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click();
-  await expect.poll(() => ({ save: workspace.saveState(), disabled: send().disabled }))
-    .toEqual({ save: "saved", disabled: false });
+  await expect.poll(() => ({ save: workspace.saveState(), send: send() }))
+    .toEqual({ save: "saved", send: true });
   const recovered = { runs: runStarts(workspace.server).length, message: message.value };
   message.focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
   expect({ problem, recovered, message: runStarts(workspace.server)[0]!.message }).toEqual({
-    problem: { message: "Help.", disabled: true, footer: "需要处理" },
+    problem: { message: "Help.", send: false, footer: "需要处理" },
     recovered: { runs: 0, message: "Help." },
     message: "Help." });
 });
 
-it("keeps the send button disabled during the automatic save while an arrival also blocks a send", async () => {
+it("hides the send button during the automatic save while an arrival also blocks a send", async () => {
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.acceptEdits = true;
   });
   await workspace.copy(CHAPTER_B);
   typeMessage(workspace.root, "Help.");
-  const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")!;
-  await expect.poll(() => send().disabled).toBe(false);
+  const send = () => sendShown(workspace.root);
+  await expect.poll(() => send()).toBe(true);
   workspace.server.holdAnswer(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  const saving = { save: workspace.saveState(), disabled: send().disabled };
+  const saving = { save: workspace.saveState(), send: send() };
   // The switch to Chapter B waits for the save of Chapter A, so the arrival and the save are in progress together.
   workspace.button(CHAPTER_B).click();
   await expect.poll(workspace.fact).toBe("true");
-  const arriving = { save: workspace.saveState(), disabled: send().disabled };
+  const arriving = { save: workspace.saveState(), send: send() };
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), disabled: send().disabled }))
-    .toEqual({ ...READY, save: "saved", disabled: false });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send() }))
+    .toEqual({ ...READY, save: "saved", send: true });
   expect({ saving, arriving, runs: workspace.server.runRequests }).toEqual({
-    saving: { save: "saving", disabled: false }, arriving: { save: "saving", disabled: true }, runs: [] });
+    saving: { save: "saving", send: true }, arriving: { save: "saving", send: false }, runs: [] });
 });
 
 it("sends the message of the send, and keeps a later edit of the message in the input", async () => {
@@ -3127,8 +3129,8 @@ it("sends no message of a send whose wait a switch of the Chapter ends, and send
   workspace.button(CHAPTER_B).click();
   await expect.poll(workspace.fact).toBe("true");
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), disabled: send().disabled }))
-    .toEqual({ ...READY, save: "saved", disabled: false });
+  await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send() }))
+    .toEqual({ ...READY, save: "saved", send: true });
   const switched = { steps: sendSteps(workspace.server), message: message.value };
   message.focus();
   await userEvent.keyboard("{Enter}");
@@ -3138,25 +3140,34 @@ it("sends no message of a send whose wait a switch of the Chapter ends, and send
     switched: { steps: { challenges: 0, runs: 0 }, message: "Help." }, target: CHAPTER_B });
 });
 
-it("keeps the pause and the guidance of a Run in progress unavailable during the automatic save", async () => {
+// A stop and a steering input with no Selection Reference have no Chapter and no revision, so they do not wait for
+// the automatic save.
+it("shows the stop square and the arrow of a Run in progress during the automatic save, and the stop sends its request",
+  async () => {
   const workspace = await openWorkspace((server) => {
     seedRun(server, CHAPTER, []);
     server.run = { ...server.run!, status: "claimed" };
     server.acceptEdits = true;
   });
-  const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")!;
-  await expect.poll(() => ({ label: send().getAttribute("aria-label"), disabled: send().disabled }))
-    .toEqual({ label: "暂停", disabled: false });
+  const place = () => [...workspace.root.querySelectorAll(".composer-actions button")]
+    .map((button) => button.getAttribute("aria-label"));
+  await expect.poll(place).toEqual(["停止"]);
   workspace.server.holdAnswer(AUTHOR_EDITS);
   await workspace.typeAtEnd("!");
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
-  const pause = send().disabled;
+  const saving = { save: workspace.saveState(), place: place() };
   typeMessage(workspace.root, "Shorter.");
-  const guidance = { label: send().getAttribute("aria-label"), disabled: send().disabled };
+  const guidance = place();
+  typeMessage(workspace.root, "");
+  workspace.root.querySelector<HTMLButtonElement>("[data-cancel-agent-run]")!.click();
+  await expect.poll(() => workspace.server.run!.status).toBe("cancelled");
+  const stopped = workspace.saveState();
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => ({ save: workspace.saveState(), disabled: send().disabled }))
-    .toEqual({ save: "saved", disabled: false });
-  expect({ pause, guidance }).toEqual({ pause: true, guidance: { label: "发送", disabled: true } });
+
+  await expect.poll(workspace.saveState).toBe("saved");
+  expect({ saving, guidance, stopped, cancels: workspace.server.requests
+    .filter((name) => name.endsWith(`/agent-runs/${workspace.server.run!.run_id}/cancel`)).length }).toEqual({
+    saving: { save: "saving", place: ["停止"] }, guidance: ["发送"], stopped: "saving", cancels: 1 });
 });
 
 it("sends no message of a send whose wait a new Conversation ends, and sends a new send in it", async () => {
@@ -3166,8 +3177,8 @@ it("sends no message of a send whose wait a new Conversation ends, and sends a n
   });
   workspace.root.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!.click();
   workspace.server.release(AUTHOR_EDITS);
-  await expect.poll(() => ({ save: workspace.saveState(), disabled: send().disabled }))
-    .toEqual({ save: "saved", disabled: false });
+  await expect.poll(() => ({ save: workspace.saveState(), send: send() }))
+    .toEqual({ save: "saved", send: true });
   const ended = { steps: sendSteps(workspace.server), message: message.value };
   message.focus();
   await userEvent.keyboard("{Enter}");

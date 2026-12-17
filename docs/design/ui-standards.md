@@ -118,7 +118,8 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - The composer is `--surface` with a `--line-strong` border, radius 14, and `--shadow-low`. The scroll rule above is the edge between it and the conversation, and nothing stands between them.
 - The bottom row has, from the right: the send button, then the model button. The send button is 28 x 28 px, radius 8, `--accent`, with a white return arrow. It shows only when the author can send. When it shows, the model button moves to the left in 160 ms.
-- While the assistant works, a rounded `--ink` square of 12 px takes the place of the send button. It stops the work, and it also shows for a paused AgentRun. When the input has text, the arrow shows in its place. When the work cannot be stopped at that time, the place is empty. No other stop or pause control exists.
+- While the assistant works, a rounded `--ink` square of 12 px takes the place of the send button. It stops the work, and it also shows for a paused AgentRun. When the input has text and the author can send, the arrow shows in its place. When the work cannot be stopped at that time, the place is empty. No other stop or pause control exists.
+- The place stays open from a send or a stop until the work ends, so the model button moves only at the start and at the end of the work. A stop, and a steering input with no Selection Reference, do not wait for the automatic save.
 - The model button has the model name in `--ink-soft` and the effort in `--muted`. Its menu is 232 px wide, 6 px above the button, with its right edge 8 px inside the composer. It has the groups 模型 and 思考强度, and a grey note at each effort: 关闭 最快, 低 较快, 中 默认, 高 想得更久.
 - The Skill list is a menu with the width of the composer and the heading 技能. Each row has the spark and the Chinese name of the Skill, which is the text of its description before the first ：. Without such a text, the row has the name of the Skill.
 

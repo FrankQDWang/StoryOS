@@ -184,7 +184,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await page.locator('textarea[name="assistant-message"]').fill("继续写。");
-    // The wait for the response starts only after the panel has read the earlier Run and enabled the button.
+    // The wait for the response starts only after the panel has read the earlier Run and shows the button.
     await expect(page.locator(".composer .send-button")).toBeEnabled({ timeout: SEND_ENABLED_TIMEOUT_MS });
     const next = page.waitForResponse((reply) =>
       reply.request().method() === "POST" && new URL(reply.url()).pathname.endsWith("/agent-runs"));

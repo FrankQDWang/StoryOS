@@ -61,7 +61,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await page.locator(SAVED).waitFor();
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const turn = page.locator("[data-assistant-current-run]");
-    // The button is enabled only when the field has text and the panel has read the earlier Run.
+    // The button shows only when the field has text and the panel has read the earlier Run.
     const message = async (text: string) => {
       await page.locator('textarea[name="assistant-message"]').fill(text);
       await expect(page.locator(".composer .send-button")).toBeEnabled({ timeout: 30_000 });

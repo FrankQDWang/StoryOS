@@ -2,14 +2,10 @@
 
 const symbol = { viewBox: "0 0 16 16", "aria-hidden": true, focusable: false } as const;
 
+/** The return arrow of the send button. */
 export const SendSymbol = () => <svg {...symbol} width="16" height="16">
-  <path d="M8 12.5V3.5M4 7.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
-    strokeLinejoin="round" />
-</svg>;
-
-export const PauseSymbol = () => <svg {...symbol} width="14" height="14">
-  <rect x="4" y="3" width="2.6" height="10" rx="0.8" fill="currentColor" />
-  <rect x="9.4" y="3" width="2.6" height="10" rx="0.8" fill="currentColor" />
+  <path d="M13 3.6v3.6a2.3 2.3 0 0 1-2.3 2.3H3M6 6.4L2.9 9.5 6 12.6" fill="none" stroke="currentColor"
+    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
 </svg>;
 
 export const SkillSymbol = () => <svg {...symbol} width="12" height="12">

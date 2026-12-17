@@ -31,6 +31,17 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     const projectId = await page.locator('[data-project-id]').getAttribute("data-project-id");
     assert.ok(projectId);
     const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
+    // The page has no pause control, so the journey pauses a Run with the command.
+    const pause = async (runId: string, through: typeof options) => {
+      const request = { command_schema: "storyos.command.pause-agent-run.request.v1" as const,
+        pause_agent_run_input: { client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+          security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
+      const key = id();
+      const challenge = await createProjectCommandChallenge({ ...through, request: { method: "POST",
+        route_template: "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", command_schema: request.command_schema,
+        canonical_command_digest: await digestPauseAgentRun(request), idempotency_key: key } });
+      return (await pauseAgentRun({ ...through, runId, request, idempotencyKey: key, antiForgery: challenge.nonce })).effect;
+    };
     const request: import("../../../../generated/typescript/storyos-public-release-1/client.mjs").UpdateProjectAssistanceRequest = { command_schema: "storyos.command.update-project-assistance.request.v1",
       update_project_assistance_input: { availability: "available", expected_assistance_revision: "0",
         client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
@@ -106,14 +117,20 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     void held.catch(() => undefined);
     await expect.poll(async () => (await getAgentRun({ ...options, runId })).model_attempt.kind).toBe("present");
     await expect(composer).toHaveValue("");
-    await expect(page.getByRole("button", { name: "暂停", exact: true })).toBeEnabled();
+    // While the assistant works, the stop square takes the place of the send button, and text shows the arrow.
+    await expect(page.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "暂停", exact: true })).toHaveCount(0);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-875", "composer-active-empty.png") });
     await composer.fill("Keep the voice.");
-    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
     await composer.fill("");
-    await page.getByRole("button", { name: "暂停", exact: true }).click();
+    await pause(runId, options);
     await expect.poll(async () => (await getAgentRun({ ...options, runId })).status).toBe("paused");
-    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
+    // The stop square also shows for a paused Run.
+    await expect(page.locator('[data-assistant-dispatch="paused"]')).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveCount(0);
     assert.deepEqual((await getProposal({ ...options, proposalId })).proposal, proposal);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter.current_revision, revision);
     unlinkSync(hold);
@@ -134,7 +151,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("操作结果待确认");
     await expect(composer).toHaveValue(guidance);
-    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveCount(0);
     await page.reload();
     await expect.poll(() => inputs.length).toBe(2);
     assert.deepEqual(inputs[1], inputs[0]);
@@ -180,17 +197,8 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     assert.equal((await getAgentRun({ ...options, runId: cancelledId })).status, "cancelled");
     assert.deepEqual((await getProposal({ ...options, proposalId })).proposal, proposal);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter.current_revision, revision);
-    await expect(page.getByRole("button", { name: "暂停", exact: true })).toHaveCount(0);
-    const pauseRequest = { command_schema: "storyos.command.pause-agent-run.request.v1" as const,
-      pause_agent_run_input: { client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-        security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
-    const pauseKey = id();
-    const refusedChallenge = await createProjectCommandChallenge({ ...cancelOptions, request: { method: "POST",
-      route_template: "/api/v1/projects/{project_id}/agent-runs/{run_id}/pause", command_schema: pauseRequest.command_schema,
-      canonical_command_digest: await digestPauseAgentRun(pauseRequest), idempotency_key: pauseKey } });
-    const refused = await pauseAgentRun({ ...cancelOptions, runId: cancelledId, request: pauseRequest,
-      idempotencyKey: pauseKey, antiForgery: refusedChallenge.nonce });
-    assert.deepEqual(refused.effect, { kind: "conflicted", reason: "terminal_run" });
+    await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
+    assert.deepEqual(await pause(cancelledId, cancelOptions), { kind: "conflicted", reason: "terminal_run" });
     assert.equal((await getAgentRun({ ...options, runId: cancelledId })).status, "cancelled");
     const observer = await context.newPage();
     try {

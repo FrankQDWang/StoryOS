@@ -88,7 +88,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const workspace = `${server.baseUrl}/projects/${project}`;
     const status = (runId: string) => value(`SELECT status FROM storyos.agent_runs WHERE run_id = '${runId}'::uuid`);
     const message = async (text: string) => {
-      // The button is enabled only when the field has text and the panel has read the earlier Run.
+      // The button shows only when the field has text and the panel has read the earlier Run.
       await page.locator('textarea[name="assistant-message"]').fill(text);
       await expect(page.locator(".composer .send-button")).toBeEnabled({ timeout: SEND_ENABLED_TIMEOUT_MS });
       const run = await send(page, text);
