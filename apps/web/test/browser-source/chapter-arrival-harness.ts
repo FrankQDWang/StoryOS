@@ -88,7 +88,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of Chapter C applies, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
+ * removal of Chapter C applies as `deleteElsewhere` does, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
  * (`create_chapter.rs` of `storyos-core`), the create conflicts on an earlier tree revision, and keeps the Current
  * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
  * tree command gives the next tree revision.
@@ -102,7 +102,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Chapter of its request, and an Author Edit on a stale head has the conflict `stale_authoritative_head` with no Editor
  * Session state (`crates/storyos-core/src/manuscript_payload.rs:72`). `editElsewhere` is an applied edit of another
  * Editor Session. `deleteElsewhere` is a Delete Chapter of another Editor Session: when the Chapter is current, the
- * next Chapter becomes current, and each base on the Chapter moves to the Current Chapter
+ * next Chapter, or else the previous one, becomes current with a new Snapshot (`successor` of
+ * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
  * the Challenge expired unconsumed.
@@ -156,14 +157,22 @@ export function arrivalServer() {
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
+    currentChapter: () => current,
+    /**
+     * The readable manuscript of the state now, as `render_readable_manuscript` of
+     * `crates/storyos-core/src/readable_export.rs` makes it.
+     */
+    manuscript: () => `# ${server.volumeTitle}${Object.values(texts).map((text) => `\n\n## ${text.title}\n\n${text.body}`)
+      .join("")}\n`,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
     },
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);
+      const at = order.indexOf(chapterId);
       Reflect.deleteProperty(texts, chapterId);
-      if (current === chapterId) current = order[order.indexOf(chapterId) + 1] ?? Object.keys(texts)[0]!;
+      if (current === chapterId) current = order[at + 1] ?? order[at - 1] ?? Object.keys(texts)[0]!;
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
       for (const [id, base] of bases) {
         if (base.chapter === chapterId) {
@@ -230,6 +239,10 @@ export function arrivalServer() {
       return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position,
         chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
     }
+    // The Server does not find a deleted Chapter.
+    if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
     if (listed !== undefined && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -241,7 +254,8 @@ export function arrivalServer() {
           proposal_id: PROPOSAL, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
             run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } }] });
     }
-    if (name === `GET ${P}/proposals/${PROPOSAL}` && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
+    if (name === `GET ${P}/proposals/${PROPOSAL}` && !server.routes.has(name)
+      && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}/manuscript/tree`) {
@@ -437,7 +451,7 @@ export function arrivalServer() {
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
-      delete texts[CHAPTER_C];
+      server.deleteElsewhere(CHAPTER_C);
       treeRevision += 1;
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
@@ -711,7 +725,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   };
   // Each read of the open answered before a test starts, so no read of the open comes after `requests.length`. A read
   // that the test holds in `prepare` waits until the test releases it.
-  const openReads = [openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
+  const openReads = [openProposals(server.currentChapter()), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
     ACTIVITY, `GET ${P}/manuscript/statistics`];
   if (editable) {
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))

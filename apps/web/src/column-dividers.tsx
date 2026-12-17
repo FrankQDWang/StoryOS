@@ -4,8 +4,6 @@ import { changedWidths, columnLayout, keepWidths, readKeptWidths, type Column, t
   from "./column-widths.ts";
 
 const NAMES: Record<Side, string> = { tree: "调整目录宽度", assistant: "调整写作助手宽度" };
-// The Subrun drawer is outside the workspace, so the widths are on the root element.
-const VARIABLES: Record<Side, string> = { tree: "--tree-width", assistant: "--assistant-panel-width" };
 const KEY_STEP = 16;
 
 /** The two dividers of the workspace. They change the widths of the tree and the assistant, which the browser keeps. */
@@ -29,13 +27,14 @@ export function ColumnDividers({ workspace, collapsed }: {
   latest.current = { kept, width, collapsed };
   useLayoutEffect(() => {
     if (layout === undefined) return;
-    const root = document.documentElement.style;
-    root.setProperty(VARIABLES.tree, `${layout.tree.value}px`);
-    root.setProperty(VARIABLES.assistant, `${layout.assistant.value}px`);
+    // The Subrun drawer is outside the workspace, so the widths are on the root element.
+    document.documentElement.style.setProperty("--tree-width", `${layout.tree.value}px`);
+    document.documentElement.style.setProperty("--assistant-panel-width", `${layout.assistant.value}px`);
   }, [layout?.tree.value, layout?.assistant.value]);
   useEffect(() => () => {
     endDrag.current?.();
-    for (const name of Object.values(VARIABLES)) document.documentElement.style.removeProperty(name);
+    document.documentElement.style.removeProperty("--tree-width");
+    document.documentElement.style.removeProperty("--assistant-panel-width");
   }, []);
   if (layout === undefined) return null;
 

@@ -4,6 +4,9 @@ import { userEvent } from "vitest/browser";
 
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import openProposalsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-chapter-open-proposals.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
 import { exportFileName } from "../../src/manuscript-readable-export.tsx";
 import { captureDownloads } from "../support/download-capture.ts";
@@ -15,7 +18,8 @@ import {
   openedChapterRoute,
   recordingFetch,
 } from "./historical-acknowledgement-fixture.ts";
-import { CHAPTER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase }
+  from "./scenario.ts";
 
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
@@ -27,11 +31,21 @@ const page = (exportId: string) => `${EXPORTS}/${exportId}`;
 const FILE = { name: "Project A.txt", text: readyExportFixture.manuscript_utf8 };
 
 type Route = (method: string, path: string) => Response | Promise<Response> | undefined;
+const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
+// The reads of the workspace beside the card. The Project has no open Proposal and no Skill.
+const WORKSPACE_READS: Record<string, () => Response> = {
+  [`GET /api/v1/projects/${PROJECT}/assistance`]: () => jsonResponse({ ...assistanceFixture, project_scope: SCOPE }),
+  [`GET /api/v1/projects/${PROJECT}/skills`]: () => jsonResponse({ ...skillsFixture, project_scope: SCOPE,
+    skills: [] }),
+  [`GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER}/open-proposals`]: () => jsonResponse({ ...openProposalsFixture,
+    project_scope: SCOPE, chapter_id: CHAPTER, proposals: [] }),
+};
 
 /**
- * Opens Chapter A of "Project A". `route` serves the export requests. Each other export request goes into `unexpected`.
- * After `arm`, the page holds each request that `holds` names until `release`. The downloads of the page go into
- * `files`, and `keys` has the idempotency key of each export command.
+ * Opens Chapter A of "Project A". `route` serves the export requests. Each request that no route serves goes into
+ * `unexpected`. Each request goes into `answered` when the page has its answer: at the end of the read of its body, or
+ * at its failure. After `arm`, the page holds each request that `holds` names until `release`. The downloads of the
+ * page go into `files`, and `keys` has the idempotency key of each export command.
  */
 async function exportPage(route: Route) {
   const scenario = createBrowserScenario();
@@ -43,8 +57,8 @@ async function exportPage(route: Route) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "projection_not_ready",
         message: "The required statistics projection watermark is not ready." }, 503);
     }
-    const answer = path.startsWith(EXPORTS) ? route(method, path) : undefined;
-    if (answer === undefined && path.startsWith(EXPORTS)) unexpected.push(`${method} ${path}`);
+    const answer = path.startsWith(EXPORTS) ? route(method, path) : WORKSPACE_READS[`${method} ${path}`]?.();
+    if (answer === undefined) unexpected.push(`${method} ${path}`);
     return answer;
   }));
   const keys: (string | null)[] = [];
@@ -56,9 +70,20 @@ async function exportPage(route: Route) {
   // The open of the page also sends a Challenge, so the hold starts at `arm`.
   let holds: ((path: string, method: string) => boolean) | undefined;
   const held = heldRequests(keyed, (path, method) => holds?.(path, method) ?? false);
+  const answered: string[] = [];
+  const recorded: typeof fetch = async (input, init) => {
+    const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    const response = await held.fetchImpl(input, init).catch((error: unknown) => {
+      answered.push(request);
+      throw error;
+    });
+    const text = response.text.bind(response);
+    response.text = () => text().finally(() => { answered.push(request); });
+    return response;
+  };
   const openDatabases = new Set<IDBDatabase>();
   await deleteJournal(scenario.journalName);
-  const loaded = await mountApp(held.fetchImpl, `/projects/${PROJECT}`, indexedDB);
+  const loaded = await mountApp(recorded, `/projects/${PROJECT}`, indexedDB);
   if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
     trackDatabase(loaded.state.editor.database, openDatabases);
   }
@@ -80,13 +105,18 @@ async function exportPage(route: Route) {
   };
   const files = async () => (await downloads.downloads())
     .map(({ name, bytes }) => ({ name, text: new TextDecoder().decode(bytes) }));
-  return { root: loaded.root, methods, unexpected, held, keys, entry, dialog, start, cancel, card, files,
+  return { root: loaded.root, methods, unexpected, answered, held, keys, entry, dialog, start, cancel, card, files,
     count: downloads.count,
     open: async () => {
       entry()?.click();
       await expect.poll(() => dialog() !== null).toBe(true);
     },
     arm: (names: (path: string, method: string) => boolean) => { holds = names; },
+    /** Waits until the page has its answer to the `count`th `request`, then gives the page one act turn to decide. */
+    decided: async (request: string, count = 1) => {
+      await expect.poll(() => answered.filter((name) => name === request).length).toBe(count);
+      await act(async () => {});
+    },
     close: async () => {
       // A card that stays open is in document.body, which the next test replaces.
       if (dialog() !== null) {
@@ -107,7 +137,6 @@ const ended = (status: string, exportId = EXPORT_A) => jsonResponse({ ...pageFie
 const challenges = (path: string) => path.endsWith("/anti-forgery-challenges");
 const OPEN = { sentence: "", button: { text: "导出", disabled: false } };
 const EXPORTING = { sentence: "", button: { text: "正在导出…", disabled: true } };
-const pause = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
 
 // ADR 0123 rule 2: 正在导出… shows on the button from the click until the export is downloaded or fails. The focus stays
 // in the card.
@@ -237,8 +266,10 @@ it("starts no download after a close of the card during the export, and the next
     if (path === page(EXPORT_B)) return ready(EXPORT_B);
     if (path !== page(EXPORT_A)) return undefined;
     reads += 1;
-    // The first export reads its progress, then its second read waits until the card is closed.
-    return reads === 1 ? ended("in_progress") : late.then(() => ready());
+    // The first export reads its progress, then its second read waits until the card is closed. Its text is not the
+    // text of the next export, so that a download of it shows in the record.
+    return reads === 1 ? ended("in_progress")
+      : late.then(() => jsonResponse({ ...forProject(readyExportFixture), manuscript_utf8: "late" }));
   });
   try {
     await shown.open();
@@ -247,14 +278,14 @@ it("starts no download after a close of the card during the export, and the next
     shown.cancel()?.click();
     await expect.poll(shown.card).toBe("closed");
     readyRead();
-    await pause();
-    const afterClose = { count: shown.count(), reads };
+    await shown.decided(`GET ${page(EXPORT_A)}`, 2);
+    const afterLate = { files: shown.count(), card: shown.card() };
     await shown.open();
     expect(shown.card()).toEqual(OPEN);
     shown.start()?.click();
     await expect.poll(shown.card).toBe("closed");
-    expect({ afterClose, files: await shown.files(), unexpected: shown.unexpected })
-      .toEqual({ afterClose: { count: 0, reads: 2 }, files: [FILE], unexpected: [] });
+    expect({ afterLate, reads, files: await shown.files(), unexpected: shown.unexpected })
+      .toEqual({ afterLate: { files: 0, card: "closed" }, reads: 2, files: [FILE], unexpected: [] });
   } finally {
     await shown.close();
   }
@@ -289,7 +320,7 @@ it("keeps 正在导出… of a later export when a read of an earlier export fai
     await expect.poll(shown.held.held).toBe(1);
     const pages = recordPages(shown.card);
     failRead();
-    await pause();
+    await shown.decided(`GET ${page(EXPORT_A)}`, 2);
     const afterFailure = shown.card();
     shown.held.release();
     await expect.poll(shown.card).toBe("closed");
@@ -318,7 +349,10 @@ it("closes the card at Esc, also during 正在导出…, and at a press beside i
     const focusAfterEscDuringExport = document.activeElement === shown.entry();
     shown.arm(() => false);
     shown.held.release();
-    await pause();
+    // The closed export ends at the answer to its command, and the page then sends no read of it.
+    await shown.decided(`POST ${EXPORTS}`);
+    const afterAnswer = { card: shown.card(),
+      reads: shown.methods.filter((request) => request.startsWith(`GET ${EXPORTS}/`)) };
 
     await shown.open();
     // A press that starts in the card and ends beside it keeps the card: the browser sends the click to the dialog.
@@ -327,10 +361,10 @@ it("closes the card at Esc, also during 正在导出…, and at a press beside i
     const openAfterPressInCard = shown.card() !== "closed";
     await userEvent.click(shown.dialog()!, { position: { x: 4, y: 4 } });
     await expect.poll(shown.card).toBe("closed");
-    expect({ focusAtOpen, focusAfterEsc, focusAfterEscDuringExport, openAfterPressInCard,
+    expect({ afterAnswer, focusAtOpen, focusAfterEsc, focusAfterEscDuringExport, openAfterPressInCard,
       focusAfterBeside: document.activeElement === shown.entry(), files: shown.count(), unexpected: shown.unexpected })
-      .toEqual({ focusAtOpen: true, focusAfterEsc: true, focusAfterEscDuringExport: true, openAfterPressInCard: true,
-        focusAfterBeside: true, files: 0, unexpected: [] });
+      .toEqual({ afterAnswer: { card: "closed", reads: [] }, focusAtOpen: true, focusAfterEsc: true,
+        focusAfterEscDuringExport: true, openAfterPressInCard: true, focusAfterBeside: true, files: 0, unexpected: [] });
   } finally {
     await shown.close();
   }
@@ -342,8 +376,8 @@ it("shows the grey sentence and 全部稿件 checked with the counts of the Volu
     await shown.open();
     const content = shown.dialog()?.querySelector(".workspace-card-content");
     expect({ text: content?.textContent, checked: content?.querySelectorAll("input[type=radio]:checked").length,
-      radios: content?.querySelectorAll("input[type=radio]").length })
-      .toEqual({ text: "保存为一个文本文件，下载到这台电脑。全部稿件1 卷 1 章", checked: 1, radios: 1 });
+      radios: content?.querySelectorAll("input[type=radio]").length, unexpected: shown.unexpected })
+      .toEqual({ text: "保存为一个文本文件，下载到这台电脑。全部稿件1 卷 1 章", checked: 1, radios: 1, unexpected: [] });
   } finally {
     await shown.close();
   }

@@ -5,6 +5,7 @@ import { ProjectSettingsLink } from "../../src/project-settings.tsx";
 import { SymbolButton } from "../../src/symbol-button.tsx";
 import { PlusSymbol } from "../../src/ui-symbols.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { baseColour } from "./base-colour.ts";
 
 // The symbol button of docs/design/ui-standards.md ("Button, symbol, and symbol button").
 
@@ -46,19 +47,25 @@ async function showButtons(buttons: readonly Shown[], { right = false, bottom = 
   const button = (name: string) => panel.host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
   const tip = () => document.querySelector<HTMLElement>("[data-hover-name]");
   return { draw, button, tip,
-    /**
-     * The time from the entry of the pointer to the name, or `null` when no name shows in 2 s. The wait is long, so that
-     * a slow page under the load of a full check still shows the name in it.
-     */
-    hover: async (name: string) => {
-      const start = performance.now();
+    /** Whether the name shows after the time of the name, on a clock of the test. */
+    hover: (name: string) => onTestClock(async () => {
       await userEvent.hover(button(name));
-      const early = tip() !== null;
-      while (tip() === null && performance.now() - start < 2000) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      return { early, after: tip() === null ? null : Math.round(performance.now() - start) };
-    } };
+      await act(async () => { vi.advanceTimersByTime(NAME_DELAY); });
+      return { shown: tip() !== null };
+    }) };
+}
+
+/** The time from the entry of the pointer to the name (src/symbol-button.tsx). */
+const NAME_DELAY = 350;
+
+/** Runs `step` with a clock of the test for the timers of the page. */
+async function onTestClock<T>(step: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    return await step();
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 it("is 28 px with radius 8 and no border, gets the fill at hover and while its menu is open, and not for an open"
@@ -75,24 +82,20 @@ it("is 28 px with radius 8 and no border, gets the fill at hover and while its m
 
   expect({ rest, hovered, menu: look("历史对话").fill, panel: look("收起写作助手").fill,
     label: shown.button("新对话").getAttribute("aria-label") }).toEqual({
-    rest: { size: [28, 28], radius: "8px", border: "none", fill: "rgba(0, 0, 0, 0)", ink: "rgb(119, 117, 110)" },
-    hovered: { size: [28, 28], radius: "8px", border: "none", fill: "rgb(240, 238, 234)", ink: "rgb(35, 34, 30)" },
-    menu: "rgb(240, 238, 234)", panel: "rgba(0, 0, 0, 0)", label: "新对话" });
+    rest: { size: [28, 28], radius: "8px", border: "none", fill: "rgba(0, 0, 0, 0)", ink: baseColour("--muted") },
+    hovered: { size: [28, 28], radius: "8px", border: "none", fill: baseColour("--fill"), ink: baseColour("--ink") },
+    menu: baseColour("--fill"), panel: "rgba(0, 0, 0, 0)", label: "新对话" });
 });
 
 it("shows its name 5 px below it 350 ms after the pointer enters, inside the window, and hides it at leave", async () => {
   const shown = await showButtons([{ name: "新对话" }]);
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  let timing: { before: boolean; at: boolean };
-  try {
+  const timing = await onTestClock(async () => {
     await userEvent.hover(shown.button("新对话"));
-    await act(async () => { vi.advanceTimersByTime(349); });
+    await act(async () => { vi.advanceTimersByTime(NAME_DELAY - 1); });
     const before = shown.tip() !== null;
     await act(async () => { vi.advanceTimersByTime(1); });
-    timing = { before, at: shown.tip() !== null };
-  } finally {
-    vi.useRealTimers();
-  }
+    return { before, at: shown.tip() !== null };
+  });
   const button = shown.button("新对话").getBoundingClientRect();
   const tip = shown.tip()!.getBoundingClientRect();
   const name = { text: shown.tip()!.textContent, hidden: shown.tip()!.getAttribute("aria-hidden"),
@@ -102,7 +105,7 @@ it("shows its name 5 px below it 350 ms after the pointer enters, inside the win
 
   expect({ timing, name, left: shown.tip() })
     .toEqual({ timing: { before: false, at: true }, name: { text: "新对话", hidden: "true", gap: 5, middle: 0,
-      fill: "rgb(63, 61, 56)", ink: "rgb(255, 255, 255)" }, left: null });
+      fill: baseColour("--ink-soft"), ink: baseColour("--surface") }, left: null });
 });
 
 it("keeps the name of a button at the right edge inside the window, and shows it 5 px above a button at the bottom",
@@ -137,13 +140,21 @@ it("shows the name only while the button is enabled, under the pointer, and has 
   await shown.draw([{ name: "历史对话", menu: false }]);
   ends.scroll = await showsAfter(async () => { document.dispatchEvent(new Event("scroll")); });
   ends.escape = await showsAfter(() => userEvent.keyboard("{Escape}"));
+  // An entry of the pointer as a pointerover, from which React makes its pointerenter. On the button under the
+  // pointer it shows the name. After the pointer left, as when the button moved away from the pointer, it does not.
+  const entry = () => onTestClock(async () => {
+    shown.button("历史对话").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    await act(async () => { vi.advanceTimersByTime(NAME_DELAY); });
+    return shown.tip() !== null;
+  });
+  const under = await entry();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(shown.tip).toBeNull();
   await userEvent.unhover(shown.button("历史对话"));
-  // An entry of the pointer that is not on the button, as when the button moved away from the pointer.
-  shown.button("历史对话").dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  const away = await entry();
 
-  expect({ ends, away: shown.tip() }).toEqual({ ends: { disabled: true, menu: true, scroll: true, escape: true },
-    away: null });
+  expect({ ends, under, away }).toEqual({ ends: { disabled: true, menu: true, scroll: true, escape: true },
+    under: true, away: false });
 });
 
 it("puts the name in the modal card of its button, so that it is above the card", async () => {
@@ -170,7 +181,7 @@ it("has the colour --muted at rest in the tree and in the panel, and the name of
   await expect.poll(() => document.querySelector("[data-hover-name]")?.textContent).toBe("项目设置");
 
   expect({ tree: ink("搜索稿件"), panel: ink("新对话") })
-    .toEqual({ tree: "rgb(119, 117, 110)", panel: "rgb(119, 117, 110)" });
+    .toEqual({ tree: baseColour("--muted"), panel: baseColour("--muted") });
 });
 
 it("shows no name while its menu is open, and hides the name at a press and when the button goes", async () => {
@@ -184,6 +195,5 @@ it("shows no name while its menu is open, and hides the name at a press and when
   const again = await shown.hover("新对话");
   await shown.draw([{ name: "历史对话", menu: true }]);
 
-  expect({ menu: menu.after, again: again.after !== null, gone: shown.tip() }).toEqual({ menu: null, again: true,
-    gone: null });
+  expect({ menu: menu.shown, again: again.shown, gone: shown.tip() }).toEqual({ menu: false, again: true, gone: null });
 });

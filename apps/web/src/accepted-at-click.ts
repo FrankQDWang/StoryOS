@@ -1,8 +1,10 @@
+/// <reference types="vite/client" />
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { candidateParts } from "./selection-reference-draft.ts";
+import "./accepted-at-click.css";
 
 /**
  * A Block of an Acceptance from the click until the install of the new state (ADR 0123): the page shows the Blocks of
@@ -47,12 +49,13 @@ function heldDecorations(state: EditorState): DecorationSet {
     if (item === undefined) return;
     const text = !("removal" in item) ? item.text : eachRemoved && index === 0 ? "" : undefined;
     if (text === undefined) {
-      decorations.push(Decoration.node(position, position + node.nodeSize, { style: "display: none" }));
+      decorations.push(Decoration.node(position, position + node.nodeSize, { class: "held-block-hidden" }));
       return;
     }
     const [first = "", ...later] = candidateParts(text).map((part) => part.text);
     if (node.content.size > 0) {
-      decorations.push(Decoration.inline(position + 1, position + 1 + node.content.size, { style: "display: none" }));
+      decorations.push(Decoration.inline(position + 1, position + 1 + node.content.size,
+        { class: "held-block-hidden" }));
     }
     // An empty Block already has the height of one line.
     if (node.content.size > 0 || first.length > 0) {
