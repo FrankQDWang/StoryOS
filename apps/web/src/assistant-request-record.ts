@@ -50,6 +50,8 @@ export type TranscriptExchange = {
   referenceLabels?: string[];
   skillNames?: string[];
   guidance?: GuidanceReferences[];
+  /** The time of the message: the clock of the page at a send, or the time of its row in an opened Conversation. */
+  sentAt?: string;
 };
 
 /**
@@ -82,6 +84,8 @@ export type RequestReference = {
   /** The names of the Skills that the message selected, for their labels. */
   skillNames?: string[];
   guidance?: GuidanceReferences[];
+  /** The time of the message (`TranscriptExchange.sentAt`). */
+  sentAt?: string;
   /** The Conversation that the panel opened from the Host, for its notice lines. */
   opened?: OpenedConversation;
 };
@@ -94,7 +98,7 @@ export type SentSkills = { references: SkillPackageReference[]; unavailable: () 
 
 /** The exchange of a send that the panel shows from the click to the store of its request record (ADR 0123). */
 export type ShownSend = Pick<RequestReference, "message" | "chapterId" | "conversationId" | "history" | "opened"
-  | "referenceLabels" | "skillNames">;
+  | "referenceLabels" | "skillNames" | "sentAt">;
 
 /** What the panel shows of the request record. */
 export type RequestSnapshot = {
@@ -207,6 +211,15 @@ const RUN_STATUSES: readonly unknown[] = [
   "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
 ] satisfies readonly GetAgentRunResponse["status"][];
 
+/** `value` with no `sentAt` when its `sentAt` is not a time: the message then shows no time, and the record stays. */
+function withTime<T extends { sentAt?: string }>(value: T): T {
+  if (value.sentAt === undefined || (typeof value.sentAt === "string" && !Number.isNaN(Date.parse(value.sentAt)))) {
+    return value;
+  }
+  const { sentAt: _wrong, ...kept } = value;
+  return kept as T;
+}
+
 function readReference(raw: string | null, scope: ProjectScope): RequestReference | undefined {
   if (raw === null) return undefined;
   try {
@@ -232,7 +245,7 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
           && (exchange.runId === undefined || UUID.test(exchange.runId))
           && typeof exchange.message === "string" && RUN_STATUSES.includes(exchange.status)
           && (exchange.result === undefined || typeof exchange.result === "string"))))) return undefined;
-    return ref;
+    return { ...withTime(ref), ...(ref.history === undefined ? {} : { history: ref.history.map(withTime) }) };
   } catch {
     return undefined;
   }
@@ -318,7 +331,7 @@ export function openedExchange(row: ProjectConversationRun, conversationId: stri
   };
   const result = resultText(run);
   return { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,
-    message: row.author_message, status: row.status, run, ...selectedSkillNames(run),
+    message: row.author_message, status: row.status, run, ...selectedSkillNames(run), sentAt: row.created_at,
     ...(result === undefined ? {} : { result }) };
 }
 
@@ -814,7 +827,7 @@ export function createAssistantRequestRecord({
       const next: RequestReference = {
         scope, message: row.author_message, chapterId: row.chapter_id, correlationId: uuidV7(cryptoImpl),
         runId: row.run_id, conversationId, history: rows.slice(0, -1).map((earlier) => openedExchange(earlier, conversationId)),
-        opened, ...selectedSkillNames(run),
+        opened, ...selectedSkillNames(run), sentAt: row.created_at,
       };
       record(next, { opening: undefined, run });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
@@ -841,7 +854,7 @@ export function createAssistantRequestRecord({
     : Omit<RequestReference, "scope" | "correlationId"> => {
     const { reference: previous, run: previousRun } = state;
     return {
-      message, chapterId,
+      message, chapterId, sentAt: new Date().toISOString(),
       ...(previous?.opened === undefined ? {} : { opened: previous.opened }),
       ...(previous?.conversationId === undefined || previous.conversationChoice === "new"
         ? {} : { conversationId: previous.conversationId }),
@@ -854,6 +867,7 @@ export function createAssistantRequestRecord({
           ...(previous.referenceLabels === undefined ? {} : { referenceLabels: previous.referenceLabels }),
           ...(previous.skillNames === undefined ? {} : { skillNames: previous.skillNames }),
           ...(previous.guidance === undefined ? {} : { guidance: previous.guidance }),
+          ...(previous.sentAt === undefined ? {} : { sentAt: previous.sentAt }),
           ...(resultText(previousRun) === undefined ? {} : { result: resultText(previousRun)! }),
         },
       ],

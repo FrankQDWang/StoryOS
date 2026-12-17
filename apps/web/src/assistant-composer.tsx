@@ -15,6 +15,7 @@ import {
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
+import { shownSkillName } from "./skill-selection.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
 import { useChoiceMenu } from "./composer-choice.tsx";
@@ -341,7 +342,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         </li>)}
         {picker.selected.map((skill) => <li key={`$${skill.name}`} data-skill-chip={skill.name}>
           <SkillSymbol />
-          <span className="reference-label">{skill.name}</span>
+          <span className="reference-label">{shownSkillName(skill.name, skills)}</span>
           <SymbolButton className="" name="移除技能" data-remove-skill=""
             onClick={() => picker.remove(skill.name)}><RemoveSymbol /></SymbolButton>
         </li>)}

@@ -112,9 +112,9 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - The top is one row of 40 px: the title 写作助手, then the plus (新对话), the clock (历史对话), and the panel symbol. 历史对话 is a menu with relative times.
 - A message of the author is a bubble at the right: width by its text, at most 85% of the column, radius 12, `--fill`, padding 8 x 14. Its labels are above it: grey 12 px text with a line symbol for a Selection Reference and the spark for a Skill, with no frame. A steering input is the same bubble. An answer has no bubble.
-- The question stays at the top while its long answer scrolls.
-- The steps of a settled answer are one line above it, 做了 N 步, which opens the list. N is the number of the Tool Uses (ADR 0119). While the assistant works, the steps, the plan, and the Run Preview show as they occur.
-- Below an answer are 复制 (a check for 1.5 s) and the relative time, with the full time at hover. They always show on the newest answer, and at hover or focus on an earlier one. Their place is kept.
+- The question stays at the top while its answer scrolls under it: a copy of its bubble, at most 3 lines, on a band of the panel colour with the soft edge of the scroll rule. The copy shows when the top of the bubble goes 10 px from the top of the view, so at that time it covers only the bubble. The next message of the author in the exchange, with its labels, or the end of the exchange, whichever comes first, pushes it up. After a steering input goes up, the steering input is at the top. A steering input that comes in goes to the place of the copy, so its text does not move when the copy takes it. The band takes a press, and the wheel scrolls the conversation. A screen reader reads the message in its bubble only.
+- The steps of a settled answer are one line above it, 做了 N 步 in grey 12 px text, which opens the list with a click or the keyboard. N is the number of the Tool Uses (ADR 0119, ADR 0124). While the assistant works, the steps, the plan, and the Run Preview show as they occur. A failure sentence is never in the fold.
+- Below an answer are 复制 (a check for 1.5 s) and the relative time, with the full time at hover. They always show on the newest answer, also while a later Run works, and at hover or focus on an earlier one. Their place is kept. The time moves once a minute. 复制 copies the text of the answer as the page shows it: each result, with the marker of each list item, and no step, Skill line, or location row. A refused copy removes the check and shows 没能复制，请选中文字后手动复制。 in the row of its answer, which stays visible until the next press. Only the last press decides. A failure sentence, and a stopped Run with only steps, is not an answer, so it has neither.
 
 ### Composer
 
@@ -123,7 +123,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - While the assistant works, a rounded `--ink` square of 12 px takes the place of the send button. It stops the work, and it also shows for a paused AgentRun. When the input has text and the author can send, the arrow shows in its place. When the work cannot be stopped at that time, the place is empty. No other stop or pause control exists.
 - The place stays open from a send or a stop until the work ends, so the model button moves only at the start and at the end of the work. A stop, and a steering input with no Selection Reference, do not wait for the automatic save.
 - The model button has the model name in `--ink-soft` and the effort in `--muted`. Its menu is 232 px wide, 6 px above the button, with its right edge 8 px inside the composer. It has the groups 模型 and 思考强度, and a grey note at each effort: 关闭 最快, 低 较快, 中 默认, 高 想得更久.
-- The Skill list is a menu with the width of the composer and the heading 技能. Each row has the spark and the Chinese name of the Skill, which is the text of its description before the first ：. Without such a text, the row has the name of the Skill.
+- The Skill list is a menu with the width of the composer and the heading 技能. Each row has the spark and the Chinese name of the Skill, which is the text of its description before the first ：. Without such a text, the row has the name of the Skill. The chip of a selected Skill and the label of a sent Skill show the same name.
 
 ## Export card
 

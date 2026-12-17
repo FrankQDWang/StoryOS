@@ -6,6 +6,7 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
+import { PIN_TOP } from "../../src/question-pin.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -127,6 +128,9 @@ async function openPanel(kept: string | undefined) {
     },
     /** True when the panel shows its bottom. */
     atBottom: () => view().scrollHeight - view().scrollTop - view().clientHeight < 2,
+    /** The place of the steering input from the top of the view. */
+    top: () => Math.round(guidance()!.closest("[data-steering-input]")!.getBoundingClientRect().top
+      - view().getBoundingClientRect().top),
     /** True when the steering input is in the visible part of the panel. */
     visible: () => {
       const shown = view().getBoundingClientRect();
@@ -174,7 +178,8 @@ it.each([
   await expect.poll(panel.status).toBe(RETAINED);
   if (collapsed) await panel.expand();
 
-  // With no result, the input is at the bottom, as a sent request is.
-  expect({ visible: panel.visible(), bottom: panel.atBottom() })
-    .toEqual({ visible: true, bottom: kept === undefined });
+  // With no result, the input is at the bottom, as a sent request is. Else it is at the place of the question at the
+  // top, so its text does not move when the copy takes it.
+  expect({ visible: panel.visible(), bottom: panel.atBottom(), top: kept === undefined ? "bottom" : panel.top() })
+    .toEqual({ visible: true, bottom: kept === undefined, top: kept === undefined ? "bottom" : PIN_TOP });
 });

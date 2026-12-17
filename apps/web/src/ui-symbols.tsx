@@ -85,3 +85,22 @@ export const PlusSymbol = () => <svg {...symbol} width="14" height="14">
 export const CloseSymbol = () => <svg {...symbol} width="14" height="14">
   <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
 </svg>;
+
+/** Two sheets, one over the other: 复制. */
+export const CopySymbol = () => <svg {...symbol} width="16" height="16">
+  <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
+  <path d="M10.5 5.5V4.3a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h1.2" fill="none"
+    stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+</svg>;
+
+/** The check that takes the place of the copy symbol after a copy. */
+export const CopiedSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M3 8.6l3.3 3.2L13 4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;
+
+/** The arrow of a fold. It turns down when the fold is open. */
+export const FoldSymbol = () => <svg {...symbol} width="11" height="11">
+  <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;

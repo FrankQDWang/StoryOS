@@ -29,7 +29,8 @@ export function AnswerText({ text, className, current = false }: { text: string;
     });
     return children(tree, { source, lines: source.split("\n"), around: [] }, true);
   }, [text]);
-  return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}>{shown}</div>;
+  return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}
+    data-answer-part="">{shown}</div>;
 }
 
 /**
