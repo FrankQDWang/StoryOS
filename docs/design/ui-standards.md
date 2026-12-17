@@ -2,7 +2,7 @@
 
 This file owns the look and the behaviour of each surface of the Protected Web Client. A new surface uses the values and the common parts below. A value or a part that is not here needs a decision of the author, and the same change adds it here.
 
-The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-standards-samples-2026-12-17` keeps it in `docs/design/ui-standards-samples/`: open `sample.html` in a browser and click it. This text wins over the sample when they differ. The sample also has parts that this text does not have yet: the selection of an export, the first line of a paragraph, the memory page and the memory line of an answer, 重新生成, and a branch of a conversation. The specification that delivers such a part adds its rules here. The picture below is the approved tone and the approved form of a Proposal; the rules of this file replace its other details.
+The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-standards-samples-2026-12-17` keeps it in `docs/design/ui-standards-samples/`: open `sample.html` in a browser and click it. This text wins over the sample when they differ. The sample also has parts that this text does not have yet: the selection of an export, the first line of a paragraph, the edit of a Memory entry, the memory page and the memory line of an answer, 重新生成, and a branch of a conversation. The specification that delivers such a part adds its rules here. The picture below is the approved tone and the approved form of a Proposal; the rules of this file replace its other details.
 
 ![Approved StoryOS three-column writing workspace](storyos-three-column-writing-workspace.png)
 
@@ -16,7 +16,7 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 
 ## Base values
 
-The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, or font family. `scripts/verify-web-source-guards.sh` refuses one.
+The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, or font family. `scripts/verify-web-source-guards.sh` refuses one. The palette has 13 colours (text, line, surface, mark, and accent). The four others are states of them: `--fill-strong`, `--selection`, `--accent-hover`, and `--scrim`.
 
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
@@ -35,18 +35,21 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | The send button and the main button of the export card, and nothing else |
 | Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | Behind a card or a drawer |
 
-- **Radius:** 4 (checkbox, small mark), 6 (tree row, field in a row), 8 (button, menu row), 12 (menu, message bubble), 14 (composer), 16 (card), 50% (round mark). The state marks of 9 px keep their 2 px.
+- **Radius:** 4 (checkbox, small mark), 6 (tree row, field in a row), 8 (button, menu row), 12 (menu, message bubble), 14 (composer), 16 (card), 50% (round mark). The state marks of 9 px keep their 2 px, and the stop square has 4.
 - **Text size:** 12 (explanation, time, state, group heading), 13 (interface), 14 (Chapter name, heading of a section), 17 (title of a card, name of a character), 20 (title of the home page). The manuscript has 16.5, and its Chapter title has `clamp(27px, 2.1vw, 32px)`.
 - **Font:** the interface uses the system font for Latin letters and digits, then PingFang SC. Titles and the manuscript use Noto Serif SC, then Songti SC.
-- **Shadow:** three: `--shadow-low` (composer), `--shadow-menu` (menu and small card), `--shadow-card` (card over the workspace). The values are those of the sample. A menu and a card have no border: the shadow has the hairline.
+- **Shadow:** three, in `rgba(54, 51, 46, a)`. A menu and a card have no border: the first layer is the hairline.
+  - `--shadow-low` (composer): `0 1px 2px` a .04, `0 3px 10px` a .05.
+  - `--shadow-menu` (menu and small card): `0 0 0 1px` a .09, `0 2px 5px` a .04, `0 10px 28px` a .11.
+  - `--shadow-card` (card over the workspace): `0 0 0 1px` a .07, `0 4px 12px` a .06, `0 24px 64px` a .18.
 
 ## Common parts
 
-### Button and symbol button
+### Button, symbol, and symbol button
 
 - A button of a card is 30 px high (34 px in the foot of the export card), radius 8, `--fill`, with no border. The cancel button has no fill.
 - A symbol button is 28 x 28 px, radius 8, with no border and no fill. The fill shows at hover and while its menu is open. Its name shows at hover and is its accessible name.
-- Symbols are lines of one weight in the text colour, from one module. An emoji or a letter is not a symbol.
+- Symbols are lines of one weight in the text colour, from one module. An emoji or a letter is not a symbol. ⋯, ↗, ✓, ×, and the arrows of a Volume are symbols.
 - Keyboard focus always shows.
 
 ### Menu
@@ -59,7 +62,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 ### Card over the workspace
 
 - A card has `--surface`, radius 16, `--shadow-card`, and `--scrim` behind it. Its title has the serif font. The workspace below stays mounted: the writing place, the composer draft, and a working AgentRun do not change.
-- Esc, a click beside the card, or its cancel control closes it. Text that is not saved asks first, in a small card: what is not saved, 离开, 留下.
+- Esc, a click beside the card, or its cancel control closes it. Text whose save did not start asks first, in a small card: what is not saved, 离开, 留下.
 - The focus stays in the card, and goes back to the control that opened it.
 - Only the content of a card scrolls. Its title and its foot stay in place.
 
@@ -68,22 +71,19 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - A list or a text that scrolls never touches a fixed element. 8 px stay free, then the text has a soft edge of 4 px, only while more text follows. The scrollbar stays clear.
 - A list is as high as its rows, up to a limit that cuts a row, so that the author sees that more follows. A scroll at its end does not move the page.
 
-### Delete and undo
-
-- A delete that the author can take back acts at the click, with 撤销. A delete that cannot be taken back asks first.
-
 ### Landing mark
 
 - Each jump to a text marks its target with `--mark`, which fades in 1.8 s.
 
 ## Workspace
 
-- The workspace has three columns: the manuscript tree, the manuscript, and the writing assistant. The assistant column can collapse.
+- The workspace has three columns: the manuscript tree, the manuscript, and the writing assistant. The assistant column can collapse to a rail of 44 px, and the manuscript then has 560 px or more. A collapse does not change the manuscript, a Proposal, or a draft. The Subrun drawer has the width of the assistant column.
 - The two dividers change the width. At hover, while dragging, and at keyboard focus, a divider is a 1 px `--ink` line over the full height, and the pointer is the column-resize pointer of the system. At a limit, the pointer has only the arrow that can still move. There is no handle on the line. The grab area is 11 px.
-- The tree has 200 to 360 px. The assistant has 320 px to half of the window. The manuscript keeps 480 px or more. A double click gives the standard width, the arrow keys move 16 px, and the browser keeps the widths.
+- The tree has 200 to 360 px. The assistant has 320 px to half of the window. The manuscript keeps 480 px or more. The standard widths are `clamp(220px, 17.5vw, 268px)` and `clamp(340px, 27.1vw, 404px)`; a double click gives the standard width, the arrow keys move 16 px, and the browser keeps the widths. The smallest workspace is 1000 px wide: a narrower window scrolls sideways. When the window becomes smaller, the assistant gives its width first, then the tree, down to their limits.
 
 ## Manuscript tree
 
+- Volumes open and close, and the open Chapter is visibly selected.
 - The top is one row of 40 px with a hairline, the same height as the top of the assistant. At the left is the Project title (serif 14 px, 600) with a small down arrow. At the right are the search symbol and the plus symbol.
 - The Project title opens a menu: the Projects that are not archived (the open one has a check), 全部项目, and 重命名, which edits the title in its place (Enter or blur saves, Esc gives up). A cut title shows in full at hover.
 - The plus opens 创建章, with the place in grey, for example 卷二末尾, and 创建卷.
@@ -94,41 +94,42 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 ## Manuscript
 
 - The status line below the manuscript has the character count at the right. It shows no 已保存. 保存中 shows only when a save takes longer than 5 s. 需要处理, 未保存, 正在打开本章…, 正在撤销…, and the sentence of a failed synchronization show as they occur.
-- A short line for each paragraph stands at the right edge, longer for a small heading, at most 24 lines; the line of the current place is `--ink`. Hover opens a card of 232 px with the first words of each paragraph, and a click goes there. The card has at most 372 px, then it scrolls. The scrollbar is a 4 px thumb that shows while the pointer is in the editor or while it scrolls.
-- Selected text opens a card of 272 px below the selection, or above it when there is no room: 正文 and 小标题 with the character count; 添加到对话; the Skills; and the field 让助手怎么改这段…, where Enter sends at once with the Selection Reference. A Skill puts the Selection Reference and the Skill in the composer, and the author sends.
+- A short line for each paragraph stands at the right edge, longer for a small heading, at most 24 lines: the small headings first, then paragraphs at equal steps. An empty paragraph has no line. The line of the current place is `--ink`. Hover opens a card of 232 px with the first words of each paragraph that has text, and a click goes there. The card has at most 372 px, then it scrolls. The scrollbar is a 4 px thumb that shows while the pointer is in the editor or while it scrolls.
+- Selected text opens a card of 272 px below the selection, or above it when there is no room: 正文 and 小标题 with the character count; 添加到对话; the Skills; and the field 让助手怎么改这段…, where Enter sends at once with the Selection Reference. A selection in a candidate has no 正文 and 小标题, because a candidate has no kind to change. A Skill puts the Selection Reference and the Skill in the composer, and the author sends.
 - A handle of six points shows at the left of a paragraph at hover. Its menu has 改成小标题 (or 改成正文), 上移, 下移, 添加到对话, and 删除段落 alone in the last group. Each existing key shows at the right of its row. A candidate has no handle.
 - The manuscript is plain text, so no surface has bold, italic, colour, or a link.
 
 ## Proposal
 
-- A candidate shows directly after the paragraph that it changes, on `--fill` with a thin vertical line. Its changed words are underlined. The author can edit it before the decision. 接受 and 拒绝 are below it.
-- A candidate has no visible label. There is no diff view, no persistent tracked change, and no control for the whole set. On an `atomic` Proposal, the action of one part applies to all of its parts (ADR 0071).
-- In the conversation, the answer has the sentence 这次修改涉及 N 个章节、M 处文字，具体建议在下方。, one row for each location (章 · 第N处修改 ↗ and the reason in grey), and 回到原来的章节. No other list or bar of open changes exists.
+- A candidate shows directly after the paragraph that it changes, on `--fill` with a thin vertical line, and 接受 and 拒绝 are below it. Each candidate is editable in its place before the decision. The same editor shows the candidates of all Chapters. A candidate that has a conflict or is not valid shows only the actions and the sentence of its state.
+- Its new words are underlined, and a tick shows where words went away with no replacement. A candidate for an empty paragraph, or with almost only new text, has no mark (S10-REQ-004). A removal shows its paragraph in grey with a line through it, and the sentence 建议删除这一段 (ADR 0116).
+- A candidate has no visible label. There is no diff view, no persistent tracked change, and no control for the whole set. On an `atomic` Proposal, the action of one part applies to all of its parts (ADR 0071). A decided candidate becomes ordinary text or goes away, with no status row.
+- In the conversation, the answer has the sentence 这次修改涉及 N 个章节、M 处文字，具体建议在下方。, one row for each location (章 · 第N处修改 ↗ and the reason in grey; a refused location has only its sentence), and 回到原来的章节. No other list or bar of open changes exists.
 
 ## Writing assistant
 
 - The top is one row of 40 px: the title 写作助手, then the plus (新对话), the clock (历史对话), and the panel symbol. 历史对话 is a menu with relative times.
 - A message of the author is a bubble at the right: width by its text, at most 85% of the column, radius 12, `--fill`, padding 8 x 14. Its labels are above it: grey 12 px text with a line symbol for a Selection Reference and the spark for a Skill, with no frame. A steering input is the same bubble. An answer has no bubble.
 - The question stays at the top while its long answer scrolls.
-- The steps of a settled answer are one line above it, 做了 N 步, which opens the list.
+- The steps of a settled answer are one line above it, 做了 N 步, which opens the list. N is the number of the Tool Uses (ADR 0119). While the assistant works, the steps, the plan, and the Run Preview show as they occur.
 - Below an answer are 复制 (a check for 1.5 s) and the relative time, with the full time at hover. They always show on the newest answer, and at hover or focus on an earlier one. Their place is kept.
 
 ### Composer
 
 - The composer is `--surface` with a `--line-strong` border, radius 14, and `--shadow-low`. The scroll rule above is the edge between it and the conversation, and nothing stands between them.
 - The bottom row has, from the right: the send button, then the model button. The send button is 28 x 28 px, radius 8, `--accent`, with a white return arrow. It shows only when the author can send. When it shows, the model button moves to the left in 160 ms.
-- While the assistant works, a rounded `--ink` square of 12 px takes the place of the send button. It stops the work. When the input has text, the arrow shows in its place. No other stop or pause control exists.
+- While the assistant works, a rounded `--ink` square of 12 px takes the place of the send button. It stops the work, and it also shows for a paused AgentRun. When the input has text, the arrow shows in its place. When the work cannot be stopped at that time, the place is empty. No other stop or pause control exists.
 - The model button has the model name in `--ink-soft` and the effort in `--muted`. Its menu is 232 px wide, 6 px above the button, with its right edge 8 px inside the composer. It has the groups 模型 and 思考强度, and a grey note at each effort: 关闭 最快, 低 较快, 中 默认, 高 想得更久.
-- The Skill list has the width of the composer and the heading 技能. Each row has the spark and the Chinese name of the Skill, which is the text of its description before the first ：. Without such a text, the row has the name of the Skill.
+- The Skill list is a menu with the width of the composer and the heading 技能. Each row has the spark and the Chinese name of the Skill, which is the text of its description before the first ：. Without such a text, the row has the name of the Skill.
 
 ## Export card
 
 - 导出稿件 opens a card of 420 px. Its first choice is 全部稿件, with the counts of Volumes and Chapters. The foot has 取消 and 导出 in `--accent`.
-- One click of 导出 shows 正在导出… on the button, the download starts, and the card closes. The file name is the Project title. A failure stays in the card: 这次没有导出成功。 and 重试. A closed card starts no download. The page never shows the exported text.
+- One click of 导出 shows 正在导出… on the button, the download starts, and the card closes. The file is `<Project title>.txt`. Each of `/ \ : * ? " < > |` and each control character in the name becomes `_`. A failure and an unknown result stay in the card: 这次没有导出成功。 and 重试. A closed card starts no download. The page never shows the exported text.
 
 ## Settings card
 
-- The settings are a card of 920 x 680 px, at least 40 px from each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物. At the right is the section.
+- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence.
