@@ -1,3 +1,0 @@
-/* The way back of the writing workspace to the list of Projects. */
-.project-list-link { flex: none; display: inline-grid; place-items: center; width: 24px; height: 28px; border-radius: var(--radius-6); color: var(--muted); font-size: var(--text-20); line-height: 1; text-decoration: none; }
-.project-list-link:hover { background: var(--fill); color: var(--ink); }
