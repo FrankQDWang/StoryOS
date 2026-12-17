@@ -15,6 +15,7 @@ import {
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
 import { useChoiceMenu } from "./composer-choice.tsx";
 import "./assistant-composer.css";
@@ -44,11 +45,13 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
-export function AssistantComposer({ context, available, sending, current, run, skills, model, chosen, onEffort, onSend,
-  onHold, onRunControl, onStatus, onGuidanceRetained }: {
+export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
+  onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained }: {
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
+  /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
+  starting?: boolean;
   current?: ConversationSelection | undefined;
   run?: GetAgentRunResponse | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
@@ -130,8 +133,8 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
   const control = hasText && canSend ? "send" : active && free ? "stop" : undefined;
   // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
-  const open = control !== undefined || sending || busy || pending !== undefined || waiting !== undefined || active
-    || (current?.runId !== undefined && !known);
+  // A Run of a page load or of an opened Conversation opens it only when its read shows that it works.
+  const open = control !== undefined || starting || busy || pending !== undefined || waiting !== undefined || active;
   // The button that goes gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
@@ -333,14 +336,14 @@ export function AssistantComposer({ context, available, sending, current, run, s
             ? <>{entry.label.chapter}（小标题「<span className="reference-heading">{entry.label.part.text}</span>」
               {entry.label.candidate === true ? "的修改建议" : ""}）</>
             : draftLabels([entry])[0]}</span>
-          <button type="button" aria-label="移除引用" data-remove-selection-reference=""
-            onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></button>
+          <SymbolButton className="" name="移除引用" data-remove-selection-reference=""
+            onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></SymbolButton>
         </li>)}
         {picker.selected.map((skill) => <li key={`$${skill.name}`} data-skill-chip={skill.name}>
           <SkillSymbol />
           <span className="reference-label">{skill.name}</span>
-          <button type="button" aria-label="移除技能" data-remove-skill=""
-            onClick={() => picker.remove(skill.name)}><RemoveSymbol /></button>
+          <SymbolButton className="" name="移除技能" data-remove-skill=""
+            onClick={() => picker.remove(skill.name)}><RemoveSymbol /></SymbolButton>
         </li>)}
       </ul>}
       <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}
@@ -371,12 +374,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
         {choice.button}
         {/* The place grows and shrinks, so the model button moves. */}
         <div className="composer-actions" data-open={open}>
-          {control === "send" ? <button ref={keepFocus} className="send-button" type="submit" aria-label="发送"
-            title="发送"><SendSymbol /></button>
-            : control === "stop" && active && context !== undefined ? <button ref={keepFocus} className="stop-button"
-              type="button" aria-label="停止" title="停止" data-cancel-agent-run="" onClick={() => {
+          {control === "send" ? <SymbolButton ref={keepFocus} className="send-button" type="submit" name="发送">
+            <SendSymbol /></SymbolButton>
+            : control === "stop" && active && context !== undefined ? <SymbolButton ref={keepFocus}
+              className="stop-button" name="停止" data-cancel-agent-run="" onClick={() => {
                 if (free) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
-              }}><span className="stop-square" aria-hidden="true" /></button> : null}
+              }}><span className="stop-square" aria-hidden="true" /></SymbolButton> : null}
         </div>
       </div>
     </form>

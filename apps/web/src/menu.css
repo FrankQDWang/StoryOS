@@ -17,3 +17,4 @@
 a.menu-row { box-sizing: border-box; text-decoration: none; }
 .menu-row:disabled { color: var(--faint); cursor: default; }
 .menu-row:disabled small { color: inherit; }
+.menu-status { margin: 0; padding: 6px 10px; color: var(--muted); line-height: 18px; }

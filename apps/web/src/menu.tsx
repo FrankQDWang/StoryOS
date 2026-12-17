@@ -33,7 +33,8 @@ export interface MenuRow {
   onChoose: () => void;
 }
 
-export interface MenuGroup { heading?: string; rows: readonly MenuRow[] }
+/** `status` is a line of text after the rows, for example the state of a read. It is not a row. */
+export interface MenuGroup { heading?: string; rows: readonly MenuRow[]; status?: string }
 
 /** A text field that keeps the focus and its keys. It owns the highlighted row, and the pointer moves it. */
 export interface MenuField { id: string; active: string; onActive: (key: string) => void }
@@ -72,9 +73,11 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
   const groups = deletes === undefined ? given : [...given, { rows: [deletes] }];
   const enabled = groups.flatMap((group) => group.rows).filter((row) => row.disabled !== true);
   const keys = enabled.map((row) => row.key);
-  // The first highlighted row is the last selected row, which is the choice of the last group, else the first row.
-  const [own, setOwn] = useState(() => enabled.filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
-  const active = field?.active ?? (own !== undefined && keys.includes(own) ? own : keys[0]);
+  // Until the author moves the highlight, it is on the last selected row, which is the choice of the last group, else
+  // on the first row. So it follows the rows that come after the open.
+  const [own, setOwn] = useState<string>();
+  const active = field?.active ?? (own !== undefined && keys.includes(own) ? own
+    : enabled.filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
   // The row that the pointer highlighted. The menu does not scroll for it.
   const pointed = useRef<string>(undefined);
 
@@ -199,6 +202,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
           ? <button key={row.key} type="button" disabled={row.disabled} {...props}>{content}</button>
           : <a key={row.key} href={row.href} {...props}>{content}</a>;
       })}
+      {group.status === undefined ? null : <p className="menu-status" role="status">{group.status}</p>}
     </div>)}
   </div>;
 }

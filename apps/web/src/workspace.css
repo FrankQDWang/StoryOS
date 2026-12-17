@@ -1,7 +1,6 @@
 :root {
   --assistant-header-height: 40px;
   --assistant-rail-width: 44px;
-  --assistant-toggle-size: 36px;
   --assistant-panel-width: clamp(340px, 27.1vw, 404px);
   --tree-width: clamp(220px, 17.5vw, 268px);
 }

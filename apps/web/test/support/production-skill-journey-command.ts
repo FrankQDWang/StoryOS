@@ -150,7 +150,7 @@ export async function verifyProductionSkillJourney(context: BrowserContext): Pro
     assert.equal(selected.request.create_agent_run_input.author_message.text, READ);
     assert.deepEqual(selected.request.create_agent_run_input.skill_selections, [COMMS]);
     const readRun = admitted(selected);
-    await expect(page.locator("[data-sent-skill-label]")).toHaveText([`$${COMMS.name}`]);
+    await expect(page.locator("[data-sent-skill-label]")).toHaveText([COMMS.name]);
     const read = await settleRun(server.baseUrl, setup, readRun);
     assert.equal(read.status, "completed");
     assert.deepEqual(read.skill_uses, [{ provenance: "author_selected", name: COMMS.name },
