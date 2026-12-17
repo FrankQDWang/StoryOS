@@ -407,17 +407,9 @@ export interface ProjectReadyState {
   reads?: ProjectReads;
 }
 
-/** The settings page of a Project (ADR 0094). It opens no Editor Session. */
-export interface ProjectSettingsReadyState {
-  kind: "project-settings-ready";
-  profile: Release1ProtocolProfile;
-  project: GetProjectResponse;
-}
-
 export type ControlledProjectState =
   | ProtocolBlockedState
   | ProtectedReadyState
   | ProjectBlockedState
   | EmptyProjectReadyState
-  | ProjectReadyState
-  | ProjectSettingsReadyState;
+  | ProjectReadyState;

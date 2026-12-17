@@ -47,8 +47,9 @@ export function WritingWorkspace({
   useEffect(() => {
     if (onConversationOpener === undefined || panelOpener === undefined) return;
     onConversationOpener((conversationId) => {
+      if (!panelOpener(conversationId)) return false;
       setCollapsed(false);
-      panelOpener(conversationId);
+      return true;
     });
     return () => onConversationOpener(undefined);
   }, [onConversationOpener, panelOpener]);

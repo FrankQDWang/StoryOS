@@ -40,7 +40,7 @@ async function save(page: Page, text: string, sentence: string) {
 }
 
 /**
- * ADR 0094: the author opens the settings page of a Project with the gear control, saves the Project
+ * ADR 0094: the author opens the settings card of a Project with the gear control, saves the Project
  * Instruction, sees the refusal of a text above the limit, and goes back to writing past the warning for a text that
  * is not saved.
  */
@@ -61,7 +61,7 @@ export async function verifyProductionProjectSettings(context: BrowserContext): 
     const setup = await prepare(server.baseUrl, "018f0000-0000-7001-8000-0000007a2a00", "Settings journey", "7a2a1");
     const workspace = `${server.baseUrl}/projects/${setup.projectId}`;
 
-    // 1. The author types text in the Chapter, and opens the settings page with the gear.
+    // 1. The author types text in the Chapter, and opens the settings card with the gear.
     await page.goto(workspace);
     await page.locator(`button[data-chapter-id="${setup.chapterId}"]`).click();
     await page.locator(EDITOR).focus();
@@ -86,7 +86,7 @@ export async function verifyProductionProjectSettings(context: BrowserContext): 
     await expect(page.locator("[data-project-instruction]")).toHaveValue(OVER_LIMIT);
     assert.deepEqual(await revisions(setup.projectId), saved);
 
-    // 5. The text of step 4 is not saved, so `返回写作` asks first. `留下` keeps the page and the text.
+    // 5. The text of step 4 is not saved, so the cross asks first. `留下` keeps the card and the text.
     const confirm = page.locator("[data-settings-leave-confirm]");
     await page.locator("[data-return-to-writing]").click();
     await expect(confirm.locator("h2")).toHaveText("项目指令有未保存的修改");

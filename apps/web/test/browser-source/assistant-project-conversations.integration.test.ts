@@ -229,8 +229,10 @@ async function openPanel(setup: Setup) {
     },
     /** Opens a Conversation with the function that the workspace gave. */
     openWith: async (open: ConversationOpener | undefined, conversationId: string) => {
-      await act(async () => { open!(conversationId); });
+      let started = false;
+      await act(async () => { started = open!(conversationId); });
       await settle();
+      return started;
     },
     text: () => host.querySelector("textarea")!.value,
     /** Sends the newest Run of the open Run Watch, as it is now, as one event. */
@@ -376,7 +378,8 @@ it("reads the open Conversation again when the author chooses it in 历史对话
 });
 
 // The workspace gives the function that opens a Conversation in the panel with no page load (the settings card uses
-// it). It opens a collapsed panel, keeps the draft, and refuses during a send, as a choice in 历史对话 does.
+// it). It opens a collapsed panel, keeps the draft, and refuses during a send, as 历史对话 is locked then: it gives
+// false and changes nothing, so that the settings card shows its own sentence.
 it("opens a Conversation with the function of the workspace, from a collapsed panel, and keeps the draft", async () => {
   let release = () => {};
   const createHeld = new Promise<void>((resolve) => { release = resolve; });
@@ -388,8 +391,8 @@ it("opens a Conversation with the function of the workspace, from a collapsed pa
   await panel.click("[data-assistant-toggle]");
   const collapsed = panel.host.querySelector(".assistant-body")!.hasAttribute("hidden");
   panel.requests.length = 0;
-  await panel.openWith(open, A);
-  const opened = { shown: !panel.host.querySelector(".assistant-body")!.hasAttribute("hidden"),
+  const first = await panel.openWith(open, A);
+  const opened = { first, shown: !panel.host.querySelector(".assistant-body")!.hasAttribute("hidden"),
     expanded: panel.host.querySelector("[data-assistant-toggle]")!.getAttribute("aria-expanded"),
     exchanges: panel.exchanges(), text: panel.text(), requests: [...panel.requests] };
   await panel.openWith(open, MISSING);
@@ -398,8 +401,9 @@ it("opens a Conversation with the function of the workspace, from a collapsed pa
   await act(async () => { panel.host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
   await expect.poll(() => panel.creates.length).toBe(1);
   panel.requests.length = 0;
-  await panel.openWith(open, B);
-  const sending = { status: panel.status(), requests: [...panel.requests] };
+  const before = { status: panel.status(), exchanges: panel.exchanges() };
+  const sending = { started: await panel.openWith(open, B), status: panel.status(), exchanges: panel.exchanges(),
+    requests: [...panel.requests] };
   release();
   await expect.poll(panel.runStatus).toBe(null);
   const replaced: Array<ConversationOpener | undefined> = [];
@@ -408,11 +412,11 @@ it("opens a Conversation with the function of the workspace, from a collapsed pa
   expect({ collapsed, opened, missing, sending, given: given.map((item) => typeof item),
     replaced: replaced.map((item) => typeof item) }).toEqual({
     collapsed: true,
-    opened: { shown: true, expanded: "true", exchanges: [["dialogue-style-guide", "A first", "Answer to A first"],
+    opened: { first: true, shown: true, expanded: "true", exchanges: [["dialogue-style-guide", "A first", "Answer to A first"],
       ["A second", "Answer to A second"]], text: "Draft.",
       requests: [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`, `GET /agent-runs/${id("f12")}/research-sources`] },
     missing: "无法打开这段对话，请稍后再试。",
-    sending: { status: "无法打开这段对话，请稍后再试。", requests: [] },
+    sending: { started: false, ...before, requests: [] },
     // The earlier function gets `undefined` when the new one gets the opener.
     given: ["function", "undefined"], replaced: ["function"] });
 });

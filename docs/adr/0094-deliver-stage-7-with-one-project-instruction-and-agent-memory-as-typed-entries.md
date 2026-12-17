@@ -14,7 +14,7 @@ The author wants Agent Memory to hold the writing habits of the author and the f
 - A capture of a Chapter with no tools. Rejected by the author: the capture of a later Chapter can need the text of an earlier Chapter.
 - A question box with buttons for a conflict. Not added: StoryOS has no such control, and a question in the reply text needs no new mechanism.
 - Embeddings for Memory. Rejected: a Project has some hundreds of entries, and the Memory Index and a keyword search are sufficient.
-- A direct edit of an entry on the settings page. Deferred: the author corrects an entry in a Conversation.
+- A direct edit of an entry on the settings card. Deferred: the author corrects an entry in a Conversation.
 
 ## Consequences
 

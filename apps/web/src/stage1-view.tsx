@@ -1,5 +1,7 @@
 import { LocalRecoveryPanel } from "./local-recovery-panel.tsx";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -70,7 +72,8 @@ import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedC
   from "./set-current-chapter.ts";
 import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
   from "./proposal-navigation.ts";
-import { ProjectSettingsLink, ProjectSettingsView } from "./project-settings.tsx";
+import { ProjectSettingsLink } from "./project-settings.tsx";
+import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
@@ -88,11 +91,14 @@ interface Stage1ViewProps {
   cryptoImpl: Crypto;
   /** The timers of the Editor Session writing controller. The default is the global timers. */
   writingTimers?: ChallengeAdmissionTimers | undefined;
+  /** True when the page loaded the settings address: the workspace opens with the settings card. */
+  settingsShown?: boolean | undefined;
 }
 
 
 interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   state: ProjectReadyState;
+  settingsControl: SettingsControl;
   proposalNavigation: ProposalNavigation;
   proposalFocus: ProposalFocus | undefined;
   proposalNotice: string | undefined;
@@ -280,12 +286,23 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     editor.current?.openCreatedChapter(chapterId);
   };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
+  // A source link of the settings card opens its Chapter as a click in the contents does, with the caret at its start.
+  const { sources } = props.settingsControl;
+  useEffect(() => {
+    const open = (chapterId: string) => {
+      if (status.selectedChapterId !== chapterId) caretStore.current = { chapterId, selection: CHAPTER_START };
+      void editor.current?.selectChapter(chapterId, true);
+    };
+    sources.current.chapter = open;
+    return () => { if (sources.current.chapter === open) sources.current.chapter = undefined; };
+  });
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId, open: selectChapter,
     canChangeCurrentChapter,
     onNotFound: () => editor.current?.showRecovery(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
+      onConversationOpener={props.settingsControl.takeConversationOpener}
       onNavigateProposal={(destination) => editor.current?.navigateProposal(destination)}
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
       assistant={{
@@ -325,7 +342,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
             />
           )}
           <div className="tree-footer">
-          <ProjectSettingsLink projectId={projectId} />
+          <ProjectSettingsLink projectId={projectId} onOpen={props.settingsControl.open} />
           <ManuscriptExport
             projectId={projectId}
             title={name.title}
@@ -1486,7 +1503,9 @@ function EmptyProjectReadyView({
   onVolumeCreated,
   onChapterCreated,
   unsavedNotice,
+  settingsControl,
 }: {
+  settingsControl: SettingsControl;
   project: GetProjectResponse;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
@@ -1514,6 +1533,7 @@ function EmptyProjectReadyView({
   return (
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
+      onConversationOpener={settingsControl.takeConversationOpener}
       assistant={{
         scope: project.project_scope,
         canSubmit: false,
@@ -1599,7 +1619,7 @@ function EmptyProjectReadyView({
             }}
           />
           <div className="tree-footer">
-            <ProjectSettingsLink projectId={project.project.project_id} />
+            <ProjectSettingsLink projectId={project.project.project_id} onOpen={settingsControl.open} />
           </div>
         </>
       )}
@@ -1844,7 +1864,7 @@ function projectName(state: ControlledProjectState) {
 }
 
 function Stage1View({
-  state, baseUrl, fetchImpl, cryptoImpl, writingTimers, setBootState,
+  state, baseUrl, fetchImpl, cryptoImpl, writingTimers, setBootState, settingsShown = false,
 }: Stage1ViewProps & { setBootState: (kind: string) => void }) {
   const [current, setCurrent] = useState(state);
   // The Project title and revision that the workspace holds: from the last taken state or a settled rename. Only a
@@ -1890,7 +1910,7 @@ function Stage1View({
   // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
   const [deleted, setDeleted] = useState(false);
   const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
-    || current.kind === "project-settings-ready" ? current.project.project_scope : undefined;
+    ? current.project.project_scope : undefined;
   useEffect(() => {
     if (openScope === undefined) return undefined;
     // Another browser can delete the Project, so each return to the front reads the Project list one time.
@@ -1910,8 +1930,12 @@ function Stage1View({
   }, [openScope?.owner_user_id, openScope?.project_id, baseUrl, fetchImpl]);
   useEffect(() => { setBootState(deleted ? "project-deleted" : current.kind); }, [current, deleted, setBootState]);
   // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
-  // page, so a move in the browser history loads the page of the new address.
+  // page, so a move in the browser history loads the page of the new address. A move between the workspace and its
+  // settings address only opens or closes the settings card.
   const shownPath = useRef(globalThis.location.pathname);
+  const settings = useSettingsCard({ scope: openScope, baseUrl, fetchImpl, cryptoImpl, initiallyShown: settingsShown,
+    shownPath });
+  const settingsMoved = useEffectEvent(settings.moved);
   const openedFromHome = (next: ControlledProjectState) => {
     const name = projectName(next);
     if (name === undefined) return;
@@ -1920,7 +1944,7 @@ function Stage1View({
   };
   useEffect(() => {
     const moved = () => {
-      if (globalThis.location.pathname === shownPath.current) return;
+      if (globalThis.location.pathname === shownPath.current || settingsMoved()) return;
       // A page that asks before it leaves, for an unsaved Arrival Input (ADR 0105), stays: the move goes back to the
       // entry of the shown page. The same `beforeunload` listeners decide, so the rule of the prompt is the only rule.
       const asking = new Event("beforeunload", { cancelable: true });
@@ -1943,7 +1967,9 @@ function Stage1View({
     // The workspace stays through each command of one Project. Volume removal keeps the current Chapter, so the chapter
     // key stays put. A deletion of the Chapter of the base moves the base, and the new base snapshot starts the editor
     // part again.
-    return (
+    // The settings card is the first child in each workspace view, so it stays when a first Chapter opens.
+    return <>
+      {settings.card}
       <ProjectReadyView
         key={current.project.project.project_id}
         editorKey={`${editorGeneration}:${
@@ -1971,11 +1997,13 @@ function Stage1View({
         heldProject={() => held.current}
         unsavedNotice={unsavedNotice}
         startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
+        settingsControl={settings.control}
       />
-    );
+    </>;
   }
   if (current.kind === "empty-project-ready") {
-    return (
+    return <>
+      {settings.card}
       <EmptyProjectReadyView
         key={current.project.project.project_id}
         project={current.project}
@@ -2002,11 +2030,9 @@ function Stage1View({
           }).then(take);
         }}
         unsavedNotice={unsavedNotice}
+        settingsControl={settings.control}
       />
-    );
-  }
-  if (current.kind === "project-settings-ready") {
-    return <ProjectSettingsView state={current} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} />;
+    </>;
   }
   if (current.kind === "protected-ready") {
     return (
