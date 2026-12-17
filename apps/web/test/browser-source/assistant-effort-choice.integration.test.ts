@@ -38,9 +38,13 @@ type Assistance = { model: ProjectAssistanceModel } | "failed" | "not available"
  * assistance read: its model, a failed read, or an assistance that is not available. The fake refuses a new Run with an
  * effort that its last model does not list, and each new Run with an assistance that is not available, as the Server
  * does. With `saving`, the automatic save of the editor is in progress until `saved`. `skills` replaces the one Skill.
+ * With `holdCreate`, the request of a new Run gets its answer only after `releaseCreate`.
  */
 async function openPanel(first: Assistance = { model: MODEL },
-  setup: { saving?: boolean; skills?: SkillCatalogEntry[] } = {}) {
+  setup: { saving?: boolean; skills?: SkillCatalogEntry[]; holdCreate?: boolean } = {}) {
+  let releaseCreate = () => {};
+  const created = setup.holdCreate !== true ? Promise.resolve()
+    : new Promise<void>((resolve) => { releaseCreate = resolve; });
   let assistance = first;
   let listed: readonly string[] = MODEL.reasoning_efforts;
   let saving = setup.saving === true;
@@ -68,9 +72,14 @@ async function openPanel(first: Assistance = { model: MODEL },
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id });
     }
     if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}/watch`) return watch.answer(init);
+    // A settled Run reads its research sources. The Run of the fake has none.
+    if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}/research-sources`) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
     if (route === `POST ${project}/agent-runs`) {
       const create = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
       creates.push(create);
+      await created;
       if (assistance === "not available") return refusal("assistance_unavailable");
       const effort = create.create_agent_run_input.reasoning_effort;
       if (effort !== undefined && !listed.includes(effort)) return refusal("invalid_request_shape");
@@ -104,7 +113,7 @@ async function openPanel(first: Assistance = { model: MODEL },
   const button = () => host.querySelector<HTMLButtonElement>("[data-model-choice]");
   const menu = () => host.querySelector<HTMLElement>("[data-choice-menu]");
   return {
-    host, field, button, menu, creates,
+    host, field, button, menu, creates, watch, releaseCreate: () => releaseCreate(),
     /** The next assistance reads give `next`. */
     answer: (next: Assistance) => {
       assistance = next;
@@ -325,8 +334,35 @@ const CURRENT: ProjectAssistanceModel = { ...MODEL, reasoning_efforts: ["low", "
   default_reasoning_effort: "low" };
 const REFUSED = "本次请求未被接收。请检查当前章节和写作助手状态。";
 const statusLine = (panel: Awaited<ReturnType<typeof openPanel>>) => panel.host.querySelector("[role=status]")?.textContent;
-const sendButton = (panel: Awaited<ReturnType<typeof openPanel>>) =>
-  panel.host.querySelector<HTMLButtonElement>("button.send-button")!;
+/** True when the send button shows: the author can send the message of the field. */
+const sendShown = (panel: Awaited<ReturnType<typeof openPanel>>) =>
+  panel.host.querySelector("button.send-button") !== null;
+
+it("keeps the model button in its place from the click on the arrow until the AgentRun ends", async () => {
+  const panel = await openPanel({ model: MODEL }, { holdCreate: true });
+  const actions = panel.host.querySelector(".composer-actions")!;
+  const control = () => panel.host.querySelector(".composer-actions button")?.getAttribute("aria-label") ?? null;
+  await userEvent.type(panel.field(), "Help.");
+  await expect.poll(control).toBe("发送");
+  const changes: (string | null)[] = [];
+  const watcher = new MutationObserver(() => changes.push(actions.getAttribute("data-open")));
+  watcher.observe(actions, { attributes: true, attributeFilter: ["data-open"] });
+  await userEvent.click(panel.host.querySelector("button.send-button")!);
+  await expect.poll(() => panel.creates.length).toBe(1);
+  const sending = control();
+  panel.releaseCreate();
+  await expect.poll(control).toBe("停止");
+  await act(async () => {
+    panel.watch.last.send({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
+      status: "cancelled" });
+    panel.watch.last.end();
+  });
+  await expect.poll(() => actions.getAttribute("data-open")).toBe("false");
+  watcher.disconnect();
+
+  // The place closes one time, at the end of the work.
+  expect({ sending, changes }).toEqual({ sending: null, changes: ["false"] });
+});
 
 it("shows the current model after the Server refuses an effort that it does not list, and the next send sends an effort"
   + " that it lists", async () => {
@@ -335,9 +371,9 @@ it("shows the current model after the Server refuses an effort that it does not 
   panel.answer({ model: CURRENT });
   const first = await panel.send("Help.");
   await expect.poll(() => panel.view().button).toBe("豆包 Seed 2.1 Pro 低");
-  await expect.poll(() => sendButton(panel).disabled).toBe(false);
+  await expect.poll(() => sendShown(panel)).toBe(true);
   const refused = { status: statusLine(panel), text: panel.field().value };
-  await userEvent.click(sendButton(panel));
+  await userEvent.click(panel.host.querySelector("button.send-button")!);
   await expect.poll(() => panel.creates.length).toBe(2);
 
   expect({ first, refused, next: panel.creates[1]!.create_agent_run_input.reasoning_effort })
@@ -351,7 +387,7 @@ it("keeps the held model when the assistance read after another refusal fails", 
   panel.answer("failed");
   await panel.send("Help.");
   await expect.poll(() => statusLine(panel)).toBe(REFUSED);
-  await expect.poll(() => sendButton(panel).disabled).toBe(false);
+  await expect.poll(() => sendShown(panel)).toBe(true);
 
   expect(panel.view().button).toBe("豆包 Seed 2.1 Pro 高");
 });

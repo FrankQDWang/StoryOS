@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -98,7 +98,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   const active = known && !settledRun(run);
   const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
-  // text. A guidance and a cancellation do not wait. The send button does not show during the wait.
+  // text. The send button does not show during the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
   // The keys of the references that a send took. Their chips do not show, and they stay in the stored draft until the
   // admission, so a reload shows them again (ADR 0123).
@@ -116,16 +116,26 @@ export function AssistantComposer({ context, available, sending, current, run, s
     // While a send has the message, its resend record stays until the store of its request record (`recorded`).
     if (context !== undefined && taken.current === undefined) clearResendRunControl(context.scope);
   } });
+  const free = available && context !== undefined && !sending && !busy && pending === undefined;
+  const draftReferences = sentDraftEntries(draft.entries);
   const canWait = context?.waitsForSave === true && !active;
-  const enabled = available && (context?.canSubmit === true || canWait) && context.chapterId !== undefined
-    && !sending && !busy && pending === undefined && (current === undefined || known) && waiting === undefined;
-  // The cancellation ends the Run and needs no chapter, so it is for each known Run that is not settled, also a paused
-  // one.
-  const cancellable = available && context?.canSubmit === true && !sending && !busy && pending === undefined;
-  // The place of the send button: the arrow when the author can send, else the stop square while the assistant works
-  // and the work can stop, else nothing (docs/design/ui-standards.md, "Composer").
-  const place = enabled && hasText ? "send" : active && context !== undefined && !hasText && cancellable ? "stop"
-    : undefined;
+  // A new Run, and a steering input with a Selection Reference, need the saved text. A stop, and a steering input with no
+  // reference, do not wait for the save: their requests have no Chapter and no revision.
+  const canSend = active
+    ? free && context.chapterId !== undefined && waiting === undefined
+      && (context.canSubmit || (context.waitsForSave === true && draftReferences.length === 0))
+    : free && (context.canSubmit || canWait) && context.chapterId !== undefined && (current === undefined || known)
+      && waiting === undefined;
+  // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the field has
+  // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
+  const control = hasText && canSend ? "send" : active && free ? "stop" : undefined;
+  // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
+  const open = control !== undefined || sending || busy || pending !== undefined || waiting !== undefined || active
+    || (current?.runId !== undefined && !known);
+  // The button that goes gives its focus to the message field.
+  const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
+    if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
+  }, []);
 
   const submitControl = async (intent: RunControlIntent) => {
     if (context === undefined) return;
@@ -258,7 +268,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message.
   const submit = () => {
-    if (!enabled) return;
+    if (!canSend || !hasText) return;
+    if (active && context !== undefined) {
+      void submitControl(freezeRunControl(context, run, { kind: "guidance", text: message.trim(),
+        ...sentReferences(draftReferences) }));
+      return;
+    }
     if (context?.canSubmit !== true) {
       // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
       // send.
@@ -276,10 +291,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
       take(message, references, sent);
       return;
     }
-    if (active && context !== undefined) {
-      if (hasText) void submitControl(freezeRunControl(context, run, { kind: "guidance", text: message.trim(),
-        ...sentReferences(sentDraftEntries(draft.entries)) }));
-    } else if (message.trim().length > 0) {
+    if (message.trim().length > 0) {
       const references = sentReferences(sentDraftEntries(draft.entries));
       const sent = skillsOf(picker.selected);
       if (onSend({ message: message.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
@@ -358,11 +370,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
       <div className="composer-controls">
         {choice.button}
         {/* The place grows and shrinks, so the model button moves. */}
-        <div className="composer-actions" data-shown={place !== undefined}>
-          {place === "send" ? <button className="send-button" type="submit" aria-label="发送"><SendSymbol /></button>
-            : place === "stop" && active && context !== undefined ? <button className="stop-button" type="button"
-              aria-label="停止" data-cancel-agent-run="" onClick={() => {
-                if (cancellable) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
+        <div className="composer-actions" data-open={open}>
+          {control === "send" ? <button ref={keepFocus} className="send-button" type="submit" aria-label="发送"
+            title="发送"><SendSymbol /></button>
+            : control === "stop" && active && context !== undefined ? <button ref={keepFocus} className="stop-button"
+              type="button" aria-label="停止" title="停止" data-cancel-agent-run="" onClick={() => {
+                if (free) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
               }}><span className="stop-square" aria-hidden="true" /></button> : null}
         </div>
       </div>

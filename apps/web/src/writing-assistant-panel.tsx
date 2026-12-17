@@ -174,10 +174,11 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
+    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
     // The edge above the composer shows while more of the conversation follows below the view.
-    const more = () => setConversationMore(view.scrollHeight - view.scrollTop - view.clientHeight >= 2);
+    const more = () => setConversationMore(!atBottom());
     const placed = () => {
-      followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2;
+      followNewest.current = atBottom();
       more();
     };
     const follow = () => {

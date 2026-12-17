@@ -1,6 +1,6 @@
 .composer-dock { position: relative; padding: 8px 20px 14px; background: var(--assistant-panel); }
 /* The soft edge of 4 px shows only while more of the conversation follows below. It keeps the scrollbar clear. */
-.composer-dock::before { content: ""; position: absolute; right: 12px; bottom: 100%; left: 0; height: 4px; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); opacity: 0; pointer-events: none; }
+.composer-dock::before { content: ""; position: absolute; right: 20px; bottom: 100%; left: 0; height: 4px; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); opacity: 0; pointer-events: none; }
 .assistant-body[data-conversation-more="true"] .composer-dock::before { opacity: 1; }
 .composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
 .composer:focus-within { border-color: var(--faint); }
@@ -22,9 +22,9 @@
 .composer-controls .choice-button { display: block; min-width: 0; height: 28px; margin: 0; padding: 0 8px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); font-size: var(--text-13); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .composer-controls .choice-button:hover, .composer-controls .choice-button[aria-expanded="true"] { background: var(--fill); }
 .choice-effort { color: var(--muted); }
-/* The place of the send button: 28 px and a gap of 8 px while a button shows, else nothing. */
+/* The place of the send button: 28 px and a gap of 8 px while it is open, else nothing. */
 .composer-actions { display: flex; flex: none; justify-content: flex-end; width: 0; margin-left: 0; overflow: hidden; transition: width 160ms ease, margin-left 160ms ease; }
-.composer-actions[data-shown="true"] { width: 28px; margin-left: 8px; }
+.composer-actions[data-open="true"] { width: 28px; margin-left: 8px; }
 @media (prefers-reduced-motion: reduce) { .composer-actions { transition: none; } }
 .composer-controls .send-button, .composer-controls .stop-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); cursor: pointer; }
 .composer-controls .send-button { background: var(--accent); color: var(--surface); }
@@ -33,4 +33,5 @@
 .composer-controls .stop-button:hover { background: var(--fill); }
 /* The place clips its content while it moves, so the focus line is inside the button. */
 .composer-controls .send-button:focus-visible, .composer-controls .stop-button:focus-visible { outline-offset: -2px; }
+.composer-controls .send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
 .stop-square { width: 12px; height: 12px; border-radius: var(--radius-4); background: var(--ink); }

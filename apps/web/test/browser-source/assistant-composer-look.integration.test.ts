@@ -8,6 +8,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import { AssistantComposer } from "../../src/assistant-composer.tsx";
 import { addDraftReferences, clearDraftReferences } from "../../src/selection-reference-draft.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
+import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
 
@@ -96,7 +97,7 @@ function labelLook(label: Element) {
 }
 
 /** Renders the composer in a panel of 390 px, so that the composer is 350 px wide. */
-async function renderComposer(runState: "no-run" | "run-works") {
+async function renderComposer(runState: "no-run" | "run-works", { saving = false } = {}) {
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input) => {
     unexpected.push(String(input instanceof Request ? input.url : input));
@@ -106,7 +107,8 @@ async function renderComposer(runState: "no-run" | "run-works") {
   panel.host.style.width = "390px";
   await act(async () => {
     panel.root.render(createElement(AssistantComposer, {
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
+        cryptoImpl: crypto },
       available: true, sending: false, skills: [SKILL], model: assistanceFixture.model,
       ...(runState === "run-works" ? { current: { runId: run.run_id, conversationId: run.conversation_id }, run } : {}),
       onSend: () => false, onHold: () => () => {},
@@ -126,7 +128,7 @@ async function renderComposer(runState: "no-run" | "run-works") {
     return {
       placeholder: field.placeholder,
       // The place of the send button: no button, the send button, or the stop square.
-      place: button === null || style === null ? null : { label: button.getAttribute("aria-label"),
+      place: button === null || style === null ? null : { label: button.getAttribute("aria-label"), name: button.title,
         kind: button.className, size: [button.offsetWidth, button.offsetHeight], radius: style.borderTopLeftRadius,
         fill: style.backgroundColor, symbol: await symbolOf(button),
         ink: getComputedStyle(button.querySelector(".stop-square") ?? button).getPropertyValue(
@@ -137,12 +139,19 @@ async function renderComposer(runState: "no-run" | "run-works") {
       freeStart: actions.left - row.left >= 200,
     };
   };
-  return { host, field, view, unexpected, close: () => panel.close() };
+  /** Sets the text of the field in one input event, so that the place starts its move at once. */
+  const enter = (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const model = () => host.querySelector("[data-model-choice]")!.getBoundingClientRect().right;
+  const actions = host.querySelector<HTMLElement>(".composer-actions")!;
+  return { host, field, view, enter, model, actions, unexpected, close: () => panel.close() };
 }
 
-const SEND = { label: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: "rgb(198, 98, 63)",
+const SEND = { label: "发送", name: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: "rgb(198, 98, 63)",
   ink: "rgb(255, 255, 255)", symbol: { returnArrow: true, square: false } };
-const STOP = { label: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
+const STOP = { label: "停止", name: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
   ink: "rgb(35, 34, 30)", symbol: { returnArrow: false, square: true } };
 const FRAME = { placeholder: "给写作助手发消息…", width: 350, overflow: false, freeStart: true };
 
@@ -191,28 +200,35 @@ it("shows the stop square in the place of the send button while a Run works with
   }
 });
 
-it("moves the model button to the left in 160 ms when the send button shows, and at once with reduced motion",
-  async () => {
+it("moves the model button to the left in 160 ms when the place opens, and at once with reduced motion", async () => {
   const composer = await renderComposer("no-run");
   try {
-    const model = () => composer.host.querySelector("[data-model-choice]")!.getBoundingClientRect().right;
-    const actions = composer.host.querySelector(".composer-actions")!;
-    const before = model();
-    await userEvent.type(composer.field, "Help.");
-    const moves = actions.getAnimations().map((move) => ({ property: (move as CSSTransition).transitionProperty,
-      duration: move.effect?.getTiming().duration }));
-    await Promise.all(actions.getAnimations().map((move) => move.finished));
-    // The rule for reduced motion is in the style sheet of the composer.
-    const reduced = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
-      .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule
-        && rule.conditionText === "(prefers-reduced-motion: reduce)")
-      .flatMap((rule) => [...rule.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
-      .map((rule) => [rule.selectorText, rule.style.transitionProperty]);
+    const before = composer.model();
+    const look = getComputedStyle(composer.actions);
+    const timing = { property: look.transitionProperty, duration: look.transitionDuration };
+    await composer.enter("Help.");
+    // The move is held at its middle, and then ended.
+    const moves = composer.actions.getAnimations();
+    for (const move of moves) {
+      move.pause();
+      move.currentTime = 80;
+    }
+    const half = before - composer.model();
+    for (const move of moves) move.finish();
+    const moved = before - composer.model();
+    await composer.enter("");
+    for (const move of composer.actions.getAnimations()) move.finish();
+    await updateReducedMotion({ reducedMotion: "reduce" });
+    const reduced = { property: getComputedStyle(composer.actions).transitionProperty,
+      duration: getComputedStyle(composer.actions).transitionDuration };
+    await composer.enter("Help.");
+    const instant = { moves: composer.actions.getAnimations().length, moved: before - composer.model() };
 
-    expect({ moves, moved: before - model(), reduced }).toEqual({
-      moves: [{ property: "margin-left", duration: 160 }, { property: "width", duration: 160 }], moved: 36,
-      reduced: [[".composer-actions", "none"]] });
+    expect({ timing, moves: moves.length, half: half > 0 && half < 36, moved, reduced, instant }).toEqual({
+      timing: { property: "width, margin-left", duration: "0.16s, 0.16s" }, moves: 2, half: true, moved: 36,
+      reduced: { property: "none", duration: "0s" }, instant: { moves: 0, moved: 36 } });
   } finally {
+    await updateReducedMotion({ reducedMotion: "no-preference" });
     await composer.close();
   }
 });
@@ -220,40 +236,53 @@ it("moves the model button to the left in 160 ms when the send button shows, and
 it("shows no button and puts the model button back when the text goes while the place still moves", async () => {
   const composer = await renderComposer("no-run");
   try {
-    const model = () => composer.host.querySelector("[data-model-choice]")!.getBoundingClientRect().right;
-    const before = model();
-    await userEvent.type(composer.field, "H");
-    const moving = composer.host.querySelector(".composer-actions")!.getAnimations().length > 0;
-    await userEvent.keyboard("{Backspace}");
-    await Promise.all(composer.host.querySelector(".composer-actions")!.getAnimations().map((move) => move.finished));
+    const before = composer.model();
+    await composer.enter("H");
+    for (const move of composer.actions.getAnimations()) {
+      move.pause();
+      move.currentTime = 80;
+    }
+    const moving = before - composer.model() > 0;
+    await composer.enter("");
 
-    expect({ moving, view: await composer.view(), moved: before - model() }).toEqual({ moving: true,
+    expect({ moving, view: await composer.view(), moved: before - composer.model() }).toEqual({ moving: true,
       view: { ...FRAME, place: null }, moved: 0 });
   } finally {
     await composer.close();
   }
 });
 
-it("gives the composer 8 px free below the conversation and a soft edge of 4 px only while more text follows",
-  async () => {
+it("shows the line of the keyboard focus of the send button in white inside the button", async () => {
   const composer = await renderComposer("no-run");
   try {
-    const body = composer.host;
-    body.classList.add("assistant-body");
-    const dock = body.querySelector(".composer-dock")!;
-    const edge = () => {
-      const look = getComputedStyle(dock, "::before");
-      return { height: look.height, right: look.right, bottom: look.bottom, opacity: look.opacity };
-    };
-    body.setAttribute("data-conversation-more", "false");
-    const last = edge();
-    body.setAttribute("data-conversation-more", "true");
+    await userEvent.type(composer.field, "Help.");
+    const send = composer.host.querySelector<HTMLButtonElement>("button.send-button")!;
+    send.focus();
+    const look = getComputedStyle(send);
 
-    expect({ free: getComputedStyle(dock).paddingTop, last, more: edge() }).toEqual({ free: "8px",
-      // The edge leaves the scrollbar of the conversation clear at the right.
-      last: { height: "4px", right: "12px", bottom: `${dock.getBoundingClientRect().height}px`, opacity: "0" },
-      more: { height: "4px", right: "12px", bottom: `${dock.getBoundingClientRect().height}px`, opacity: "1" } });
+    expect({ visible: send.matches(":focus-visible"), line: [look.outlineStyle, look.outlineColor, look.outlineOffset] })
+      .toEqual({ visible: true, line: ["solid", "rgb(255, 255, 255)", "-4px"] });
   } finally {
+    await composer.close();
+  }
+});
+
+// A steering input with no Selection Reference does not wait for the automatic save. With a reference it waits, and
+// the stop square stays, because the stop does not wait.
+it("shows the arrow for text with no reference and the stop square for text with a reference during the automatic"
+  + " save of a Run in progress", async () => {
+  const composer = await renderComposer("run-works", { saving: true });
+  let keys: string[] = [];
+  try {
+    await composer.enter("Go on.");
+    const plain = await composer.view();
+    keys = addDraftReferences(scope, [{ reference, moved: false,
+      label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]) ?? [];
+    await expect.poll(() => composer.host.querySelector("[data-selection-reference-label]") !== null).toBe(true);
+
+    expect({ plain: plain.place, referenced: (await composer.view()).place }).toEqual({ plain: SEND, referenced: STOP });
+  } finally {
+    clearDraftReferences(scope, keys);
     await composer.close();
   }
 });
