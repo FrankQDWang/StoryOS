@@ -144,13 +144,19 @@ export function draftCanHold(draft: Draft, added: readonly SelectionReference[])
 }
 
 /**
- * Adds the references of a message that goes to the Server, and gives the keys of the ones that were not in the draft.
- * Gives `undefined`, and adds nothing, when the draft cannot hold them.
+ * Adds the references of a message that goes to the Server. Gives the keys of the ones that were not in the draft
+ * (`own`) and the keys of all of them (`keys`). Gives `undefined`, and adds nothing, when the draft cannot hold them.
  */
 export function addSentReferences(scope: ProjectScope, added: readonly Omit<DraftReference, "key">[],
-  tracked: Set<string>): string[] | undefined {
+  tracked: Set<string>): { own: string[]; keys: string[] } | undefined {
   if (!draftCanHold(read(scope), added.map((entry) => entry.reference))) return undefined;
-  return addDraftReferences(scope, added, tracked) ?? [];
+  const own = addDraftReferences(scope, added, tracked) ?? [];
+  const entries = read(scope).entries;
+  const keys = added.flatMap((entry) => {
+    const held = entries.find((item) => mergeReferences([item.reference], [entry.reference]).length === 1);
+    return held === undefined ? [] : [held.key];
+  });
+  return { own, keys };
 }
 
 /** Adds each reference that the draft can still hold, in order. */

@@ -51,7 +51,8 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
   const start = editor.view.coordsAtPos(from, 1);
   const end = editor.view.coordsAtPos(to, -1);
   const view = editor.view.dom.closest(".editor-panel")?.getBoundingClientRect();
-  const inView = end.bottom > Math.max(0, view?.top ?? 0) && start.top < Math.min(innerHeight, view?.bottom ?? innerHeight);
+  const inView = end.bottom > Math.max(0, view?.top ?? 0)
+    && start.top < Math.min(innerHeight, view?.bottom ?? innerHeight);
   return { from, to, entries, kind, count: chapterCharacterCount([editor.state.doc.textBetween(from, to, "\n")]),
     top: start.top, bottom: end.bottom, left: end.left, inView };
 }

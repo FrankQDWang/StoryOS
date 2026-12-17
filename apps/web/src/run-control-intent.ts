@@ -15,7 +15,9 @@ export type RunControlIntent = Target & (
     /** The Server found the Run settled, so the message waits to go as the next AgentRun. */
     resend?: true;
     /** The message came from the card of selected text, so the draft of the composer is another text. */
-    card?: true }
+    card?: true;
+    /** For a message of the card: the keys of all its references in the draft, also the ones of the composer. */
+    readKeys?: string[] }
 );
 
 export function runControlKey(scope: ProjectScope) {
@@ -42,7 +44,9 @@ export function readRunControl(scope: ProjectScope): RunControlIntent | undefine
           && intent.request.steer_agent_run_input.conversation_id === intent.conversationId
           && typeof intent.request.steer_agent_run_input.author_message.text === "string"
           && (intent.resend === undefined || intent.resend === true)
-          && (intent.card === undefined || intent.card === true) ? intent : undefined;
+          && (intent.card === undefined || intent.card === true)
+          && (intent.readKeys === undefined || (Array.isArray(intent.readKeys)
+            && intent.readKeys.every((key) => typeof key === "string"))) ? intent : undefined;
     }
   } catch {
     return undefined;
@@ -69,7 +73,7 @@ export function clearResendRunControl(scope: ProjectScope) {
 export function freezeRunControl(context: AssistantContext, run: GetAgentRunResponse,
   action: { kind: "pause" } | { kind: "cancel" }
     | { kind: "guidance"; text: string; references: SelectionReference[]; labels: string[]; keys: string[];
-      card?: boolean },
+      card?: boolean; read?: string[] },
 ): RunControlIntent {
   const target = { scope: context.scope, runId: run.run_id, conversationId: run.conversation_id,
     idempotencyKey: uuidV7(context.cryptoImpl) };
@@ -87,7 +91,7 @@ export function freezeRunControl(context: AssistantContext, run: GetAgentRunResp
         cancel_agent_run_input: binding } };
     case "guidance":
       return { ...target, kind: "guidance", labels: action.labels, referenceKeys: action.keys,
-        ...action.card === true ? { card: true as const } : {},
+        ...action.card === true ? { card: true as const, readKeys: action.read ?? action.keys } : {},
         request: { command_schema: RELEASE_1_OPERATIONS.steerAgentRun.requestSchema,
           steer_agent_run_input: { ...binding, conversation_id: run.conversation_id,
             author_message: { text: action.text },
