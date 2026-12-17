@@ -231,16 +231,19 @@ const move = (go: () => void) => new Promise<void>((done) => {
 
 // The history of the card (docs/design/ui-standards.md, "Settings card"): the entry of the card has a mark, and the
 // address agrees with the card after each move.
-it("ends the question of Back as 留下 at Forward, and 离开 closes the card at the workspace", async () => {
+it("ends the question of Back as 留下 at Forward and at 留下, and 离开 closes the card at the workspace", async () => {
   const workspace = await openWorkspace((server) => { settingsRoutes(server, []); });
   await openCard("instruction");
   expect([location.pathname, history.state]).toEqual([SETTINGS, MARKED]);
   typeInto(field()!, "New rule.");
-  await move(() => { history.back(); });
-  await expect.poll(question).toBe(true);
-  await move(() => { history.forward(); });
-  await expect.poll(question).toBe(false);
-  expect([cardShown(), location.pathname, field()?.value]).toEqual([true, SETTINGS, "New rule."]);
+  for (const stay of [() => { history.forward(); }, () => { click("[data-settings-stay]"); }]) {
+    await move(() => { history.back(); });
+    await expect.poll(question).toBe(true);
+    await move(stay);
+    await expect.poll(question).toBe(false);
+    expect([cardShown(), location.pathname, history.state, field()?.value])
+      .toEqual([true, SETTINGS, MARKED, "New rule."]);
+  }
   await move(() => { history.back(); });
   await expect.poll(question).toBe(true);
   click("[data-settings-leave]");
@@ -249,18 +252,6 @@ it("ends the question of Back as 留下 at Forward, and 离开 closes the card a
   await move(() => { history.forward(); });
   await expect.poll(() => field()?.value).toBe("Old rule.");
   expect([cardShown(), location.pathname, workspace.server.unexpected]).toEqual([true, SETTINGS, []]);
-});
-
-it("goes forward to the entry of the card at 留下 after Back", async () => {
-  await openWorkspace((server) => { settingsRoutes(server, []); });
-  await openCard("instruction");
-  typeInto(field()!, "New rule.");
-  await move(() => { history.back(); });
-  await expect.poll(question).toBe(true);
-  await move(() => { click("[data-settings-stay]"); });
-  await expect.poll(question).toBe(false);
-  expect([cardShown(), location.pathname, history.state, field()?.value])
-    .toEqual([true, SETTINGS, MARKED, "New rule."]);
 });
 
 // A reload keeps the mark of the entry: the close goes back over it, so Forward opens the card again. A load of the
