@@ -15,7 +15,7 @@ import {
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
-import { PauseSymbol, RemoveSymbol, SendSymbol, SkillSymbol } from "./composer-symbols.tsx";
+import { PauseSymbol, RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
 import { useChoiceMenu } from "./composer-choice.tsx";
 import "./assistant-composer.css";
 

@@ -1,0 +1,159 @@
+.tree-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--tree-panel);
+  border-right: 1px solid var(--line);
+}
+
+.tree-panel h1 {
+  margin: 0;
+  padding: 0;
+  height: 60px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-serif);
+  font-size: var(--text-13);
+  font-weight: 500;
+}
+
+.tree-panel nav[aria-label="稿件目录"] {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.tree-panel nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree-panel nav > ul > li > ul {
+  padding: 0;
+}
+
+/* A new row before the answer has the look of the row after it (ADR 0123). */
+.tree-panel :is(button[data-chapter-id], li[data-new-chapter] > button) {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px 0 56px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  text-align: left;
+  color: var(--muted);
+  font-family: var(--font-serif);
+  font-size: var(--text-13);
+  cursor: pointer;
+}
+
+.tree-panel button[data-chapter-id]:hover {
+  background: var(--fill);
+  color: var(--ink-soft);
+}
+
+.tree-panel button[data-chapter-id][aria-current="true"] {
+  color: var(--ink);
+  background: var(--fill);
+  border-left-color: var(--ink);
+  font-weight: 600;
+}
+
+.tree-panel [data-volume-title] {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+
+.tree-heading {
+  padding: 0 22px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--text-13);
+  border-bottom: 1px solid var(--line);
+}
+
+.tree-panel li[data-volume-expanded="false"] > ul,
+.tree-panel li[data-volume-expanded="false"] > form[data-create-chapter] {
+  display: none;
+}
+
+.tree-footer {
+  display: flex;
+  flex: none;
+  min-height: 40px;
+  padding: 8px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.chapter-creation-menu { position: fixed; z-index: 50; min-width: 144px; padding: 4px; background: var(--surface); border: 0; border-radius: var(--radius-12); box-shadow: var(--shadow-menu); font-size: var(--text-12); }
+.chapter-creation-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.chapter-creation-menu button:hover { background: var(--fill); }
+.tree-heading [data-add-chapter] { margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; }
+[data-create-chapter-menu], [data-chapter-menu] { border: 0; background: transparent; cursor: pointer; }
+.inline-chapter-creation { padding: 3px 0 3px 22px; }
+.inline-chapter-creation input { box-sizing: border-box; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); font: inherit; background: transparent; }
+.inline-chapter-creation [data-create-chapter-error] { font-size: var(--text-12); margin: 4px 0; }
+li[data-chapter-id] { position: relative; }
+
+
+.project-heading { height: 60px; flex: none; display: flex; align-items: center; padding: 0 23px; gap: 8px; }
+.project-heading h1 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--text-13) var(--font-serif); }
+.project-heading form { flex: 1; min-width: 0; }
+.tree-panel button { color: inherit; }
+/* The arrival notice in the tree keeps the colour of the tree for its buttons, as before the split of the CSS. */
+.tree-panel .editor-recovery button { color: inherit; }
+[data-project-menu], [data-create-chapter-menu], [data-chapter-menu], [data-volume-expand] { border: 0; background: transparent; padding: 3px; cursor: pointer; }
+
+.volume-row { display: flex; align-items: center; min-height: 40px; padding: 0 11px 0 23px; }
+.volume-row-actions { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
+[data-volume-title] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-serif); }
+.tree-panel :is(li[data-chapter-id], li[data-new-chapter]) { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; padding-right: 11px; border-left: 2px solid transparent; }
+.tree-panel li[data-chapter-id]:has([aria-current="true"]) { background: var(--fill); border-left-color: var(--ink); }
+
+[data-create-chapter-menu], [data-chapter-menu], .project-heading [data-project-menu] { opacity: 0; font-size: var(--text-17); }
+:is(.volume-row, li[data-chapter-id], .project-heading):hover :is([data-create-chapter-menu], [data-chapter-menu], [data-project-menu]), :is([data-create-chapter-menu], [data-chapter-menu], [data-project-menu]):focus-visible { opacity: 1; }
+.tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
+.tree-panel [data-rename-chapter] { padding-left: 54px; }
+.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-13) var(--font-serif); }
+.inline-volume-creation { padding: 6px 20px 6px 42px; }
+.tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: var(--text-12); }
+/* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
+.tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter]) { margin-left: auto; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: var(--text-12); }
+
+.tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; scrollbar-gutter: stable; }
+.tree-panel nav > ul > li { margin-bottom: 10px; }
+
+.tree-panel [data-manuscript-search] { flex: none; padding: 0 22px 8px; }
+.manuscript-search-field { display: block; position: relative; }
+.manuscript-search-field svg { position: absolute; left: 8px; top: 6px; width: 15px; height: 15px; color: var(--muted); }
+.manuscript-search-field input { width: 100%; height: 28px; padding: 4px 9px 4px 30px; border: 1px solid var(--line-strong); background: var(--canvas); border-radius: var(--radius-6); }
+[data-search-active="false"] :is(fieldset, button[type="submit"]) { display: none; }
+[data-manuscript-search] fieldset { display: flex; gap: 8px; border: 0; padding: 10px 0 0; margin: 0; }
+[data-manuscript-search] legend { display: none; }
+[data-manuscript-search] button { border: 0; background: transparent; padding: 5px 0; cursor: pointer; }
+[data-search-outcome] { max-height: 300px; overflow: auto; }
+[data-search-outcome] ol { list-style: none; padding: 0; }
+[data-search-match] button { width: 100%; font-size: var(--text-12); text-align: left; word-break: break-all; }
+[data-search-match] button > span { display: block; }
+[data-search-chapter] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-search-text] { color: var(--muted); white-space: pre-wrap; }
+[data-search-text] mark { background: var(--mark); color: inherit; }
+[data-search-match-selected] { background: var(--fill); }
+
+.tree-footer { align-items: center; gap: 12px; }

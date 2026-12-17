@@ -1,4 +1,4 @@
-/** The small symbols of the composer. Each one uses the text colour of its control. */
+/** The symbols of the Web Client (docs/design/ui-standards.md). Each one uses the text colour of its control. */
 
 const symbol = { viewBox: "0 0 16 16", "aria-hidden": true, focusable: false } as const;
 
@@ -23,4 +23,21 @@ export const RemoveSymbol = () => <svg {...symbol} width="10" height="10">
 export const CheckSymbol = () => <svg {...symbol} width="12" height="12">
   <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"
     strokeLinejoin="round" />
+</svg>;
+
+export const SettingsSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
+  <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+  <path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"
+    fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  <circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+</svg>;
+
+export const PanelSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
+  <rect x="3.5" y="4.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+  <path d="M8.5 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+</svg>;
+
+export const SearchSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
+  <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" />
+  <path d="m12 12 5 5" stroke="currentColor" />
 </svg>;

@@ -206,7 +206,7 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
         ...await labelMarks(item) };
     };
     const look = { height: "24px", border: "1px solid rgb(236, 233, 229)", radius: "6px",
-      fill: "rgb(245, 244, 241)", text: "rgb(63, 61, 56)", size: "12px" };
+      fill: "rgb(240, 238, 234)", text: "rgb(63, 61, 56)", size: "12px" };
 
     expect({ reference: await label("[data-selection-reference-label]"), skill: await label("[data-skill-chip]"),
       overflow: (await composer.view()).overflow, unexpected: composer.unexpected }).toEqual({

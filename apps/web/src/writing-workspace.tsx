@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { WritingAssistantPanel, type AssistantContext } from "./writing-assistant-panel.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
+import { PanelSymbol } from "./ui-symbols.tsx";
 
 /** The value of one parameter of the workspace address, for example `?conversation={conversation_id}`. */
 export function addressParameter(name: "conversation" | "chapter"): string | undefined {
@@ -64,19 +65,7 @@ export function WritingWorkspace({
           setCollapsed((value) => !value);
         }}
       >
-        <svg viewBox="0 0 20 20" aria-hidden="true">
-          <rect
-            x="3.5"
-            y="4.5"
-            width="13"
-            height="11"
-            rx="2"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
-          <path d="M8.5 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
+        <PanelSymbol />
       </button>
     </section>
   );

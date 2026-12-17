@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectAssistanceModel } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { CheckSymbol } from "./composer-symbols.tsx";
+import { CheckSymbol } from "./ui-symbols.tsx";
 import { chosenEffort, effortLabel } from "./reasoning-effort-choice.ts";
 
 /**
