@@ -1,39 +1,26 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import type { SkillCatalogEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { publishComposerPort, takeKeptCardTexts, type ComposerPort } from "../../src/composer-port.ts";
-import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
-import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
+import {
+  BLOCK_IDS, PROPOSAL, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
+} from "./manuscript-editor-harness.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
-import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
 
 // The card of selected text (docs/design/ui-standards.md, "Manuscript"). The composer is a test port here: the send
 // of the composer has its own tests (selection-card-send).
 
-const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
-const BLOCK_IDS = ["018f0000-0000-7001-8000-0000002324a1", "018f0000-0000-7001-8000-0000002324a2",
-  "018f0000-0000-7001-8000-0000002324a3"];
-const PROPOSAL = "018f0000-0000-7001-8000-0000002324b1";
 const LINE = "江上的雾一直没有散，渡口的人都在等那条迟到的船。";
 const { width: windowWidth, height: windowHeight } = { width: innerWidth, height: innerHeight };
 
-let mounted: { root: Root; page: HTMLElement } | undefined;
-
-beforeAll(async () => {
-  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
-  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
-  document.head.append(styles);
-  await loaded;
-});
+beforeAll(loadWorkspaceStyles);
 
 afterEach(async () => {
-  await unmount();
+  await unmountEditor();
   publishComposerPort(SCOPE, undefined);
   takeKeptCardTexts(SCOPE);
   for (const entry of draftEntries(SCOPE)) removeDraftReference(SCOPE, entry.key);
@@ -42,25 +29,6 @@ afterEach(async () => {
 });
 
 afterAll(async () => { await page.viewport(windowWidth, windowHeight); });
-
-async function unmount() {
-  if (mounted === undefined) return;
-  const { root, page: shown } = mounted;
-  await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
-  shown.remove();
-  mounted = undefined;
-}
-
-function blocks(...texts: (string | { heading: string })[]): ManuscriptParagraph[] {
-  return texts.map((text, index) => typeof text === "string"
-    ? { manuscript_block_id: BLOCK_IDS[index]!, text }
-    : { manuscript_block_id: BLOCK_IDS[index]!, text: text.heading, block_kind: "heading" });
-}
-
-function candidateOf(blockId: string, text: string): BlockProposalProjection {
-  return { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId, sourceRunId: PROPOSAL,
-    sourceDecisionId: PROPOSAL, text, eligible: true, candidateEditable: true, expectedHeads: [PROPOSAL] };
-}
 
 function skillsOf(count: number): SkillCatalogEntry[] {
   return Array.from({ length: count }, (_, index) => ({ description: `技能${index + 1}：说明`,
@@ -82,32 +50,6 @@ function composerPort(change: Partial<ComposerPort> = {}) {
   return calls;
 }
 
-/** Shows the editor in the editor panel of a workspace, with the title and the status line. */
-async function showEditor(shown: ManuscriptParagraph[], options: { editable?: boolean;
-  proposals?: BlockProposalProjection[]; height?: string } = {}) {
-  const workspace = document.createElement("section");
-  workspace.className = "workspace";
-  workspace.style.height = options.height ?? "600px";
-  workspace.innerHTML = '<aside class="tree-panel"></aside><section class="editor-panel"><h2>第一章</h2>'
-    + '<div data-editor-host=""></div><div class="editor-status"></div></section><aside></aside>';
-  document.body.append(workspace);
-  const host = workspace.querySelector<HTMLElement>("[data-editor-host]")!;
-  host.style.display = "contents";
-  const root = createRoot(host);
-  mounted = { root, page: workspace };
-  await withActEnvironment(async () => {
-    await act(async () => {
-      root.render(createElement(ManuscriptEditor, {
-        blocks: shown, editable: options.editable ?? true, proposals: options.proposals ?? [],
-        referenceSource: { scope: SCOPE, chapterId: CHAPTER, revisionId: REVISION, saved: true,
-          tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
-      }));
-    });
-  });
-  const editor = workspace.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-  return { editor, panel: workspace.querySelector<HTMLElement>(".editor-panel")! };
-}
-
 const card = () => document.querySelector<HTMLElement>("[data-selection-card]");
 const field = () => card()!.querySelector<HTMLInputElement>('input[name="selection-card-message"]')!;
 const textOf = (editor: HTMLElement, index: number, selector = ":scope > :is(p, h1)") =>
@@ -122,9 +64,6 @@ async function select(editor: HTMLElement, start: Text, from: number, end: Text,
   await expect.poll(() => card()?.tagName).toBe("DIV");
 }
 
-const frames = async (count: number) => {
-  for (let index = 0; index < count; index += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
-};
 
 /** The rows of the card: the pressed kind, the kinds, the count, and the other rows. */
 function rows() {
@@ -173,7 +112,7 @@ it("shows the count only for several paragraphs of one kind, and no card in a re
   const { editor } = await showEditor(blocks("渡口的雾。", "船还没来。"));
   await select(editor, textOf(editor, 0), 2, textOf(editor, 1), 2);
   const several = rows();
-  await unmount();
+  await unmountEditor();
   // A read-only editor takes no focus and has no selection of its own, as for the control before the card.
   const readOnly = await showEditor(blocks("渡口的雾。"), { editable: false });
   readOnly.editor.focus();
@@ -295,7 +234,7 @@ it("puts the text of the field and its references into the composer when the car
   await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 2);
   await userEvent.click(field());
   await userEvent.keyboard("再看看");
-  await unmount();
+  await unmountEditor();
   expect({ clicked, unmounted: takeKeptCardTexts(SCOPE), references: draftEntries(SCOPE).length }).toEqual({
     clicked: { card: null, kept: ["改短"], references: 1, marked: 1, after: false }, unmounted: ["再看看"],
     references: 1 });

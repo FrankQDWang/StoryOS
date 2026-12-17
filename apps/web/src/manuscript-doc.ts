@@ -275,7 +275,7 @@ export function captureManuscriptChange(
       const joined = next[index];
       if (left === undefined || right === undefined || joined === undefined) return undefined;
       if (joined.manuscript_block_id !== left.manuscript_block_id) continue;
-      if (joined.text !== left.text + right.text) continue;
+      if (joined.text !== left.text + right.text || blockKind(joined) !== blockKind(left)) continue;
       const prefix = previous.slice(0, index);
       const suffix = previous.slice(index + 2);
       const nextPrefix = next.slice(0, index);
@@ -439,6 +439,11 @@ function encodeContiguousReplacement(
       new_manuscript_block_id: created.manuscript_block_id,
     });
     splitTarget = created.manuscript_block_id;
+  }
+  // A Block that takes the place of the Blocks before it keeps its kind (删除段落 on the first Block).
+  if (blockKind(nextLeft) !== blockKind(left)) {
+    primitives.push({ kind: "retype_block", manuscript_block_id: left.manuscript_block_id,
+      block_kind: blockKind(nextLeft) });
   }
   if (primitives.length <= 1) return undefined;
   const resultingBlocks = next.map((block) => ({ ...block }));

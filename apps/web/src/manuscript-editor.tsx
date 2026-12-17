@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -35,6 +35,7 @@ import type { BlockCaret } from "./accepted-removal-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
+import { ParagraphHandle } from "./paragraph-handle.tsx";
 import { SelectionCard } from "./selection-card.tsx";
 import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
@@ -149,6 +150,7 @@ export function ManuscriptEditor({
   const observedBlocksRef = useRef<ManuscriptParagraph[]>(blocks.map((block) => ({ ...block })));
   const capturedInputRef = useRef(0);
   const composingRef = useRef(false);
+  const [cardShown, setCardShown] = useState(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
   const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
   const revealedRef = useRef<ManuscriptPlace | undefined>(undefined);
@@ -618,6 +620,9 @@ export function ManuscriptEditor({
     <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
     {referenceSource === undefined ? null
-      : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current} />}
+      : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}
+        onShown={setCardShown} />}
+    <ParagraphHandle editor={editor} editable={editable} cardShown={cardShown} source={referenceSource}
+      tracked={trackedReferencesRef.current} />
   </>;
 }

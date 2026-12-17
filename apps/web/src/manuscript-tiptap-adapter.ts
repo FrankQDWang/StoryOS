@@ -229,7 +229,8 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
   return true;
 }
 
-function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
+/** The present edit of the place of the current Block (⌘↑ and ⌘↓): the Block goes one place up or down. */
+export function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   const blocks = readManuscriptParagraphs(view.state.doc);
   if (blocks === undefined) return true;
   const selection = pageSelection(view);
@@ -279,6 +280,44 @@ export function retypeCurrentBlock(view: EditorView): boolean {
   const transaction = view.state.tr.setSelection(selection).setNodeMarkup($from.before($from.depth), nextType, attrs);
   transaction.setMeta(STORYOS_ORIGIN, "retype_block");
   view.dispatch(transaction);
+  return true;
+}
+
+/**
+ * Puts the caret at the start of the Block at `position`, with the focus in the editor, so that a present edit of the
+ * current Block acts on it. A caret or a selection that is already in the Block stays.
+ */
+export function caretInBlock(view: EditorView, position: number): void {
+  view.focus();
+  const { $from, $to } = view.state.selection;
+  if ($from.depth > 0 && $from.before(1) === position && $to.depth > 0 && $to.before(1) === position) return;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, position + 1)));
+}
+
+/**
+ * 删除段落: the Block at `position` goes, as one edit. A Block after the first goes with its text, and the caret goes to
+ * the start of the Block after it, or to the end of the Block before it. The first Block keeps its identity (ADR 0017),
+ * so it takes the text and the kind of the second Block, and the second Block goes. The only Block keeps its identity
+ * and kind, and its text goes.
+ */
+export function deleteBlock(view: EditorView, position: number): boolean {
+  const { doc } = view.state;
+  const node = doc.nodeAt(position);
+  if (node === null || !isBlockNode(node.type.name)) return false;
+  const count = readManuscriptParagraphs(doc)?.length ?? 0;
+  const index = manuscriptIndex(doc, doc.resolve(position).index(0));
+  const end = position + node.nodeSize;
+  const next = doc.nodeAt(end);
+  const transaction = view.state.tr;
+  if (count === 1) transaction.delete(position + 1, end - 1);
+  else if (index > 0) transaction.delete(position, end);
+  else if (next !== null && isBlockNode(next.type.name)) {
+    transaction.replaceWith(position, end + next.nodeSize,
+      next.type.create({ ...next.attrs, id: node.attrs.id }, next.content));
+  } else return false;
+  const caret = index < count - 1 || count === 1 ? manuscriptPosition(transaction.doc, index, 0)
+    : manuscriptPosition(transaction.doc, index - 1, Infinity);
+  view.dispatch(transaction.setSelection(TextSelection.create(transaction.doc, caret)).scrollIntoView());
   return true;
 }
 

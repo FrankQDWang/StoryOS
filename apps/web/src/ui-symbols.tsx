@@ -118,6 +118,11 @@ export const HeadingSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M4 3v10M12 3v10M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
 </svg>;
 
+/** The handle of a paragraph: six points. */
+export const HandleSymbol = () => <svg {...symbol} width="16" height="16">
+  {[4, 8, 12].flatMap((y) => [6, 10].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" fill="currentColor" />))}
+</svg>;
+
 /** 添加到对话: a speech bubble. */
 export const ConversationSymbol = () => <svg {...symbol} width="15" height="15">
   <path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" fill="none" stroke="currentColor" strokeWidth="1.3"

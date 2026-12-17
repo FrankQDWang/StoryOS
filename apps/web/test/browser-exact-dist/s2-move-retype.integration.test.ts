@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
   applyTrustedInput,
+  recordFrameRequests,
   updateClientSessionCookie,
   updateClipboardPermission,
 } from "../support/browser-command-client.ts";
@@ -157,3 +158,71 @@ it("moves and retypes Blocks with stable identity and refuses copy as a move", a
     { manuscript_block_id: copiedId, block_kind: "paragraph", text: "Extra" },
   ]);
 });
+
+/** Opens the menu of the Block at `index` from its handle, and chooses the row of `action`. */
+async function chooseFromHandle(root: Element, realm: Window & typeof globalThis, editor: HTMLElement, index: number,
+  action: string): Promise<void> {
+  const block = editor.querySelectorAll<HTMLElement>(":scope > :is(p, h1)")[index];
+  if (block === undefined) throw new Error("the Block is missing");
+  const box = block.getBoundingClientRect();
+  block.dispatchEvent(new realm.PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
+    clientY: box.top + 6 }));
+  const handle = `[data-paragraph-handle="${block.dataset.id}"]`;
+  await expect.poll(() => root.querySelector(handle)).not.toBeNull();
+  root.querySelector<HTMLElement>(handle)!.click();
+  const row = `[data-paragraph-menu] [data-paragraph-action="${action}"]`;
+  await expect.poll(() => root.querySelector(row)).not.toBeNull();
+  root.querySelector<HTMLElement>(row)!.click();
+}
+
+it("does each row of the paragraph menu as one Author Edit, and one Undo takes it back", async () => {
+  const { frame, projectId, chapterId } = await openChapterEditor(
+    "StoryOS exact-dist paragraph menu",
+    "Paragraph Menu Novel",
+  );
+  const root = appRoot(frame);
+  const realm = applicationWindow(frame);
+  const editor = manuscriptEditor(root, realm);
+  let revision = (await readRevision(frame, projectId, chapterId)).revision_id;
+  editor.focus();
+  focusManuscriptEnd(editor, realm);
+  for (const [index, text] of ["标题", "乙", "丙"].entries()) {
+    if (index > 0) await applyTrustedInput({ operation: "enter" });
+    await applyTrustedInput({ operation: "insert_text", text });
+  }
+  await expect.poll(() => manuscriptBody(editor), { timeout: 10_000 }).toBe("标题\n乙\n丙");
+  revision = await waitSaved(root, revision);
+  focusBlock(editor, realm, 0);
+  await applyTrustedInput({ operation: "retype_block" });
+  revision = await waitSaved(root, revision);
+  const start = (await readRevision(frame, projectId, chapterId)).blocks;
+  const ids = start.map((block) => block.manuscript_block_id);
+  const shape = (blocks: typeof start) => blocks.map((block) =>
+    `${ids.indexOf(block.manuscript_block_id)}:${block.block_kind}:${block.text}`);
+
+  const step = async (index: number, action: string) => {
+    await recordFrameRequests({ action: "start" });
+    await chooseFromHandle(root, realm, editor, index, action);
+    revision = await waitSaved(root, revision);
+    const requests = await recordFrameRequests({ action: "read" });
+    const after = shape((await readRevision(frame, projectId, chapterId)).blocks);
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    revision = await waitSaved(root, revision);
+    return { edits: requests.filter((request) =>
+      request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`).length, after,
+    undone: shape((await readRevision(frame, projectId, chapterId)).blocks) };
+  };
+  const undone = ["0:heading:标题", "1:paragraph:乙", "2:paragraph:丙"];
+  expect({
+    retype: await step(1, "retype"),
+    down: await step(1, "down"),
+    deleteMiddle: await step(1, "delete"),
+    deleteFirst: await step(0, "delete"),
+  }).toEqual({
+    retype: { edits: 1, after: ["0:heading:标题", "1:heading:乙", "2:paragraph:丙"], undone },
+    down: { edits: 1, after: ["0:heading:标题", "2:paragraph:丙", "1:paragraph:乙"], undone },
+    deleteMiddle: { edits: 1, after: ["0:heading:标题", "2:paragraph:丙"], undone },
+    // The first Block keeps its identity, with the text and the kind of the second Block.
+    deleteFirst: { edits: 1, after: ["0:paragraph:乙", "2:paragraph:丙"], undone },
+  });
+}, 120_000);

@@ -78,10 +78,12 @@ function markSelection(editor: Editor, shown: Shown | undefined): void {
  * keyboard selection, and it takes no focus. Tab from the selection goes into it. Its send and its Skills go by the
  * composer (`ComposerPort`). When it closes with text in its field, the text and its references go into the composer.
  */
-export function SelectionCard({ editor, source, tracked }: {
+export function SelectionCard({ editor, source, tracked, onShown }: {
   editor: Editor;
   source: EditorReferenceSource;
   tracked: Set<string>;
+  /** Receives true while the card shows, and false after. */
+  onShown?: (shown: boolean) => void;
 }) {
   useReferenceCopy(editor, source, tracked);
   const draft = useReferenceDraft(source.scope);
@@ -211,6 +213,8 @@ export function SelectionCard({ editor, source, tracked }: {
       removeEventListener("resize", update);
     };
   }, [editor, source.chapterId, source.revisionId, source.saved, source.tree]);
+  const visible = shown?.inView === true;
+  useEffect(() => { onShown?.(visible); }, [visible]);
   // A Chapter switch, a Project switch, or another end of the editor ends the card too.
   useEffect(() => () => close(), [editor]);
 
