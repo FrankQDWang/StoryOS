@@ -20,6 +20,7 @@ import { openPanelHost } from "./assistant-panel-harness.ts";
 import { recordPages } from "./at-click-support.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // #1936: a Conversation switch shows the author messages at once and reads the Runs and the Proposals together.
 // Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
@@ -307,8 +308,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       : host.querySelector("#writing-assistant-panel")!.getAttribute("data-assistant-run-id"),
     status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
     lines: () => [...host.querySelectorAll(".assistant-status")].map((line) => line.textContent),
-    // The send button shows only when the author can send.
-    controls: () => ({ send: host.querySelector("button.send-button") !== null,
+    controls: () => ({ send: authorCanSend(host),
       newConversation: !button("[data-assistant-new-conversation]").disabled,
       history: !button("[data-assistant-conversation-history]").disabled }),
   };

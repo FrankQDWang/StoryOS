@@ -21,14 +21,17 @@ it("stays open while its owner keeps it, and gives each Esc to the owner", async
         children: "content", foot: createElement("button", { type: "button", "data-card-focus": "" }, "foot") }))));
     const shown = () => document.querySelector("dialog[open]") !== null;
     await expect.poll(shown).toBe(true);
+    // The card listens first, so at each close of the browser the record has the state after the card listened.
+    const browserCloses: boolean[] = [];
+    document.querySelector("dialog")!.addEventListener("close", () => { browserCloses.push(shown()); });
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => closes).toBe(1);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => closes).toBe(2);
     // The close event of the browser comes in a later task.
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-    expect({ closes, open: shown(), focusInCard: document.activeElement?.closest("dialog") !== null })
-      .toEqual({ closes: 2, open: true, focusInCard: true });
+    await expect.poll(() => browserCloses.length).toBe(1);
+    expect({ closes, browserCloses, open: shown(), focusInCard: document.activeElement?.closest("dialog") !== null })
+      .toEqual({ closes: 2, browserCloses: [true], open: true, focusInCard: true });
     flushSync(() => root.render(createElement("div", null, createElement("button", { ref: opener, type: "button" },
       "open"))));
     expect({ open: shown(), focusOnOpener: document.activeElement === opener.current })

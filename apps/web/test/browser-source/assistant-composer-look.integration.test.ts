@@ -10,7 +10,9 @@ import { addDraftReferences, clearDraftReferences } from "../../src/selection-re
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { baseColour } from "./base-colour.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 // The golden Run is `queued`, so it is a Run that works.
@@ -149,10 +151,10 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
   return { host, field, view, enter, model, actions, unexpected, close: () => panel.close() };
 }
 
-const SEND = { label: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: "rgb(198, 98, 63)",
-  ink: "rgb(255, 255, 255)", symbol: { returnArrow: true, square: false } };
-const STOP = { label: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
-  ink: "rgb(35, 34, 30)", symbol: { returnArrow: false, square: true } };
+const SEND = () => ({ label: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: baseColour("--accent"),
+  ink: baseColour("--surface"), symbol: { returnArrow: true, square: false } });
+const STOP = () => ({ label: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
+  ink: baseColour("--ink"), symbol: { returnArrow: false, square: true } });
 const FRAME = { placeholder: "给写作助手发消息…", width: 350, overflow: false, freeStart: true };
 
 it("shows no send button when the composer cannot send, and the accent button with the white return arrow for a"
@@ -161,10 +163,10 @@ it("shows no send button when the composer cannot send, and the accent button wi
   try {
     const empty = await composer.view();
     await userEvent.type(composer.field, "Help.");
-    await expect.poll(() => composer.host.querySelector(".send-button") !== null).toBe(true);
+    await expect.poll(() => authorCanSend(composer.host)).toBe(true);
 
     expect({ empty, message: await composer.view(), unexpected: composer.unexpected }).toEqual({
-      empty: { ...FRAME, place: null }, message: { ...FRAME, place: SEND }, unexpected: [] });
+      empty: { ...FRAME, place: null }, message: { ...FRAME, place: SEND() }, unexpected: [] });
   } finally {
     await composer.close();
   }
@@ -179,7 +181,7 @@ it("shows the keyboard focus of the message field on the border of the composer,
 
     expect({ visible: composer.field.matches(":focus-visible"), outline: field.outlineStyle,
       border: getComputedStyle(composer.host.querySelector("form.composer")!).borderTopColor })
-      .toEqual({ visible: true, outline: "none", border: "rgb(170, 167, 160)" });
+      .toEqual({ visible: true, outline: "none", border: baseColour("--faint") });
   } finally {
     await composer.close();
   }
@@ -212,10 +214,10 @@ it("shows the stop square in the place of the send button while a Run works with
   try {
     const working = await composer.view();
     await userEvent.type(composer.field, "Go on.");
-    await expect.poll(() => composer.host.querySelector(".send-button") !== null).toBe(true);
+    await expect.poll(() => authorCanSend(composer.host)).toBe(true);
 
     expect({ working, typed: await composer.view(), unexpected: composer.unexpected }).toEqual({
-      working: { ...FRAME, place: STOP }, typed: { ...FRAME, place: SEND }, unexpected: [] });
+      working: { ...FRAME, place: STOP() }, typed: { ...FRAME, place: SEND() }, unexpected: [] });
   } finally {
     await composer.close();
   }
@@ -282,7 +284,7 @@ it("shows the line of the keyboard focus of the send button in white inside the 
     const look = getComputedStyle(send);
 
     expect({ visible: send.matches(":focus-visible"), line: [look.outlineStyle, look.outlineColor, look.outlineOffset] })
-      .toEqual({ visible: true, line: ["solid", "rgb(255, 255, 255)", "-4px"] });
+      .toEqual({ visible: true, line: ["solid", baseColour("--surface"), "-4px"] });
   } finally {
     await composer.close();
   }
@@ -301,7 +303,7 @@ it("shows the arrow for text with no reference and the stop square for text with
       label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]) ?? [];
     await expect.poll(() => composer.host.querySelector("[data-selection-reference-label]") !== null).toBe(true);
 
-    expect({ plain: plain.place, referenced: (await composer.view()).place }).toEqual({ plain: SEND, referenced: STOP });
+    expect({ plain: plain.place, referenced: (await composer.view()).place }).toEqual({ plain: SEND(), referenced: STOP() });
   } finally {
     clearDraftReferences(scope, keys);
     await composer.close();
@@ -321,8 +323,8 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
       return { look: labelLook(item), text: item.querySelector(".reference-label")?.textContent,
         ...await labelMarks(item) };
     };
-    const look = { height: "24px", border: "1px solid rgb(236, 233, 229)", radius: "6px",
-      fill: "rgb(240, 238, 234)", text: "rgb(63, 61, 56)", size: "12px" };
+    const look = { height: "24px", border: `1px solid ${baseColour("--line")}`, radius: "6px",
+      fill: baseColour("--fill"), text: baseColour("--ink-soft"), size: "12px" };
 
     // A chip with no text does not let the author send, so no send button shows.
     expect({ reference: await label("[data-selection-reference-label]"), skill: await label("[data-skill-chip]"),
@@ -341,9 +343,11 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
   }
 });
 
-// The luma of the text colour of the panel (`--ink`, #23221e) and of the muted colour (`--muted`, #77756e).
-const INK_LUMA = 0.299 * 0x23 + 0.587 * 0x22 + 0.114 * 0x1e;
-const MUTED_LUMA = 0.299 * 0x77 + 0.587 * 0x75 + 0.114 * 0x6e;
+/** The luma of a variable of ui-base.css. */
+const lumaOfColour = (variable: `--${string}`) => {
+  const [red = 0, green = 0, blue = 0] = baseColour(variable).match(/\d+/g)!.map(Number);
+  return 0.299 * red + 0.587 * green + 0.114 * blue;
+};
 
 it("shows the remove symbol of a label in the text colour of its control while the pointer is on the control",
   async () => {
@@ -366,8 +370,8 @@ it("shows the remove symbol of a label in the text colour of its control while t
       await userEvent.hover(remove);
 
       // The symbol becomes darker by at least a third of the step from `--muted` to `--ink`, in the colour `--ink`.
-      await expect.poll(darkest).toBeLessThan(rest - (MUTED_LUMA - INK_LUMA) / 3);
-      expect(getComputedStyle(remove).color).toBe("rgb(35, 34, 30)");
+      await expect.poll(darkest).toBeLessThan(rest - (lumaOfColour("--muted") - lumaOfColour("--ink")) / 3);
+      expect(getComputedStyle(remove).color).toBe(baseColour("--ink"));
       expect(composer.unexpected).toEqual([]);
     } finally {
       clearDraftReferences(scope, keys);

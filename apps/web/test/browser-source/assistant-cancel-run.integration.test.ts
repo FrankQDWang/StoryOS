@@ -12,6 +12,7 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c71";
 const CONVERSATION = agentRunFixture.conversation_id;
@@ -91,7 +92,7 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
   const view = () => ({
     // The stop square takes the place of the send button, which shows only when the author can send.
     control: control()?.getAttribute("aria-label") ?? null,
-    send: host.querySelector(".send-button") !== null,
+    send: authorCanSend(host),
     // The place of the send button stays open until the work ends, and a button that goes gives its focus to the field.
     open: host.querySelector(".composer-actions")?.getAttribute("data-open") ?? null,
     fieldFocus: document.activeElement === host.querySelector("textarea"),
