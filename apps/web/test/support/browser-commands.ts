@@ -319,7 +319,7 @@ export const storyOSBrowserCommands = {
         const scale = ((await block.boundingBox())?.width ?? point.width) / point.width;
         const position = { x: point.x * scale, y: point.y * scale };
         await block.click({ position });
-        await context.page.keyboard.press(trustedKeys[request.key]);
+        if (request.key !== undefined) await context.page.keyboard.press(trustedKeys[request.key]);
         return { kind: "trusted_input_applied" } as const;
       }
       if (request.operation === "pointer_down") {

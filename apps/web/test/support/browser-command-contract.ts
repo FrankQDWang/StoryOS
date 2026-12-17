@@ -26,7 +26,7 @@ type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
 
 /**
  * `click_block_end` and `click_block_start` click at the end or at the start of the manuscript block at `block`, then
- * press `key` at once. `pointer_down` moves the mouse 3 page px inside the left edge of the first element of `selector`
+ * press `key` at once when the request has one. `pointer_down` moves the mouse 3 page px inside the left edge of the first element of `selector`
  * in the test frame, at the middle of its height, and presses its button. `pointer_up` releases the button where the
  * mouse is. `space_down` and `space_up` press and release Space on the focused element, so a test can change the page
  * between the two halves of a press.
@@ -36,7 +36,7 @@ export type TrustedInputRequest =
   | Readonly<{ operation: "pointer_down"; selector: string }>
   | Readonly<{ operation: "pointer_up" | "space_down" | "space_up" }>
   | Readonly<{ operation: "insert_text"; text: string }>
-  | Readonly<{ operation: "click_block_end" | "click_block_start"; block: number; key: TrustedKey }>;
+  | Readonly<{ operation: "click_block_end" | "click_block_start"; block: number; key?: TrustedKey }>;
 
 export type ClipboardPermissionRequest = Readonly<{ action: "clear" | "grant" }>;
 
@@ -181,9 +181,11 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
     return { operation };
   }
   if (operation === "click_block_end" || operation === "click_block_start") {
-    const request = exactObject(value, ["operation", "block", "key"], "trusted input request");
-    return { operation, block: boundedIndex(property(request, "block"), 1_048_576, "trusted input block"),
-      key: trustedKey(property(request, "key")) };
+    const keyed = typeof value === "object" && value !== null && "key" in value;
+    const request = exactObject(value, keyed ? ["operation", "block", "key"] : ["operation", "block"],
+      "trusted input request");
+    const block = boundedIndex(property(request, "block"), 1_048_576, "trusted input block");
+    return keyed ? { operation, block, key: trustedKey(property(request, "key")) } : { operation, block };
   }
   exactObject(value, ["operation"], "trusted input request");
   return { operation: trustedKey(operation) };
