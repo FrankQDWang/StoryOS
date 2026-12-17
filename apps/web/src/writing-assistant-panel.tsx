@@ -5,6 +5,7 @@ import type {
   GetAgentRunResponse, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { AnswerActions } from "./answer-actions.tsx";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import {
@@ -13,8 +14,11 @@ import {
 } from "./assistant-request-record.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
-import { USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import {
+  USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, stoppedWithoutResult, type ShownRun,
+} from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
+import { QuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
@@ -28,7 +32,7 @@ import { mergeReferences } from "./selection-reference.ts";
 import { clearDraftReferences, setRunReferences } from "./selection-reference-draft.ts";
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
-import { skillTitle } from "./skill-selection.ts";
+import { shownSkillName } from "./skill-selection.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
@@ -37,7 +41,7 @@ const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
 type CurrentExchange = Pick<RequestReference, "message" | "chapterId" | "runId" | "conversationId" | "referenceLabels"
-  | "skillNames" | "guidance"> & { run?: GetAgentRunResponse };
+  | "skillNames" | "guidance" | "sentAt"> & { run?: GetAgentRunResponse };
 
 export type { SentReferences, SentSkills };
 
@@ -68,24 +72,26 @@ function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
+/** True when a settled Run shows an answer: a result, or a decision that is not the sentence of a failure. */
+function answered(run: ShownRun): boolean {
+  return settledRun(run) && (runResults(run) !== undefined || (resultText(run) !== undefined
+    && !stoppedWithoutResult(run) && run.decision.kind !== "execution_refused"));
+}
+
 /**
- * The labels of the references and of the Skills that went with one message: a line symbol, else the spark. A Skill has
- * the name of the Skill list, from the Skills that the panel read, else its package name.
+ * The labels of the references and of the Skills that went with one message: a line symbol, else the spark, and the
+ * shown name of the Skill.
  */
 function ReferenceLabels({ labels, skills, catalog }: {
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
   catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
-  const title = (name: string) => {
-    const skill = catalog?.find((entry) => entry.reference.name === name);
-    return skill === undefined ? name : skillTitle(skill);
-  };
   return (labels?.length ?? 0) + (skills?.length ?? 0) === 0 ? null : <ul className="assistant-reference-labels">
     {labels?.map((label, index) => <li key={index} data-sent-reference-label="">
       <ReferenceSymbol /><span>{label}</span></li>)}
     {skills?.map((name) => <li key={`skill:${name}`} data-sent-skill-label="">
-      <span role="img" aria-label="技能"><SkillSymbol /></span><span>{title(name)}</span></li>)}
+      <span role="img" aria-label="技能"><SkillSymbol /></span><span>{shownSkillName(name, catalog)}</span></li>)}
   </ul>;
 }
 
@@ -98,7 +104,7 @@ function AuthorMessage({ text, labels, skills, catalog }: {
 }) {
   return <div className="assistant-author">
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
-    <p className="assistant-author-message">{text}</p>
+    <p className="assistant-author-message" data-question="">{text}</p>
   </div>;
 }
 
@@ -394,7 +400,7 @@ export function WritingAssistantPanel({
   // other part comes with that Run read (ADR 0115).
   const current: CurrentExchange | undefined = opening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
-      runId: newestRow.run_id, conversationId: opening.conversationId }
+      runId: newestRow.run_id, conversationId: opening.conversationId, sentAt: newestRow.created_at }
     : shownSend !== undefined ? shownSend
       : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
@@ -409,6 +415,8 @@ export function WritingAssistantPanel({
   // A send, and a request record with open exits, lock 历史对话. The lock also closes its menu.
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
+
+  const showStatus = (text: string) => requests?.setStatus(text);
 
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
     onClick={() => submit({ message: USE_RESEARCH_MESSAGE, onAdmitted: () => {}, onRecorded: undefined,
@@ -439,6 +447,7 @@ export function WritingAssistantPanel({
             : null}
         </header>
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
+          <QuestionPin view={conversationView} />
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
           ) : null}
@@ -450,6 +459,7 @@ export function WritingAssistantPanel({
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
                 : <SubrunList run={exchange.run} context={context} />}
+              {exchange.run === undefined ? null : <ToolUseList run={exchange.run} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
@@ -458,15 +468,18 @@ export function WritingAssistantPanel({
                   {exchange.result === undefined ? null
                     : exchange.run !== undefined && answerText(exchange.run) !== undefined
                       ? <AnswerText text={exchange.result} className="assistant-result" />
-                      : <p className="assistant-result">{exchange.result}</p>}
-                  {exchange.run === undefined ? null
-                    : <><SkillUseList run={exchange.run} /><ToolUseList run={exchange.run} /></>}
+                      : <p className="assistant-result"
+                        data-answer-part={exchange.run !== undefined && answered(exchange.run) ? "" : undefined}>
+                        {exchange.result}</p>}
+                  {exchange.run === undefined ? null : <SkillUseList run={exchange.run} />}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
                     : <ResearchTurn context={context} run={exchange.run} history />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
                 </>}
+              {exchange.run !== undefined && answered(exchange.run)
+                ? <AnswerActions sentAt={exchange.sentAt} onRefused={showStatus} /> : null}
             </section>
           ))}
           {current === undefined ? null : (
@@ -489,24 +502,27 @@ export function WritingAssistantPanel({
               {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null
                 : <SubrunList run={currentRun} context={context} answers={answers} />}
+              {currentTerminal ? <ToolUseList run={currentRun} /> : null}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
                 : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
                   : resultText(currentRun) === undefined ? null
-                    : <p className="assistant-result" data-assistant-result="">{resultText(currentRun)}</p>}
+                    : <p className="assistant-result" data-assistant-result=""
+                      data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
                   <RunPreviewChanges texts={preview?.changes ?? []} />
                   <SkillUseList run={currentRun} />
-                  {settledRun(currentRun) ? <ToolUseList run={currentRun} /> : null}
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
                   {currentRun.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
+              {currentRun !== undefined && answered(currentRun)
+                ? <AnswerActions sentAt={current.sentAt} onRefused={showStatus} /> : null}
             </section>
           )}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}

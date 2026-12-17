@@ -1,8 +1,11 @@
 import { act, createElement } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
+import { COPY_REFUSED_SENTENCE } from "../../src/answer-actions.tsx";
+import { relativeTime } from "../../src/relative-time.ts";
 import { RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -43,7 +46,8 @@ const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, pro
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
-// The Tool Uses of the turn go after its Skills (ADR 0119): one line for each done call of each kind.
+// The Tool Uses of a settled turn are in the fold above its first result (ADR 0124): one line for each done call of
+// each kind.
 const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 },
   { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 1 },
   { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" },
@@ -109,8 +113,8 @@ it.each([
     [RESEARCH_SYNTHESIS_SENTENCE, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a Research Artifact, a Proposal, a final answer text, and two Skills", WITH_SKILLS,
     [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
-  ["two Skills and a Tool Use of each kind", WITH_USES, [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES,
-    ...USE_LINES, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
+  ["two Skills and a Tool Use of each kind", WITH_USES, [...USE_LINES, RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES,
+    ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a Proposal and a final answer text", completedRun("018f0000-0000-7001-8000-000000000d31", [proposal, answer]),
     [PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a create, a Proposal, a delete, and a final answer text", WITH_WRITES,
@@ -130,9 +134,9 @@ it.each([
 });
 
 it.each([
-  ["no Tool Use", ALL, []],
-  ["a Tool Use of each kind", WITH_USES, [...SKILL_LINES, ...USE_LINES]],
-])("shows the same results in the history turn of a Run with %s", async (_, earlier, lines) => {
+  ["no Tool Use", ALL, [], []],
+  ["a Tool Use of each kind", WITH_USES, USE_LINES, SKILL_LINES],
+])("shows the same results in the history turn of a Run with %s", async (_, earlier, uses, skills) => {
   const current = { ...agentRunFixture, project_scope: scope, run_id: "018f0000-0000-7001-8000-000000000d41",
     status: "queued", decision: { kind: "absent" } };
   await inActEnvironment(async () => {
@@ -145,7 +149,8 @@ it.each([
     try {
       // The button "用到故事里" stays with the current Run (#1427).
       await expect.poll(() => shownResults(panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`)))
-        .toEqual([RESEARCH_SYNTHESIS_SENTENCE, ...lines, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION, ANSWER]);
+        .toEqual([...uses, RESEARCH_SYNTHESIS_SENTENCE, ...skills, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION,
+          ANSWER]);
     } finally {
       await panel.remove();
     }
@@ -153,7 +158,7 @@ it.each([
 });
 
 // A search by meaning that settled with the exact-term list only, because the embedding request gave no vector, has
-// the same entry (ADR 0119). The Agent got a result, so the turn shows the line after its first result and no error.
+// the same entry (ADR 0119). The Agent got a result, so the turn shows the line in its fold and no error.
 it("shows the line of a search by meaning with no error, in the current turn and in a history turn", async () => {
   const uses = { tool_uses: [{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？", passages: 1 }] };
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d44", [answer]), ...uses };
@@ -170,7 +175,7 @@ it("shows the line of a search by meaning with no error, in the current turn and
       await expect.poll(() => turns().map(turn => [shownResults(turn),
         turn?.querySelectorAll("[role=alert], [role=status]").length,
         turn?.querySelector("[data-assistant-tool-uses]")?.querySelectorAll("a, button").length]))
-        .toEqual([0, 1].map(() => [[ANSWER, "按意思搜索了「钟声从哪里来？」（1 处）"], 0, 0]));
+        .toEqual([0, 1].map(() => [["按意思搜索了「钟声从哪里来？」（1 处）", ANSWER], 0, 0]));
     } finally {
       await panel.remove();
     }
@@ -192,12 +197,181 @@ it("shows a Memory write as the result of a Run with no other result, also of a 
       try {
         const history = () => panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
         const turn = () => panel.host.querySelector("[data-assistant-current-run]");
-        // The line has no control and no link, and the sentence for a Run with no result is not there.
+        // The line has no control and no link, and the sentence for a Run with no result is not there. Only 复制 is
+        // below it.
         await expect.poll(() => [shownResults(history()), shownResults(turn()),
-          [history(), turn()].map(section => section?.querySelectorAll("a, button").length)])
+          [history(), turn()].map(section => section?.querySelectorAll("a, button:not([data-copy-answer])").length)])
           .toEqual([["已记住：铜铃声"], ["已记住：铜铃"], [0, 0]]);
       } finally {
         await panel.remove();
       }
     });
   });
+
+const LIST_ANSWER = { kind: "answer", decision_id: "018f0000-0000-7001-8000-000000000d28",
+  text: "先看两处：\n\n- **开头**太快\n- 结尾\n\n3. 甲\n4. 乙" };
+// The text of the answer as the page shows it: no Markdown mark, and the marker of each list item.
+const LIST_COPY = "先看两处：\n\n• 开头太快\n• 结尾\n\n3. 甲\n4. 乙";
+const SENT_AT = "2026-12-18T06:03:00.000Z";
+const REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
+const FULL_TIME = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" })
+  .format(new Date(SENT_AT));
+
+/** The panel with an earlier turn and the current turn of one Conversation, and each text that 复制 wrote. */
+async function renderTurns(earlier: { run_id: string; status: string }, current: { run_id: string },
+  { refused = false, result }: { refused?: boolean; result?: string } = {}) {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  const copies: string[] = [];
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => {
+    if (refused) throw new DOMException("The page has no clipboard access.", "NotAllowedError");
+    copies.push(text);
+  });
+  const panel = await renderPanel([earlier, current], { message: "Check the tides and revise the passage.",
+    correlationId: "018f0000-0000-7001-8000-000000000d51", idempotencyKey: "018f0000-0000-7001-8000-000000000d52",
+    snapshotId: "018f0000-0000-7001-8000-000000000d53", runId: current.run_id, sentAt: new Date().toISOString(),
+    history: [{ requestId: "018f0000-0000-7001-8000-000000000d54", chapterId: CHAPTER, conversationId: CONVERSATION,
+      runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: earlier.status, sentAt: SENT_AT,
+      ...(result === undefined ? {} : { result }) }] });
+  Object.assign(panel.host.style, { width: "390px", height: "640px" });
+  const turns = () => [panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`),
+    panel.host.querySelector("[data-assistant-current-run]")];
+  const copy = (turn: number) => turns()[turn]!.querySelector<HTMLButtonElement>("[data-copy-answer]")!;
+  return { ...panel, copies, turns, copy, remove: async () => {
+    write.mockRestore();
+    styles.remove();
+    await panel.remove();
+  } };
+}
+
+it("copies each answer as the page shows it, with its results and no step, Skill line, or location row", async () => {
+  // The author stopped the earlier Run after a change of a Memory entry and a Proposal settled.
+  const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d55", [change, proposal]), status: "cancelled",
+    decision: { kind: "absent" }, tool_uses: WITH_USES.tool_uses };
+  const current = { ...completedRun(ALL.run_id, [research, create, proposal, LIST_ANSWER]),
+    skill_uses: WITH_SKILLS.skill_uses, tool_uses: WITH_USES.tool_uses };
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    try {
+      await expect.poll(() => panel.turns()[1]?.querySelectorAll("[data-assistant-research-artifact] li").length)
+        .toBe(4);
+      await act(async () => panel.copy(1).click());
+      // The check shows at the click, and the name tells it.
+      const clicked = panel.copy(1).getAttribute("aria-label");
+      await act(async () => panel.copy(0).click());
+      await expect.poll(() => panel.copies.length).toBe(2);
+      expect({ clicked, copies: panel.copies }).toEqual({ clicked: "已复制", copies: [
+        [RESEARCH_SYNTHESIS_SENTENCE, ARTIFACT_LINES[0], ARTIFACT_LINES.slice(1, 3).map((line) => `• ${line}`).join("\n"),
+          ARTIFACT_LINES.slice(3).map((line) => `• ${line}`).join("\n"), "已记住：铜铃", PROPOSAL_SENTENCE, LIST_COPY]
+          .join("\n\n"),
+        `已记住：铜铃声\n\n${PROPOSAL_SENTENCE}`,
+      ] });
+      await expect.poll(() => [0, 1].map((turn) => panel.copy(turn).getAttribute("aria-label")), { timeout: 3000 })
+        .toEqual(["复制", "复制"]);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+it("removes the check and shows one sentence when the browser refuses the copy", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d56", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d57", [LIST_ANSWER]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current, { refused: true });
+    try {
+      await expect.poll(() => panel.turns()[1]?.querySelector("[data-copy-answer]")).not.toBeNull();
+      await act(async () => panel.copy(1).click());
+      await expect.poll(() => ({ name: panel.copy(1).getAttribute("aria-label"),
+        status: [...panel.host.querySelectorAll(".assistant-conversation > [role=status]")].map((line) => line.textContent),
+      })).toEqual({ name: "复制", status: [COPY_REFUSED_SENTENCE] });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+it("folds the steps of a settled Run into one line above its result, which a click and the keyboard open", async () => {
+  // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
+  const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",
+    decision: { kind: "execution_refused", capability: "destination_refused" },
+    tool_uses: [{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }] };
+  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), tool_uses: WITH_USES.tool_uses };
+  const noStep = completedRun("018f0000-0000-7001-8000-000000000d5a", [answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current, { result: REFUSED_SENTENCE });
+    const fold = (turn: number) => panel.turns()[turn]!.querySelector<HTMLButtonElement>("[data-assistant-steps]")!;
+    const shown = (turn: number) => {
+      const section = panel.turns()[turn]!;
+      return { line: fold(turn).textContent, open: fold(turn).getAttribute("aria-expanded"),
+        hidden: section.querySelector<HTMLElement>("[data-assistant-tool-uses]")!.hidden,
+        parts: [...section.querySelectorAll("[data-assistant-steps], .assistant-result")].map((part) =>
+          part.hasAttribute("data-assistant-steps") ? "steps" : part.textContent),
+        copy: section.querySelectorAll("[data-copy-answer]").length };
+    };
+    try {
+      await expect.poll(() => panel.turns().map((turn) => turn?.querySelector("[data-assistant-steps]") ?? null)
+        .includes(null)).toBe(false);
+      const closed = [shown(0), shown(1)];
+      await act(async () => fold(0).click());
+      fold(1).focus();
+      await userEvent.keyboard("{Enter}");
+      const opened = [shown(0), shown(1)];
+      await userEvent.keyboard(" ");
+      expect({ closed, opened, closedAgain: shown(1).open }).toEqual({
+        closed: [
+          { line: "做了 1 步", open: "false", hidden: true, copy: 0,
+            parts: ["steps", REFUSED_SENTENCE] },
+          { line: "做了 8 步", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
+        ],
+        opened: [
+          { line: "做了 1 步", open: "true", hidden: false, copy: 0,
+            parts: ["steps", REFUSED_SENTENCE] },
+          { line: "做了 8 步", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
+        ],
+        closedAgain: "false",
+      });
+    } finally {
+      await panel.remove();
+    }
+    // An answer with no step has no line.
+    const single = await renderTurns(earlier, noStep, { result: REFUSED_SENTENCE });
+    try {
+      await expect.poll(() => single.turns()[1]?.querySelector("[data-copy-answer]")).not.toBeNull();
+      expect(single.turns()[1]!.querySelectorAll("[data-assistant-steps], [data-assistant-tool-uses]").length).toBe(0);
+    } finally {
+      await single.remove();
+    }
+  });
+});
+
+it("shows 复制 and the time always below the newest answer, and below an earlier answer at hover or focus", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [LIST_ANSWER]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    const actions = (turn: number) => panel.turns()[turn]!.querySelector<HTMLElement>("[data-answer-actions]")!;
+    const seen = () => [0, 1].map((turn) => getComputedStyle(actions(turn)).opacity);
+    try {
+      await expect.poll(() => panel.turns()[1]?.querySelector("[data-answer-actions] time")).not.toBeNull();
+      // The opacity changes in 120 ms.
+      await expect.poll(seen).toEqual(["0", "1"]);
+      const rest = { times: [0, 1].map((turn) => actions(turn).querySelector("time")!.textContent),
+        height: actions(0).getBoundingClientRect().height };
+      await userEvent.hover(panel.turns()[0]!.querySelector(".assistant-result")!);
+      await expect.poll(seen).toEqual(["1", "1"]);
+      await userEvent.hover(actions(0).querySelector("time")!);
+      await expect.poll(() => document.querySelector("[data-hover-name]")?.textContent, { timeout: 2000 })
+        .toBe(FULL_TIME);
+      await userEvent.unhover(actions(0).querySelector("time")!);
+      await userEvent.hover(panel.turns()[1]!.querySelector(".assistant-result")!);
+      await expect.poll(seen).toEqual(["0", "1"]);
+      panel.copy(0).focus();
+      await expect.poll(seen).toEqual(["1", "1"]);
+      expect(rest).toEqual({ times: [
+        relativeTime(new Date(SENT_AT), new Date()), "刚刚"], height: 28 });
+    } finally {
+      await panel.remove();
+    }
+  });
+});

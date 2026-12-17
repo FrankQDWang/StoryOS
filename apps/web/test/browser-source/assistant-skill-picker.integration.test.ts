@@ -365,14 +365,19 @@ it("lists the Chinese name of each Skill, else its name, and filters the entries
   });
 });
 
-it("trims the Chinese name, and shows the name of the Skill when no text stays", async () => {
-  const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "  ：对白的写法。" },
-    { ...COMMS, description: " 备忘录 ：语气。" }] });
-  await panel.type("$");
+it("trims the Chinese name, shows the name of the Skill when no text stays, and shows the same name in the chip",
+  async () => {
+    const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "  ：对白的写法。" },
+      { ...COMMS, description: " 备忘录 ：语气。" }] });
+    await panel.type("$");
+    const options = panel.view().picker?.options;
+    await panel.press("{ArrowDown}{Enter}");
 
-  expect(panel.view().picker?.options).toEqual([["dialogue-style-guide", "dialogue-style-guide"],
-    ["internal-comms", "备忘录"]]);
-});
+    expect({ options, chips: panel.view().chips,
+      keys: [...document.querySelectorAll("[data-skill-chip]")].map((chip) => chip.getAttribute("data-skill-chip")) })
+      .toEqual({ options: [["dialogue-style-guide", "dialogue-style-guide"], ["internal-comms", "备忘录"]],
+        chips: [["备忘录", "移除技能"]], keys: ["internal-comms"] });
+  });
 
 it("moves the active entry with the pointer, so that Enter selects the entry that the author sees", async () => {
   const panel = await openPanel();
