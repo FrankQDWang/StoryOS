@@ -328,6 +328,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
           && node.attrs.operationId === operationId) start = position + 1;
       });
       if (editor === undefined || start === undefined) throw new Error('The candidate is not in the editor');
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
       editor.commands.setTextSelection({ from: start + from, to: start + to });
       editor.view.focus();
     }, { proposalId, operationId: secondaryOutcome.operation_id, from, to });
