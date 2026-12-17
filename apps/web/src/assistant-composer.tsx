@@ -154,7 +154,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
   }, []);
 
-  const submitControl = async (intent: RunControlIntent) => {
+  /** `recovered`: the control of an earlier page load, which the author did not press on this page. */
+  const submitControl = async (intent: RunControlIntent, recovered = false) => {
     if (context === undefined) return;
     const control = onRunControl();
     // A result of the run control shows only in the Conversation selection where it started.
@@ -195,7 +196,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
       }
       if (!alive.current || !control.selected()) return;
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
-        setResend(intent);
+        if (recovered) setUnsent(true);
+        else setResend(intent);
         say("");
         return;
       }
@@ -206,6 +208,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
       if (!alive.current) return;
       cardBack(intent);
       if (historicalAcknowledgementUnavailable(error)) {
+        // The Server cannot confirm it, and the protocol never tries it again.
+        clearRunControl(intent);
+        setPending(undefined);
         say(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
       } else if (error instanceof StoryOSProtocolError && error.code === "command_http_error"
         && error.status !== undefined && error.status >= 400 && error.status < 500) {
@@ -261,7 +266,21 @@ export function AssistantComposer({ context, available, sending, starting = fals
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
-  // A later render sends it, because the send of this render still sees the Run as active.
+  /** The one wait: a message that starts a new Run during the save waits for it, with `draftText` of the input. */
+  const hold = (text: string, draftText: string, references: SentReferences, sent: SentSkills | undefined,
+    card = false) => {
+    // An open or `新对话` that removes the shown exchange ends the wait, and the message goes back at that moment.
+    const release = onHold({ message: text, references, selected: sent, onReturned: () => {
+      setWaiting(undefined);
+      giveBack();
+    } });
+    if (release === undefined) return false;
+    setWaiting({ text, references, skills: sent, chosen, selection: current, selected: onRunControl().selected,
+      release });
+    take(draftText, references, sent, card);
+    return true;
+  };
+  // A later render sends it, because this render still sees the Run as active. During the save it waits (`hold`).
   useEffect(() => {
     if (resend === undefined || !known || active) return;
     setResend(undefined);
@@ -273,10 +292,16 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const references = { references: input.selection_references ?? [], labels: resend.labels ?? [],
       keys: resend.referenceKeys ?? [] };
     const card = resend.card === true;
-    if (onSend({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
-      selected: undefined, onReturned: giveBack })) {
-      take(card ? input.author_message.text : latestMessage.current, references, undefined, card);
-    } else cardBack(resend);
+    // A card message is not the text of the input, so the input keeps its text.
+    const draftText = card ? input.author_message.text : latestMessage.current;
+    const now = context?.canSubmit === true || !canWait;
+    const went = now ? onSend({ message: input.author_message.text, onAdmitted: admitted, references,
+      onRecorded: recorded, selected: undefined, onReturned: giveBack })
+      : hold(input.author_message.text, draftText, references, undefined, card);
+    if (!went) {
+      cardBack(resend);
+      onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
+    } else if (now) take(draftText, references, undefined, card);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
@@ -295,8 +320,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     } else if (retained !== undefined) {
       setPending(retained);
       if (retained.kind === "guidance") setMessage(retained.request.steer_agent_run_input.author_message.text);
-      if (context.canSubmit) void submitControl(retained);
-      else onStatus("写作权限已变化，上次操作结果仍待确认。");
+      // The request is frozen with its references, so it needs no save.
+      void submitControl(retained, true);
     }
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
@@ -313,16 +338,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const sent = card ? undefined : skillsOf(picker.selected);
     if (!context.canSubmit) {
       // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
-      // send. An open or `新对话` that removes the shown exchange ends the wait, and the message goes back at that moment.
-      const release = onHold({ message: text.trim(), references, selected: sent, onReturned: () => {
-        setWaiting(undefined);
-        giveBack();
-      } });
-      if (release === undefined) return false;
-      setWaiting({ text: text.trim(), references, skills: sent, chosen, selection: current,
-        selected: onRunControl().selected, release });
-      take(text, references, sent, card);
-      return true;
+      // send.
+      return hold(text.trim(), text, references, sent, card);
     }
     if (!onSend({ message: text.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
       onReturned: giveBack })) return false;
@@ -398,6 +415,18 @@ export function AssistantComposer({ context, available, sending, starting = fals
   }, [waiting, context?.canSubmit, canWait, active, current]);
 
   const shownEntries = draft.entries.filter((entry) => !hiddenKeys.includes(entry.key));
+  const chipKeys = [...shownEntries.map((entry) => entry.key), ...picker.selected.map((skill) => `$${skill.name}`)];
+  // A new chip comes into view in the scrolling list. A removed chip moves nothing.
+  const chips = useRef<HTMLUListElement>(null);
+  const shownKeys = useRef<readonly string[]>(chipKeys);
+  useLayoutEffect(() => {
+    const added = chipKeys.map((key) => !shownKeys.current.includes(key)).lastIndexOf(true);
+    shownKeys.current = chipKeys;
+    const chip = chips.current?.children[added];
+    if (chips.current === null || chip === undefined) return;
+    const [list, box] = [chips.current.getBoundingClientRect(), chip.getBoundingClientRect()];
+    chips.current.scrollTop += Math.max(0, box.bottom - list.bottom) - Math.max(0, list.top - box.top);
+  }, [chipKeys.join(" ")]);
   return <div className="composer-dock">
     {picker.list}
     {choice.menu}
@@ -406,7 +435,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       submit();
     }}>
       {(shownEntries.length === 0 && picker.selected.length === 0) || context === undefined ? null
-        : <ul className="composer-references">
+        : <ul ref={chips} className="composer-references soft-edge">
         {shownEntries.map((entry) => <li key={entry.key} data-selection-reference-label={draftLabels([entry])[0]}>
           {/* The text of a heading can be long, so only that part has an ellipsis. */}
           <span className="reference-label">{entry.label.part.kind === "heading"
@@ -450,10 +479,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
       <div className="composer-controls">
         {choice.button}
         {/* The place grows and shrinks, so the model button moves. */}
+        {/* The arrow and the stop square are two elements, so a press that starts on one never ends on the other. */}
         <div className="composer-actions" data-open={open}>
-          {control === "send" ? <SymbolButton ref={keepFocus} className="send-button" type="submit" name="发送">
-            <SendSymbol /></SymbolButton>
-            : control === "stop" && active && context !== undefined ? <SymbolButton ref={keepFocus}
+          {control === "send" ? <SymbolButton key="send" ref={keepFocus} className="send-button" type="submit"
+            name="发送"><SendSymbol /></SymbolButton>
+            : control === "stop" && active && context !== undefined ? <SymbolButton key="stop" ref={keepFocus}
               className="stop-button" name="停止" data-cancel-agent-run="" onClick={() => {
                 if (free) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
               }}><span className="stop-square" aria-hidden="true" /></SymbolButton> : null}

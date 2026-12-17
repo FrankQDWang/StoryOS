@@ -8,7 +8,9 @@ export const SendSymbol = () => <svg {...symbol} width="16" height="16">
     strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
 </svg>;
 
-export const SkillSymbol = () => <svg {...symbol} width="12" height="12">
+/** The spark of a Skill. With `name`, the spark is an image with that name. */
+export const SkillSymbol = ({ name }: { name?: string }) => <svg {...symbol}
+  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width="12" height="12">
   <path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor" />
 </svg>;
 

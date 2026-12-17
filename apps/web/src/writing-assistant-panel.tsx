@@ -107,7 +107,7 @@ function ReferenceLabels({ labels, skills, catalog }: {
     {labels?.map((label, index) => <li key={index} data-sent-reference-label="">
       <ReferenceSymbol /><span>{label}</span></li>)}
     {skills?.map((name) => <li key={`skill:${name}`} data-sent-skill-label="">
-      <span role="img" aria-label="技能"><SkillSymbol /></span><span>{shownSkillName(name, catalog)}</span></li>)}
+      <SkillSymbol name="技能" /><span>{shownSkillName(name, catalog)}</span></li>)}
   </ul>;
 }
 
