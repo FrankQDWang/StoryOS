@@ -22,7 +22,7 @@ function entriesOf(doc: ProseMirrorNode): Entry[] {
 }
 
 /** The entries that have a line: the small headings first, then the paragraphs at equal steps, at most 24. */
-export function lineIndexes(entries: readonly { heading: boolean }[]): number[] {
+function lineIndexes(entries: readonly { heading: boolean }[]): number[] {
   const spread = (list: number[], count: number) => list.length <= count ? list
     : Array.from({ length: count }, (_, step) => list[Math.floor(step * list.length / count)]!);
   const headings = spread(entries.flatMap((entry, index) => entry.heading ? [index] : []), MAX_LINES);
@@ -80,12 +80,14 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
     };
     editor.on("transaction", changed);
     panel?.addEventListener("scroll", scrolled, { passive: true });
-    addEventListener("resize", later);
+    // A divider, a collapse of the assistant, and the window change the width of the panel, and so the lines of text.
+    const resized = new ResizeObserver(later);
+    if (panel !== null) resized.observe(panel);
     later();
     return () => {
       editor.off("transaction", changed);
       panel?.removeEventListener("scroll", scrolled);
-      removeEventListener("resize", later);
+      resized.disconnect();
       cancelAnimationFrame(frame);
       clearTimeout(shown);
       panel?.removeAttribute("data-scrolling");

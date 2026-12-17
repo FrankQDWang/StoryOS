@@ -113,6 +113,19 @@ it("moves the line of the current place while the author scrolls and writes", as
     .toEqual({ start: 0, scrolled: { current: 10, scrollbar: true }, written: 9, count: 20 });
 });
 
+it("moves the line of the current place when the panel becomes narrower, with no scroll", async () => {
+  const { editor, panel } = await showEditor(chapter(Array.from({ length: 20 }, (_, index) => `${index}${LONG}`)));
+  panel.style.width = "760px";
+  await frames();
+  panel.scrollTop += topInPanel(editor.children[10]!, panel) - 100;
+  await frames();
+  const before = lines().indexOf("p*");
+  // A divider or a collapse changes the width of the panel. The paragraphs above get more lines and move down.
+  panel.style.width = "520px";
+  await expect.poll(() => lines().indexOf("p*")).toBeLessThan(10);
+  expect(before).toBe(10);
+});
+
 it("goes to the paragraph of a row of the card and marks it with the landing mark", async () => {
   const { editor, panel } = await showEditor(chapter(Array.from({ length: 20 }, (_, index) => `${index}${LONG}`)));
   const rows = await openCard();
@@ -127,24 +140,36 @@ it("goes to the paragraph of a row of the card and marks it with the landing mar
 
 it("reads the layout a few times for one key press in a Chapter of 300 paragraphs, not once for each paragraph",
   async () => {
-    const { editor } = await showEditor(chapter(Array.from({ length: 300 }, (_, index) => `${index}${LINE}`)));
-    const text = editor.children[0]!.firstChild!;
-    editor.focus();
-    document.getSelection()!.collapse(text, 1);
+    const { editor, panel } = await showEditor(chapter(Array.from({ length: 300 }, (_, index) => `${index}${LINE}`)));
+    // Paragraph 25 has a line and is the current place. A new paragraph after paragraph 24 moves it below the reading
+    // line, so the current line goes to paragraph 12, the line before it.
+    panel.scrollTop += topInPanel(editor.children[25]!, panel) - 115;
     await frames();
-    const measure = Element.prototype.getBoundingClientRect;
+    const before = lines().indexOf("p*");
+    const text = editor.children[24]!.firstChild!;
+    editor.focus({ preventScroll: true });
+    document.getSelection()!.collapse(text, text.textContent!.length);
+    await frames();
     let reads = 0;
-    Element.prototype.getBoundingClientRect = function counted(this: Element) {
-      reads += 1;
-      return measure.call(this);
+    const counted = <T extends object>(owner: T, name: string) => {
+      const original = Object.getOwnPropertyDescriptor(owner, name)!;
+      Object.defineProperty(owner, name, original.get === undefined
+        ? { ...original, value: function read(this: unknown, ...values: unknown[]) {
+          reads += 1;
+          return (original.value as (...values: unknown[]) => unknown).apply(this, values);
+        } }
+        : { ...original, get() { reads += 1; return original.get!.call(this); } });
+      return () => Object.defineProperty(owner, name, original);
     };
+    const restore = [counted(Element.prototype, "getBoundingClientRect"), counted(Element.prototype, "getClientRects"),
+      counted(HTMLElement.prototype, "offsetTop"), counted(HTMLElement.prototype, "offsetHeight")];
     try {
-      await userEvent.keyboard("a");
+      await userEvent.keyboard("{Enter}");
       await frames();
     } finally {
-      Element.prototype.getBoundingClientRect = measure;
+      for (const undo of restore) undo();
     }
     // A read for each paragraph would be 300 reads.
-    expect({ text: editor.children[0]!.textContent!.slice(0, 2), fewReads: reads < 30 })
-      .toEqual({ text: "0a", fewReads: true });
+    expect({ before, after: lines().indexOf("p*"), count: lines().length, fewReads: reads < 30 })
+      .toEqual({ before: 2, after: 1, count: 24, fewReads: true });
   });

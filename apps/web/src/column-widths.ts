@@ -23,11 +23,11 @@ const KEY = "column_widths";
 const clamp = (value: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, value)));
 
 /** The standard widths: `clamp(220px, 17.5vw, 268px)` and `clamp(340px, 27.1vw, 404px)`. */
-export const standardWidths = (width: number): Record<Side, number> =>
+const standardWidths = (width: number): Record<Side, number> =>
   ({ tree: clamp(width * .175, 220, 268), assistant: clamp(width * .271, 340, 404) });
 
 const assistantMax = (width: number, tree: number) =>
-  Math.max(ASSISTANT_MIN, Math.min(Math.round(width / 2), width - tree - MANUSCRIPT_MIN));
+  Math.max(ASSISTANT_MIN, Math.min(Math.floor(width / 2), width - tree - MANUSCRIPT_MIN));
 
 const treeMax = (width: number, right: number, collapsed: boolean) =>
   Math.max(TREE_MIN, Math.min(TREE_MAX, width - right - (collapsed ? MANUSCRIPT_MIN_COLLAPSED : MANUSCRIPT_MIN)));
@@ -46,6 +46,28 @@ export function columnLayout(kept: KeptWidths, width: number, collapsed: boolean
     tree: { value: tree, min: TREE_MIN, max: treeMax(width, right, collapsed) },
     assistant: { value: assistant, min: ASSISTANT_MIN, max: assistantMax(width, tree) },
   };
+}
+
+/**
+ * The kept widths after the author moves the divider of `side` to `value`, or gives it the standard width when `value`
+ * is undefined. A change starts from what the author sees: it changes only its column and the manuscript, so a column
+ * that the window made narrower than its kept width keeps its shown width. Undefined when nothing changes.
+ */
+export function changedWidths(kept: KeptWidths, width: number, collapsed: boolean, side: Side,
+  value: number | undefined): KeptWidths | undefined {
+  const layout = columnLayout(kept, width, collapsed);
+  const standard = standardWidths(width);
+  const target = clamp(value ?? standard[side], layout[side].min, layout[side].max);
+  if (target === layout[side].value && (value !== undefined || kept[side] === undefined)) return undefined;
+  const next = { ...kept };
+  if (value === undefined) delete next[side];
+  else next[side] = target;
+  const other: Side = side === "tree" ? "assistant" : "tree";
+  // The collapsed assistant shows no width, so it keeps its kept width.
+  if (!(collapsed && other === "assistant") && layout[other].value !== (kept[other] ?? standard[other])) {
+    next[other] = layout[other].value;
+  }
+  return next;
 }
 
 const valid = (side: Side, value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
