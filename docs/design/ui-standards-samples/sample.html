@@ -1,0 +1,1718 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>StoryOS UI standards sample</title><style>:root {
+  --canvas: #fbfbfa;
+  --tree-panel: #f7f6f5;
+  --assistant-panel: #f9f8f7;
+  --ink: #23221e;
+  --muted: #77756e;
+  --line: #ece9e5;
+  --hover: #f0eeea;
+  --assistant-header-height: 40px;
+  --assistant-rail-width: 44px;
+  --assistant-toggle-size: 36px;
+  --assistant-panel-width: clamp(340px, 27.1vw, 404px);
+}
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: 13px;
+  min-width: 920px;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+}
+
+button,
+textarea,
+input { font: inherit; }
+
+button:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid #77756e;
+  outline-offset: 2px;
+}
+
+.workspace {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: clamp(220px, 17.5vw, 268px) minmax(480px, 1fr) var(--assistant-panel-width);
+  position: relative;
+  background: var(--canvas);
+}
+
+.workspace.agent-is-collapsed {
+  grid-template-columns: clamp(220px, 17.5vw, 268px) minmax(560px, 1fr) var(--assistant-rail-width);
+}
+
+.tree-panel,
+.agent-panel,
+.editor-panel {
+  min-width: 0;
+  min-height: 0;
+}
+
+.tree-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--tree-panel);
+  border-right: 1px solid var(--line);
+}
+
+.tree-panel h1 {
+  margin: 0;
+  padding: 0;
+  height: 60px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tree-panel nav[aria-label="稿件目录"] {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.tree-panel nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree-panel nav > ul > li > ul {
+  padding: 0;
+}
+
+/* A new row before the answer has the look of the row after it (ADR 0123). */
+.tree-panel :is(button[data-chapter-id], li[data-new-chapter] > button) {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px 0 56px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  text-align: left;
+  color: #77756e;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tree-panel button[data-chapter-id]:hover {
+  background: var(--hover);
+  color: #3f3d38;
+}
+
+.tree-panel button[data-chapter-id][aria-current="true"] {
+  color: #23221e;
+  background: #f0eeea;
+  border-left-color: #23221e;
+  font-weight: 600;
+}
+
+.tree-panel [data-volume-title] {
+  flex: 1;
+  min-width: 0;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tree-heading {
+  padding: 0 22px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: #77756e;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tree-panel li[data-volume-expanded="false"] > ul,
+.tree-panel li[data-volume-expanded="false"] > form[data-create-chapter] {
+  display: none;
+}
+
+.tree-footer {
+  display: flex;
+  flex: none;
+  min-height: 40px;
+  padding: 8px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.editor-panel { display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
+
+.editor-panel h2,
+.editor-status,
+.manuscript-editor {
+  width: min(100%, 850px);
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 84px;
+  padding-right: 66px;
+  box-sizing: border-box;
+}
+
+.editor-panel h2 {
+  margin-top: 91px;
+  margin-bottom: 38px;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: clamp(27px, 2.1vw, 32px);
+  font-weight: 600;
+}
+
+
+/* The editor fills the panel, so that a click below the last block reaches it. */
+.manuscript-editor-frame {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.manuscript-editor {
+  display: block;
+  flex: 1 0 auto;
+  padding-bottom: 48px;
+  border: 0;
+  resize: none;
+  background: transparent;
+  white-space: pre-wrap;
+  outline: none;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 16.5px;
+  line-height: 2;
+}
+
+.manuscript-editor p {
+  margin: 0;
+}
+
+/* A first-line indent of two characters and a gap of half a line. */
+.manuscript-editor > p {
+  margin-bottom: 1em;
+}
+
+.manuscript-editor > p,
+.manuscript-editor .block-proposal-text {
+  text-indent: 2em;
+}
+
+.manuscript-editor .block-proposal {
+  margin: 0 0 1em;
+  color: #23221e;
+  cursor: default;
+  user-select: text;
+}
+
+.manuscript-editor .block-proposal-text {
+  position: relative;
+  margin: 0 -37px 0 -33px;
+  padding: 12px 33px 13px;
+  min-height: 1.9em;
+  background: #f0eeea;
+  white-space: pre-wrap;
+  outline: none;
+  cursor: text;
+}
+
+.manuscript-editor .block-proposal-text::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #aaa7a0;
+}
+
+.manuscript-editor [data-proposal-focused="true"] .block-proposal-text::before {
+  background: #3f3d38;
+}
+
+.manuscript-editor .proposal-change-mark {
+  text-decoration: underline;
+  text-decoration-color: #77756e;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+  cursor: default;
+}
+
+/* The tick shows 2 px of its 8 px. All of the 8 px are its pointer target. */
+.manuscript-editor .proposal-change-tick {
+  display: inline-block;
+  height: 0.95em;
+  padding: 0 3px;
+  vertical-align: -2px;
+  cursor: default;
+}
+
+.manuscript-editor .proposal-change-tick-line {
+  display: block;
+  width: 2px;
+  height: 100%;
+  background: #77756e;
+}
+
+.manuscript-editor .proposal-change-pair:not(.proposal-change-tick) {
+  background: rgba(52, 50, 46, 0.12);
+}
+
+.manuscript-editor .proposal-change-pair > .proposal-change-tick-line {
+  outline: 3px solid rgba(52, 50, 46, 0.12);
+}
+
+/* A removal Operation: its Block stays in grey with a strike-through, and its card has no candidate (ADR 0116). */
+.manuscript-editor .block-proposal-removal-target {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.manuscript-editor .block-proposal-removal .block-proposal-text {
+  display: none;
+}
+
+/* A removal card has no candidate area, so the card has the line and the focus mark of a candidate. */
+.manuscript-editor .block-proposal-removal {
+  position: relative;
+}
+
+.manuscript-editor .block-proposal-removal::before {
+  content: "";
+  position: absolute;
+  left: -33px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #aaa7a0;
+}
+
+.manuscript-editor .block-proposal-removal[data-proposal-focused="true"]::before {
+  background: #3f3d38;
+}
+
+.manuscript-editor .block-proposal-removal-sentence,
+.manuscript-editor .block-proposal-explanation {
+  margin: 0;
+  font-size: 14px;
+}
+
+.manuscript-editor .block-proposal-explanation {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.manuscript-editor .block-proposal-earlier-base {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.proposal-actions {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 9px 0 0;
+  margin-left: -16px;
+  min-height: 40px;
+}
+
+.block-proposal-unavailable, [data-proposal-decision] {
+  width: min(100%, 850px);
+  margin: 0 auto 20px;
+  padding: 0 66px 0 84px;
+  box-sizing: border-box;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.editor-status { position: sticky; bottom: 0; margin-top: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; background: var(--canvas); color: var(--muted); font-size: 12px; }
+.editor-status [data-manuscript-statistics] { margin-left: auto; order: 3; }
+
+
+.workspace.agent-is-collapsed .agent-panel { width: var(--assistant-rail-width); }
+
+.agent-panel {
+  height: 100%;
+  overflow: hidden;
+  background: var(--assistant-panel);
+  border-left: 1px solid var(--line);
+}
+
+.assistant-body {
+  display: grid;
+  grid-template-rows: var(--assistant-header-height) minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.assistant-body[hidden] { display: none; }
+
+.agent-header {
+  display: flex;
+  align-items: center;
+  padding: 0 52px 0 29px;
+  border-bottom: 1px solid var(--line);
+  font-family: "Noto Serif SC", "Songti SC", serif;
+}
+
+.agent-header button {
+  margin-left: auto;
+  border: 0;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agent-header button:disabled { opacity: .45; }
+
+.agent-header button + button { margin-left: 4px; }
+
+.assistant-conversation-list {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  font: 13px/1.6 "PingFang SC", sans-serif;
+}
+
+.assistant-conversation-list ul { margin: 0; padding: 0; list-style: none; }
+
+.assistant-conversation-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  padding: 6px 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.assistant-conversation-list button[aria-current="true"] { background: var(--line); }
+
+.assistant-conversation-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.assistant-conversation-list time,
+.assistant-conversation-current { color: var(--muted); font-size: 12px; }
+
+.assistant-conversation-list .assistant-status { padding: 6px 8px; }
+
+.assistant-status {
+  padding: 24px 28px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.assistant-conversation {
+  min-height: 0;
+  overflow: auto;
+}
+
+.assistant-exchange {
+  padding: 26px 28px 8px;
+  font: 13px/1.9 "PingFang SC", sans-serif;
+  color: #3f3d38;
+}
+
+.assistant-author-message {
+  margin: 0 0 34px;
+  padding: 15px 18px;
+  border-radius: 14px;
+  background: var(--hover);
+  white-space: pre-wrap;
+}
+
+.assistant-result { margin: 0; white-space: pre-wrap; }
+/* The change texts that the model writes while the Run works. The dashed border tells that they are not a Proposal. */
+.assistant-run-preview-changes { margin: 12px 0 0; }
+.assistant-run-preview-changes > p { margin: 0 0 6px; color: #77756e; }
+.assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed #aaa7a0; border-radius: 6px; }
+.assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
+.assistant-run-preview-change-box p + p { margin-top: 8px; }
+.assistant-plan { margin: 0 0 18px; padding: 0; list-style: none; }
+.assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
+.assistant-plan-mark {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid #77756e;
+  border-radius: 50%;
+}
+.assistant-plan li[data-plan-step-status="in_progress"] .assistant-plan-mark { border-radius: 2px; transform: rotate(45deg); }
+.assistant-plan li[data-plan-step-status="completed"] .assistant-plan-mark { background: #77756e; }
+.assistant-plan li[data-plan-step-status="completed"] > span:last-child { color: #aaa7a0; text-decoration: line-through; }
+/* A Subrun card: line 1 has the state, and line 2 has the title. The mark of each state has its own shape. */
+.assistant-subruns { display: grid; gap: 8px; margin: 0 0 18px; }
+.assistant-exchange .assistant-subruns button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: #3f3d38;
+  text-align: left;
+}
+.assistant-subrun-mark { width: 9px; height: 9px; border: 1.5px solid #77756e; border-radius: 50%; }
+.assistant-subruns [data-subrun-state="working"] .assistant-subrun-mark { border-radius: 2px; transform: rotate(45deg); }
+.assistant-subruns [data-subrun-state="completed"] .assistant-subrun-mark { background: #77756e; }
+.assistant-subruns [data-subrun-state="no_result"] .assistant-subrun-mark { border-style: dashed; }
+.assistant-subruns [data-subrun-state="stopped"] .assistant-subrun-mark { border-radius: 0; }
+.assistant-subrun-title {
+  grid-column: 2;
+  overflow: hidden;
+  color: #77756e;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The drawer covers the assistant panel from the right side, and the dim layer covers the rest of the window. */
+.subrun-drawer-layer { position: fixed; inset: 0; z-index: 60; background: rgba(35,34,30,.2); }
+.subrun-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 61;
+  width: var(--assistant-panel-width);
+  overflow: auto;
+  padding: 0 28px 28px;
+  background: var(--assistant-panel);
+  border-left: 1px solid var(--line);
+  color: #3f3d38;
+  font: 13px/1.9 "PingFang SC", sans-serif;
+}
+.subrun-drawer header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.subrun-drawer h2 { margin: 0; font: 14px/1.6 "Noto Serif SC", "Songti SC", serif; }
+.subrun-drawer header p { margin: 0; color: var(--muted); font-size: 12px; }
+.subrun-drawer header button {
+  margin-left: auto;
+  border: 0;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.subrun-drawer h3 { margin: 22px 0 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.subrun-drawer p { margin: 0 0 6px; }
+.subrun-drawer-text { white-space: pre-wrap; }
+.subrun-drawer-line { color: #77756e; }
+.assistant-exchange button { border: 0; background: transparent; padding: 0; color: #77756e; font: inherit; cursor: pointer; }
+.proposal-locations { margin-top: 22px; }
+.proposal-locations p { margin: 0 0 21px; }
+.proposal-location { display: block; width: 100%; text-align: left; }
+.location-title { display: block; color: #3f3d38; line-height: 1.8; }
+.location-title > span { float: right; color: #aaa7a0; }
+.proposal-location:hover .location-title { text-decoration: underline; text-underline-offset: 4px; }
+.location-reason { display: block; margin-top: 3px; color: #77756e; font-size: 12px; }
+
+.assistant-toggle {
+  position: absolute;
+  z-index: 2;
+  top: calc((var(--assistant-header-height) - var(--assistant-toggle-size)) / 2);
+  right: calc((var(--assistant-rail-width) - var(--assistant-toggle-size)) / 2);
+  width: var(--assistant-toggle-size);
+  height: var(--assistant-toggle-size);
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #77756e;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.assistant-toggle:hover { background: var(--hover); }
+.assistant-toggle svg { width: 20px; height: 20px; }
+
+.editor-recovery {
+  width: min(calc(100% - 118px), 732px);
+  box-sizing: border-box;
+  margin: 18px auto 0;
+  border-left: 1px solid #aaa7a0;
+  background: #f0eeea;
+  padding: 20px 24px 18px 28px;
+  color: #3f3d38;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.75;
+}
+.editor-recovery-heading { display: grid; gap: 7px; }
+.editor-recovery-heading > span, .editor-recovery-copy > span { color: #77756e; font-size: 12px; }
+.editor-recovery-heading h2 {
+  width: auto;
+  padding: 0;
+  margin: 0;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 17px;
+  line-height: 1.55;
+  font-weight: 600;
+  color: #23221e;
+}
+.editor-recovery-heading p { margin: 0; color: #77756e; }
+.editor-recovery-copy { margin-top: 17px; border-top: 1px solid rgba(78, 73, 66, .1); padding-top: 14px; }
+.editor-recovery pre {
+  margin: 10px 0 16px;
+  white-space: pre-wrap;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-size: 14px;
+  line-height: 1.95;
+  letter-spacing: .025em;
+  color: #23221e;
+}
+.editor-recovery button {
+  margin: 8px 18px 0 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  padding: 4px 0;
+  color: #3f3d38;
+  cursor: pointer;
+  font-size: 12px;
+}
+.editor-recovery button:hover:not(:disabled) { border-bottom-color: #77756e; color: #23221e; }
+.editor-recovery button:disabled { opacity: .5; cursor: default; }
+.arrival-notice { flex: none; margin-bottom: 18px; }
+.arrival-notice h3 { margin: 0; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 17px; line-height: 1.55; font-weight: 600; color: #23221e; }
+.arrival-notice pre { max-height: 12em; overflow-y: auto; }
+
+.manuscript-editor .block-proposal button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: #3f3d38; cursor: pointer; font: 12px "PingFang SC", sans-serif; }
+.manuscript-editor .block-proposal button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: #23221e; }
+
+.chapter-creation-menu { position: fixed; z-index: 50; min-width: 144px; padding: 4px; background: var(--paper, #fff); border: 1px solid #dfdcd7; border-radius: 6px; box-shadow: 0 4px 16px #0002; font-size: 12px; }
+.chapter-creation-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.chapter-creation-menu button:hover { background: #f0eeea; }
+.tree-heading [data-add-chapter] { margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; }
+[data-create-chapter-menu], [data-chapter-menu] { border: 0; background: transparent; cursor: pointer; }
+.inline-chapter-creation { padding: 3px 0 3px 22px; }
+.inline-chapter-creation input { box-sizing: border-box; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid #aaa7a0; border-radius: 3px; font: inherit; background: transparent; }
+.inline-chapter-creation [data-create-chapter-error] { font-size: 12px; margin: 4px 0; }
+li[data-chapter-id] { position: relative; }
+
+
+.project-heading { height: 60px; flex: none; display: flex; align-items: center; padding: 0 23px; gap: 8px; }
+.project-heading h1 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px "Noto Serif SC", "Songti SC", serif; }
+.project-heading form { flex: 1; min-width: 0; }
+.tree-panel button { color: inherit; }
+[data-project-menu], [data-create-chapter-menu], [data-chapter-menu], [data-volume-expand] { border: 0; background: transparent; padding: 3px; cursor: pointer; }
+
+.volume-row { display: flex; align-items: center; min-height: 40px; padding: 0 11px 0 23px; }
+.volume-row-actions { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
+[data-volume-title] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "Noto Serif SC", "Songti SC", serif; }
+.tree-panel :is(li[data-chapter-id], li[data-new-chapter]) { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; padding-right: 11px; border-left: 2px solid transparent; }
+.tree-panel li[data-chapter-id]:has([aria-current="true"]) { background: #f0eeea; border-left-color: #23221e; }
+
+[data-create-chapter-menu], [data-chapter-menu], .project-heading [data-project-menu] { opacity: 0; font-size: 18px; }
+:is(.volume-row, li[data-chapter-id], .project-heading):hover :is([data-create-chapter-menu], [data-chapter-menu], [data-project-menu]), :is([data-create-chapter-menu], [data-chapter-menu], [data-project-menu]):focus-visible { opacity: 1; }
+.tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
+.tree-panel [data-rename-chapter] { padding-left: 54px; }
+.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid #aaa7a0; border-radius: 2px; background: #ffffff; font: 13px "Noto Serif SC", "Songti SC", serif; }
+.inline-volume-creation { padding: 6px 20px 6px 42px; }
+.tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: 12px; }
+/* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
+.tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter]) { margin-left: auto; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: 12px; }
+
+.tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; scrollbar-gutter: stable; }
+.tree-panel nav > ul > li { margin-bottom: 10px; }
+
+.tree-panel [data-manuscript-search] { flex: none; padding: 0 22px 8px; }
+.manuscript-search-field { display: block; position: relative; }
+.manuscript-search-field svg { position: absolute; left: 8px; top: 6px; width: 15px; height: 15px; color: #77756e; }
+.manuscript-search-field input { width: 100%; height: 28px; padding: 4px 9px 4px 30px; border: 1px solid #ece9e5; background: #ffffff; border-radius: 4px; }
+[data-search-active="false"] :is(fieldset, button[type="submit"]) { display: none; }
+[data-manuscript-search] fieldset { display: flex; gap: 8px; border: 0; padding: 10px 0 0; margin: 0; }
+[data-manuscript-search] legend { display: none; }
+[data-manuscript-search] button, [data-readable-export] button { border: 0; background: transparent; padding: 5px 0; cursor: pointer; }
+[data-search-outcome] { max-height: 300px; overflow: auto; }
+[data-search-outcome] ol { list-style: none; padding: 0; }
+[data-search-match] button { width: 100%; font-size: 12px; text-align: left; word-break: break-all; }
+[data-search-match] button > span { display: block; }
+[data-search-chapter] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-search-text] { color: #77756e; white-space: pre-wrap; }
+[data-search-text] mark { background: #f1e6c8; color: inherit; }
+[data-search-match-selected] { background: var(--hover); }
+.tree-footer [data-readable-export] pre { position: absolute; bottom: 75px; left: 12px; width: 236px; max-height: 300px; overflow: auto; white-space: pre-wrap; background: var(--tree-panel); border: 1px solid var(--line); padding: 12px; font: 13px/1.8 "Noto Serif SC", "Songti SC", serif; z-index: 5; }
+
+/* The references of the next message (ADR 0062). */
+.add-selection-reference { position: fixed; z-index: 20; margin: 0; padding: 3px 10px; border: 1px solid #dfdcd7; border-radius: 12px; background: white; box-shadow: 0 4px 14px rgba(54, 51, 46, 0.12); color: #3f3d38; font-size: 12px; }
+.assistant-reference-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.assistant-reference-labels li { overflow: hidden; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: #f0eeea; color: #77756e; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The gear control and the settings page of a Project (ADR 0094). */
+.tree-footer { align-items: center; gap: 12px; }
+.project-settings-link { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--muted); }
+.project-settings-link:hover { background: var(--hover); color: var(--ink); }
+.project-settings-link svg { width: 18px; height: 18px; }
+.project-settings { width: min(100%, 1040px); margin: 0 auto; padding: 32px 40px 64px; }
+.project-settings header { display: flex; align-items: center; gap: 16px; color: var(--muted); }
+.project-settings header a { color: var(--ink); text-decoration: none; }
+.project-settings header p { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-settings h1 { margin: 40px 0 28px; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 26px; font-weight: 600; }
+/* The navigation on the left side and the selected section on the right side. The measures are those of the sketch that
+   the author approved (#1793). */
+.settings-body { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 32px; align-items: start; }
+.settings-nav ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.settings-nav button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+.settings-nav button:hover { background: var(--hover); color: var(--ink); }
+.settings-nav button[aria-current="true"] { background: #f0eeea; color: var(--ink); font-weight: 500; }
+.settings-section { padding: 0 0 20px; }
+.settings-section h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+.settings-section textarea { display: block; width: 100%; min-height: 220px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); line-height: 1.8; resize: vertical; }
+.settings-hint { margin: 8px 0 12px; color: var(--muted); }
+.settings-section button { padding: 5px 16px; border: 1px solid #dfdcd7; border-radius: 6px; background: white; cursor: pointer; }
+.settings-section button:disabled { cursor: default; opacity: 0.6; }
+.settings-section [role="status"], .settings-section [role="alert"] { margin: 12px 0 0; }
+.memory-group h3 { margin: 16px 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.memory-group ul { margin: 0; padding: 0; list-style: none; }
+.memory-entry { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.memory-entry h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.memory-entry-text { margin: 6px 0; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-entry-origin { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; color: var(--muted); font-size: 13px; }
+.memory-entry-origin a { color: var(--ink); }
+.memory-entry-origin > span { display: inline-flex; gap: 8px; }
+.settings-leave-confirm { position: fixed; z-index: 10; top: 96px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 8px; background: white; box-shadow: 0 6px 24px rgba(54, 51, 46, 0.14); }
+.settings-leave-confirm p { margin: 0; }
+.settings-leave-confirm button { padding: 4px 14px; border: 1px solid #dfdcd7; border-radius: 6px; background: white; cursor: pointer; }
+.character-columns { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: stretch; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.character-list { min-width: 0; padding: 12px; border-right: 1px solid var(--line); }
+.character-list input { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); }
+.character-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 10px 0 0; padding: 0; list-style: none; }
+.settings-section .character-list button { display: block; width: 100%; padding: 6px 8px; overflow: hidden; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+.settings-section .character-list button:hover { background: var(--hover); }
+.settings-section .character-list button[aria-current="true"] { background: #f0eeea; font-weight: 500; }
+.character-file { min-width: 0; padding: 16px 18px; }
+.character-file h3 { margin: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 500; }
+.character-file h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 500; }
+.character-part { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.character-part:first-child { padding-top: 0; }
+.character-part:last-child, .character-part:has(+ .character-intent) { padding-bottom: 0; border-bottom: 0; }
+.character-part-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.character-part-head > :first-child { flex: 1; min-width: 0; }
+.character-part .memory-entry-origin { margin-top: 4px; overflow-wrap: anywhere; font-size: 12px; }
+.character-part .memory-entry-origin > * { min-width: 0; }
+.character-part-head > .memory-entry-origin { margin-top: 0; }
+.character-part .memory-entry-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 60%; }
+.character-part .memory-entry-actions p { flex-basis: 100%; margin: 0; text-align: right; }
+.character-part .memory-entry-text { color: #3f3d38; font-size: 13px; line-height: 1.7; }
+.character-intent { margin-top: 16px; padding: 10px 12px; border-radius: 6px; background: var(--tree-panel); overflow-wrap: anywhere; }
+.character-intent + .character-intent { margin-top: 8px; }
+.character-file .character-intent h4 { margin: 0 0 4px; }
+.character-intent-text, .character-intent ul { margin: 0; font-size: 13px; line-height: 1.7; }
+.character-intent ul { padding-left: 18px; }
+.character-intent-chapter { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+/* The workspace of a new Project and of a Project with no Chapter. */
+.chapter-creation-menu button:disabled { color: #aaa7a0; cursor: default; }
+.chapter-creation-menu button:disabled:hover { background: transparent; }
+.no-chapter-line { margin: 64px auto 0; padding: 0 24px; max-width: 36em; color: #77756e; font-size: 14px; line-height: 1.7; text-align: center; }
+.composer-dock { position: relative; padding: 0 20px 14px; background: var(--assistant-panel); }
+.composer-dock::before { content: ""; position: absolute; right: 0; bottom: 100%; left: 0; height: 32px; background: linear-gradient(to bottom, rgba(249, 248, 247, 0), var(--assistant-panel)); pointer-events: none; }
+.composer { margin: 0; border: 1px solid #dfdcd7; border-radius: 14px; background: rgba(255, 255, 255, 0.72); box-shadow: 0 10px 30px rgba(54, 51, 46, 0.07), 0 1px 2px rgba(54, 51, 46, 0.04); overflow: hidden; }
+.composer:focus-within { border-color: #dfdcd7; }
+.composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: #3f3d38; font-size: 13px; line-height: 1.6; }
+.composer textarea::placeholder { color: #aaa7a0; }
+
+.composer-references { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 10px 10px 0; list-style: none; }
+.composer-references li { display: flex; align-items: center; gap: 3px; box-sizing: border-box; max-width: 100%; height: 24px; padding: 0 1px 0 7px; border: 1px solid var(--line); border-radius: 6px; background: #f0eeea; color: #3f3d38; font-size: 12px; }
+.composer-references li > svg { flex: none; color: var(--muted); }
+.composer-references .reference-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-references .reference-heading { display: inline-block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.composer-references button { display: grid; flex: none; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #77756e; }
+.composer-references button:hover { background: var(--hover); color: var(--ink); }
+
+.composer-controls { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 8px 8px; }
+.composer-controls .choice-button { display: block; min-width: 0; height: 28px; margin: 0; padding: 0 8px; overflow: hidden; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.composer-controls .choice-button:hover, .composer-controls .choice-button[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.composer-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.composer-controls .send-button { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid var(--ink); border-radius: 50%; background: var(--ink); color: var(--canvas); cursor: pointer; }
+.composer-controls .send-button:hover:not(:disabled) { border-color: #3f3d38; background: #3f3d38; }
+.composer-controls .send-button:disabled { border-color: #dfdcd7; background: transparent; color: #aaa7a0; cursor: default; }
+.composer-controls .cancel-run-button { height: 28px; margin: 0; padding: 0 12px; border: 1px solid #dfdcd7; border-radius: 14px; background: transparent; color: #77756e; font-size: 12px; cursor: pointer; }
+.composer-controls .cancel-run-button:hover:not(:disabled) { border-color: #dfdcd7; background: var(--hover); color: var(--ink); }
+.composer-controls .cancel-run-button:disabled { color: #aaa7a0; cursor: default; }
+
+.skill-picker, .choice-menu { position: absolute; right: 20px; bottom: calc(100% + 4px); left: 20px; z-index: 2; margin: 0; padding: 4px; border: 1px solid #dfdcd7; border-radius: 10px; background: white; box-shadow: 0 10px 30px rgba(54, 51, 46, 0.12); }
+.skill-picker { max-height: 240px; overflow-y: auto; list-style: none; }
+.skill-picker li { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.skill-picker li[aria-selected="true"] { background: #f0eeea; }
+.skill-picker .skill-name { color: #3f3d38; font-size: 12px; }
+.skill-picker .skill-description { overflow: hidden; color: #77756e; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.choice-section + .choice-section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.choice-heading { padding: 6px 8px 2px; color: #77756e; font-size: 12px; }
+.choice-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: #3f3d38; font-size: 12px; text-align: left; cursor: pointer; }
+.choice-menu button:hover { background: #f0eeea; }
+/* The blocks of an answer of the model. A line feed in a block is a line break. */
+.assistant-answer { white-space: pre-wrap; }
+/* `:where` keeps the reset below the gap rule. */
+.assistant-answer :where(p, ul, ol, blockquote) { margin: 0; }
+.assistant-answer > * + *, .assistant-answer blockquote > * + * { margin-top: 0.6em; }
+.assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; }
+.assistant-answer blockquote {
+  padding-left: 0.8em; border-left: 3px solid var(--line, #ece9e5); color: var(--muted, #77756e);
+}
+:root{--ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;--soft:#3f3d38;--faint:#aaa7a0;--fill:#f0eeea;--accent:#c6623f}
+.assistant-exchange,.composer textarea,.menu,.pick{font-family:var(--ui)}
+.assistant-author-message{margin-bottom:22px}
+.composer-controls{gap:0!important;justify-content:flex-end}
+.pick{display:flex;align-items:center;height:28px;margin:0;padding:0 9px 0 11px;border:0;border-radius:14px;background:transparent;color:var(--soft);font-size:13px;cursor:pointer;transition:background .12s}
+.pick em{margin-left:6px;font-style:normal;color:var(--muted)}
+.pick svg{margin-left:5px;color:var(--muted)}
+.pick:hover,.pick[aria-expanded=true]{background:#f0eeea}
+.go{display:grid;place-items:center;flex:none;width:0;height:28px;margin:0;padding:0;border:0;border-radius:8px;background:transparent;color:#fff;overflow:hidden;opacity:0;transition:width .16s ease,margin .16s ease,opacity .12s}
+.go.send,.go.stop{width:28px;margin-left:6px;opacity:1;cursor:pointer}
+.go.send{background:var(--accent)}.go.send:hover{background:#b55635}
+.go.stop::before{content:"";width:12px;height:12px;border-radius:3px;background:var(--ink)}
+.go:not(.send) svg{display:none}
+.menu{position:fixed;z-index:60;margin:0;padding:5px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgba(54,51,46,.09),0 2px 5px rgba(54,51,46,.04),0 10px 28px rgba(54,51,46,.11);color:var(--soft);font-size:13px;list-style:none}
+.menu[hidden]{display:none}
+.menu .h{display:flex;align-items:center;height:26px;padding:0 10px;color:var(--muted);font-size:12px}
+.menu hr{height:1px;margin:5px;border:0;background:var(--line)}
+.menu button{display:flex;align-items:center;width:100%;height:30px;margin:0;padding:0 10px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
+.menu button:hover,.menu .on{background:var(--fill)}
+.menu button small{margin-left:8px;color:var(--muted);font-size:12px}
+.menu button[aria-checked=true]{color:var(--ink)}
+.menu .ck{margin-left:auto;visibility:hidden;color:var(--ink)}
+.menu button[aria-checked=true] .ck{visibility:visible}
+.menu .ic{flex:none;margin-right:9px;color:var(--muted)}
+#mm{width:232px}#tm{width:172px}
+#sm button{height:46px;gap:0}
+#sm .t{min-width:0}
+#sm .t b{display:block;font-weight:400;color:var(--ink);line-height:18px}
+#sm .t span{display:block;overflow:hidden;color:var(--muted);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
+#sm .ic{align-self:flex-start;margin-top:7px}
+li.open{background:var(--hover)}li.open [data-chapter-menu]{opacity:1}
+[data-chapter-menu]{border-radius:6px;width:24px;height:24px;padding:0!important;line-height:1}
+li.open [data-chapter-menu]{background:#e9e6e1}
+.tree-panel li[data-chapter-id].open button[data-chapter-id]{background:transparent}
+#mm .lv{width:26px}#mm small{margin-left:10px}
+.assistant-exchange{display:flow-root}
+.assistant-author-message{width:fit-content;max-width:85%;margin:0 0 22px auto;padding:8px 14px;border-radius:12px;line-height:22px;overflow-wrap:anywhere;text-wrap:pretty}
+
+.msg{width:fit-content;max-width:85%;box-sizing:border-box;margin:0 0 22px auto;padding:8px 14px;border-radius:12px;background:var(--hover);line-height:22px;overflow-wrap:anywhere}
+.msg p{margin:0;white-space:pre-wrap;text-wrap:pretty}
+.assistant-reference-labels{gap:0 12px;margin:0}
+.assistant-reference-labels li{display:flex;align-items:center;min-width:0;height:20px;padding:0;border-radius:0;background:transparent;color:var(--muted);line-height:20px}
+.assistant-reference-labels span{overflow:hidden;text-overflow:ellipsis}
+.ri{flex:none;margin-right:5px;color:#77756e}
+.msg .assistant-reference-labels{margin-bottom:3px}
+.up,.down{width:fit-content;max-width:85%;margin-left:auto;padding-right:2px}
+.up .assistant-reference-labels,.down .assistant-reference-labels{justify-content:flex-end}
+.up{margin-bottom:4px}.tight{margin-bottom:5px}.down{margin-bottom:20px}
+.tree-panel nav{overflow:hidden}
+.tree-footer{gap:6px;padding:8px 14px}
+.export-entry{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--soft)!important;font:13px var(--ui);cursor:pointer}
+.export-entry svg{color:var(--muted)}
+.export-entry:hover,.export-entry[aria-expanded=true]{background:#f0eeea}
+.scrim{position:fixed;inset:0;z-index:80;display:grid;justify-items:center;align-items:start;background:rgba(35,34,30,.2);animation:f .14s ease-out}
+.scrim[hidden]{display:none}
+@keyframes f{from{opacity:0}}
+@keyframes u{from{transform:translateY(6px);opacity:0}}
+.card{box-sizing:border-box;margin-top:max(24px,min(50vh - 126px,100vh - 534px));width:420px;max-width:calc(100vw - 48px);padding:24px;border-radius:16px;background:#fff;box-shadow:0 0 0 1px rgba(54,51,46,.07),0 4px 12px rgba(54,51,46,.06),0 24px 64px rgba(54,51,46,.18);color:var(--soft);font:13px/20px var(--ui);animation:u .16s ease-out}
+.card h2{margin:0;color:var(--ink);font:600 17px/24px "Noto Serif SC","Songti SC",serif}
+.card .sub{margin:4px 0 18px;color:var(--muted)}
+.opt{display:flex;align-items:center;height:40px;margin:0 -10px;padding:0 10px;border-radius:8px;cursor:pointer}
+.opt:hover{background:var(--fill)}
+.opt small,.vol small{margin-left:auto;color:var(--muted);font-size:12px}
+.opt input,.tl input{position:absolute;opacity:0;pointer-events:none}
+.rd{flex:none;box-sizing:border-box;width:16px;height:16px;margin-right:10px;border:1.5px solid #aaa7a0;border-radius:50%;background:#fff}
+input:checked+.rd{border:5px solid var(--ink)}
+input:focus-visible+.rd,input:focus-visible+.cb{outline:2px solid #aaa7a0;outline-offset:2px}
+.opt b{font-weight:400;color:var(--ink)}
+.tl{box-sizing:border-box;overscroll-behavior:contain;max-height:min(252px,100vh - 306px);margin:6px 0 0;padding:5px;overflow:auto;border-radius:10px;background:#f9f8f7;box-shadow:inset 0 0 0 1px var(--line);scrollbar-width:thin}
+.tl[hidden]{display:none}
+.tl label{display:flex;flex:1;align-items:center;min-width:0;height:32px;cursor:pointer}
+.row{display:flex;align-items:center;padding-right:10px;border-radius:7px}
+.row:hover{background:#f0eeea}
+.tw{display:grid;place-items:center;flex:none;width:26px;height:32px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.tw svg{transition:transform .12s}.tw[aria-expanded=true] svg{transform:rotate(90deg)}
+.ch{padding-left:50px}
+.row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vol .nm{color:var(--ink)}
+.cb{display:grid;place-items:center;flex:none;box-sizing:border-box;width:16px;height:16px;margin-right:9px;border:1.5px solid #aaa7a0;border-radius:4px;background:#fff;color:#fff}
+.cb svg{opacity:0}
+input:checked+.cb,input:indeterminate+.cb{border-color:var(--ink);background:var(--ink)}
+input:checked+.cb .ok,input:indeterminate+.cb .mid{opacity:1}
+.cb svg{grid-area:1/1}
+.foot{display:flex;align-items:center;gap:8px;margin-top:24px}
+.foot p{flex:1;min-width:0;margin:0;color:var(--muted);font-size:12px;line-height:18px}
+.foot p.bad{color:var(--ink);font-size:13px}
+.foot button{height:34px;padding:0 16px;border:0;border-radius:8px;font:13px var(--ui);cursor:pointer}
+.no{background:transparent;color:var(--soft)}.no:hover{background:var(--fill)}
+.yes{min-width:76px;background:var(--accent);color:#fff}.yes:hover{background:#b55635}
+.yes:disabled{background:#f0eeea;color:#aaa7a0;cursor:default}
+.yes.busy:disabled{background:var(--accent);color:#fff;opacity:.72}
+.vol{position:sticky;top:-5px;z-index:1;border-radius:0;background:#f9f8f7}.vol:hover{border-radius:7px}.row{scroll-margin:40px}
+.tl{border:1px solid var(--line);box-shadow:none}
+.project-settings-link[aria-expanded=true]{background:#f0eeea;color:var(--ink)}
+button.project-settings-link{padding:0;border:0;background:transparent;cursor:pointer}
+.sv{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:rgba(35,34,30,.2);animation:f .14s ease-out}
+.ask[hidden],.sv[hidden],.sv [hidden]{display:none!important}
+.set{display:grid;grid-template:52px minmax(0,1fr)/196px minmax(0,1fr);box-sizing:border-box;width:min(920px,100vw - 80px);height:min(680px,100vh - 80px);overflow:hidden;border-radius:16px;background:#fff;box-shadow:0 0 0 1px rgba(54,51,46,.07),0 4px 12px rgba(54,51,46,.06),0 24px 64px rgba(54,51,46,.18);color:var(--soft);font:13px/20px var(--ui);animation:u .16s ease-out}
+.set>header{grid-column:1/3;display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 24px;border-bottom:1px solid var(--line)}
+.set>header h2{margin:0;color:var(--ink);font:600 17px/24px "Noto Serif SC","Songti SC",serif}
+.x{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--soft);cursor:pointer}
+.x:hover{background:var(--fill)}
+.sn{display:flex;flex-direction:column;gap:2px;padding:14px 12px;border-right:1px solid var(--line)}
+.sn button{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--soft);font:13px var(--ui);text-align:left;cursor:pointer}
+.sn button svg{color:var(--muted)}
+.sn button:hover{background:var(--fill)}
+.sn button[aria-current=true]{background:#f0eeea;color:var(--ink)}
+.sn button[aria-current=true] svg{color:var(--ink)}
+.sp{min-width:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.pane{box-sizing:border-box;min-height:100%;padding:22px 28px 28px}
+.pane h3{margin:0;color:var(--ink);font:600 14px/22px var(--ui)}
+.pane .hint{margin:2px 0 0;color:var(--muted)}
+.gb{flex:none;height:30px;padding:0 12px;border:0;border-radius:8px;background:#f0eeea;color:var(--ink);font:13px var(--ui);cursor:pointer}
+.gb:hover{background:#e9e6e1}
+.gb.quiet{background:transparent;color:var(--soft)}.gb.quiet:hover{background:var(--fill)}
+/* instruction */
+.ins{display:flex;flex-direction:column;height:100%}
+.ins textarea{flex:1;min-height:120px;box-sizing:border-box;width:100%;margin:16px 0 0;padding:14px 16px;border:1px solid transparent;border-radius:10px;outline:0;background:#f0eeea;color:var(--ink);font:13px/24px var(--ui);resize:none}
+.ins textarea:focus{border-color:#dfdcd7;background:#ffffff}
+.act{display:flex;align-items:center;justify-content:flex-end;gap:12px;height:30px;margin-top:14px}
+.act p{margin:0;color:var(--muted)}
+/* memory */
+.mg{margin-top:30px}
+.mr{display:flex;align-items:flex-start;gap:24px;padding:14px 0;border-bottom:1px solid var(--line)}
+.mr:last-child{border-bottom:0}
+.mr>div:first-child{flex:1;min-width:0}
+.mr h4{display:flex;align-items:center;gap:8px;margin:0;color:var(--ink);font:13px/20px var(--ui)}
+.mr p{margin:3px 0 0}
+.from{display:flex;gap:10px;color:var(--muted);font-size:12px}
+.from a{color:var(--muted);text-decoration:underline;text-decoration-color:#dfdcd7;text-underline-offset:3px}.from a:hover{color:var(--ink)}
+.tag{padding:0 8px;border-radius:10px;background:#f0eeea;color:var(--muted);font-size:12px}
+.note{color:var(--muted)}
+.btns{display:flex;gap:4px}
+/* characters */
+.cp{display:grid;grid-template:auto minmax(0,1fr)/172px minmax(0,1fr);box-sizing:border-box;height:100%;padding-bottom:0}
+.cp>header{grid-column:1/3;padding-bottom:18px}
+.cl{display:flex;flex-direction:column;min-height:0;padding-right:16px;border-right:1px solid var(--line)}
+.cl input{box-sizing:border-box;width:100%;height:32px;padding:0 12px 0 32px;border:0;border-radius:8px;outline:0;background:#f0eeea url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2377756e' stroke-width='1.3' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.2'/%3E%3Cpath d='M10.3 10.3L13.5 13.5'/%3E%3C/svg%3E") 10px 50% no-repeat;color:var(--ink);font:13px var(--ui)}
+.cl ul{flex:1;min-height:0;margin:10px 0 0;padding:0 0 20px;overflow:auto;list-style:none;scrollbar-width:thin}
+.cl li button{display:block;width:100%;height:32px;margin-bottom:2px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--soft);font:13px var(--ui);text-align:left;cursor:pointer}
+.cl li button:hover{background:var(--fill)}.cl li button[aria-current=true]{background:#f0eeea;color:var(--ink)}
+.cf{min-width:0;padding:0 0 28px 24px;overflow:auto;scrollbar-width:thin}
+.cf .top{display:flex;align-items:flex-start;gap:16px}.cf .top>div:first-child{flex:1}
+.cf h4{margin:0;color:var(--ink);font:600 17px/30px "Noto Serif SC","Songti SC",serif}
+.cf h5{margin:20px 0 4px;color:var(--ink);font:600 13px/20px var(--ui)}
+.cf p,.cf ul{margin:0;line-height:22px}.cf ul{padding-left:18px}
+.cf .sm{margin-top:4px;color:var(--muted);font-size:12px}
+/* leave question */
+.ask{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:rgba(35,34,30,.2)}
+.ask .card{margin:0;width:360px}.ask .card p{margin:6px 0 0;color:var(--muted)}
+.ask .foot{justify-content:flex-end}
+.leave{background:transparent;color:var(--soft)}.leave:hover{background:var(--fill)}
+.stay{background:#f0eeea;color:var(--ink)}.stay:hover{background:#e9e6e1}
+.editor-panel{position:relative;scrollbar-width:auto}
+.editor-panel::-webkit-scrollbar{width:10px}
+.editor-panel::-webkit-scrollbar-track{background:transparent}
+.editor-panel::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:5px;background:transparent;background-clip:padding-box}
+.editor-panel:hover::-webkit-scrollbar-thumb,.editor-panel.moving::-webkit-scrollbar-thumb{background-color:#dfdcd7}
+.editor-panel::-webkit-scrollbar-thumb:hover{background-color:#aaa7a0}
+.manuscript-editor{caret-color:var(--ink)}
+.manuscript-editor>p.flush{text-indent:0}
+.manuscript-editor>h3{margin:1.2em 0 .6em;font-weight:600;font-size:18px;line-height:1.8;text-indent:0}
+.manuscript-editor>.marked{border-radius:6px;background:#f0eeea;box-shadow:0 0 0 6px #f0eeea}
+.manuscript-editor::selection,.manuscript-editor *::selection{background:#e6ddcf}
+/* paragraph handle */
+.handle{position:fixed;z-index:30;display:grid;place-items:center;width:22px;height:26px;padding:0;border:0;border-radius:6px;background:transparent;color:#aaa7a0;cursor:pointer}
+.handle:hover,.handle.on{background:#ece9e5;color:var(--soft)}
+.handle[hidden],.sel[hidden],.rail-card[hidden]{display:none}
+.menu kbd{margin-left:auto;padding-left:16px;color:#aaa7a0;font:12px var(--ui)}
+.menu .tick{margin-left:auto;color:var(--ink)}
+#pm{width:204px}
+/* selection card */
+.sel{position:fixed;z-index:60;box-sizing:border-box;width:272px;padding:5px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgba(54,51,46,.09),0 2px 5px rgba(54,51,46,.04),0 10px 28px rgba(54,51,46,.13);color:var(--soft);font:13px var(--ui)}
+.sel hr{height:1px;margin:5px;border:0;background:var(--line)}
+.sel .fmt{display:flex;align-items:center;gap:2px;padding:0 3px}
+.sel .fmt button{display:grid;place-items:center;width:32px;height:30px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--soft);cursor:pointer}
+.sel .fmt button:hover{background:var(--fill)}
+.sel .fmt button[aria-pressed=true]{background:#f0eeea;color:var(--ink)}
+.sel .fmt i{width:1px;height:16px;margin:0 5px;background:var(--line)}
+.sel .fmt span{margin-left:auto;padding-right:7px;color:var(--muted);font-size:12px}
+.sel .h{display:flex;align-items:center;height:26px;padding:0 10px;color:var(--muted);font-size:12px}
+.sel .it{display:flex;align-items:center;width:100%;height:30px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.sel .it:hover{background:var(--fill)}
+.sel .it svg{flex:none;margin-right:9px;color:var(--muted)}
+.sel .say{display:flex;align-items:center;gap:4px;height:34px;margin:2px;padding:0 4px 0 10px;border-radius:8px;background:#f0eeea}
+.sel .say input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:13px var(--ui)}
+.sel .say input::placeholder{color:#77756e}
+.sel .say button{display:none;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:7px;background:var(--accent);color:#fff;cursor:pointer}
+.sel .say input:not(:placeholder-shown)+button{display:grid}
+/* outline rail */
+.rail{position:fixed;z-index:25;display:flex;flex-direction:column;align-items:flex-end;padding:8px 6px 8px 10px;cursor:pointer}
+.rail b{display:block;display:flex;align-items:center;justify-content:flex-end;height:11px;width:18px}
+.rail b::before{content:"";width:10px;height:2px;border-radius:1px;background:#dfdcd7;transition:background .12s}
+.rail b.t::before{width:16px;background:#aaa7a0}
+.rail b.cur::before{background:var(--ink)}
+.rail-card{position:fixed;z-index:40;box-sizing:border-box;width:232px;max-height:min(372px,100vh - 120px);padding:6px;overflow:auto;border-radius:12px;background:#fff;box-shadow:0 0 0 1px rgba(54,51,46,.09),0 2px 5px rgba(54,51,46,.04),0 10px 28px rgba(54,51,46,.11);font:13px var(--ui);scrollbar-width:thin}
+.rail-card button{display:block;width:100%;height:28px;padding:0 10px 0 20px;overflow:hidden;border:0;border-radius:7px;background:transparent;color:var(--muted);font:inherit;text-align:left;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.rail-card button.t{padding-left:10px;color:var(--ink);font-weight:600}
+.rail-card button:hover{background:var(--fill)}
+.rail-card button.cur{color:var(--ink);background:#f0eeea}
+/* settings: body text */
+.seg{display:flex;flex:none;padding:2px;border-radius:9px;background:#f0eeea}
+.seg button{height:28px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:var(--soft);font:13px var(--ui);cursor:pointer}
+.seg button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 0 0 1px rgba(54,51,46,.08),0 1px 2px rgba(54,51,46,.06)}
+.pane .mr.one{align-items:center;margin-top:8px}
+.composer-references[hidden]{display:none}
+.composer-references li .ri{flex:none;margin-right:5px}
+.cl .gh{margin:0;padding:14px 12px 4px;color:var(--muted);font:12px/18px var(--ui)}
+.cl ul.ml{margin-top:0}
+.cl ul.ml .gh:first-child{padding-top:0}
+.cl li button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp{grid-template-columns:208px minmax(0,1fr)}
+/* a list that scrolls fades at the edge that has more */
+.fade{--a:0px;--b:0px;-webkit-mask:linear-gradient(to bottom,transparent,#000 var(--a),#000 calc(100% - var(--b)),transparent);mask:linear-gradient(to bottom,transparent,#000 var(--a),#000 calc(100% - var(--b)),transparent)}
+.undo{display:flex;align-items:center;gap:8px;min-height:30px;margin:0 0 16px;padding:10px 0 0 12px;border-top:1px solid var(--line);color:var(--muted);font:12px/18px var(--ui)}
+.undo span{flex:1;min-width:0}
+.undo .gb{height:28px}
+.cf .text{margin-top:16px;white-space:pre-wrap;color:var(--soft)}
+.cf .note{margin-top:14px;padding:10px 14px;border-radius:10px;background:#f0eeea}
+.cf .tag{margin-left:8px;padding:1px 8px;font:12px/18px var(--ui);vertical-align:3px}
+.cf label{display:block;margin:0 0 6px;color:var(--muted);font-size:12px}
+.cf .f{box-sizing:border-box;width:100%;padding:0 12px;border:1px solid transparent;border-radius:8px;outline:0;background:#f0eeea;color:var(--ink);font:13px/22px var(--ui)}
+.cf input.f{height:34px;margin-bottom:16px}
+.cf textarea.f{display:block;height:200px;padding:10px 12px;resize:none}
+.cf .f:focus{border-color:#dfdcd7;background:#ffffff}
+.cf .act{justify-content:flex-end;gap:6px}
+.cf .blank{color:var(--muted)}
+/* one mark for the place of a jump */
+@keyframes land{0%,35%{background-color:#f1e6c8;box-shadow:0 0 0 6px #f1e6c8}100%{background-color:transparent;box-shadow:0 0 0 6px transparent}}
+@keyframes land-row{0%,35%{background-color:#f1e6c8}}
+.land{border-radius:4px;animation:land 1.8s ease-out}
+.cl button.land{border-radius:8px;animation-name:land-row}
+.got{display:block;margin:10px 0 0;padding:0;border:0;background:transparent;color:var(--muted);font:12px/20px var(--ui);text-align:left;cursor:pointer}
+.got b{font-weight:400;text-decoration:underline;text-decoration-color:#dfdcd7;text-underline-offset:3px}
+.got:hover b{color:var(--ink)}
+.mem{margin:10px -8px 0;color:var(--muted);font:12px/18px var(--ui)}
+.mem button{display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mem button:hover{background:#f0eeea;color:var(--soft)}
+.mem svg{flex:none;color:#aaa7a0}
+.mem .sum{width:auto;max-width:100%}
+.mem .sum span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mem .chev{transition:transform .14s}
+.mem .sum[aria-expanded=true] .chev{transform:rotate(90deg)}
+.mem .box[hidden]{display:none}
+.mem .box button{gap:0;padding:3px 8px 3px 30px;white-space:nowrap}
+.mem .v{flex:none;width:44px}
+.mem .w{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mem .w b{color:var(--soft);font-weight:400}
+.mem button:hover .w b{color:var(--ink)}
+.say-it{position:fixed;z-index:70;box-sizing:border-box;max-width:300px;padding:8px 12px;border-radius:10px;background:#fff;box-shadow:0 0 0 1px rgba(54,51,46,.09),0 2px 5px rgba(54,51,46,.04),0 10px 28px rgba(54,51,46,.13);color:var(--soft);font:12px/20px var(--ui);pointer-events:none}
+.say-it[hidden]{display:none}
+@keyframes land-mark{0%,45%{background-color:#f1e6c8}}
+mark.land{border-radius:3px;background:transparent;color:inherit;animation:land-mark 2.4s ease-out}
+/* Item 10: header symbols, answer actions, column dividers */
+.workspace{grid-template-columns:var(--tree-w) minmax(480px,1fr) var(--agent-w)}
+.workspace.agent-is-collapsed{grid-template-columns:var(--tree-w) minmax(480px,1fr) 44px}
+.agent-header{gap:2px;padding:0 40px 0 29px}
+.assistant-conversation{padding-bottom:30px;scrollbar-width:thin;scrollbar-color:#dfdcd7 transparent}
+.agent-header .ib{margin-left:0}.agent-header .ib:first-of-type{margin-left:auto}
+.ib{display:grid;flex:none;place-items:center;width:28px;height:28px;margin:0;padding:0;border:0;border-radius:8px;background:transparent;color:#77756e;cursor:pointer}
+.agent-header .ib{padding:0;color:#77756e}
+.ib:hover,.ib[aria-expanded=true]{background:#f0eeea;color:var(--ink)}
+.ib:disabled{opacity:.4;background:transparent;cursor:default}
+.assistant-toggle{top:6px;right:10px;width:28px;height:28px;border-radius:8px}
+.assistant-toggle svg{width:16px;height:16px}
+.agent-is-collapsed .assistant-toggle{right:8px}
+.name{position:fixed;z-index:80;padding:3px 8px;border-radius:7px;background:#3f3d38;color:#fff;font:12px/18px var(--ui);white-space:nowrap;pointer-events:none}
+.name[hidden]{display:none}
+#hm{width:300px}
+#hm button span{overflow:hidden;text-overflow:ellipsis}
+#hm button time{flex:none;margin-left:auto;padding-left:16px;color:#aaa7a0;font-size:12px}
+#hm button[aria-current=true]{background:var(--fill);color:var(--ink)}
+#hm svg{flex:none;margin-right:6px;color:#aaa7a0}
+
+.acts{display:flex;align-items:center;gap:2px;height:28px;margin:6px 0 0 -7px;color:#aaa7a0;font:12px var(--ui)}
+.acts .ib{color:#77756e}.acts .ib:hover{color:var(--ink)}
+.acts time{margin-left:6px}
+.acts .pg{display:flex;align-items:center;margin-left:4px;color:#77756e;font-variant-numeric:tabular-nums}
+.acts .pg .ib{width:20px}
+.acts{opacity:0;transition:opacity .12s}
+.newest .acts,.assistant-exchange:hover .acts,.acts:focus-within{opacity:1}
+.working .acts,.working .mem,.working .steps{display:none}
+.assistant-result+.assistant-result{margin-top:12px}
+.assistant-exchange{padding-top:18px}
+
+.steps{margin:0 -8px 8px;color:var(--muted);font:12px/18px var(--ui)}
+.steps button{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;color:inherit}
+.steps button:hover{background:#f0eeea}
+.steps svg{color:#aaa7a0;transition:transform .14s}.steps [aria-expanded=true] svg{transform:rotate(90deg)}
+.steps ul{margin:0;padding:0 8px;list-style:none}.steps li{padding:3px 0}
+.steps ul[hidden]{display:none}
+
+.agent-panel{position:relative}
+.pin{position:absolute;z-index:3;top:40px;right:0;left:0;padding:10px 28px 22px;background:linear-gradient(to bottom,var(--assistant-panel) 70%,rgba(249,248,247,0));pointer-events:none}
+.pin[hidden]{display:none}
+.pin button{display:block;max-width:85%;margin-left:auto;padding:8px 14px;overflow:hidden;border:0;border-radius:12px;background:var(--hover);color:#3f3d38;font:13px/22px var(--ui);text-align:left;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;pointer-events:auto}
+.pin button:hover{background:#e9e6e1}
+
+.wait{display:flex;align-items:center;gap:2px;height:34px;margin:0 12px;padding:0 4px 0 12px;border:1px solid #e9e6e1;border-bottom:0;border-radius:12px 12px 0 0;background:#f0eeea;color:var(--soft);font:12px var(--ui)}
+.wait span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wait .ib{width:26px;height:26px}
+
+.forked{display:flex;align-items:center;gap:10px;margin:6px 28px 0;color:#aaa7a0;font:12px/18px var(--ui);white-space:nowrap}
+.forked::before,.forked::after{content:"";flex:1;height:1px;background:var(--line)}
+.forked button{padding:0;border:0;background:transparent;color:var(--muted);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.forked button:hover{color:var(--ink)}
+
+.split{position:absolute;z-index:30;top:0;bottom:0;width:11px;margin-left:-6px;cursor:col-resize;touch-action:none;outline:0}
+.split::after{content:"";position:absolute;top:0;bottom:0;left:5px;width:1px;background:transparent;transition:background .12s .06s}
+.split:hover::after,.split:focus-visible::after,.split.drag::after{background:var(--ink)}
+.split.drag::after{transition:none}
+.split.min-l{cursor:e-resize}.split.max-l{cursor:w-resize}
+.dragging,.dragging *{user-select:none}
+/* Item 11: one header row for the tree panel */
+.treetop{position:relative;display:flex;flex:none;align-items:center;gap:2px;box-sizing:border-box;height:40px;padding:0 8px 0 14px;border-bottom:1px solid var(--line)}
+.tree-panel .book{display:flex;align-items:center;gap:5px;min-width:0;height:28px;margin:0 auto 0 0;padding:0 7px 0 8px;border:0;border-radius:8px;background:transparent;color:var(--ink);cursor:pointer}
+.book b{overflow:hidden;font:600 14px/28px "Noto Serif SC","Songti SC",serif;text-overflow:ellipsis;white-space:nowrap}
+.book svg{flex:none;color:#aaa7a0;transition:color .12s}
+.book:hover,.book[aria-expanded=true]{background:#f0eeea}.book:hover svg,.book[aria-expanded=true] svg{color:var(--ink)}
+.tree-panel .treetop .ib{color:#77756e}.tree-panel .treetop .ib:hover,.tree-panel .treetop .ib[aria-expanded=true]{color:var(--ink)}
+.treetop input{flex:1;min-width:0;height:28px;padding:0;border:0;outline:0;background:transparent;color:var(--ink);font:13px var(--ui)}
+.treetop input::placeholder{color:#aaa7a0}
+.treetop .re{margin:0 4px 0 0;padding:0 7px;border-radius:8px;background:#fff;box-shadow:0 0 0 1px #dfdcd7;font:600 14px "Noto Serif SC","Songti SC",serif}
+.treetop .mag{flex:none;margin:0 8px 0 8px;color:#77756e}
+.tree-panel nav>ul{padding-top:12px!important}
+#bookm{width:232px}#addm{width:212px}
+#bookm .list{max-height:240px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#bookm .list button span{overflow:hidden;text-overflow:ellipsis}
+#bookm .list .ck{flex:none;margin-left:auto;padding-left:8px;box-sizing:content-box}
+#addm small{margin-left:auto;padding-left:12px}
+.hits{flex:1;min-height:0;overflow:auto;padding:0 8px 12px;scrollbar-width:thin;overscroll-behavior:contain;font-family:var(--ui)}
+.hits[hidden]{display:none}
+.hits p{margin:0;padding:12px 14px 2px;color:var(--muted);font-size:12px;line-height:18px}
+.hits h3{display:flex;gap:8px;margin:14px 0 4px;padding:0 14px;color:var(--ink);font:600 13px/20px "Noto Serif SC","Songti SC",serif}
+.hits h3 small{margin-left:auto;color:#aaa7a0;font:12px/20px var(--ui)}
+.tree-panel .hits button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:100%;margin:0;padding:6px 14px;border:0;border-radius:8px;background:transparent;color:var(--soft);font:13px/20px var(--ui);text-align:left;cursor:pointer}
+.tree-panel .hits button{padding:0 14px;border-block:6px solid transparent;background-clip:border-box}
+.tree-panel .hits button:hover{background:var(--hover)}.tree-panel .hits button[aria-current=true]{background:#e9e6e1}
+.hits mark{border-radius:2px;background:#f1e6c8;color:var(--ink)}
+/* Item 12: the edge between the conversation and the composer */
+.composer-dock{padding-top:8px}
+.composer-dock::before{right:12px;height:4px;background:linear-gradient(to bottom,rgba(249,248,247,0),var(--assistant-panel));opacity:0;transition:opacity .15s}
+.composer-dock.more::before{opacity:1}
+.composer{background:#fff;border-color:#dfdcd7;box-shadow:0 1px 2px rgba(54,51,46,.04),0 3px 10px rgba(54,51,46,.05)}
+.assistant-conversation{padding-bottom:14px}
+
+</style><body><main id="app"><div class="workspace">
+<aside class="tree-panel"><div class="project-heading"><h1>雾尽时与月同归</h1></div><section data-manuscript-search data-search-active="false"><label class="manuscript-search-field"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5"/><path d="M12.4 12.4L17 17"/></svg><input placeholder="搜索稿件" aria-label="搜索稿件"></label></section><nav aria-label="稿件目录"><div class="tree-heading">目录<button data-add-chapter>＋</button></div><ul><li data-volume-expanded="true"><div class="volume-row"><button data-volume-expand="">▾</button><div class="volume-row-actions"><span data-volume-title>卷一　雾起</span></div></div><ul><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第一章　潮声</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第二章　断桥</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第三章　灯火</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第四章　漫天</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button data-volume-expand="">▾</button><div class="volume-row-actions"><span data-volume-title>卷二　风起</span></div></div><ul><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第七章　古道</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第八章　旧友</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第九章　迷雾</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第十章　亡局</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第十一章　暗涌</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title aria-current="true">第十二章　雨夜</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li><li data-chapter-id="x"><button data-chapter-id="x" data-chapter-title>第十三章　归期</button><button data-chapter-menu="x" aria-label="章节菜单">⋯</button></li></ul></li></ul></nav><div class="tree-footer"><button type="button" class="project-settings-link" aria-label="项目设置" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/><circle cx="10" cy="10" r="5.4"/></svg></button><button type="button" class="export-entry" aria-haspopup="dialog" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10"/></svg>导出稿件</button></div></aside>
+<section class="editor-panel"><h2>第十二章　雨夜</h2><div class="manuscript-editor" contenteditable="true" spellcheck="false"><p>雨下得很大，像天上有人把盆打翻在城外。</p><p>青石巷被冲刷得发亮，檐角的水一滴一滴落在油纸伞上，发出细碎的响声。苏砚站在廊下，望着巷口渐深的夜色，迟迟没有迈步。</p><p>他手里攥着一封信，纸边被雨气沾得微湿，字迹却依旧清晰。信是三日前送来的，只有一行字：子时，旧仓。等你。</p><p>旧仓在城西，早年是官府的粮仓，如今半废，杂草丛生，少有人去。</p><p>他本不该去。可那行字像一根细针，从这三日的每一个念头里反复穿过，扎得他夜不能寐。</p><p>更鼓将尽，苏砚收起信，撑伞往西。</p><h3>旧仓</h3><p>城墙的缺口还在，只是比三年前又塌了一截。他侧身过去，袖子被石棱刮了一下。</p><p>“你来早了。”</p><p>声音是从门里传出来的。苏砚没有答，先看了看门上的锁。锁是从里面挂上的。</p><p>他把伞收了，靠在墙边，水顺着伞尖淌下来，在门槛前积成一小片。</p><p>“信是你写的？”</p><p>里面的人笑了一声，像是早料到他会先问这个。</p><p>“字是我写的，话不是我的。”</p><p>苏砚的拇指按在食指的旧伤上，按了很久。</p><h3>归路</h3><p>回来的时候雨已经小了。巷子里有人点了灯，又很快吹灭。</p><p>他数着步子走，数到一半忘了，只好从头再来。</p><p>廊下的灯笼还亮着，阿棠坐在门槛上睡着了，怀里抱着他那件旧外衣。</p><p>他没有叫醒她，只把伞放在一旁，挨着她坐下来。</p><p>天快亮的时候，他把那封信又看了一遍，才发现背面还有一行字。</p></div></section>
+<aside class="agent-panel"><div class="assistant-body"><header class="agent-header">写作助手<button>历史</button><button>新对话</button></header>
+<div class="assistant-conversation"><section class="assistant-exchange"><p class="assistant-author-message">这章够了吗？</p><p class="assistant-result">情节上够了，收在“撑伞往西”很稳。只是苏砚犹豫的三天写得略快，可以再停一拍。</p></section><section class="assistant-exchange"><div class="up"><ul class="assistant-reference-labels"><li><svg class="ri" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg><span>第 12 章 雨夜（第 5–6 段）</span></li><li><svg class="ri" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor"/></svg><span>scene-brief</span></li></ul></div><p class="assistant-author-message">补写苏砚前往旧仓的过程，保持克制、含蓄，雨声不要写得太满，最后停在推门之前。</p><p class="assistant-result">已在“更鼓将尽”之后补了两段，写他穿过城墙缺口、走到仓门前的过程。没有新增人物。</p></section><section class="assistant-exchange"><div class="up"><ul class="assistant-reference-labels"><li><svg class="ri" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg><span>第 12 章 雨夜（第 2 段）</span></li></ul></div><p class="assistant-author-message">这段再压短一些</p><p class="assistant-result">压到了原来的一半，只留檐角的水声和他站着不动这两处。</p></section></div>
+<div class="composer-dock"><form class="composer" onsubmit="return false"><textarea id="t" aria-label="消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="pick" id="p" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro<em id="e">中</em><svg class="" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.2l4 4 4-4"/></svg></button><button type="button" class="go" id="g" aria-label="发送"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3.6v3.6a2.3 2.3 0 0 1-2.3 2.3H3M6 6.4L2.9 9.5 6 12.6"/></svg></button></div></form></div></div></aside></div></main>
+<div class="menu" id="mm" role="menu" hidden><div class="h">模型</div><button role="menuitemradio" aria-checked="true">豆包 Seed 2.1 Pro<svg class="ck" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.6l3.3 3.2L13 4.6"/></svg></button><hr><div class="h">思考强度</div><button role="menuitemradio" data-e="关闭" aria-checked="false"><span class="lv">关闭</span><small>最快</small><svg class="ck" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.6l3.3 3.2L13 4.6"/></svg></button><button role="menuitemradio" data-e="低" aria-checked="false"><span class="lv">低</span><small>较快</small><svg class="ck" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.6l3.3 3.2L13 4.6"/></svg></button><button role="menuitemradio" data-e="中" aria-checked="true"><span class="lv">中</span><small>默认</small><svg class="ck" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.6l3.3 3.2L13 4.6"/></svg></button><button role="menuitemradio" data-e="高" aria-checked="false"><span class="lv">高</span><small>想得更久</small><svg class="ck" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.6l3.3 3.2L13 4.6"/></svg></button></div>
+<div class="menu" id="tm" role="menu" hidden><button role="menuitem"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9.5V3.5M5 6.5h6M3 12.8h10"/></svg>在上方创建章</button><button role="menuitem"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5v-6M5 9.5h6M3 3.2h10"/></svg>在下方创建章</button><hr><button role="menuitem"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z"/></svg>重命名</button><button role="menuitem"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5v-9M4.5 7L8 3.5 11.5 7"/></svg>上移</button><button role="menuitem"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M4.5 9L8 12.5 11.5 9"/></svg>下移</button><hr><button role="menuitem"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.6 8.5h6l.6-8.5"/></svg>删除章节</button></div>
+<div class="menu" id="sm" role="listbox" hidden><div class="h">技能</div><button role="option" class="on"><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.4 4.4L13.8 8l-4.4 1.4L8 13.8 6.6 9.4 2.2 8l4.4-1.4z"/></svg><span class="t"><b>conflict-check</b><span>核对前后矛盾：把当前章节与前面的章节和记忆逐项对照</span></span></button><button role="option" class=""><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.4 4.4L13.8 8l-4.4 1.4L8 13.8 6.6 9.4 2.2 8l4.4-1.4z"/></svg><span class="t"><b>local-revision</b><span>局部去机器腔：只挑出本章最明显的几处，逐段给出改法</span></span></button><button role="option" class=""><svg class="ic" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.4 4.4L13.8 8l-4.4 1.4L8 13.8 6.6 9.4 2.2 8l4.4-1.4z"/></svg><span class="t"><b>scene-brief</b><span>先对齐再动笔：先用几行说清这场戏要做什么、谁的视角</span></span></button></div>
+<div class="scrim" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="xt"><h2 id="xt">导出稿件</h2><p class="sub">保存为一个文本文件，下载到这台电脑。</p>
+<label class="opt"><input type="radio" name="r" id="all" checked><span class="rd"></span><b>全部稿件</b><small>2 卷 11 章</small></label>
+<label class="opt"><input type="radio" name="r" id="some"><span class="rd"></span><b>选择卷和章</b></label>
+<div class="tl" hidden><div class="vg"><div class="row vol"><button type="button" class="tw" aria-label="展开或收起" aria-expanded="false"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg></button><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">卷一　雾起</span></label><small>4 章</small></div><div class="cs" hidden><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第一章　潮声</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第二章　断桥</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第三章　灯火</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第四章　漫天</span></label></div></div></div><div class="vg"><div class="row vol"><button type="button" class="tw" aria-label="展开或收起" aria-expanded="false"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg></button><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">卷二　风起</span></label><small>7 章</small></div><div class="cs" hidden><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第七章　古道</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第八章　旧友</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第九章　迷雾</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第十章　亡局</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第十一章　暗涌</span></label></div><div class="row ch"><label><input type="checkbox" data-cur><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第十二章　雨夜</span></label></div><div class="row ch"><label><input type="checkbox"><span class="cb"><svg class="ok" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.3l2.1 2.1L8 3"/></svg><svg class="mid" width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.4 5h5.2"/></svg></span><span class="nm">第十三章　归期</span></label></div></div></div></div><div class="foot"><p role="status"></p><button type="button" class="no">取消</button><button type="button" class="yes">导出</button></div></div></div><div class="sv" hidden><div class="set" role="dialog" aria-modal="true" aria-labelledby="st"><header><h2 id="st">项目设置</h2><button type="button" class="x" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 3.500l9 9M12.500 3.500l-9 9"/></svg></button></header><nav class="sn" aria-label="设置"><button type="button" data-k="i"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M6 7.5h4M6 10h4"/></svg>项目指令</button><button type="button" data-k="m"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z"/></svg>记忆</button><button type="button" data-k="c"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.3" r="2.6"/><path d="M3 13.3c.5-2.700 2.500-4 5-4s4.500 1.300 5 4"/></svg>人物</button><button type="button" data-k="t"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.500h10M3 8h10M3 12.500h6"/></svg>正文</button></nav><div class="sp"><div class="pane" data-p="t" hidden><h3>正文</h3><div class="mr one"><div><h4>段落首行</h4><p class="note">用于这本书的所有段落。你单独改过的段落不变。</p></div><div class="seg"><button type="button" data-v="indent" aria-pressed="true">空两格</button><button type="button" data-v="flush" aria-pressed="false">顶格</button></div></div></div><div class="pane ins" data-p="i"><h3>项目指令</h3><p class="hint">保存后从下一次请求开始生效，进行中的请求不受影响。</p>
+<textarea aria-label="项目指令">语言克制，少用形容词，不写排比。
+对话不加“他说”“她说”，靠动作交代是谁在说话。
+每一章结尾停在动作上，不要总结，也不要升华。
+苏砚的心理活动不直接写出来，用他看到的东西来带。</textarea><div class="act"><p role="status"></p><button type="button" class="gb save">保存</button></div></div><div class="pane cp" data-p="m" hidden><header><h3>记忆</h3><p class="hint">助手会在与你的对话和书稿中记下人物和事实；你也可以在对话中告诉助手要记住什么。</p></header><div class="cl"><ul class="ml"></ul><div class="undo" role="status" hidden></div></div><article class="cf mf"></article></div><div class="pane cp" data-p="c" hidden><header><h3>人物</h3><p class="hint">助手会在与你的对话和书稿中记下人物和事实；你也可以在对话中告诉助手要记住什么。</p></header><div class="cl"><input placeholder="搜索人物" aria-label="搜索人物"><ul><li><button type="button" aria-current="true">苏砚</button></li><li><button type="button" aria-current="false">顾青</button></li><li><button type="button" aria-current="false">沈知微</button></li><li><button type="button" aria-current="false">老陈头</button></li><li><button type="button" aria-current="false">周捕头</button></li><li><button type="button" aria-current="false">阿棠</button></li></ul></div>
+<article class="cf"><div class="top"><div><h4>苏砚</h4><p class="from"><a href="#">来自章节《第十二章　雨夜》</a><span>2 天前</span></p></div><div class="btns"></div></div>
+<h5>档案</h5><p>二十七岁，曾在府衙做文书，三年前辞了差事，独自住在青石巷。话少，遇事先看再说。左手食指有一道旧伤，紧张时会用拇指去按。</p>
+<h5>接下来想做什么</h5><p>去旧仓见写信的人，但不打算先开口。</p><p class="sm">写到《第十二章　雨夜》时的想法</p>
+<h5>助手还不清楚的事</h5><ul><li>他认不认得信上的笔迹？</li><li>三年前的旧案，他当时知道多少？</li></ul></article></div></div></div></div>
+<div class="ask" hidden><div class="card" role="alertdialog" aria-labelledby="aq"><h2 id="aq">项目指令有未保存的修改</h2><p>确定离开吗？</p><div class="foot"><button type="button" class="leave">离开</button><button type="button" class="stay">留下</button></div></div></div><div class="rail" aria-hidden="true"></div><div class="rail-card" role="navigation" aria-label="本章位置" hidden></div><button type="button" class="handle" aria-label="段落菜单" hidden><svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.2"/><circle cx="2.5" cy="8" r="1.2"/><circle cx="2.5" cy="13" r="1.2"/><circle cx="7.5" cy="3" r="1.2"/><circle cx="7.5" cy="8" r="1.2"/><circle cx="7.5" cy="13" r="1.2"/></svg></button><div class="menu" id="pm" role="menu" hidden><div class="h"></div><button role="menuitem" data-a="type"><span class="ic" style="display:grid"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v10M12 3v10M4 8h8"/></svg></span><span>改成小标题</span><kbd>⌘⌥1</kbd></button><button role="menuitem" data-a="first"><span class="ic" style="display:grid"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.500 3.500h7M2.500 8h11M2.500 12.500h11M2.500 2v3"/></svg></span><span>首行空两格</span><svg class="tick" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.600l3.300 3.200L13 4.600"/></svg></button><hr><button role="menuitem" data-a="up"><span class="ic" style="display:grid"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.500v-9M4.500 7L8 3.500 11.500 7"/></svg></span><span>上移</span><kbd>⌘↑</kbd></button><button role="menuitem" data-a="down"><span class="ic" style="display:grid"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.500v9M4.500 9L8 12.500 11.500 9"/></svg></span><span>下移</span><kbd>⌘↓</kbd></button><hr><button role="menuitem" data-a="chat"><span class="ic" style="display:grid"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.500h10v7H7.500L4.500 13v-2.500H3z"/></svg></span><span>添加到对话</span></button><hr><button role="menuitem" data-a="del"><span class="ic" style="display:grid"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.500h10M6.300 4.500V3h3.400v1.500M4.400 4.500l.6 8.500h6l.6-8.500"/></svg></span><span>删除段落</span></button></div><div class="sel" role="dialog" aria-label="选中文字" hidden><div class="fmt"><button type="button" data-f="p" title="正文" aria-label="正文"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 4V3h9v1M8 3v10M6.200 13h3.600"/></svg></button><button type="button" data-f="h" title="小标题" aria-label="小标题"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v10M12 3v10M4 8h8"/></svg></button><i></i><button type="button" data-f="in" title="首行空两格" aria-label="首行空两格"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.500 3.500h7M2.500 8h11M2.500 12.500h11M2.500 2v3"/></svg></button><button type="button" data-f="out" title="顶格" aria-label="顶格"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 3.500h11M2.500 8h11M2.500 12.500h11"/></svg></button><span></span></div><hr><button type="button" class="it"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.500h10v7H7.500L4.500 13v-2.500H3z"/></svg>添加到对话</button><hr><div class="h">技能</div><button type="button" class="it" data-t="local-revision"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.4 4.4L13.800 8l-4.400 1.400L8 13.800 6.600 9.400 2.200 8l4.400-1.400z"/></svg>局部去机器腔</button><button type="button" class="it" data-t="conflict-check"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.4 4.4L13.800 8l-4.400 1.400L8 13.800 6.600 9.400 2.200 8l4.400-1.400z"/></svg>核对前后矛盾</button><button type="button" class="it" data-t="scene-brief"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2l1.4 4.4L13.800 8l-4.400 1.400L8 13.800 6.600 9.400 2.200 8l4.400-1.400z"/></svg>先对齐再动笔</button><hr><div class="say"><input placeholder="让助手怎么改这段…" aria-label="让助手怎么改这段"><button type="button" aria-label="发送"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3.600v3.600a2.300 2.300 0 0 1-2.300 2.300H3M6 6.400L2.900 9.500 6 12.600"/></svg></button></div></div><script>const $=i=>document.getElementById(i),t=$("t"),g=$("g"),p=$("p"),mm=$("mm"),tm=$("tm"),sm=$("sm"),box=document.querySelector(".composer");let work=false,row=null;
+const closeAll=()=>{mm.hidden=tm.hidden=sm.hidden=true;p.setAttribute("aria-expanded","false");row?.classList.remove("open");row=null};
+const paint=()=>{const has=t.value.trim()!=="";g.className="go"+(has?" send":work?" stop":"");g.setAttribute("aria-label",has?"发送":"停止");
+ if(/^\/\S*$/.test(t.value)){const b=box.getBoundingClientRect();sm.hidden=false;sm.style.left=b.left+"px";sm.style.width=b.width+"px";sm.style.bottom=innerHeight-b.top+6+"px"}else sm.hidden=true};
+p.onclick=()=>{const o=mm.hidden;closeAll();if(!o)return;mm.hidden=false;p.setAttribute("aria-expanded","true");const b=box.getBoundingClientRect();mm.style.right=innerWidth-b.right+9+"px";mm.style.bottom=innerHeight-p.getBoundingClientRect().top+6+"px"};
+mm.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(b.dataset.e){mm.querySelectorAll("[data-e]").forEach(x=>x.setAttribute("aria-checked",x===b));$("e").textContent=b.dataset.e}closeAll()});
+const openTree=(li,x,y)=>{closeAll();row=li;li.classList.add("open");tm.hidden=false;tm.style.left=x+"px";tm.style.top=Math.min(y,innerHeight-tm.offsetHeight-8)+"px"};
+document.querySelectorAll("[data-chapter-menu]").forEach(b=>{const li=b.closest("li");b.onclick=e=>{const r=b.getBoundingClientRect();openTree(li,r.left,r.bottom+4)};li.oncontextmenu=e=>{e.preventDefault();openTree(li,e.clientX,e.clientY)}});
+tm.querySelectorAll("button").forEach(b=>b.onclick=closeAll);
+sm.querySelectorAll("button").forEach(b=>{b.onmouseenter=()=>sm.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));b.onclick=()=>{t.value="/"+b.querySelector("b").textContent+" ";paint();t.focus()}});
+addEventListener("pointerdown",e=>{if(!e.target.closest(".menu,#p,[data-chapter-menu]"))closeAll()});addEventListener("keydown",e=>{if(e.key==="Escape")closeAll()});
+const go=()=>{if(t.value.trim()){t.value="";work=true}else work=false;paint()};g.onclick=go;t.oninput=paint;
+t.onkeydown=k=>{if(k.key==="Enter"&&!k.shiftKey&&!k.isComposing){k.preventDefault();if(t.value.trim())go()}};paint();
+{const q=(s,r=document)=>r.querySelector(s),qa=(s,r=document)=>[...r.querySelectorAll(s)];const sc=q(".scrim"),en=q(".export-entry"),tl=q(".tl"),yes=q(".yes"),no=q(".no"),msg=q(".foot p");let timer;
+const sync=()=>{const some=q("#some").checked;tl.hidden=!some;qa(".vg").forEach(g=>{const c=qa(".ch input",g),n=c.filter(x=>x.checked).length,v=q(".vol input",g);v.checked=n===c.length;v.indeterminate=n>0&&n<c.length});
+ const n=qa(".ch input:checked").length;yes.disabled=some&&n===0;msg.className="";msg.textContent=some?(n?`已选 ${n} 章`:"还没有选择"):""};
+const stop=()=>{clearTimeout(timer);yes.classList.remove("busy");yes.textContent="导出"};
+const close=()=>{stop();sc.hidden=true;en.setAttribute("aria-expanded","false");en.focus()};
+const open=()=>{q("#all").checked=true;qa(".tl input").forEach(x=>x.checked=x.hasAttribute("data-cur"));qa(".vg").forEach(g=>{const on=!!q("[data-cur]",g);q(".tw",g).setAttribute("aria-expanded",on);q(".cs",g).hidden=!on});sync();sc.hidden=false;en.setAttribute("aria-expanded","true");yes.focus({focusVisible:false})};
+en.onclick=open;no.onclick=close;sc.onclick=e=>{if(e.target===sc)close()};addEventListener("keydown",e=>{if(e.key==="Escape"&&!sc.hidden)close()});
+qa(".opt input").forEach(x=>x.onchange=()=>{sync();if(q("#some").checked)q("[data-cur]").closest(".row").scrollIntoView({block:"center"})});
+qa(".tw").forEach(b=>b.onclick=()=>{const c=q(".cs",b.closest(".vg"));c.hidden=!c.hidden;b.setAttribute("aria-expanded",!c.hidden)});
+qa(".vol input").forEach(v=>v.onchange=()=>{qa(".ch input",v.closest(".vg")).forEach(x=>x.checked=v.checked);sync()});qa(".ch input").forEach(x=>x.onchange=sync);
+yes.onclick=()=>{yes.disabled=true;yes.classList.add("busy");yes.textContent="正在导出…";timer=setTimeout(close,1400)};
+window.sampleFail=()=>{stop();yes.disabled=false;yes.textContent="重试";msg.className="bad";msg.textContent="这次没有导出成功。"}}
+{
+  const q = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+  const sv = q(".sv"), gear = q(".project-settings-link"), ask = q(".ask"), ta = q(".ins textarea"), out = q(".act p");
+  let saved = ta.value, timer;
+  const show = (k) => {
+    qa(".sn button").forEach((b) => b.setAttribute("aria-current", b.dataset.k === k));
+    qa("[data-p]").forEach((p) => { p.hidden = p.dataset.p !== k; });
+    q(".sp").scrollTop = 0;
+  };
+  const hide = () => { ask.hidden = true; sv.hidden = true; gear.setAttribute("aria-expanded", "false"); gear.focus({ focusVisible: false }); };
+  const close = () => { if (ta.value !== saved) { ask.hidden = false; q(".stay").focus({ focusVisible: false }); } else hide(); };
+  gear.onclick = () => { out.textContent = ""; show("i"); sv.hidden = false; gear.setAttribute("aria-expanded", "true"); q(".x").focus({ focusVisible: false }); };
+  q(".x").onclick = close;
+  sv.onclick = (e) => { if (e.target === sv) close(); };
+  addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (!ask.hidden) ask.hidden = true; else if (!sv.hidden) close(); });
+  q(".leave").onclick = () => { ta.value = saved; hide(); };
+  q(".stay").onclick = () => { ask.hidden = true; show("i"); ta.focus(); };
+  qa(".sn button").forEach((b) => { b.onclick = () => show(b.dataset.k); });
+  ta.oninput = () => { out.textContent = ""; };
+  q(".save").onclick = () => { out.textContent = ta.value === saved ? "没有改动。" : "已保存。新的指令从下一次请求开始生效。"; saved = ta.value; };
+  qa(".mr .btns, .cf .btns").forEach((box) => {
+    const idle = () => { box.innerHTML = '<button type="button" class="gb">删除</button>'; q("button", box).onclick = sure; };
+    const sure = () => {
+      box.innerHTML = '<button type="button" class="gb quiet">取消</button><button type="button" class="gb">确认删除</button>';
+      const [no, yes] = qa("button", box);
+      no.onclick = idle;
+      yes.onclick = () => box.closest(".mr")?.remove();
+    };
+    idle();
+  });
+  const names = qa(".cl li button");
+  names.forEach((b) => { b.onclick = () => { names.forEach((n) => n.setAttribute("aria-current", n === b)); q('[data-p="c"] .cf h4').textContent = b.textContent; }; });
+  q(".cl input").oninput = (e) => names.forEach((b) => { b.parentElement.hidden = !b.textContent.includes(e.target.value.trim()); });
+}
+{
+  const q = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+  const panel = q(".editor-panel"), ed = q(".manuscript-editor"), handle = q(".handle"), pm = q("#pm"), sel = q(".sel");
+  const rail = q(".rail"), card = q(".rail-card"), say = q(".say input"), composer = q("#t");
+  let hovered, target, flushBook = false, hideCard;
+  const blocks = () => [...ed.children];
+  const count = (s) => s.replace(/\s/g, "").length;
+  const blockOf = (n) => { while (n && n.parentElement !== ed) n = n.parentElement; return n; };
+  // Each paragraph follows the setting of the book until the author changes that one paragraph.
+  const draw = () => blocks().forEach((b) => b.classList.toggle("flush", b.dataset.first ? b.dataset.first === "flush" : flushBook));
+  const setFirst = (b, v) => { b.dataset.first = v; draw(); };
+  const retype = (b) => {
+    const n = document.createElement(b.tagName === "P" ? "h3" : "p");
+    n.innerHTML = b.innerHTML; b.replaceWith(n); draw(); rails(); return n;
+  };
+  /* outline */
+  const rails = () => {
+    rail.innerHTML = ""; card.innerHTML = "";
+    const all = blocks().filter((b) => b.textContent.trim());
+    const step = Math.ceil(all.length / 24);
+    all.forEach((b, i) => {
+      const t = b.tagName !== "P";
+      if (t || i % step === 0) { const m = document.createElement("b"); m.className = t ? "t" : ""; m.block = b; rail.append(m); }
+      const k = document.createElement("button"); k.type = "button"; k.className = t ? "t" : ""; k.block = b; k.textContent = b.textContent;
+      k.onclick = () => { panel.scrollTo({ top: panel.scrollTop + b.getBoundingClientRect().top - 120, behavior: "smooth" }); };
+      card.append(k);
+    });
+    place(); current();
+  };
+  const place = () => {
+    const r = panel.getBoundingClientRect();
+    rail.style.left = r.right - 46 + "px"; rail.style.top = r.top + Math.max(60, (r.height - rail.offsetHeight) * 0.38) + "px";
+  };
+  const current = () => {
+    const at = (list) => { let c = list[0]; for (const m of list) if (m.block.getBoundingClientRect().top <= 170) c = m; list.forEach((m) => m.classList.toggle("cur", m === c)); };
+    at([...rail.children]); at([...card.children]);
+  };
+  const openCard = () => {
+    clearTimeout(hideCard); card.hidden = false;
+    const r = rail.getBoundingClientRect();
+    card.style.left = r.right - 232 + "px"; card.style.top = Math.max(60, Math.min(r.top - 4, innerHeight - card.offsetHeight - 24)) + "px";
+    const c = q(".cur", card); if (c) card.scrollTop = c.offsetTop - card.clientHeight / 2;
+  };
+  const leave = () => { hideCard = setTimeout(() => { card.hidden = true; }, 160); };
+  rail.onmouseenter = openCard; card.onmouseenter = () => clearTimeout(hideCard); rail.onmouseleave = card.onmouseleave = leave;
+  let still; panel.addEventListener("scroll", () => { current(); closeMenu(); sel.hidden = true; handle.hidden = true; panel.classList.add("moving"); clearTimeout(still); still = setTimeout(() => panel.classList.remove("moving"), 700); });
+  addEventListener("resize", place);
+  /* paragraph handle */
+  const closeMenu = () => { pm.hidden = true; handle.classList.remove("on"); target?.classList.remove("marked"); target = undefined; };
+  panel.addEventListener("mousemove", (e) => {
+    if (!pm.hidden) return;
+    const b = blocks().find((x) => { const r = x.getBoundingClientRect(); return e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6; });
+    if (!b) return;
+    hovered = b; const r = b.getBoundingClientRect(), line = parseFloat(getComputedStyle(b).lineHeight);
+    handle.hidden = false; handle.style.left = r.left - 34 + "px"; handle.style.top = r.top + (line - 26) / 2 + "px";
+  });
+  panel.addEventListener("mouseleave", (e) => { if (pm.hidden && !e.relatedTarget?.closest?.(".handle")) handle.hidden = true; });
+  handle.onclick = () => {
+    if (!pm.hidden) return closeMenu();
+    sel.hidden = true; getSelection().removeAllRanges(); target = hovered; target.classList.add("marked"); handle.classList.add("on");
+    const p = target.tagName === "P";
+    q(".h", pm).textContent = `${p ? "正文" : "小标题"} · ${count(target.textContent)} 字`;
+    q("[data-a=type] span:not(.ic)", pm).textContent = p ? "改成小标题" : "改成正文";
+    q("[data-a=first]", pm).hidden = !p; q("[data-a=first] .tick", pm).style.visibility = target.classList.contains("flush") ? "hidden" : "visible";
+    pm.hidden = false; const r = handle.getBoundingClientRect();
+    pm.style.left = r.left + "px"; pm.style.top = Math.min(r.bottom + 4, innerHeight - pm.offsetHeight - 12) + "px";
+  };
+  pm.onclick = (e) => {
+    const a = e.target.closest("button")?.dataset.a, b = target; if (!a) return; closeMenu();
+    if (a === "type") retype(b);
+    if (a === "first") setFirst(b, b.classList.contains("flush") ? "indent" : "flush");
+    if (a === "up" && b.previousElementSibling) b.previousElementSibling.before(b);
+    if (a === "down" && b.nextElementSibling) b.nextElementSibling.after(b);
+    if (a === "del") b.remove();
+    if (a === "chat") toChat([b]);
+    rails(); handle.hidden = true;
+  };
+  /* selection */
+  let range;
+  const showSel = () => {
+    const s = getSelection();
+    if (!s.rangeCount || s.isCollapsed || !ed.contains(s.anchorNode)) return;
+    closeMenu(); handle.hidden = true; range = s.getRangeAt(0).cloneRange();
+    const b = blockOf(range.startContainer), p = b.tagName === "P";
+    q(".fmt span", sel).textContent = `${count(s.toString())} 字`;
+    q("[data-f=p]", sel).setAttribute("aria-pressed", p); q("[data-f=h]", sel).setAttribute("aria-pressed", !p);
+    q("[data-f=in]", sel).setAttribute("aria-pressed", p && !b.classList.contains("flush")); q("[data-f=out]", sel).setAttribute("aria-pressed", p && b.classList.contains("flush"));
+    say.value = ""; sel.hidden = false;
+    const rs = [...range.getClientRects()], first = rs[0], last = rs.at(-1), pr = panel.getBoundingClientRect();
+    const below = last.bottom + 10, up = first.top - 10 - sel.offsetHeight;
+    sel.style.top = (below + sel.offsetHeight < innerHeight - 12 || up < 12 ? below : up) + "px";
+    sel.style.left = Math.max(pr.left + 24, Math.min(last.right - 40, pr.right - sel.offsetWidth - 24)) + "px";
+  };
+  ed.addEventListener("mouseup", () => setTimeout(showSel));
+  ed.addEventListener("keyup", (e) => { if (e.shiftKey) showSel(); });
+  sel.addEventListener("mousedown", (e) => { if (e.target !== say) e.preventDefault(); });
+  const touched = () => blocks().filter((b) => range.intersectsNode(b));
+  qa(".fmt button", sel).forEach((x) => { x.onclick = () => {
+    const f = x.dataset.f, list = touched();
+    if (f === "p") list.filter((b) => b.tagName !== "P").forEach(retype);
+    if (f === "h") list.filter((b) => b.tagName === "P").forEach(retype);
+    if (f === "in" || f === "out") list.forEach((b) => setFirst(b, f === "in" ? "indent" : "flush"));
+    sel.hidden = true;
+  }; });
+  const icons = { p: document.querySelector(".assistant-reference-labels .ri").outerHTML, s: document.querySelectorAll(".assistant-reference-labels .ri")[1].outerHTML };
+  const refs = document.createElement("ul"); refs.className = "composer-references"; refs.hidden = true; composer.before(refs);
+  const label = (list) => {
+    const all = blocks(), a = all.indexOf(list[0]) + 1, z = all.indexOf(list.at(-1)) + 1;
+    return `第 12 章 雨夜（第 ${a === z ? a : `${a}–${z}`} 段）`;
+  };
+  const addRef = (kind, text) => {
+    if ([...refs.children].some((li) => li.dataset.v === text)) return;
+    const li = document.createElement("li"); li.dataset.v = text; li.innerHTML = `${icons[kind]}<span></span><button type="button" aria-label="移除">×</button>`;
+    li.children[1].textContent = text; li.lastChild.onclick = () => { li.remove(); refs.hidden = !refs.children.length; }; refs.append(li); refs.hidden = false;
+  };
+  const toChat = (list, skill) => { const l = label(list); sel.hidden = true; addRef("p", l); if (skill) addRef("s", skill); composer.focus(); };
+  const sendNow = (text) => {
+    const l = label(touched()); sel.hidden = true; getSelection().removeAllRanges();
+    const s = document.createElement("section"); s.className = "assistant-exchange";
+    s.innerHTML = `<div class="up"><ul class="assistant-reference-labels"><li>${icons.p}<span></span></li></ul></div><p class="assistant-author-message"></p>`;
+    q("li span", s).textContent = l; q("p", s).textContent = text;
+    const c = q(".assistant-conversation"); c.append(s); c.scrollTop = c.scrollHeight;
+  };
+  qa(".it", sel).forEach((x) => { x.onclick = () => toChat(touched(), x.dataset.t); });
+  say.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing && say.value.trim()) { e.preventDefault(); sendNow(say.value.trim()); } };
+  q(".say button", sel).onclick = () => sendNow(say.value.trim());
+  addEventListener("mousedown", (e) => { if (!e.target.closest(".sel,#pm,.handle")) { sel.hidden = true; closeMenu(); } });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") { sel.hidden = true; closeMenu(); } });
+  /* first line */
+  ed.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    const s = getSelection(), b = blockOf(s.anchorNode);
+    if (!b || !s.isCollapsed) return;
+    const pre = document.createRange(); pre.setStart(b, 0); pre.setEnd(s.anchorNode, s.anchorOffset);
+    const atStart = pre.toString() === "";
+    if (e.key === "Backspace" && atStart && b.tagName === "P" && !b.classList.contains("flush")) { e.preventDefault(); setFirst(b, "flush"); }
+    if (e.key === "Tab" && atStart && b.tagName === "P") { e.preventDefault(); setFirst(b, "indent"); }
+    if (e.key === "Enter") setTimeout(() => {
+      let n = blockOf(getSelection().anchorNode);
+      if (n && n.tagName !== "P") { const d = document.createElement("p"); d.innerHTML = n.innerHTML || "<br>"; n.replaceWith(d); getSelection().collapse(d, 0); n = d; }
+      if (n) delete n.dataset.first; draw(); rails();
+    });
+  });
+  /* the setting of the book */
+  qa(".seg button").forEach((x) => { x.onclick = () => { flushBook = x.dataset.v === "flush"; qa(".seg button").forEach((y) => y.setAttribute("aria-pressed", y === x)); draw(); }; });
+  draw(); rails();
+}
+{
+  const q = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+  const D = [
+    ["写作偏好", "不写天气开头", "作者不喜欢用天气开头，除非天气本身推动情节。", "你让助手记住的", "14 天前"],
+    ["写作偏好", "段落要短", "每段不超过四行，动作和对话分开成段。", "来自对话", "12 天前"],
+    ["写作偏好", "对话不加提示语", "对话不加“他说”“她说”，靠动作交代是谁在说话。", "你让助手记住的", "12 天前"],
+    ["伏笔", "仓门上的旧锁", "第三章写过旧仓的锁是从里面锁上的，到第十二章还没有解释。", "来自章节《第三章　灯火》", "8 天前"],
+    ["伏笔", "三日前的信", "信上只有一行字，写信的人还没有交代。", "来自章节《第十二章　雨夜》", "2 天前", "第十二章写到信封上有“顾”字，与这条不一致。"],
+    ["伏笔", "阿棠的旧外衣", "阿棠一直留着苏砚那件旧外衣，没有说原因。", "来自章节《第九章　迷雾》", "6 天前"],
+    ["伏笔", "断桥边的脚印", "断桥边有两个人的脚印，苏砚只认出了其中一个。", "来自章节《第二章　断桥》", "11 天前"],
+    ["关系", "苏砚与顾青", "少年时同窗，三年前因一桩旧案断了来往。", "来自章节《第八章　旧友》", "6 天前"],
+    ["关系", "苏砚与阿棠", "阿棠是苏砚收留的孩子，两人以兄妹相称。", "来自章节《第四章　漫天》", "10 天前"],
+    ["重大事件", "三年前的旧案", "府衙丢了一份卷宗，苏砚因此辞了差事。", "来自章节《第七章　古道》", "9 天前"],
+    ["重大事件", "城墙塌了一段", "大雨后西城墙塌了一段，旧仓从此没有人看守。", "来自章节《第十章　亡局》", "5 天前"],
+    ["其他", "更鼓的时间", "书里的更鼓从戌时开始，每个时辰敲一次。", "来自对话", "7 天前"],
+  ].map(([g, t, x, o, w, flag], i) => ({ i, g, t, x, o, w, flag }));
+  const pane = q('[data-p="m"]'), list = q(".ml", pane), file = q(".mf", pane), bar = q(".undo", pane);
+  const ask = q(".ask"), title = q("#aq"), approved = title.textContent;
+  let cur = D[0], editing = false, go;
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  const fade = (el) => {
+    const set = () => { el.style.setProperty("--a", Math.min(28, el.scrollTop) + "px"); el.style.setProperty("--b", Math.min(28, Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop)) + "px"); };
+    el.classList.add("fade"); el.addEventListener("scroll", set); new ResizeObserver(set).observe(el); new MutationObserver(set).observe(el, { childList: true, subtree: true }); set();
+  };
+  const dirty = () => editing && (q("input.f", file).value !== cur.t || q("textarea.f", file).value !== cur.x);
+  const guard = (then) => { if (!dirty()) { editing = false; then(); return; } go = then; title.textContent = "这条记忆有未保存的修改"; ask.hidden = false; q(".stay").focus({ focusVisible: false }); };
+  const drawList = () => {
+    list.innerHTML = ""; let g;
+    D.filter((d) => !d.gone).forEach((d) => {
+      if (d.g !== g) { g = d.g; list.insertAdjacentHTML("beforeend", `<li class="gh">${g}</li>`); }
+      const li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button"; b.textContent = d.t; b.setAttribute("aria-current", d === cur); b.onclick = () => guard(() => pick(d)); li.append(b); list.append(li);
+    });
+  };
+  const draw = () => {
+    if (!cur) { file.innerHTML = '<p class="blank">助手还没有记住任何内容。</p>'; return; }
+    if (editing) {
+      file.innerHTML = `<label>标题</label><input class="f"><label>内容</label><textarea class="f"></textarea><div class="act"><button type="button" class="gb quiet">取消</button><button type="button" class="gb ok">保存</button></div>`;
+      const t = q("input", file), x = q("textarea", file); t.value = cur.t; x.value = cur.x; x.focus({ focusVisible: false }); x.setSelectionRange(x.value.length, x.value.length);
+      q(".quiet", file).onclick = () => { editing = false; draw(); };
+      const ok = q(".ok", file), able = () => { ok.disabled = !t.value.trim() || !x.value.trim(); }; t.oninput = x.oninput = able;
+      ok.onclick = () => { if (dirty()) { cur.t = t.value.trim(); cur.x = x.value.trim(); cur.o = "你改过的"; cur.w = "刚刚"; cur.flag = undefined; } editing = false; drawList(); draw(); };
+      return;
+    }
+    const link = cur.o === "你改过的" ? `<span>${cur.o}</span>` : `<a href="#">${cur.o}</a>`;
+    file.innerHTML = `<div class="top"><div><h4>${esc(cur.t)}${cur.flag ? '<span class="tag">可能已过时</span>' : ""}</h4><p class="from">${link}<span>${cur.w}</span></p></div><div class="btns"><button type="button" class="gb ed">编辑</button><button type="button" class="gb de">删除</button></div></div><p class="text">${esc(cur.x)}</p>${cur.flag ? `<p class="note">${cur.flag}改成对的内容，或删除这条记忆。</p>` : ""}`;
+    q(".ed", file).onclick = () => { editing = true; draw(); };
+    q(".de", file).onclick = () => drop();
+  };
+  const pick = (d) => { cur = d; drawList(); draw(); };
+  const drop = () => {
+    const d = cur, shown = D.filter((x) => !x.gone), at = shown.indexOf(d); d.gone = true;
+    const top = list.scrollTop; pick(shown[at + 1] ?? shown[at - 1]); list.scrollTop = top;
+    bar.hidden = false; bar.innerHTML = `<span>已删除。</span><button type="button" class="gb">撤销</button>`;
+    q("button", bar).onclick = () => { d.gone = false; pick(d); land(q('button[aria-current="true"]', list)); bar.innerHTML = "<span>已恢复。</span>"; };
+  };
+  const land = (el) => { el.scrollIntoView({ block: "center" }); el.classList.remove("land"); void el.offsetWidth; el.classList.add("land"); el.addEventListener("animationend", () => el.classList.remove("land"), { once: true }); };
+  // A text that is not saved asks before each action that leaves it.
+  const sv = q(".sv");
+  addEventListener("click", (e) => {
+    if (e.target.closest(".stay") && go) { e.stopPropagation(); go = undefined; ask.hidden = true; title.textContent = approved; q("textarea.f", file).focus(); return; }
+    if (e.target.closest(".leave") && go) { e.stopPropagation(); const then = go; go = undefined; ask.hidden = true; title.textContent = approved; editing = false; draw(); then(); return; }
+    const leaves = e.target.closest(".x, .sn button") ?? (e.target === sv ? sv : null);
+    if (leaves && dirty()) { e.stopPropagation(); guard(() => leaves.click()); } else if (leaves && editing) { editing = false; draw(); }
+    if (leaves) { qa(".undo").forEach((u) => { u.hidden = true; }); }
+  }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !sv.hidden && ask.hidden && dirty()) { e.stopImmediatePropagation(); guard(() => q(".x").click()); } else if (e.key === "Escape" && go) { e.stopImmediatePropagation(); go = undefined; ask.hidden = true; title.textContent = approved; } }, true);
+  // The line of the assistant opens its entry, and a jump in the Chapter marks its paragraph.
+  q(".rail-card").addEventListener("click", (e) => { const b = e.target.closest("button")?.block; if (b) { b.classList.remove("land"); void b.offsetWidth; b.classList.add("land"); setTimeout(() => b.classList.remove("land"), 1900); } });
+  // The same delete and undo for a character.
+  const cp = q('[data-p="c"]'), names = q(".cl ul", cp), cfile = q(".cf", cp), cbar = bar.cloneNode(); cbar.hidden = true; q(".cl", cp).append(cbar);
+  q(".btns", cfile).innerHTML = '<button type="button" class="gb cde">删除</button>';
+  q(".cde", cfile).onclick = () => {
+    const li = q('[aria-current="true"]', names).parentElement, after = li.nextElementSibling, next = after ?? li.previousElementSibling; if (!next) return;
+    li.remove(); q("button", next).click(); cbar.hidden = false; cbar.innerHTML = '<span>已删除。</span><button type="button" class="gb">撤销</button>';
+    q("button", cbar).onclick = () => { names.insertBefore(li, after); q("button", li).click(); land(q("button", li)); cbar.innerHTML = "<span>已恢复。</span>"; };
+  };
+  // One line below an answer: how many entries it wrote and used. Open, it names the type, the entry, and the sentence.
+  const edit = (t, x) => { D.find((d) => d.t === t).x = x; };
+  edit("仓门上的旧锁", "旧仓的钥匙一直在老陈头手里。第三章写过，这把锁是从里面锁上的。到第十二章还没有解释。");
+  edit("三日前的信", "信是三日前送来的，上面只有一行字。写信的人还没有交代。");
+  edit("苏砚与顾青", "两人少年时同窗。三年前因一桩旧案断了来往。");
+  const book = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 2.500h7v11L8 10.800 4.500 13.500z"/></svg>';
+  const chev = '<svg class="chev" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+  const PERSON = { "苏砚": q('[data-p="c"] .cf h5 + p').textContent };
+  const parts = (x) => x.match(/[^。！？]+[。！？]?/g);
+  const at = (n, k) => { const d = D.find((x) => x.t === n); return { n, k, g: d ? d.g : "人物", s: parts(d ? d.x : PERSON[n])[k - 1], d, where: d ? `第 ${k} 句` : `档案第 ${k} 句` }; };
+  const openAt = ({ n, s, d }) => {
+    if (sv.hidden) q(".project-settings-link").click();
+    const root = d ? pane : q('[data-p="c"]'); q(`.sn [data-k="${d ? "m" : "c"}"]`).click();
+    if (d?.gone) return;
+    if (d) pick(d); else qa(".cl li button", root).find((b) => b.textContent === n)?.click();
+    const p = qa(".cf p", root).find((x) => x.textContent.includes(s)), row = q('.cl button[aria-current="true"]', root); row.scrollIntoView({ block: "nearest" });
+    if (!p) { land(row); return; }
+    p.innerHTML = esc(p.textContent).replace(esc(s), (x) => `<mark>${x}</mark>`); const m = q("mark", p); m.classList.add("land");
+    m.addEventListener("animationend", () => m.replaceWith(m.textContent), { once: true });
+  };
+  // The sentence shows at the pointer or the focus, left of the panel, so that it covers no other line.
+  const tip = document.createElement("div"); tip.className = "say-it"; tip.setAttribute("role", "tooltip"); tip.hidden = true; document.body.append(tip);
+  const hint = (b, s) => {
+    const show = () => { tip.textContent = s; tip.hidden = false; const r = b.getBoundingClientRect(), e = q(".agent-panel").getBoundingClientRect(); tip.style.left = e.left - tip.offsetWidth - 8 + "px"; tip.style.top = Math.max(12, Math.min(r.top + r.height / 2 - tip.offsetHeight / 2, innerHeight - tip.offsetHeight - 12)) + "px"; };
+    const gone = () => { tip.hidden = true; };
+    b.onmouseenter = b.onfocus = show; b.onmouseleave = b.onblur = gone; b.addEventListener("click", gone);
+  };
+  const foot = (i, wrote, used) => {
+    const box = document.createElement("div"), all = [...wrote, ...used]; box.className = "mem"; qa(".assistant-exchange")[i].append(box);
+    const name = (r) => `${r.g} · ${r.n} · ${r.where}`;
+    if (all.length === 1) {
+      box.innerHTML = `<button type="button" class="sum">${book}<span>${wrote.length ? "已记住" : "参考了"}：${name(all[0])}</span></button>`;
+      hint(box.firstChild, all[0].s); box.firstChild.onclick = () => openAt(all[0]); return;
+    }
+    const say = [wrote.length && `已记住 ${wrote.length} 条`, used.length && `参考了 ${used.length} 条`].filter(Boolean).join("，") + "记忆";
+    box.innerHTML = `<button type="button" class="sum" aria-expanded="false">${book}<span>${say}</span>${chev}</button><div class="box" hidden></div>`;
+    const list = q(".box", box), sum = q(".sum", box);
+    sum.onclick = () => { list.hidden = !list.hidden; sum.setAttribute("aria-expanded", !list.hidden); if (!list.hidden) list.scrollIntoView({ block: "nearest" }); };
+    [["已记住", wrote], ["参考了", used]].forEach(([h, rows]) => rows.forEach((r) => {
+      const b = document.createElement("button"); b.type = "button";
+      b.innerHTML = `${wrote.length && used.length ? `<span class="v">${h}</span>` : ""}<span class="w">${r.g} · <b>${r.n}</b> · ${r.where}</span>`; b.onclick = () => openAt(r); hint(b, r.s); list.append(b);
+    }));
+  };
+  foot(0, [], [at("三日前的信", 2), at("仓门上的旧锁", 3), at("苏砚与顾青", 2), at("三年前的旧案", 1), at("苏砚", 2)]);
+  foot(1, [at("城墙塌了一段", 1)], [at("仓门上的旧锁", 2), at("苏砚", 2)]);
+  foot(2, [], [at("段落要短", 1)]);
+  pick(D[0]); [list, q('[data-p="c"] .cl ul'), q('[data-p="c"] .cf'), q(".rail-card")].forEach(fade);
+}
+{
+  // Item 10: header symbols, answer actions, column dividers; then three more ideas of the reference.
+  const q = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+  const ws = q(".workspace"), conv = q(".assistant-conversation"), panel = q(".agent-panel"), head = q(".agent-header");
+  const sym = (d, n = 16) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const S = {
+    add: '<path d="M8 3v10M3 8h10"/>', clock: '<circle cx="8" cy="8" r="5.700"/><path d="M8 4.800V8l2.200 1.500"/>',
+    side: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/>',
+    copy: '<rect x="5.500" y="5.500" width="8" height="8" rx="1.800"/><path d="M10.500 5.500V4.300a1.800 1.800 0 0 0-1.800-1.800H4.300a1.800 1.800 0 0 0-1.800 1.800v4.400a1.800 1.800 0 0 0 1.800 1.800h1.200"/>',
+    ok: '<path d="M3 8.600l3.300 3.200L13 4.600"/>', again: '<path d="M13 8a5 5 0 1 1-1.500-3.600L13 5.900"/><path d="M13 2.800v3.100H9.900"/>',
+    fork: '<path d="M8 13.500V9.300M8 9.300L3.600 4.900M8 9.300l4.400-4.400M3.500 7.800V4.800h3M12.500 7.800V4.800h-3"/>',
+    left: '<path d="M10 4L6 8l4 4"/>', right: '<path d="M6 4l4 4-4 4"/>', up: '<path d="M4 10l4-4 4 4"/>', down: '<path d="M4 6l4 4 4-4"/>',
+  };
+  const name = document.createElement("div"); name.className = "name"; name.hidden = true; name.setAttribute("role", "tooltip"); document.body.append(name);
+  let later;
+  const ib = (icon, label, act, n) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "ib"; b.innerHTML = sym(S[icon], n); b.setAttribute("aria-label", label);
+    const gone = () => { clearTimeout(later); name.hidden = true; };
+    b.onmouseenter = () => { clearTimeout(later); later = setTimeout(() => { if (!b.isConnected) return; name.textContent = b.getAttribute("aria-label"); name.hidden = false; const r = b.getBoundingClientRect(); name.style.left = Math.min(innerWidth - name.offsetWidth - 8, r.left + r.width / 2 - name.offsetWidth / 2) + "px"; name.style.top = r.bottom + 5 + "px"; }, 350); };
+    b.onmouseleave = gone; b.addEventListener("click", (e) => { gone(); act?.(b, e); }); return b;
+  };
+  const el = (c, tag = "div") => { const e = document.createElement(tag); e.className = c; return e; };
+
+  // The longer answers let the pinned question show.
+  const ex = qa(".assistant-exchange");
+  const more = (i, ...ps) => { let at = qa(".assistant-result", ex[i]).at(-1); ps.forEach((x) => { const p = el("assistant-result", "p"); p.textContent = x; at.after(p); at = p; }); };
+  more(0, "先说稳的地方。开头三段只写雨、信和他站着不动，没有解释他在怕什么，读者会自己去猜。“子时，旧仓。等你。”单独成行，也给后面留了劲。",
+    "再说快的地方。信是三日前送来的，这三天只用了一句“反复穿过”带过去。他辞过差事，又和顾青断了来往，按他的性子，犹豫不会只在心里，多半会落到动作上：把信收起来，又拿出来；走到巷口，又折回来。",
+    "可以在“扎得他夜不能寐”后面加一小段，只写第二天夜里的一个动作，不写他怎么想。两三句就够，不要超过四行。",
+    "还有一处要留意：旧仓的锁是从里面锁上的，第三章写过。这一章他看到锁时没有反应，读者会以为作者忘了。要么让他停一下，要么把这个疑问留给下一章开头。");
+  const T = ["12 分钟前", "8 分钟前", "3 分钟前"];
+
+  // Steps: one line above the answer; a click shows each step.
+  const steps = (i, rows) => {
+    const s = el("steps"); s.innerHTML = `<button type="button" aria-expanded="false">做了 ${rows.length} 步${sym(S.right, 11)}</button><ul hidden>${rows.map((r) => `<li>${r}</li>`).join("")}</ul>`;
+    const [b, u] = s.children; b.onclick = () => { u.hidden = !u.hidden; b.setAttribute("aria-expanded", !u.hidden); }; q(".assistant-result", ex[i]).before(s);
+  };
+  steps(0, ["读了「第三章　灯火」", "读了「第十一章　暗涌」", "在全书中搜索了「旧仓的锁」（3 处）", "按意思搜索了「苏砚为什么犹豫」（5 处）"]);
+  steps(1, ["用了技能「scene-brief」", "读了「第十一章　暗涌」", "在全书中搜索了「城墙」（4 处）"]);
+
+  // Answer actions.
+  const newest = () => { const all = qa(".assistant-exchange").filter((e) => !e.hidden); all.forEach((e, i) => { e.classList.toggle("newest", i === all.length - 1); const a = q("[data-again]", e); if (a) a.hidden = i !== all.length - 1; }); };
+  const NEW = "只留下檐角的水声和他没有迈出去的那一步，其余都删了，现在是两句。";
+  const texts = (e) => qa(".assistant-result", e);
+  ex.forEach((e, i) => {
+    const a = el("acts"), versions = [texts(e).map((p) => p.textContent)]; let at = 0;
+    const draw = () => {
+      texts(e).slice(1).forEach((p) => p.remove()); const first = q(".assistant-result", e); first.textContent = versions[at][0];
+      let last = first; versions[at].slice(1).forEach((x) => { const p = el("assistant-result", "p"); p.textContent = x; last.after(p); last = p; });
+      pg.hidden = versions.length < 2; num.textContent = `${at + 1}/${versions.length}`; back.disabled = at === 0; next.disabled = at === versions.length - 1;
+    };
+    const copy = ib("copy", "复制回答", (b) => {
+      const text = versions[at].join("\n\n"); try { navigator.clipboard?.writeText(text).catch(() => {}); } catch {} window.copied = text;
+      b.innerHTML = sym(S.ok); b.setAttribute("aria-label", "已复制"); setTimeout(() => { b.innerHTML = sym(S.copy); b.setAttribute("aria-label", "复制回答"); }, 1500);
+    });
+    const again = ib("again", "重新生成", () => {
+      e.classList.add("working"); texts(e).slice(1).forEach((p) => p.remove()); q(".assistant-result", e).textContent = "正在处理…";
+      setTimeout(() => { versions.push([NEW]); at = versions.length - 1; e.classList.remove("working"); draw(); q("time", a).textContent = "刚刚"; conv.scrollTop = conv.scrollHeight; }, 1300);
+    }); again.dataset.again = "";
+    const pg = el("pg", "span"), num = document.createElement("span"), back = ib("left", "上一版", () => { at -= 1; draw(); }, 12), next = ib("right", "下一版", () => { at += 1; draw(); }, 12);
+    pg.append(back, num, next); pg.hidden = true; pg.style.display = "";
+    const t = document.createElement("time"); t.textContent = T[i];
+    a.append(copy, again, ib("fork", "从这里分出新对话", () => fork(i)), pg, t); e.append(a);
+  });
+  document.head.insertAdjacentHTML("beforeend", "<style>.acts [hidden],.acts .pg[hidden]{display:none}.assistant-exchange[hidden]{display:none}</style>");
+
+  // The views of the sample: the conversation, a branch of it, and an empty new conversation.
+  const line = el("forked"); line.innerHTML = '<span>分自<button type="button">原对话</button></span>';
+  const show = (n, branch) => {
+    ex.forEach((e, i) => { e.hidden = i >= n; }); line.remove(); if (branch) ex[n - 1].after(line);
+    newest(); conv.scrollTop = conv.scrollHeight; pin(); add.disabled = n === 0; q("#hm button").setAttribute("aria-current", n === ex.length && !branch);
+  };
+  const fork = (i) => { show(i + 1, true); q("#t").focus({ focusVisible: false }); };
+  q("button", line).onclick = () => show(ex.length);
+
+  // Header: two symbols with names at hover, then the panel control.
+  qa("button", head).forEach((b) => b.remove());
+  const hm = el("menu"); hm.id = "hm"; hm.setAttribute("role", "menu"); hm.hidden = true;
+  hm.innerHTML = '<div class="h">历史对话</div>' + [["这章够了吗？", "3 分钟前"], ["苏砚和顾青当年为什么断了来往", "昨天"], ["这章够了吗？", "昨天", 1], ["帮我看看第十一章的结尾有没有写满", "3 天前"], ["旧案的时间线", "12月2日"]]
+    .map(([x, t, f], i) => `<button type="button" role="menuitem" aria-current="${i === 0}">${f ? sym(S.fork, 13) : ""}<span>${x}</span><time>${t}</time></button>`).join("");
+  document.body.append(hm);
+  const add = ib("add", "新对话", () => show(0)), clock = ib("clock", "历史对话", (b) => {
+    hm.hidden = !hm.hidden; b.setAttribute("aria-expanded", !hm.hidden); const r = b.getBoundingClientRect(); hm.style.right = innerWidth - r.right + "px"; hm.style.top = r.bottom + 6 + "px";
+  });
+  const shut = () => { hm.hidden = true; clock.setAttribute("aria-expanded", "false"); };
+  qa("button", hm).forEach((b, i) => { b.onclick = () => { shut(); if (i === 0) show(ex.length); }; });
+  addEventListener("pointerdown", (e) => { if (!hm.contains(e.target) && !clock.contains(e.target)) shut(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
+  head.append(add, clock);
+  const fold = ib("side", "收起写作助手", (b) => { const c = ws.classList.toggle("agent-is-collapsed"); q(".assistant-body").hidden = c; b.setAttribute("aria-label", c ? "展开写作助手" : "收起写作助手"); dispatchEvent(new Event("resize")); });
+  fold.classList.add("assistant-toggle"); ws.append(fold);
+
+  // The question of a long answer stays at the top while the answer scrolls.
+  const top = el("pin"); top.hidden = true; top.innerHTML = '<button type="button"></button>'; panel.append(top); let pinned;
+  let end = true;
+  const pin = () => {
+    end = conv.scrollHeight - conv.scrollTop - conv.clientHeight < 4;
+    const y = conv.getBoundingClientRect().top; pinned = ex.find((e) => !e.hidden && q(".assistant-author-message", e).getBoundingClientRect().bottom < y + 4 && texts(e).at(-1).getBoundingClientRect().bottom > y + 100);
+    top.hidden = !pinned; if (pinned) q("button", top).textContent = q(".assistant-author-message", pinned).textContent;
+  };
+  conv.addEventListener("scroll", pin); q("button", top).onclick = () => { conv.scrollTop += pinned.getBoundingClientRect().top - conv.getBoundingClientRect().top; };
+
+  // The changes that wait for the author, on the edge of the composer.
+  const dock = q(".composer-dock"), wait = el("wait"); let k = -1; const spots = () => qa(".manuscript-editor p").slice(5, 12).filter((_, i) => i === 0 || i === 2 || i === 6);
+  wait.innerHTML = "<span>这一章有 3 处修改等你决定</span>";
+  const jump = (d) => { const all = spots(); k = (k + d + all.length) % all.length; const b = all[k]; b.scrollIntoView({ block: "center" }); b.classList.remove("land"); void b.offsetWidth; b.classList.add("land"); setTimeout(() => b.classList.remove("land"), 1900); q("span", wait).textContent = `等你决定的修改：第 ${k + 1} 处，共 3 处`; };
+  wait.append(ib("up", "上一处", () => { if (k < 0) k = 0; jump(-1); }), ib("down", "下一处", () => jump(1))); dock.prepend(wait);
+
+  // Column dividers. The editor keeps 480 px. A double click gives the standard width again.
+  const LIM = { l: [200, 360], get r() { return [320, Math.max(320, Math.round(innerWidth / 2))]; } }, EDIT = 480, std = () => ({ l: Math.round(Math.min(268, Math.max(220, innerWidth * .175))), r: Math.round(Math.min(404, Math.max(340, innerWidth * .271))) });
+  const own = {}, bar = {};
+  const cap = (s, other) => Math.max(LIM[s][0], Math.min(LIM[s][1], innerWidth - other - EDIT));
+  const place = () => {
+    const d = std(), shut = ws.classList.contains("agent-is-collapsed"); let l = own.l ?? d.l, r = own.r ?? d.r;
+    r = Math.min(r, cap("r", l)); l = Math.min(l, cap("l", shut ? 44 : r));
+    ws.style.setProperty("--tree-w", l + "px"); ws.style.setProperty("--agent-w", r + "px");
+    bar.l.style.left = l + "px"; bar.r.style.left = innerWidth - r + "px"; bar.r.hidden = shut;
+    for (const s of ["l", "r"]) {
+      const v = s === "l" ? l : r, hi = cap(s, s === "l" ? (shut ? 44 : r) : l), b = bar[s];
+      b.setAttribute("aria-valuenow", v); b.setAttribute("aria-valuemin", LIM[s][0]); b.setAttribute("aria-valuemax", hi);
+      // At a limit, the pointer shows the one direction that is left.
+      b.classList.toggle("min-l", s === "l" ? v <= LIM.l[0] : v >= hi); b.classList.toggle("max-l", s === "l" ? v >= hi : v <= LIM.r[0]);
+    }
+    return { l, r };
+  };
+  const set = (s, v) => { const now = place(), o = s === "l" ? (ws.classList.contains("agent-is-collapsed") ? 44 : now.r) : now.l; own[s] = Math.round(Math.max(LIM[s][0], Math.min(cap(s, o), v))); place(); dispatchEvent(new Event("resize")); };
+  for (const [s, label] of [["l", "调整目录宽度"], ["r", "调整写作助手宽度"]]) {
+    const b = el("split"); b.tabIndex = 0; b.setAttribute("role", "separator"); b.setAttribute("aria-orientation", "vertical"); b.setAttribute("aria-label", label); ws.append(b); bar[s] = b;
+    b.onpointerdown = (e) => {
+      if (e.button) return; e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add("drag"); document.body.classList.add("dragging"); const x = e.clientX, w = place()[s];
+      b.onpointermove = (m) => set(s, w + (s === "l" ? m.clientX - x : x - m.clientX));
+      b.onpointerup = b.onpointercancel = () => { b.onpointermove = null; b.classList.remove("drag"); document.body.classList.remove("dragging"); };
+    };
+    b.ondblclick = () => { delete own[s]; place(); dispatchEvent(new Event("resize")); };
+    b.onkeydown = (e) => { const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (d) { e.preventDefault(); set(s, place()[s] + (s === "l" ? d : -d)); } };
+  }
+  new ResizeObserver(() => { if (end) conv.scrollTop = conv.scrollHeight; pin(); }).observe(conv); addEventListener("resize", place); place(); dispatchEvent(new Event("resize"));
+  newest(); conv.scrollTop = conv.scrollHeight; requestAnimationFrame(() => { conv.scrollTop = conv.scrollHeight; pin(); });
+}
+{
+  // Item 11: the project title, the search, and the tree menu in one row of 40 px.
+  const q = (s, r = document) => r.querySelector(s), qa = (s, r = document) => [...r.querySelectorAll(s)];
+  const sym = (d, n = 16) => `<svg width="${n}" height="${n}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const I = { mag: '<circle cx="7" cy="7" r="4.300"/><path d="M10.300 10.300L13.500 13.500"/>', add: '<path d="M8 3v10M3 8h10"/>', x: '<path d="M4 4l8 8M12 4l-8 8"/>', down: '<path d="M4 6l4 4 4-4"/>',
+    all: '<rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="9" y="2.500" width="4.500" height="4.500" rx="1"/><rect x="2.500" y="9" width="4.500" height="4.500" rx="1"/><rect x="9" y="9" width="4.500" height="4.500" rx="1"/>',
+    pen: '<path d="M3 13l.600-2.700L10.800 3.100a1.200 1.200 0 0 1 1.700 0l.400.400a1.200 1.200 0 0 1 0 1.700L5.700 12.400z"/>', page: '<path d="M4 2.500h5l3 3v8H4z"/><path d="M9 2.500v3h3"/>', vol: '<path d="M2.500 5.500h11v7.500h-11zM4 3h8"/>', ok: '<path d="M3 8.600l3.300 3.200L13 4.600"/>' };
+  const el = (c, tag = "div") => { const e = document.createElement(tag); e.className = c; return e; };
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  const tree = q(".tree-panel"), nav = q("nav", tree); q(".project-heading").remove(); q("[data-manuscript-search]").remove(); q(".tree-heading").remove();
+  const top = el("treetop"), hits = el("hits"); hits.hidden = true; tree.prepend(top, hits);
+
+  // The name of a symbol button, as in the assistant panel.
+  const tip = q(".name"); let later;
+  const named = (b, text) => {
+    const gone = () => { clearTimeout(later); tip.hidden = true; };
+    b.addEventListener("mouseenter", () => { clearTimeout(later); later = setTimeout(() => { const t = text(); if (!t || !b.isConnected || b.getAttribute("aria-expanded") === "true") return; tip.textContent = t; tip.hidden = false; const r = b.getBoundingClientRect(); tip.style.left = Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2) + "px"; tip.style.top = r.bottom + 5 + "px"; }, 350); });
+    b.addEventListener("mouseleave", gone); b.addEventListener("click", gone);
+  };
+  const ib = (icon, label, tipText, act) => { const b = el("ib", "button"); b.type = "button"; b.innerHTML = sym(I[icon]); b.setAttribute("aria-label", label); b.onclick = () => act(b); named(b, () => tipText); return b; };
+
+  let title = "雾尽时与月同归"; const others = ["试用", "长安十二时", "旧海图"];
+  const menu = (id, html) => { const m = el("menu"); m.id = id; m.hidden = true; m.setAttribute("role", "menu"); m.innerHTML = html; document.body.append(m); return m; };
+  const shut = () => { for (const m of [pm, am]) m.hidden = true; qa(".treetop [aria-expanded]").forEach((b) => b.setAttribute("aria-expanded", "false")); };
+  const open = (m, b, right) => { const was = !m.hidden; shut(); if (was) return; m.hidden = false; b.setAttribute("aria-expanded", "true"); const r = b.getBoundingClientRect(); m.style.left = (right ? Math.max(8, r.right - m.offsetWidth) : r.left) + "px"; m.style.top = r.bottom + 4 + "px"; };
+  const pm = menu("bookm", `<div class="list"></div><hr><button data-all>${sym(I.all).replace("<svg", '<svg class="ic"')}全部项目</button><button data-re>${sym(I.pen).replace("<svg", '<svg class="ic"')}重命名</button>`);
+  const am = menu("addm", `<button data-ch>${sym(I.page).replace("<svg", '<svg class="ic"')}创建章<small>卷二末尾</small></button><button data-vo>${sym(I.vol).replace("<svg", '<svg class="ic"')}创建卷</button>`);
+  const list = () => { q(".list", pm).innerHTML = [title, ...others].map((t, i) => `<button role="menuitemradio" aria-checked="${i === 0}"><span>${esc(t)}</span>${sym(I.ok, 14).replace("<svg", '<svg class="ck"')}</button>`).join(""); qa(".list button", pm).forEach((b) => { b.onclick = shut; }); };
+  q("[data-all]", pm).onclick = shut; am.onclick = shut;
+  q("[data-re]", pm).onclick = () => { shut(); rename(); };
+  addEventListener("pointerdown", (e) => { if (!e.target.closest(".menu,.treetop")) shut(); });
+
+  const home = (focus) => {
+    top.replaceChildren(); hits.hidden = true; nav.hidden = false; nav.style.display = "";
+    const b = el("book", "button"); b.type = "button"; b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-haspopup", "menu"); b.innerHTML = `<b>${esc(title)}</b>${sym(I.down, 12)}`;
+    b.onclick = () => { list(); open(pm, b); }; b.oncontextmenu = (e) => { e.preventDefault(); list(); open(pm, b); };
+    named(b, () => { const t = q("b", b); return t.scrollWidth > t.clientWidth ? title : ""; });
+    const s = ib("mag", "搜索稿件", "搜索稿件  ⌘⇧F", () => search()), a = ib("add", "创建章或卷", "创建章或卷", (x) => open(am, x)); a.setAttribute("aria-expanded", "false");
+    top.append(b, s, a); if (focus) s.focus({ preventScroll: true });
+  };
+  const rename = () => {
+    const i = el("re", "input"); i.value = title; i.setAttribute("aria-label", "项目标题"); top.replaceChildren(i); i.select(); let done = false;
+    const end = (save) => { if (done) return; done = true; if (save && i.value.trim()) title = i.value.trim(); home(); };
+    i.onblur = () => end(true); i.onkeydown = (e) => { if (e.isComposing) return; if (e.key === "Enter") end(true); if (e.key === "Escape") { e.stopPropagation(); end(false); } };
+  };
+
+  // Search: the field takes the row, and the matches take the place of the tree.
+  const FAR = [["第三章　灯火", ["旧仓的锁是从里面挂上的，外面的人只能敲门。", "他记得那年冬天，苏砚的伞丢在了旧仓门口。"]], ["第四章　漫天", ["苏砚没有回头，雪落了一肩。"]], ["第七章　古道", ["送信的人说，苏砚三日前就该到了。", "他把信折好，又拆开，看了第三遍。"]], ["第十一章　暗涌", ["顾青说，旧仓那边近来不太平，夜里有灯。", "雨是从傍晚开始下的，到亥时也没有停。", "苏砚把信压在砚台底下，没有告诉任何人。"]]];
+  const here = () => qa(".editor-panel p, .editor-panel h2, .editor-panel h3").filter((p) => p.closest("[contenteditable], .manuscript-editor") && p.textContent.trim());
+  const search = () => {
+    shut(); if (q(".find", top)) { q(".find", top).select(); return; }
+    const i = el("find", "input"); i.placeholder = "搜索全书"; i.setAttribute("aria-label", "搜索稿件"); const m = el("mag", "span"); m.style.display = "grid"; m.innerHTML = sym(I.mag);
+    top.replaceChildren(m, i, ib("x", "关闭搜索", "关闭搜索  Esc", () => home(true))); i.focus({ preventScroll: true }); let wait, at = -1;
+    const rows = () => qa("button", hits), pick = (n) => { const r = rows(); if (!r.length) return; at = (n + r.length) % r.length; r.forEach((b, k) => b.setAttribute("aria-current", k === at)); r[at].scrollIntoView({ block: "nearest" }); };
+    const cut = (t, w) => { const k = t.indexOf(w), a = Math.max(0, k - 10); return (a ? "…" : "") + esc(t.slice(a, k)) + `<mark>${esc(w)}</mark>` + esc(t.slice(k + w.length)); };
+    const show = () => {
+      const w = i.value.trim(); at = -1; hits.hidden = !w; nav.style.display = w ? "none" : ""; if (!w) return; hits.replaceChildren(); hits.scrollTop = 0;
+      const groups = [["第十二章　雨夜", here().filter((p) => p.textContent.includes(w)), true], ...FAR.map(([c, l]) => [c, l.filter((t) => t.includes(w)), false])].filter((g) => g[1].length);
+      const n = groups.reduce((s, g) => s + g[1].length, 0), p = document.createElement("p"); p.setAttribute("role", "status"); p.textContent = n ? `${groups.length} 章，${n} 处` : `没有找到“${w}”`; hits.append(p);
+      for (const [c, l, now] of groups) {
+        const h = document.createElement("h3"); h.innerHTML = `${c}${now ? "<small>本章</small>" : ""}`; hits.append(h);
+        for (const t of l) { const b = document.createElement("button"); b.type = "button"; b.innerHTML = cut(now ? t.textContent.trim() : t, w); b.onclick = () => { pick(rows().indexOf(b)); if (now) { t.scrollIntoView({ block: "center" }); t.classList.remove("land"); void t.offsetWidth; t.classList.add("land"); setTimeout(() => t.classList.remove("land"), 1900); } }; hits.append(b); }
+      }
+    };
+    i.oninput = (e) => { clearTimeout(wait); if (!e.isComposing) wait = setTimeout(show, 200); }; i.addEventListener("compositionend", () => { clearTimeout(wait); wait = setTimeout(show, 200); });
+    i.onkeydown = (e) => { if (e.isComposing) return; if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pick(at < 0 ? (e.key === "ArrowDown" ? 0 : -1) : at + (e.key === "ArrowDown" ? 1 : -1)); } if (e.key === "Enter") { e.preventDefault(); if (at < 0) pick(0); rows()[at]?.click(); } };
+  };
+  addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "f" && e.shiftKey && (e.metaKey || e.ctrlKey)) { e.preventDefault(); search(); } else if (e.key === "Escape") { if (!pm.hidden || !am.hidden) shut(); else if (q(".find", top)) home(true); } });
+  home(); window.setTitle = (t) => { title = t; home(); };
+}
+{
+  // Item 12: the fade shows only while there is more text below.
+  const c = document.querySelector(".assistant-conversation"), d = document.querySelector(".composer-dock");
+  const look = () => d.classList.toggle("more", c.scrollHeight - c.scrollTop - c.clientHeight > 2);
+  c.addEventListener("scroll", look, { passive: true }); const o = new ResizeObserver(look); o.observe(c); new MutationObserver(look).observe(c, { childList: true, subtree: true, characterData: true, attributes: true }); look();
+
+
+  // The changes of an answer, as the product shows them today: the list in the conversation, and each candidate with 接受 and 拒绝 in the manuscript.
+  document.querySelector(".wait").remove();
+  const ex = [...document.querySelectorAll(".assistant-exchange")].at(-1); ex.querySelector(".assistant-author-message").textContent = "这几段再压短一些"; ex.querySelector(".assistant-reference-labels span").textContent = "第 12 章 雨夜（第 2–5 段）";
+  const res = ex.querySelector(".assistant-result"), set = [
+    [1, "只留檐角的水声和他站着不动。", "青石巷发亮，檐角的水一滴一滴落在伞上。苏砚站在廊下，<u>没有动</u>。"],
+    [2, "信的来历并成一句。", "他手里攥着<u>三日前送来的信</u>，只有一行字：子时，旧仓。等你。"],
+    [4, "“细针”的比喻前一章用过。", "他本不该去。可那行字<u>三日来反复穿过</u>，扎得他夜不能寐。"]];
+  const said = document.createElement("p"); said.className = "assistant-result"; said.textContent = "这次修改涉及 1 个章节、3 处文字，具体建议在下方。";
+  const list = document.createElement("div"); list.className = "proposal-locations";
+  list.innerHTML = set.map(([, why], i) => `<p><button type="button" class="proposal-location"><span class="location-title">第十二章　雨夜 · 第${i + 1}处修改<span aria-hidden="true">↗</span></span><span class="location-reason">${why}</span></button></p>`).join("") + '<button type="button">回到原来的章节</button>';
+  res.before(said, list); res.textContent = "压到了原来的一半，只留檐角的水声和他站着不动这两处。";
+  const para = [...document.querySelectorAll(".manuscript-editor > p")], cards = set.map(([n, , text]) => {
+    const b = document.createElement("div"); b.className = "block-proposal"; b.contentEditable = "false"; b.innerHTML = `<p class="block-proposal-text">${text.replaceAll("<u>", '<span class="proposal-change-mark">').replaceAll("</u>", "</span>")}</p><div class="proposal-actions"><button type="button">✓ 接受</button><button type="button">× 拒绝</button></div>`;
+    para[n].after(b); const [yes, no] = b.querySelectorAll("button"); yes.onclick = () => { para[n].textContent = b.querySelector("p").textContent; b.remove(); }; no.onclick = () => b.remove(); return b;
+  });
+  list.querySelectorAll(".proposal-location").forEach((l, i) => { l.onclick = () => { cards.forEach((b, k) => b.setAttribute("data-proposal-focused", k === i)); (cards[i].isConnected ? cards[i] : para[set[i][0]]).scrollIntoView({ block: "center" }); }; });
+  dispatchEvent(new Event("resize")); requestAnimationFrame(() => requestAnimationFrame(() => { c.scrollTop = c.scrollHeight; look(); }));
+}
+</script></body></html>
