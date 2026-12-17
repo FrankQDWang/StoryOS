@@ -18,7 +18,6 @@ import { authorCanSend } from "./send-control.ts";
 
 useArrivalWorkspace();
 
-/** True when the send button shows: the author can send the message of the field. */
 /** The read of the outcome of the Author Edit that the network refused. */
 const outcomeRead = (server: { editKeys: Set<string> }) =>
   `GET ${P}/manuscript/author-edit-outcomes/${[...server.editKeys].join()}`;

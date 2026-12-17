@@ -299,11 +299,13 @@ it("shows the arrow for text with no reference and the stop square for text with
   try {
     await composer.enter("Go on.");
     const plain = await composer.view();
+    const canSend = authorCanSend(composer.host);
     keys = addDraftReferences(scope, [{ reference, moved: false,
       label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]) ?? [];
     await expect.poll(() => composer.host.querySelector("[data-selection-reference-label]") !== null).toBe(true);
 
-    expect({ plain: plain.place, referenced: (await composer.view()).place }).toEqual({ plain: SEND(), referenced: STOP() });
+    expect({ plain: plain.place, canSend, referenced: (await composer.view()).place })
+      .toEqual({ plain: SEND(), canSend: true, referenced: STOP() });
   } finally {
     clearDraftReferences(scope, keys);
     await composer.close();

@@ -17,7 +17,7 @@ const PROJECTS = [
   ["018f0000-0000-7001-8000-000000199303", "Third Novel"],
 ] as const;
 // The colours of ui-base.css, which `beforeAll` reads from their variables.
-let [INK, LINE, LINE_STRONG, MUTED, CANVAS, HOVER, FAINT] = ["", "", "", "", "", "", ""];
+let INK: string, LINE: string, LINE_STRONG: string, MUTED: string, CANVAS: string, HOVER: string, FAINT: string;
 // The system font gives the Latin letters and the digits, then PingFang SC gives the Chinese text.
 const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
 
@@ -29,8 +29,13 @@ beforeAll(async () => {
     document.head.append(styles);
     await loaded;
   }
-  [INK = "", LINE = "", LINE_STRONG = "", MUTED = "", CANVAS = "", HOVER = "", FAINT = ""] = (["--ink", "--line", "--line-strong", "--muted", "--canvas",
-    "--fill", "--faint"] as const).map(baseColour);
+  INK = baseColour("--ink");
+  LINE = baseColour("--line");
+  LINE_STRONG = baseColour("--line-strong");
+  MUTED = baseColour("--muted");
+  CANVAS = baseColour("--canvas");
+  HOVER = baseColour("--fill");
+  FAINT = baseColour("--faint");
 });
 
 afterEach(() => { document.body.replaceChildren(); });

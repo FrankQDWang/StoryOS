@@ -47,12 +47,11 @@ async function showButtons(buttons: readonly Shown[], { right = false, bottom = 
   const button = (name: string) => panel.host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
   const tip = () => document.querySelector<HTMLElement>("[data-hover-name]");
   return { draw, button, tip,
-    /** Whether the name shows at the entry of the pointer, and after the time of the name on a clock of the test. */
+    /** Whether the name shows after the time of the name, on a clock of the test. */
     hover: (name: string) => onTestClock(async () => {
       await userEvent.hover(button(name));
-      const early = tip() !== null;
       await act(async () => { vi.advanceTimersByTime(NAME_DELAY); });
-      return { early, shown: tip() !== null };
+      return { shown: tip() !== null };
     }) };
 }
 
@@ -141,18 +140,21 @@ it("shows the name only while the button is enabled, under the pointer, and has 
   await shown.draw([{ name: "历史对话", menu: false }]);
   ends.scroll = await showsAfter(async () => { document.dispatchEvent(new Event("scroll")); });
   ends.escape = await showsAfter(() => userEvent.keyboard("{Escape}"));
-  await userEvent.unhover(shown.button("历史对话"));
-  // An entry of the pointer that is not on the button, as when the button moved away from the pointer. React makes its
-  // pointerenter from pointerover. The timer of the name shows that the button got the entry.
-  const timers = await onTestClock(async () => {
+  // An entry of the pointer as a pointerover, from which React makes its pointerenter. On the button under the
+  // pointer it shows the name. After the pointer left, as when the button moved away from the pointer, it does not.
+  const entry = () => onTestClock(async () => {
     shown.button("历史对话").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    const count = vi.getTimerCount();
     await act(async () => { vi.advanceTimersByTime(NAME_DELAY); });
-    return count;
+    return shown.tip() !== null;
   });
+  const under = await entry();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(shown.tip).toBeNull();
+  await userEvent.unhover(shown.button("历史对话"));
+  const away = await entry();
 
-  expect({ ends, timers, away: shown.tip() }).toEqual({ ends: { disabled: true, menu: true, scroll: true,
-    escape: true }, timers: 1, away: null });
+  expect({ ends, under, away }).toEqual({ ends: { disabled: true, menu: true, scroll: true, escape: true },
+    under: true, away: false });
 });
 
 it("puts the name in the modal card of its button, so that it is above the card", async () => {

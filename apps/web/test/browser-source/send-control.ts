@@ -6,7 +6,8 @@ export function authorCanSend(root: ParentNode = document): boolean {
   const button = root.querySelector<HTMLButtonElement>("button.send-button");
   if (button === null) return false;
   const modal = document.querySelector("dialog:modal");
-  const faults = [button.disabled ? "disabled" : "", button.getAttribute("aria-disabled") === "true" ? "aria-disabled" : "",
+  const faults = [button.disabled ? "disabled" : "",
+    button.getAttribute("aria-disabled") === "true" ? "aria-disabled" : "",
     button.type !== "submit" || button.form === null ? "no form to submit" : "",
     button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? "" : "not visible",
     button.closest("[inert]") === null ? "" : "inert",

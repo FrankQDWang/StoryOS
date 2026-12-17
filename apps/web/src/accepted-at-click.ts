@@ -52,7 +52,8 @@ function heldDecorations(state: EditorState): DecorationSet {
     }
     const [first = "", ...later] = candidateParts(text).map((part) => part.text);
     if (node.content.size > 0) {
-      decorations.push(Decoration.inline(position + 1, position + 1 + node.content.size, { class: "held-block-hidden" }));
+      decorations.push(Decoration.inline(position + 1, position + 1 + node.content.size,
+        { class: "held-block-hidden" }));
     }
     // An empty Block already has the height of one line.
     if (node.content.size > 0 || first.length > 0) {
