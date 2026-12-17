@@ -6,6 +6,7 @@ import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
+import { useHoverName } from "./symbol-button.tsx";
 import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol } from "./ui-symbols.tsx";
 import { WorkspaceCard } from "./workspace-card.tsx";
 
@@ -38,12 +39,14 @@ const projectSettingsPath = (projectId: string) => `/projects/${projectId}/setti
 
 /** The gear control of the writing workspace. It opens the settings page with an ordinary page load. */
 export function ProjectSettingsLink({ projectId }: { projectId: string }) {
-  return (
+  const name = useHoverName("项目设置");
+  return <>
     <a className="project-settings-link" href={projectSettingsPath(projectId)} aria-label="项目设置"
-      data-project-settings-link="">
+      data-project-settings-link="" onPointerEnter={name.enter} onPointerLeave={name.hide} onPointerDown={name.hide}>
       <SettingsSymbol />
     </a>
-  );
+    {name.tip}
+  </>;
 }
 
 /**

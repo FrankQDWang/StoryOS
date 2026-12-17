@@ -5,6 +5,7 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { Menu, type MenuRow } from "./menu.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
@@ -140,8 +141,8 @@ export function TreeItemActions({
         onPointerEnter={() => onChapterPointer?.(itemId, true)}
         onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title}</button>
     )}
-    <button ref={control} type="button" {...{ [text.menuAttribute]: itemId }} aria-label={text.menuLabel}
-      title={text.menuLabel} aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}>⋯</button>
+    <SymbolButton ref={control} className="" {...{ [text.menuAttribute]: itemId }} name={text.menuLabel}
+      aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}>⋯</SymbolButton>
     {menu === undefined ? null : <Menu label={text.menuLabel} marker="data-tree-item-menu" control={control}
       onClose={() => setMenu(undefined)}
       place={() => ({ ...menu, width: MENU_WIDTH, edge: "left", side: "below" })}

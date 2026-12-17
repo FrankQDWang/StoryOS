@@ -210,8 +210,8 @@ it.each([
   const at = pointer ? pointed
     : { x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().bottom + 4 };
 
-  expect({ name: button.title, rows: rows("data-tree-item-menu"), width: menu.width, left: Math.round(menu.left - at.x),
-    top: Math.round(menu.top - at.y),
+  expect({ name: button.getAttribute("aria-label"), rows: rows("data-tree-item-menu"), width: menu.width,
+    left: Math.round(menu.left - at.x), top: Math.round(menu.top - at.y),
     marked: getComputedStyle(row).backgroundColor !== getComputedStyle(document.querySelector("nav")!).backgroundColor,
   }).toEqual({
     rows: [[["在上方创建章", ""], ["在下方创建章", ""]], [["重命名", ""], ["上移", ""], ["下移", ""]], [["删除章节", ""]]],

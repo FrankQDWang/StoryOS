@@ -128,7 +128,7 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
     return {
       placeholder: field.placeholder,
       // The place of the send button: no button, the send button, or the stop square.
-      place: button === null || style === null ? null : { label: button.getAttribute("aria-label"), name: button.title,
+      place: button === null || style === null ? null : { label: button.getAttribute("aria-label"),
         kind: button.className, size: [button.offsetWidth, button.offsetHeight], radius: style.borderTopLeftRadius,
         fill: style.backgroundColor, symbol: await symbolOf(button),
         ink: getComputedStyle(button.querySelector(".stop-square") ?? button).getPropertyValue(
@@ -149,9 +149,9 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
   return { host, field, view, enter, model, actions, unexpected, close: () => panel.close() };
 }
 
-const SEND = { label: "发送", name: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: "rgb(198, 98, 63)",
+const SEND = { label: "发送", kind: "send-button", size: [28, 28], radius: "8px", fill: "rgb(198, 98, 63)",
   ink: "rgb(255, 255, 255)", symbol: { returnArrow: true, square: false } };
-const STOP = { label: "停止", name: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
+const STOP = { label: "停止", kind: "stop-button", size: [28, 28], radius: "8px", fill: "rgba(0, 0, 0, 0)",
   ink: "rgb(35, 34, 30)", symbol: { returnArrow: false, square: true } };
 const FRAME = { placeholder: "给写作助手发消息…", width: 350, overflow: false, freeStart: true };
 
@@ -180,6 +180,27 @@ it("shows the keyboard focus of the message field on the border of the composer,
     expect({ visible: composer.field.matches(":focus-visible"), outline: field.outlineStyle,
       border: getComputedStyle(composer.host.querySelector("form.composer")!).borderTopColor })
       .toEqual({ visible: true, outline: "none", border: "rgb(170, 167, 160)" });
+  } finally {
+    await composer.close();
+  }
+});
+
+// The send button and the stop square are symbol buttons, so each shows its name at hover (#2319).
+it("shows 停止 at hover of the stop square and 发送 at hover of the arrow", async () => {
+  const composer = await renderComposer("run-works");
+  const name = async (selector: string) => {
+    await userEvent.hover(composer.host.querySelector(selector)!);
+    await expect.poll(() => document.querySelector("[data-hover-name]")?.textContent ?? null).not.toBeNull();
+    const shown = document.querySelector("[data-hover-name]")!.textContent;
+    await userEvent.unhover(composer.host.querySelector(selector)!);
+    return shown;
+  };
+  try {
+    const stop = await name(".stop-button");
+    await composer.enter("Go on.");
+    const send = await name(".send-button");
+
+    expect({ stop, send }).toEqual({ stop: "停止", send: "发送" });
   } finally {
     await composer.close();
   }
@@ -349,3 +370,37 @@ it("shows the remove symbol of a label in the text colour of its control while t
       await composer.close();
     }
   });
+
+// A page load and the switch to a Conversation give a Run that the panel did not read yet. The place opens only when the
+// read shows that the Run works, so the model button does not move for a Run that ended (#2319).
+it.each([
+  { name: "an ended Run", status: "completed", changes: [] },
+  { name: "a Run that works", status: run.status, changes: ["true"] },
+])("keeps the place closed until the read of the Run of a page load shows that it works: $name", async ({ status,
+  changes }) => {
+  const panel = openPanelHost();
+  const draw = (read: GetAgentRunResponse | undefined) => act(async () => {
+    panel.root.render(createElement(AssistantComposer, {
+      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, cryptoImpl: crypto,
+        fetchImpl: async () => { throw new Error("unexpected request"); } },
+      available: true, sending: false, skills: [SKILL], model: assistanceFixture.model,
+      current: { runId: run.run_id, conversationId: run.conversation_id }, run: read,
+      onSend: () => false, onHold: () => () => {},
+      onRunControl: () => ({ refresh: async () => {}, selected: () => true }), onStatus: () => {},
+    }));
+  });
+  try {
+    await draw(undefined);
+    const actions = panel.host.querySelector<HTMLElement>(".composer-actions")!;
+    const first = actions.dataset.open;
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(actions.dataset.open!));
+    watch.observe(actions, { attributes: true, attributeFilter: ["data-open"] });
+    await draw({ ...run, status } as GetAgentRunResponse);
+    watch.disconnect();
+
+    expect({ first, changes: seen }).toEqual({ first: "false", changes });
+  } finally {
+    await panel.close();
+  }
+});

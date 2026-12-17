@@ -10,6 +10,7 @@ import {
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
 import { composing } from "./skill-picker.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
 /** The place of a search match in the manuscript. */
@@ -242,8 +243,7 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
           } else if (current) choose(rows[activeIndex < 0 ? 0 : activeIndex]);
         }
       }} />
-    <button type="button" className="symbol-button" data-search-close="" aria-label="关闭搜索" title="关闭搜索"
-      onClick={close}><RemoveSymbol /></button>
+    <SymbolButton name="关闭搜索" data-search-close="" onClick={close}><RemoveSymbol /></SymbolButton>
   </> : null;
 
   const matches = !showsMatches ? null : <div className="tree-search-place" data-search-more={more}>

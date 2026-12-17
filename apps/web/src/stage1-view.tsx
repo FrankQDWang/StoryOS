@@ -73,6 +73,7 @@ import { navigateProposal, type ProposalDestination, type ProposalFocus, type Pr
 import { ProjectSettingsLink, ProjectSettingsView } from "./project-settings.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu } from "./menu.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText } from "./save-state-line.tsx";
@@ -1457,11 +1458,11 @@ function RenameProjectForm({ change, projectId, onDelete }: {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, flip: event.clientY });
     }}>
       {rename.form}
-      <button ref={control} type="button" data-project-menu aria-label="项目菜单" title="项目菜单" aria-haspopup="menu"
+      <SymbolButton ref={control} className="" data-project-menu="" name="项目菜单" aria-haspopup="menu"
         aria-expanded={menu !== undefined} onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         setMenu(menu === undefined ? { x: rect.left, y: rect.bottom + 4, flip: rect.top - 4 } : undefined);
-      }}>⋯</button>
+      }}>⋯</SymbolButton>
       {menu === undefined ? null : <Menu label="项目菜单" marker="data-project-actions" control={control}
         onClose={() => setMenu(undefined)}
         place={() => ({ ...menu, width: PROJECT_ACTIONS_WIDTH, edge: "left", side: "below" })}

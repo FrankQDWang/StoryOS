@@ -218,9 +218,9 @@ it("shows an empty new Conversation after `新对话` and after a reload, and ke
     await panel.reload();
     const reloaded = { exchanges: panel.exchanges(), lines: panel.lines(), boundaries: panel.boundaries() };
     await panel.click("[data-assistant-conversation-history]");
-    await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
-    // The empty new Conversation is not in the list, so no entry is `当前`.
-    const listed = panel.view().querySelectorAll("[data-assistant-conversation-list] [aria-current]").length;
+    await expect.poll(() => document.querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
+    // The empty new Conversation is not in the list, so no entry has the check.
+    const listed = document.querySelectorAll("[data-assistant-conversation-list] [aria-checked=true]").length;
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
 
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
@@ -364,7 +364,7 @@ it("shows the newest exchange after the selection of a Conversation, and its res
     const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [CURRENT_READ] });
     await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
     await panel.click("[data-assistant-conversation-history]");
-    await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null)
+    await expect.poll(() => document.querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null)
       .toBe(true);
     const listed = panel.requests.length;
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
@@ -379,17 +379,24 @@ it("shows the newest exchange after the selection of a Conversation, and its res
       requests: [`GET /conversations/${A}`, CURRENT_READ, `${CURRENT_READ}/research-sources`] });
   });
 
-it("opens the list of `历史对话` where the author sees it, also when its read arrives later", async () => {
+// 历史对话 is a menu below its button (#2319), so the conversation keeps its place while the menu is open.
+it("opens the menu of `历史对话` in the window and keeps the place of the conversation, also when its read arrives"
+  + " later", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: ["GET /conversations"] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await expect.poll(panel.atBottom).toBe(true);
+  const inWindow = () => {
+    const box = document.querySelector("[data-assistant-conversation-list]")?.getBoundingClientRect();
+    return box !== undefined && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+  };
   await panel.click("[data-assistant-conversation-history]");
-  await expect.poll(() => panel.view().querySelector("[data-assistant-conversation-list]") !== null).toBe(true);
-  const opened = panel.visible("[data-assistant-conversation-list]");
+  await expect.poll(() => document.querySelector("[data-assistant-conversation-list]") !== null).toBe(true);
+  const opened = { shown: inWindow(), bottom: panel.atBottom() };
   panel.release("GET /conversations");
-  await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
+  await expect.poll(() => document.querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
 
-  expect({ opened, read: panel.visible("[data-assistant-conversation-list]") }).toEqual({ opened: true, read: true });
+  expect({ opened, read: { shown: inWindow(), bottom: panel.atBottom() } }).toEqual({
+    opened: { shown: true, bottom: true }, read: { shown: true, bottom: true } });
 });
 
 // ADR 0123: a message that waits for the save shows at the click, and its send after the save does not go to the

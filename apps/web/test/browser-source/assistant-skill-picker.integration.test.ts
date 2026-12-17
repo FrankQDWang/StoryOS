@@ -628,9 +628,9 @@ it("sends the Skill chips in skill_selections under the command digest and keeps
     digest: await digestCreateAgentRun(first!.body as CreateAgentRunRequest, crypto),
     second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
       input(second)?.correlation_id),
-    admitted: ["", [], [REFERENCE_LABEL, "$dialogue-style-guide"]],
-    reloaded: [[], [REFERENCE_LABEL, "$dialogue-style-guide"]],
-    turns: [[[REFERENCE_LABEL, "$dialogue-style-guide"]], []],
+    admitted: ["", [], [REFERENCE_LABEL, "dialogue-style-guide"]],
+    reloaded: [[], [REFERENCE_LABEL, "dialogue-style-guide"]],
+    turns: [[[REFERENCE_LABEL, "dialogue-style-guide"]], []],
     digestShown: [false, false, false],
   });
 });
@@ -732,7 +732,7 @@ it("shows a message that waits for the save at the click, sends it after the sav
   await expect.poll(panel.results).toEqual([RESULT]);
 
   expect({ waiting, text: panel.view().text, references: panel.view().references }).toEqual({
-    waiting: { text: "More.", chips: [], references: 0, current: [REFERENCE_LABEL, "$dialogue-style-guide"],
+    waiting: { text: "More.", chips: [], references: 0, current: [REFERENCE_LABEL, "dialogue-style-guide"],
       exchange: { message: "Help.", processing: true, dispatch: "idle" }, posts: 0 },
     text: "More.", references: 0 });
 });

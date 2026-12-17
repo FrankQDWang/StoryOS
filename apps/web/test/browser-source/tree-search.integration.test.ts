@@ -67,10 +67,11 @@ it("keeps the tree until the first answer, and searches the whole manuscript aft
   const workspace = await openWorkspace((server) => { server.search = MATCHES; });
   workspace.holdPauses();
   const toggle = document.querySelector<HTMLElement>("[data-search-toggle]")!;
-  const names = { title: toggle.title, keys: toggle.getAttribute("aria-keyshortcuts") };
+  const names = { name: toggle.getAttribute("aria-label"), title: toggle.title,
+    keys: toggle.getAttribute("aria-keyshortcuts") };
   await userEvent.click(toggle);
   const opened = { focus: focused(), placeholder: field()?.placeholder, title: visible(".tree-top h1"),
-    plus: visible("[data-add-chapter]"), close: document.querySelector<HTMLElement>("[data-search-close]")!.title,
+    plus: visible("[data-add-chapter]"), close: document.querySelector<HTMLElement>("[data-search-close]")!.getAttribute("aria-label"),
     symbol: getComputedStyle(document.querySelector(".tree-search-symbol")!).color };
   typeSearch(field()!, "   ");
   const spaces = { pauses: workspace.pause(), tree: nav().hidden };
@@ -87,7 +88,7 @@ it("keeps the tree until the first answer, and searches the whole manuscript aft
 
   expect({ names, opened, spaces, typed, groups: groups(), named, away, tree: nav().hidden,
     queries: workspace.server.searchQueries, unexpected: workspace.server.unexpected }).toEqual({
-    names: { title: "搜索稿件", keys: "Meta+Shift+F Control+Shift+F" },
+    names: { name: "搜索稿件", title: "", keys: "Meta+Shift+F Control+Shift+F" },
     opened: { focus: "搜索稿件", placeholder: "搜索全书", title: false, plus: false, close: "关闭搜索",
       symbol: colour("var(--ink)") },
     spaces: { pauses: 0, tree: false }, typed: { tree: false, queries: [] },

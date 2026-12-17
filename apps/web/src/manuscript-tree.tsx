@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { GetManuscriptTreeResponse, CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { InlineCreateChapter } from "./inline-create-chapter.tsx";
 import { Menu } from "./menu.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { createOwnedVolume } from "./create-volume.ts";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
@@ -162,8 +163,8 @@ export function ManuscriptTree({
     <>
     {/* The plus symbol stands in the top row, and its menu acts on the state of the tree. */}
     {!plusSlot ? null : createPortal(<>
-      <button ref={plus} type="button" className="symbol-button" data-add-chapter="" aria-label="新建" title="新建"
-        aria-haspopup="menu" aria-expanded={plusOpen} onClick={() => setPlusOpen(!plusOpen)}><PlusSymbol /></button>
+      <SymbolButton ref={plus} name="新建" data-add-chapter="" aria-haspopup="menu" aria-expanded={plusOpen}
+        onClick={() => setPlusOpen(!plusOpen)}><PlusSymbol /></SymbolButton>
       {plusOpen ? <Menu label="新建" marker="data-plus-menu" control={plus} onClose={() => setPlusOpen(false)}
         place={() => {
           const box = plus.current?.getBoundingClientRect();

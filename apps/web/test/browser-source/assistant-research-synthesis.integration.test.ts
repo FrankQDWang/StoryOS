@@ -52,7 +52,7 @@ afterEach(async () => {
  * createAgentRun requests. `recovery` adds the getAgentRun facts of a recovered synthesis. `treeHeld` holds the
  * answer of each tree read until it resolves.
  */
-async function openSynthesis(recovery: object, treeHeld?: Promise<void>) {
+async function openSynthesis(recovery: object, treeHeld?: Promise<void>, runHeld?: Promise<void>) {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   seedProseRequest({
     scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
@@ -87,8 +87,11 @@ async function openSynthesis(recovery: object, treeHeld?: Promise<void>) {
     if (route === `GET ${project}/research-artifacts/${ARTIFACT}`) {
       return jsonResponse({ ...artifactFixture, project_scope: scope });
     }
-    if (route === `GET ${project}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture, project_scope: scope,
-      run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
+    if (route === `GET ${project}/agent-runs/${NEXT_RUN}`) {
+      await runHeld;
+      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: NEXT_RUN, status: "queued",
+        decision: { kind: "absent" } });
+    }
     if (route === `GET ${project}/agent-runs/${NEXT_RUN}/watch`) return watch.answer(init);
     if (route === `POST ${project}/agent-runs`) {
       created.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -173,6 +176,27 @@ it("sends the kept Reasoning Effort with the Run that uses the research result",
   expect({ shown, sent: panel.created.map((request) =>
     (request.create_agent_run_input as Record<string, unknown>).reasoning_effort) })
     .toEqual({ shown: "豆包 Seed 2.1 Pro 低", sent: ["low"] });
+});
+
+// The panel starts the Run of the button, so the place of the send button stays open from the click until the read of
+// that Run shows it working, also while that read waits, and the model button does not move in between (#2319).
+it("keeps the place of the send button open from the click of 用到故事里 to the read of its Run", async () => {
+  let release = () => {};
+  const panel = await openSynthesis({}, undefined, new Promise<void>((resolve) => { release = resolve; }));
+  const place = () => panel.host.querySelector<HTMLElement>(".composer-actions")!.dataset.open;
+  const before = place();
+  const places: string[] = [];
+  const watch = new MutationObserver(() => places.push(place()!));
+  watch.observe(panel.host, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+  await panel.useResearch();
+  const admitted = { sent: panel.created.length,
+    runId: panel.host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-run-id") };
+  release();
+  await panel.settle();
+  watch.disconnect();
+
+  expect({ before, admitted, places, after: place() }).toEqual({ before: "false",
+    admitted: { sent: 1, runId: NEXT_RUN }, places: ["true"], after: "true" });
 });
 
 // ADR 0123: the message of the button shows at the click. It does not come from the composer, so the composer keeps
