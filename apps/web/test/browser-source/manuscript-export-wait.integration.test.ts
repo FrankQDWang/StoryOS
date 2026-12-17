@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
+import type { EditorReadyState } from "../../src/editor-types.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
@@ -10,7 +11,8 @@ import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { BLOCK, CHAPTER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { acceptanceAnswer } from "./decision-answer-fixture.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
@@ -94,6 +96,44 @@ async function startExport() {
 }
 const WAITING = { outcome: "waiting", button: "正在导出…", sentence: "" };
 
+const ACCEPT = `POST ${P}/proposals/${PROPOSAL}/acceptances`;
+const PROPOSAL_REVISION = "018f0000-0000-7001-8000-000000000474";
+/** The one open suggestion of Chapter A: a replacement of its Block. */
+function suggest(server: Server) {
+  server.lists[CHAPTER] = PROPOSAL_REVISION;
+  const proposal = proposalFixture.proposal;
+  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(forProject({ ...proposalFixture,
+    proposal: { ...proposal, proposal_id: PROPOSAL, revision_id: PROPOSAL_REVISION, chapter_id: CHAPTER,
+      manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
+      source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
+        decision_id: "018f0000-0000-7001-8000-000000000473" },
+      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })));
+  // The store of the Server is unavailable (`crates/storyos-server/src/command_admission.rs`), so the tab does not know
+  // the result.
+  server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+    message: "The Project store is unavailable." }, 503));
+}
+const CANDIDATE = proposalFixture.proposal.operations[0]!.candidate_text;
+/** The suggestion of `suggest`, and an Acceptance that the Server applies to the text of Chapter A. */
+function suggestAndApply(server: Server) {
+  suggest(server);
+  const scope = { partition: { project_scope: { owner_user_id: OWNER, project_id: PROJECT } },
+    session: { base_snapshot: { chapter_id: CHAPTER } } } as unknown as EditorReadyState;
+  server.routes.set(ACCEPT, async (init) => {
+    const revision = "018f0000-0000-7001-8000-000000000475";
+    server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, revision, body: CANDIDATE };
+    Reflect.deleteProperty(server.lists, CHAPTER);
+    return jsonResponse(await acceptanceAnswer(String(init?.body), new Headers(init?.headers).get("idempotency-key") ?? "",
+      scope, PROPOSAL, { kind: "applied", authoritative_revision: { revision_id: revision },
+        authoritative_commit_id: "018f0000-0000-7001-8000-000000000476" }));
+  });
+}
+async function clickAccept() {
+  await expect.poll(() => document.querySelector("button[data-proposal-accept]")).not.toBeNull();
+  click("button[data-proposal-accept]");
+}
+
+
 it.each([
   { name: "a delete of a Chapter", held: DELETE_C, input: "Base", opened: "Chapter A",
     prepare: (server: Server) => { server.deleteChapter = true; },
@@ -116,6 +156,10 @@ it.each([
       workspace.stopIdle();
       await workspace.typeAtEnd("!");
     } },
+  // The Server has the text of the Acceptance at its answer, before the reopen of the editor shows it.
+  { name: "an Accept", held: ACCEPT, input: CANDIDATE, opened: "Chapter A",
+    prepare: suggestAndApply,
+    start: clickAccept },
   // Input abandons the Undo before its command, so the Undo no longer shows, and the save of the input goes.
   { name: "an Author Undo that input abandons", held: CHALLENGE, input: "Base!", opened: "Chapter A",
     prepare: (server: Server) => { server.undo = true; server.acceptEdits = true; },
@@ -258,33 +302,12 @@ it.each([
       .toEqual({ notice: "Beta?", made: [], unexpected: [] });
   });
 
-const ACCEPT = `POST ${P}/proposals/${PROPOSAL}/acceptances`;
-const PROPOSAL_REVISION = "018f0000-0000-7001-8000-000000000474";
-/** The one open suggestion of Chapter A: a replacement of its Block. */
-function suggest(server: Server) {
-  server.lists[CHAPTER] = PROPOSAL_REVISION;
-  const proposal = proposalFixture.proposal;
-  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(forProject({ ...proposalFixture,
-    proposal: { ...proposal, proposal_id: PROPOSAL, revision_id: PROPOSAL_REVISION, chapter_id: CHAPTER,
-      manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
-      source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
-        decision_id: "018f0000-0000-7001-8000-000000000473" },
-      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })));
-  // The store of the Server is unavailable (`crates/storyos-server/src/command_admission.rs`), so the tab does not know
-  // the result.
-  server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
-    message: "The Project store is unavailable." }, 503));
-}
-
 // A 接受 or 撤销 that works at the click is a part of the state that the click shows. With no known result, the
 // Server can have the earlier text.
 it.each([
   { name: "an Accept with no known result", held: ACCEPT,
     prepare: suggest,
-    start: async () => {
-      await expect.poll(() => document.querySelector("button[data-proposal-accept]")).not.toBeNull();
-      click("button[data-proposal-accept]");
-    } },
+    start: clickAccept },
   { name: "an Author Undo that fails", held: UNDO,
     prepare: (server: Server) => { server.undo = true; },
     start: async (workspace: Workspace) => {
