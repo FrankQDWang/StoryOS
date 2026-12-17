@@ -3,19 +3,20 @@
   --assistant-rail-width: 44px;
   --assistant-toggle-size: 36px;
   --assistant-panel-width: clamp(340px, 27.1vw, 404px);
+  --tree-width: clamp(220px, 17.5vw, 268px);
 }
 
 .workspace {
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: clamp(220px, 17.5vw, 268px) minmax(480px, 1fr) var(--assistant-panel-width);
+  grid-template-columns: var(--tree-width) minmax(480px, 1fr) var(--assistant-panel-width);
   position: relative;
   background: var(--canvas);
 }
 
 .workspace.agent-is-collapsed {
-  grid-template-columns: clamp(220px, 17.5vw, 268px) minmax(560px, 1fr) var(--assistant-rail-width);
+  grid-template-columns: var(--tree-width) minmax(560px, 1fr) var(--assistant-rail-width);
 }
 
 .tree-panel,
@@ -24,3 +25,37 @@
   min-width: 0;
   min-height: 0;
 }
+
+/* A divider has a grab area of 11 px on the side of the column with no scrollbar: the tree divider in the manuscript,
+   and the assistant divider in the assistant. Its line covers the edge of the column. */
+.column-divider {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.column-divider[data-column-divider="tree"] { left: calc(var(--tree-width) - 1px); }
+.column-divider[data-column-divider="assistant"] { right: calc(var(--assistant-panel-width) - 11px); }
+.column-divider::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: transparent;
+  transition: background .12s .06s;
+}
+.column-divider:hover::after,
+.column-divider:focus-visible::after,
+.column-divider[data-dragging]::after { background: var(--ink); }
+.column-divider[data-dragging]::after { transition: none; }
+.column-divider[data-moves="right"] { cursor: e-resize; }
+.column-divider[data-moves="left"] { cursor: w-resize; }
+.column-divider[data-moves="none"] { cursor: default; }
+.column-dragging,
+.column-dragging * { user-select: none; }

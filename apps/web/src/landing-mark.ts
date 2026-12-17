@@ -1,0 +1,43 @@
+import { Extension } from "@tiptap/core";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+
+/** The common part "Landing mark" (docs/design/ui-standards.md): the target of a jump fades from `--mark` in 1.8 s. */
+const FADE_MS = 1800;
+
+interface Landing { position: number; round: number }
+
+const landingKey = new PluginKey<{ round: number; marks: DecorationSet }>("storyos-landing-mark");
+
+export const landingMark = Extension.create({
+  name: "storyosLandingMark",
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      key: landingKey,
+      state: {
+        init: () => ({ round: 0, marks: DecorationSet.empty }),
+        apply: (transaction, value) => {
+          const landing = transaction.getMeta(landingKey) as Landing | null | undefined;
+          if (landing === null) return { round: value.round, marks: DecorationSet.empty };
+          if (landing === undefined) return { round: value.round, marks: value.marks.map(transaction.mapping, transaction.doc) };
+          const node = transaction.doc.nodeAt(landing.position);
+          if (node === null) return value;
+          // Each mark has the other animation name of the two, so that a second jump to the same Block shows again.
+          return { round: landing.round, marks: DecorationSet.create(transaction.doc, [Decoration.node(landing.position,
+            landing.position + node.nodeSize, { class: `landing-mark landing-mark-${landing.round % 2}` })]) };
+        },
+      },
+      props: { decorations: (state) => landingKey.getState(state)?.marks },
+    })];
+  },
+});
+
+/** Marks the top-level Block at `position` as the target of a jump. */
+export function showLandingMark(view: EditorView, position: number): void {
+  const round = (landingKey.getState(view.state)?.round ?? 0) + 1;
+  view.dispatch(view.state.tr.setMeta(landingKey, { position, round } satisfies Landing).setMeta("addToHistory", false));
+  setTimeout(() => {
+    if (view.isDestroyed || landingKey.getState(view.state)?.round !== round) return;
+    view.dispatch(view.state.tr.setMeta(landingKey, null).setMeta("addToHistory", false));
+  }, FADE_MS);
+}

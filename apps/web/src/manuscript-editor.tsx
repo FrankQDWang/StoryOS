@@ -32,6 +32,7 @@ import {
 
 import type { BlockCaret } from "./accepted-removal-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
+import { ParagraphRail } from "./paragraph-rail.tsx";
 import { AddReferenceControl, type EditorReferenceSource } from "./selection-reference-control.tsx";
 import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
@@ -600,6 +601,7 @@ export function ManuscriptEditor({
 
   if (editor === null) return null;
   return <>
+    <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
     {referenceSource === undefined ? null
       : <AddReferenceControl editor={editor} source={referenceSource} tracked={trackedReferencesRef.current} />}
