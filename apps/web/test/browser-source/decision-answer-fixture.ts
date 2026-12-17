@@ -13,7 +13,11 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 const commandIds = (key: string) => ({ command: `018f0000-0000-7001-8100-${key.slice(-12)}`,
   admission: `018f0000-0000-7001-8200-${key.slice(-12)}`, receipt: `018f0000-0000-7001-8300-${key.slice(-12)}` });
 
-const project = (workspace: EditorReadyState) => ({ project_id: workspace.partition.project_scope.project_id,
+/** The part of the workspace that an answer names: the Project and the Chapter of the Editor Session. */
+export type AnswerWorkspace = { partition: Pick<EditorReadyState["partition"], "project_scope">;
+  session: { base_snapshot: Pick<EditorReadyState["session"]["base_snapshot"], "chapter_id"> } };
+
+const project = (workspace: AnswerWorkspace) => ({ project_id: workspace.partition.project_scope.project_id,
   title: "Project A", open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } });
 
 /**
@@ -22,7 +26,7 @@ const project = (workspace: EditorReadyState) => ({ project_id: workspace.partit
  * The prior Revisions are the expected head of the request; an applied effect puts its Revision and Commit in the Receipt,
  * and each other effect keeps the expected head and no Commit (crates/storyos-server/src/accept_proposal.rs:85-123).
  */
-export async function acceptanceAnswer(body: string, key: string, workspace: EditorReadyState, proposalId: string,
+export async function acceptanceAnswer(body: string, key: string, workspace: AnswerWorkspace, proposalId: string,
   effect: { kind: string; reason?: string; authoritative_commit_id?: string;
     authoritative_revision?: { revision_id: string } }) {
   const request = JSON.parse(body) as AcceptProposalRequest;
@@ -51,7 +55,7 @@ export async function acceptanceAnswer(body: string, key: string, workspace: Edi
  * resolved Rejection of the golden answer. The three Revision lists of the Receipt are the one head that the request
  * names.
  */
-export async function rejectionAnswer(body: string, key: string, workspace: EditorReadyState, proposalId: string,
+export async function rejectionAnswer(body: string, key: string, workspace: AnswerWorkspace, proposalId: string,
   effect?: { kind: string; reason?: string }) {
   const request = JSON.parse(body) as RejectProposalOperationsRequest;
   const input = request.reject_proposal_operations_input;
@@ -78,7 +82,7 @@ export async function rejectionAnswer(body: string, key: string, workspace: Edit
  * (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:75 and :161). The three Revision lists of the Receipt are
  * the one head that the request names.
  */
-export async function withdrawalAnswer(body: string, key: string, workspace: EditorReadyState,
+export async function withdrawalAnswer(body: string, key: string, workspace: AnswerWorkspace,
   proposal: { proposal_id: string; generation: string }, revisionValidation: string) {
   const request = JSON.parse(body) as WithdrawProposalRequest;
   const input = request.withdraw_proposal_input;

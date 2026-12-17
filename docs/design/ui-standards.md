@@ -131,6 +131,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - 导出稿件 opens a card of 420 px. Its first choice is 全部稿件, with the counts of Volumes and Chapters. The foot has 取消 and 导出 in `--accent`.
 - One click of 导出 shows 正在导出… on the button, the download starts, and the card closes. The file is `<Project title>.txt`. Each of `/ \ : * ? " < > |` and each control character in the name becomes `_`. A failure and an unknown result stay in the card: 这次没有导出成功。 and 重试. A closed card starts no download. The page never shows the exported text.
+- The file has the manuscript that the page shows at the click. 正在导出… shows at the click, and the command waits for the end of each change that the page shows and the Server does not have yet: a change of the tree, a create that waits, 接受, 拒绝, 撤销, Arrival Input, and then the save of the editor. When one of them does not reach the Server, the card shows 稿件还没有保存好，这次没有导出。 and 重试, and no file comes. 重试 waits again, with no timer. A change after the click is not in the file. The counts of the card are the rows of the tree, also a new row.
 
 ## Settings card
 

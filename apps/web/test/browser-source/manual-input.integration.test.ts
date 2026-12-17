@@ -81,7 +81,7 @@ it.each([
   let workspace: EditorReadyState | undefined;
   let recoveryReader: EditorReadyState | undefined;
   let controller: EditorSessionWritingController | undefined;
-  let submission: Promise<void> | undefined;
+  let submission: Promise<boolean> | undefined;
   const failures: unknown[] = [];
   try {
     const state = await openEditorWorkspace({ baseUrl: location.origin,

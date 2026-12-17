@@ -50,7 +50,8 @@ async function showContents(unexpected: string[]) {
   await withActEnvironment(async () => {
     await act(async () => {
       // The delete question sends nothing, so no change of the tree starts.
-      const changes = { tree, shown: tree, newItem: undefined, waits: () => false, begin: () => undefined,
+      const changes = { tree, shown: tree, newItem: undefined, waits: () => false,
+        shows: () => ({ sent: () => {}, end: () => {} }), added: { volumes: 0, chapters: 0 }, begin: () => undefined,
         take: () => false, readFailed: () => {} };
       root.render(createElement(ManuscriptTree, { projectId: PROJECT, tree, changes, baseUrl: location.origin, fetchImpl,
         cryptoImpl: crypto, onSelectChapter: () => {}, onChapterCreated: () => {}, onVolumeUpdated: () => {},

@@ -3,6 +3,7 @@ import type { EditorSessionWritingController } from "./editor-session-writing.ts
 import type { InputOrigin } from "./editor-types.ts";
 import { AUTHOR_EDIT_MAX_UNITS, type JournalAuthorEdit } from "./local-edit-journal.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
 
 /** The input kinds that an Arriving Chapter does not accept (ADR 0105). */
 const REFUSED_ORIGINS: ReadonlySet<unknown> = new Set<InputOrigin>(["move_block", "retype_block", "cut", "drop"]);
@@ -56,13 +57,19 @@ export interface ArrivalInput extends ArrivalSink {
   /** The selection that the editor takes, with the focus, when it starts: the caret of an earlier input. */
   focusAt(): EditorSelection | undefined;
   stop(): void;
+  /** Ends the work of the input: the writing controller took it (`saved`), or the notice shows it (`not_saved`). */
+  end(end: Exclude<WorkEnd, "gone">): void;
   subscribe(listener: () => void): () => void;
   /** A number that each change makes larger. */
   version(): number;
 }
 
-/** `focusAt` is the caret of an earlier input of the same Arriving Chapter whose editor had the focus. */
-export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt?: EditorSelection): ArrivalInput {
+/**
+ * `focusAt` is the caret of an earlier input of the same Arriving Chapter whose editor had the focus. `work` gets the
+ * input as work of the page from its first letter (#2342).
+ */
+export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt?: EditorSelection,
+  work?: Pick<ShownWork, "start">): ArrivalInput {
   const held: HeldEdit[] = [];
   let shown = copy.blocks;
   // The text with an open IME composition, which is not a held edit until the composition ends.
@@ -73,7 +80,13 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
   let hasFocus = false;
   let version = 0;
   const listeners = new Set<() => void>();
+  let ended: ((end: WorkEnd) => void) | undefined;
   const changed = () => {
+    if (ended === undefined && input.hasInput()) ended = work?.start();
+    if (ended !== undefined && !input.hasInput()) {
+      ended("gone");
+      ended = undefined;
+    }
     version += 1;
     for (const listener of listeners) listener();
   };
@@ -118,6 +131,7 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     selection: () => selected,
     focused: () => hasFocus,
     focusAt: () => focusAt,
+    end(end) { ended?.(end); },
     stop() {
       if (halted) return;
       halted = true;
