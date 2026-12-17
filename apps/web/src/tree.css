@@ -119,4 +119,3 @@ li[data-chapter-id] { position: relative; }
 .tree-search-matches [data-search-match][aria-selected="true"] { background: var(--fill); }
 .tree-search-matches [data-search-text] { white-space: pre-wrap; }
 .tree-search-matches mark { border-radius: var(--radius-4); background: var(--mark); color: var(--ink); }
-
