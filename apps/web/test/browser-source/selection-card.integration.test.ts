@@ -387,8 +387,8 @@ it("keeps the whole card in the window over a selection as high as the window", 
     tall: box.height > 200 }).toEqual({ inside: true, whole: true, tall: true });
 });
 
-it("places the card again at a scroll of the editor and a new window height, not at a scroll of the Skills", async () => {
-  await page.viewport(1000, 700);
+it("places the card again at a scroll of the editor and a new window size, not at a scroll of the Skills", async () => {
+  await page.viewport(1800, 700);
   composerPort({ skills: skillsOf(20) });
   const { editor, panel } = await showEditor(blocks(LINE.repeat(3), LINE), { height: "100vh" });
   await select(editor, textOf(editor, 1), 0, textOf(editor, 1), 4);
@@ -400,11 +400,20 @@ it("places the card again at a scroll of the editor and a new window height, not
   list.dispatchEvent(new Event("scroll"));
   await frames(3);
   const listScroll = { reads: reads.mock.calls.length, scrollTop: list.scrollTop };
-  await page.viewport(1000, 420);
+  reads.mockRestore();
+  await page.viewport(1800, 420);
   await frames(3);
   const box = card()!.getBoundingClientRect();
-  expect({ listScroll, inside: box.top >= 0 && box.bottom <= innerHeight })
-    .toEqual({ listScroll: { reads: 0, scrollTop: 60 }, inside: true });
+  // A new side space of the window moves the page of the manuscript, and the editor keeps its size.
+  const width = editor.getBoundingClientRect().width;
+  await page.viewport(2000, 420);
+  await frames(3);
+  const end = document.getSelection()!.getRangeAt(0).getClientRects();
+  const edge = panel.getBoundingClientRect();
+  const x = Math.max(edge.left + 24, Math.min([...end].at(-1)!.right, edge.right - 24 - 272));
+  expect({ listScroll, inside: box.top >= 0 && box.bottom <= innerHeight, width: editor.getBoundingClientRect().width,
+    x: Math.round(card()!.getBoundingClientRect().left) }).toEqual({ listScroll: { reads: 0, scrollTop: 60 },
+    inside: true, width, x: Math.round(x) });
 });
 
 it("hides the card while its selection is out of view, and keeps its text", async () => {
