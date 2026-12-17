@@ -104,8 +104,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   });
   const [busy, setBusy] = useState(false);
   // A guidance that arrived after its Run settled. It goes as the next AgentRun.
-  const [resend, setResend] = useState<{ intent: Extract<RunControlIntent, { kind: "guidance" }>;
-    selected: () => boolean }>();
+  const [resend, setResend] = useState<Extract<RunControlIntent, { kind: "guidance" }>>();
   // A guidance that waited for its resend when the page reloaded. The author sends it again.
   const [unsent, setUnsent] = useState(false);
   const alive = useRef(true);
@@ -214,7 +213,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       }
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
         if (recovered) setUnsent(true);
-        else setResend({ intent, selected: control.selected });
+        else setResend(intent);
         say("");
         return;
       }
@@ -323,15 +322,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   useEffect(() => {
     if (resend === undefined || !known || active) return;
     setResend(undefined);
-    const { intent } = resend;
+    const intent = resend;
     if (overtaken(intent)) {
       onStatus("任务已结束，这次操作未执行。");
-      return;
-    }
-    // The resend goes only in its own Conversation. The text of the composer is in the field already.
-    if (!resend.selected()) {
-      if (intent.card === true) cardBack(intent);
-      else clearRunControl(intent);
       return;
     }
     const input = intent.request.steer_agent_run_input;
