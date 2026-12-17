@@ -198,7 +198,8 @@ it.each([
   workspace.server.release(held);
   if (answer !== undefined) {
     await expect.poll(() => workspace.server.isHeld(answer)).toBe(true);
-    expect(made).toEqual([]);
+    // The command of the create is in flight: its row counts one time.
+    expect({ made, counts: page().counts }).toEqual({ made: [], counts: shown.counts });
     workspace.server.release(answer);
   }
 
