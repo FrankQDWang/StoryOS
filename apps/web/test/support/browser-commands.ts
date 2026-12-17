@@ -317,7 +317,24 @@ export const storyOSBrowserCommands = {
         await context.page.keyboard.press(trustedKeys[request.key]);
         return { kind: "trusted_input_applied" } as const;
       }
+      if (request.operation === "pointer_down") {
+        // The test frame can be scaled, so Playwright puts the pointer on the element: 3 px inside its left edge, at
+        // the middle of its height, which is on the element and not on a symbol in it.
+        const element = (await context.frame()).locator(request.selector).first();
+        const height = await element.evaluate((target) => target.getBoundingClientRect().height);
+        await element.hover({ position: { x: 3, y: height / 2 } });
+        await context.page.mouse.down();
+        return { kind: "trusted_input_applied" } as const;
+      }
+      if (request.operation === "pointer_up") {
+        await context.page.mouse.up();
+        return { kind: "trusted_input_applied" } as const;
+      }
       await focusedApplicationFrame(context);
+      if (request.operation === "space_down" || request.operation === "space_up") {
+        await context.page.keyboard[request.operation === "space_down" ? "down" : "up"]("Space");
+        return { kind: "trusted_input_applied" } as const;
+      }
       if (request.operation === "insert_text") {
         await context.page.keyboard.insertText(request.text);
       } else {

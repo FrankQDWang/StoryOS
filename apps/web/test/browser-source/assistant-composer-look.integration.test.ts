@@ -371,6 +371,24 @@ it("shows the remove symbol of a label in the text colour of its control while t
     }
   });
 
+it("shows the hover fill of the remove button of a label on the ground of the label", async () => {
+  const composer = await renderComposer("no-run");
+  const keys = addDraftReferences(scope, [{ reference, moved: false,
+    label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]) ?? [];
+  try {
+    await expect.poll(() => composer.host.querySelector("[data-remove-selection-reference]") !== null).toBe(true);
+    const remove = composer.host.querySelector<HTMLButtonElement>("[data-remove-selection-reference]")!;
+    const ground = getComputedStyle(remove.closest("li")!).backgroundColor;
+    await userEvent.hover(remove);
+    await expect.poll(() => getComputedStyle(remove).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect({ differs: getComputedStyle(remove).backgroundColor !== ground, unexpected: composer.unexpected })
+      .toEqual({ differs: true, unexpected: [] });
+  } finally {
+    clearDraftReferences(scope, keys);
+    await composer.close();
+  }
+});
+
 // A page load and the switch to a Conversation give a Run that the panel did not read yet. The place opens only when the
 // read shows that the Run works, so the model button does not move for a Run that ended (#2319).
 it.each([
