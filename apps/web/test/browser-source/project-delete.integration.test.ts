@@ -286,6 +286,9 @@ it.each([
   const pages = recordPages(shown);
   click("[data-project-delete-permanently]");
   await expect.poll(challenges.held).toBe(1);
+  // Esc does not close the question while 正在删除… shows.
+  await userEvent.keyboard("{Escape}");
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
   const waiting = shown();
   challenges.release();
   // A refused Challenge gets one retry after 2 seconds, and the sentence stays during it.
