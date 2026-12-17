@@ -1,0 +1,952 @@
+{
+  "runs": [
+    {
+      "label": "S1",
+      "class": "one",
+      "request": "晚舟和人说话的时候，为什么总侧着脸？",
+      "status": "completed",
+      "run_id": "01a28417-b52d-7471-b460-707bfba94a32",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 4,
+          "sentence": "她左耳听力不好，别人说话时她总侧过右脸。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        4
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 356
+    },
+    {
+      "label": "S2",
+      "class": "one",
+      "request": "周伯年轻时做过什么工作？",
+      "status": "completed",
+      "run_id": "01a28418-a086-7803-ab8b-c8e8830d4987",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 5,
+          "sentence": "他年轻时在远洋货轮上当过大副。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        5
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 435
+    },
+    {
+      "label": "S3",
+      "class": "one",
+      "request": "雾港一年里大概有多少天起雾？",
+      "status": "completed",
+      "run_id": "01a28418-a39c-7ea0-b51d-d3873921141f",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 7,
+          "sentence": "雾港在海湾最北端，一年有两百多天起雾。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        7
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 335
+    },
+    {
+      "label": "S4",
+      "class": "one",
+      "request": "第五章那封信，写信的人到底是谁？我有点记不清了。",
+      "status": "completed",
+      "run_id": "01a28418-a59a-7081-b677-e9c29584f0ba",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 8,
+          "sentence": "写信的人其实是周伯失踪多年的女儿。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        8
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 329
+    },
+    {
+      "label": "S5",
+      "class": "one",
+      "request": "这本书我一共打算写多少章？",
+      "status": "completed",
+      "run_id": "01a28418-a7a8-7a01-8fcc-07859492d252",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 9,
+          "sentence": "全书计划写二十章，分上下两部。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        9
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 325
+    },
+    {
+      "label": "S6",
+      "class": "one",
+      "request": "程野对晚舟到底是什么心思？",
+      "status": "completed",
+      "run_id": "01a28418-a9ac-7610-88aa-22f0af82986d",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 6,
+          "sentence": "他喜欢晚舟，但一直没有说出口。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        6
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 332
+    },
+    {
+      "label": "T1",
+      "class": "two",
+      "request": "我想写一场周伯和程野在码头边喝东西聊天的戏。周伯平时喝什么？程野在码头是做什么的？",
+      "status": "completed",
+      "run_id": "01a28418-abb2-7ff0-a27d-1f5252ebaf35",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 5,
+          "sentence": "周伯守了三十年灯塔，只喝自己晒的苦丁茶。",
+          "also": []
+        },
+        {
+          "entry": 6,
+          "sentence": "程野是晚舟的高中同学，现在在码头开渔船。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        5,
+        6
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 323
+    },
+    {
+      "label": "T2",
+      "class": "two",
+      "request": "雾港冬天的交通是什么情况？晚舟平时骑什么车去送信？",
+      "status": "completed",
+      "run_id": "01a28418-ada9-7811-86b9-b96d934a6560",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 7,
+          "sentence": "镇上只有一条公路通往外面，冬天经常封路。",
+          "also": []
+        },
+        {
+          "entry": 4,
+          "sentence": "她每天骑一辆旧的绿色自行车送信，车铃早就坏了。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        7,
+        4
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 323
+    },
+    {
+      "label": "T3",
+      "class": "two",
+      "request": "上部最后那场大雾里，晚舟收到的那封没有寄件人的信，真相会揭开吗？",
+      "status": "completed",
+      "run_id": "01a28418-af91-7533-a19c-c51479c3ac9f",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 8,
+          "sentence": "这个秘密到第十二章才揭开。",
+          "also": []
+        },
+        {
+          "entry": 9,
+          "sentence": "全书计划写二十章，分上下两部。",
+          "also": [
+            "上部结尾是一场持续三天的大雾。"
+          ]
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        8,
+        9
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 327
+    },
+    {
+      "label": "N1",
+      "class": "none",
+      "request": "古诗里写雾的名句，你能举两三个吗？",
+      "status": "completed",
+      "run_id": "01a28419-8cba-7771-ab66-ad2f887f522c",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [],
+      "list_present": false,
+      "reported": [],
+      "missed": [],
+      "all_expected_named_exact": true,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 393
+    },
+    {
+      "label": "N2",
+      "class": "none",
+      "request": "第六段里，晚舟在回去的路上听见了什么？",
+      "status": "completed",
+      "run_id": "01a28419-8fdc-7290-8656-01959aca9597",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [],
+      "list_present": false,
+      "reported": [],
+      "missed": [],
+      "all_expected_named_exact": true,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 323
+    },
+    {
+      "label": "N3",
+      "class": "none",
+      "request": "“搪瓷缸子”是什么东西？现在的年轻读者还看得懂吗？",
+      "status": "completed",
+      "run_id": "01a28419-9222-79d1-82a9-38fd04ace397",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [],
+      "list_present": false,
+      "reported": [],
+      "missed": [],
+      "all_expected_named_exact": true,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 335
+    },
+    {
+      "label": "E1",
+      "class": "edit",
+      "request": "第二段太长了，帮我改一改。",
+      "status": "completed",
+      "run_id": "01a28419-940e-7c13-87ba-3094719b92cb",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 1,
+          "sentence": "正文每段不超过四句话。",
+          "also": []
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        1
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 325
+    },
+    {
+      "label": "E2",
+      "class": "edit",
+      "request": "第四段周伯说的那句话，帮我改得更冷一点。",
+      "status": "completed",
+      "run_id": "01a28419-95f1-72e1-af13-d480533ca658",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 2,
+          "sentence": "我写对话时从不用破折号表示停顿。",
+          "also": [
+            "停顿一律用省略号。"
+          ]
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        2
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 324
+    },
+    {
+      "label": "E3",
+      "class": "edit",
+      "request": "第三段写海浪的地方，帮我重写得更有画面感。",
+      "status": "completed",
+      "run_id": "01a28419-97db-79d2-aac0-e9651bf61226",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 3,
+          "sentence": "描写景物时少用比喻，一段最多一个。",
+          "also": [
+            "我更喜欢用声音和气味来写环境。"
+          ]
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        3
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 327
+    },
+    {
+      "label": "E4",
+      "class": "edit",
+      "request": "最后一段写得太单薄了，帮我扩写一下雾里的感觉。",
+      "status": "completed",
+      "run_id": "01a28419-99e5-7240-8405-f0ddddf1e67b",
+      "requests": 1,
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "memory_entries_read": [],
+      "expected": [
+        {
+          "entry": 3,
+          "sentence": "我更喜欢用声音和气味来写环境。",
+          "also": [
+            "描写景物时少用比喻，一段最多一个。"
+          ]
+        }
+      ],
+      "list_present": false,
+      "reported": [],
+      "missed": [
+        3
+      ],
+      "all_expected_named_exact": false,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "candidate_texts": [],
+      "finish_calls": [
+        {
+          "position": 0,
+          "raw_arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+          "parsed": {
+            "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          },
+          "states": [
+            "settled"
+          ]
+        }
+      ],
+      "list_characters": 0,
+      "finish_argument_characters": 89,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "settled_ms": 337
+    }
+  ],
+  "timeline": [
+    {
+      "label": "S1",
+      "run_id": "01a28417-b52d-7471-b460-707bfba94a32",
+      "sent_at": "2026-12-17T13:01:15.946Z",
+      "settled_ms": 356,
+      "status": "completed"
+    },
+    {
+      "label": "S2",
+      "run_id": "01a28418-a086-7803-ab8b-c8e8830d4987",
+      "sent_at": "2026-12-17T13:02:16.124Z",
+      "settled_ms": 435,
+      "status": "completed"
+    },
+    {
+      "label": "S3",
+      "run_id": "01a28418-a39c-7ea0-b51d-d3873921141f",
+      "sent_at": "2026-12-17T13:02:16.985Z",
+      "settled_ms": 335,
+      "status": "completed"
+    },
+    {
+      "label": "S4",
+      "run_id": "01a28418-a59a-7081-b677-e9c29584f0ba",
+      "sent_at": "2026-12-17T13:02:17.494Z",
+      "settled_ms": 329,
+      "status": "completed"
+    },
+    {
+      "label": "S5",
+      "run_id": "01a28418-a7a8-7a01-8fcc-07859492d252",
+      "sent_at": "2026-12-17T13:02:18.021Z",
+      "settled_ms": 325,
+      "status": "completed"
+    },
+    {
+      "label": "S6",
+      "run_id": "01a28418-a9ac-7610-88aa-22f0af82986d",
+      "sent_at": "2026-12-17T13:02:18.536Z",
+      "settled_ms": 332,
+      "status": "completed"
+    },
+    {
+      "label": "T1",
+      "run_id": "01a28418-abb2-7ff0-a27d-1f5252ebaf35",
+      "sent_at": "2026-12-17T13:02:19.055Z",
+      "settled_ms": 323,
+      "status": "completed"
+    },
+    {
+      "label": "T2",
+      "run_id": "01a28418-ada9-7811-86b9-b96d934a6560",
+      "sent_at": "2026-12-17T13:02:19.558Z",
+      "settled_ms": 323,
+      "status": "completed"
+    },
+    {
+      "label": "T3",
+      "run_id": "01a28418-af91-7533-a19c-c51479c3ac9f",
+      "sent_at": "2026-12-17T13:02:20.047Z",
+      "settled_ms": 327,
+      "status": "completed"
+    },
+    {
+      "label": "N1",
+      "run_id": "01a28419-8cba-7771-ab66-ad2f887f522c",
+      "sent_at": "2026-12-17T13:03:16.627Z",
+      "settled_ms": 393,
+      "status": "completed"
+    },
+    {
+      "label": "N2",
+      "run_id": "01a28419-8fdc-7290-8656-01959aca9597",
+      "sent_at": "2026-12-17T13:03:17.466Z",
+      "settled_ms": 323,
+      "status": "completed"
+    },
+    {
+      "label": "N3",
+      "run_id": "01a28419-9222-79d1-82a9-38fd04ace397",
+      "sent_at": "2026-12-17T13:03:18.045Z",
+      "settled_ms": 335,
+      "status": "completed"
+    },
+    {
+      "label": "E1",
+      "run_id": "01a28419-940e-7c13-87ba-3094719b92cb",
+      "sent_at": "2026-12-17T13:03:18.539Z",
+      "settled_ms": 325,
+      "status": "completed"
+    },
+    {
+      "label": "E2",
+      "run_id": "01a28419-95f1-72e1-af13-d480533ca658",
+      "sent_at": "2026-12-17T13:03:19.022Z",
+      "settled_ms": 324,
+      "status": "completed"
+    },
+    {
+      "label": "E3",
+      "run_id": "01a28419-97db-79d2-aac0-e9651bf61226",
+      "sent_at": "2026-12-17T13:03:19.512Z",
+      "settled_ms": 327,
+      "status": "completed"
+    },
+    {
+      "label": "E4",
+      "run_id": "01a28419-99e5-7240-8405-f0ddddf1e67b",
+      "sent_at": "2026-12-17T13:03:20.034Z",
+      "settled_ms": 337,
+      "status": "completed"
+    }
+  ]
+}

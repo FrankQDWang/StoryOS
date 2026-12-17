@@ -1,0 +1,210 @@
+[
+  {
+    "tool_call_id": "01a28417-b564-7403-871a-de92b4971a87",
+    "run_id": "01a28417-b52d-7471-b460-707bfba94a32",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-a0d3-7a21-a349-d43a7d324c47",
+    "run_id": "01a28418-a086-7803-ab8b-c8e8830d4987",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-a3b4-7370-af01-b3d384cc76a6",
+    "run_id": "01a28418-a39c-7ea0-b51d-d3873921141f",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-a5b2-7180-bec4-ed6658597252",
+    "run_id": "01a28418-a59a-7081-b677-e9c29584f0ba",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-a7be-77d1-bc63-26df1df28f07",
+    "run_id": "01a28418-a7a8-7a01-8fcc-07859492d252",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-a9c5-7f01-896e-491de500c5b7",
+    "run_id": "01a28418-a9ac-7610-88aa-22f0af82986d",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-abc5-7662-9c9c-9cdecaf3a473",
+    "run_id": "01a28418-abb2-7ff0-a27d-1f5252ebaf35",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-adbc-7ef0-83b1-7e50a17b47d1",
+    "run_id": "01a28418-ada9-7811-86b9-b96d934a6560",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28418-afa4-7581-b4ac-e7547411f0c6",
+    "run_id": "01a28418-af91-7533-a19c-c51479c3ac9f",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-8cfe-7590-8022-8012fd25710d",
+    "run_id": "01a28419-8cba-7771-ab66-ad2f887f522c",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-8fef-7a80-914a-127e58222dc9",
+    "run_id": "01a28419-8fdc-7290-8656-01959aca9597",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-925d-7880-95c8-1849b974510a",
+    "run_id": "01a28419-9222-79d1-82a9-38fd04ace397",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-9427-7293-a67f-3d7926b231e9",
+    "run_id": "01a28419-940e-7c13-87ba-3094719b92cb",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-960a-71b1-ae4b-186ecd71e084",
+    "run_id": "01a28419-95f1-72e1-af13-d480533ca658",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-97f5-7182-b4ca-e5926e0fa2d9",
+    "run_id": "01a28419-97db-79d2-aac0-e9651bf61226",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a28419-99fc-7ca3-963a-563b35e4ee16",
+    "run_id": "01a28419-99e5-7240-8405-f0ddddf1e67b",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+    },
+    "result_text": ""
+  }
+]
