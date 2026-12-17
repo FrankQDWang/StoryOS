@@ -1441,8 +1441,8 @@ const PROJECT_ACTIONS_WIDTH = 172;
 function RenameProjectForm({ change, projectId, onDelete }: {
   change: ProjectChange;
   projectId: string;
-  /** With this, the menu also has 删除, which runs this. */
-  onDelete?: () => void;
+  /** With this, the menu also has 删除, which runs this with the menu control. */
+  onDelete?: (opener: HTMLElement | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
   // The place of the menu: below the ⋯ button, or at the pointer of a right click.
@@ -1490,7 +1490,7 @@ function RenameProjectForm({ change, projectId, onDelete }: {
             onChoose: () => change.archive() },
         ] }]}
         deletes={onDelete === undefined ? undefined : { key: "delete", label: "删除", disabled: busy,
-          data: { "data-delete-project": "" }, onChoose: onDelete }} />}
+          data: { "data-delete-project": "" }, onChoose: () => onDelete(control.current) }} />}
       {failure === undefined ? null : <p data-rename-error>{failure.sentence}</p>}
     </div>
   );
@@ -1702,13 +1702,14 @@ async function createNewProject(
 function ArchivedProjectRow({ item, change, onDelete }: {
   item: ProjectListItem;
   change: ProjectChange;
-  onDelete: () => void;
+  onDelete: (opener: HTMLElement) => void;
 }) {
   return (
     <li className="project-row" aria-busy={change.waits || undefined}>
       <span data-archived-project-id={item.project_scope.project_id}>{change.title}</span>
       <button type="button" data-restore-project disabled={change.waits} onClick={change.restore}>恢复</button>
-      <button type="button" data-delete-project disabled={change.waits} onClick={onDelete}>删除</button>
+      <button type="button" data-delete-project disabled={change.waits}
+        onClick={(event) => onDelete(event.currentTarget)}>删除</button>
       {change.failure === undefined ? null : <p data-rename-error>{change.failure.sentence}</p>}
     </li>
   );
@@ -1759,6 +1760,12 @@ function ProtectedReadyView({
     readLibrary(() => { setLibrary([]); }, true);
   }, [baseUrl, fetchImpl]);
   const [deleting, setDeleting] = useState<ProjectListItem>();
+  // The control of the row whose delete question shows. The focus goes back to it.
+  const deleteOpener = useRef<HTMLElement | null>(null);
+  const askDelete = (item: ProjectListItem) => (opener: HTMLElement | null) => {
+    deleteOpener.current = opener;
+    setDeleting(item);
+  };
   const refreshLibrary = () => { readLibrary(() => {}); };
   // An applied answer goes into the shown list when its revision is higher than the revision of the row. A list read
   // follows it, and each list read that started before it shows nothing. A no-effect answer has nothing for the list,
@@ -1810,7 +1817,7 @@ function ProtectedReadyView({
                 {change.title}
               </button>
               <RenameProjectForm change={change} projectId={item.project_scope.project_id}
-                onDelete={() => { setDeleting(item); }} />
+                onDelete={askDelete(item)} />
             </li>
           ))}
         </ul>
@@ -1821,13 +1828,13 @@ function ProtectedReadyView({
           <ul className="project-list">
             {archived.map(({ item, change }) => (
               <ArchivedProjectRow key={item.project_scope.project_id} item={item} change={change}
-                onDelete={() => { setDeleting(item); }} />
+                onDelete={askDelete(item)} />
             ))}
           </ul>
         </details>
       ) : null}
-      {deleting === undefined ? null : <ProjectDeleteDialog item={deleting} baseUrl={baseUrl} fetchImpl={fetchImpl}
-        cryptoImpl={cryptoImpl} onClose={() => { setDeleting(undefined); }}
+      {deleting === undefined ? null : <ProjectDeleteDialog item={deleting} opener={deleteOpener} baseUrl={baseUrl}
+        fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} onClose={() => { setDeleting(undefined); }}
         onSettled={() => { setDeleting(undefined); refreshLibrary(); }} />}
       <form
         className="project-create"

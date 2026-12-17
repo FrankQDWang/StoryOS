@@ -37,6 +37,23 @@ export const DownloadSymbol = () => <svg {...symbol} width="15" height="15">
     strokeLinejoin="round" />
 </svg>;
 
+/** The symbols of the items of the settings navigation: 项目指令, 记忆, and 人物. */
+const settingsLine = { fill: "none", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round",
+  strokeLinejoin: "round" } as const;
+
+export const InstructionSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M4 2.5h5.5L12 5v8.5H4z M6 7.5h4M6 10h4" {...settingsLine} />
+</svg>;
+
+export const MemorySymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" {...settingsLine} />
+</svg>;
+
+export const CharacterSymbol = () => <svg {...symbol} width="16" height="16">
+  <circle cx="8" cy="5.3" r="2.6" {...settingsLine} />
+  <path d="M3 13.3c.5-2.7 2.5-4 5-4s4.5 1.3 5 4" {...settingsLine} />
+</svg>;
+
 export const PanelSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
   <rect x="3.5" y="4.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
   <path d="M8.5 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />

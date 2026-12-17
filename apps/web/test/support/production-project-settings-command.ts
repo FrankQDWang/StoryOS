@@ -89,7 +89,8 @@ export async function verifyProductionProjectSettings(context: BrowserContext): 
     // 5. The text of step 4 is not saved, so `返回写作` asks first. `留下` keeps the page and the text.
     const confirm = page.locator("[data-settings-leave-confirm]");
     await page.locator("[data-return-to-writing]").click();
-    await expect(confirm.locator("p")).toHaveText("项目指令有未保存的修改。确定离开吗？");
+    await expect(confirm.locator("h2")).toHaveText("项目指令有未保存的修改");
+    await expect(confirm.locator("p")).toHaveText("确定离开吗？");
     await confirm.locator("[data-settings-stay]").click();
     await expect(confirm).toHaveCount(0);
     await expect(page.locator("[data-project-instruction]")).toHaveValue(OVER_LIMIT);
