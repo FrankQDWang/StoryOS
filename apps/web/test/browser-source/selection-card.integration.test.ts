@@ -376,7 +376,7 @@ it("offers no Skill and no 添加到对话 while the draft of the composer canno
   expect(rows()).toEqual({ kinds: ["正文*", "小标题"], count: "4 字", add: false, skills: 0, field: true });
 });
 
-it("keeps the whole card in the window over a selection as high as the window", async () => {
+it("keeps the whole card in the window over a selection that fills the window", async () => {
   await page.viewport(1000, 700);
   composerPort();
   const { editor } = await showEditor(blocks(LINE.repeat(60)), { height: "700px" });
