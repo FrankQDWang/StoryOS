@@ -351,7 +351,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       submit();
     }}>
       {(shownEntries.length === 0 && picker.selected.length === 0) || context === undefined ? null
-        : <ul className="composer-references">
+        : <ul className="composer-references soft-edge">
         {shownEntries.map((entry) => <li key={entry.key} data-selection-reference-label={draftLabels([entry])[0]}>
           {/* The text of a heading can be long, so only that part has an ellipsis. */}
           <span className="reference-label">{entry.label.part.kind === "heading"

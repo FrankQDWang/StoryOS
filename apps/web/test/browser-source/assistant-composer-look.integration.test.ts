@@ -353,17 +353,21 @@ it("shows the remove symbol of a label in the text colour of its control while t
     try {
       await expect.poll(() => composer.host.querySelector("[data-remove-selection-reference]") !== null).toBe(true);
       const remove = composer.host.querySelector<HTMLButtonElement>("[data-remove-selection-reference]")!;
-      await userEvent.hover(remove);
-      // The colour of the darkest point of the symbol, as the browser shows it. A thin stroke has no point darker than
-      // its colour.
-      const colour = async () => {
+      // The luma of the darkest point of the symbol, as the browser shows it. A thin stroke has no point darker than its
+      // colour, and the layer of a scrolling list can draw it lighter, so the hover is compared with the rest state.
+      const darkest = async () => {
         const luma = await lumaOf(remove);
-        let darkest = 255;
-        for (let y = 3; y <= 13; y += 0.5) for (let x = 3; x <= 13; x += 0.5) darkest = Math.min(darkest, luma(x, y));
-        return Math.abs(darkest - INK_LUMA) < Math.abs(darkest - MUTED_LUMA) ? "ink" : "muted";
+        let value = 255;
+        for (let y = 3; y <= 13; y += 0.5) for (let x = 3; x <= 13; x += 0.5) value = Math.min(value, luma(x, y));
+        return value;
       };
+      await userEvent.hover(composer.field);
+      const rest = await darkest();
+      await userEvent.hover(remove);
 
-      await expect.poll(colour).toBe("ink");
+      // The symbol becomes darker by at least a third of the step from `--muted` to `--ink`, in the colour `--ink`.
+      await expect.poll(darkest).toBeLessThan(rest - (MUTED_LUMA - INK_LUMA) / 3);
+      expect(getComputedStyle(remove).color).toBe("rgb(35, 34, 30)");
       expect(composer.unexpected).toEqual([]);
     } finally {
       clearDraftReferences(scope, keys);

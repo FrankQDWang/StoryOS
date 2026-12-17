@@ -117,8 +117,9 @@ it("keeps the send control and the conversation visible with the most labels in 
   const conversation = host.querySelector(".assistant-conversation")!.getBoundingClientRect();
   const chips = host.querySelectorAll("[data-selection-reference-label], [data-skill-chip]").length;
   expect({ chips, sendInside: send.top >= panelBox.top && send.bottom <= panelBox.bottom,
-    conversation: conversation.height >= panelBox.height / 2, scrolls: labels.scrollHeight > labels.clientHeight })
-    .toEqual({ chips: 16, sendInside: true, conversation: true, scrolls: true });
+    conversation: conversation.height >= panelBox.height / 2, scrolls: labels.scrollHeight > labels.clientHeight,
+    edge: getComputedStyle(labels, "::after").opacity }).toEqual({ chips: 16, sendInside: true, conversation: true,
+    scrolls: true, edge: "1" });
 });
 
 it("keeps the relative time below an answer out of the live region of the conversation", async () => {
