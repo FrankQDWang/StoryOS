@@ -142,7 +142,7 @@ async function renderComposer(runState: "no-run" | "run-works") {
         gap: send.getBoundingClientRect().left - stop.getBoundingClientRect().right },
       width: Math.round(form.getBoundingClientRect().width),
       overflow: form.scrollWidth > form.clientWidth,
-      // The left end of the bottom row stays free for the choice of the model.
+      // The actions stay at the right end of the bottom row.
       freeStart: actions.left - row.left >= 200,
     };
   };

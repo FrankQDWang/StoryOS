@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject, type SyntheticEvent } from "react";
 import type { SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { filterSkills, SKILL_SELECTION_LIMIT, skillTrigger } from "./skill-selection.ts";
+import { Menu, menuRowId } from "./menu.tsx";
+import { filterSkills, SKILL_SELECTION_LIMIT, skillTitle, skillTrigger } from "./skill-selection.ts";
+import { SkillSymbol } from "./ui-symbols.tsx";
 
 const PICKER_ID = "skill-picker";
-const optionId = (name: string) => `skill-option-${name}`;
 
 /** True when the key is part of an input-method composition. Safari gives the key that ends one the key code 229. */
 export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
@@ -14,13 +15,14 @@ export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
  * The Skill picker of the composer (ADR 0089) and the Skills that the next message
  * selects. The selection is state of the composer only, so a reload of the page drops it.
  */
-export function useSkillPicker({ skills, message, allowed, onMessage }: {
+export function useSkillPicker({ skills, message, allowed, onMessage, composer }: {
   /** The Skills of the deployment, or `undefined` when the read failed. */
   skills: readonly SkillCatalogEntry[] | undefined;
   message: string;
   /** False while the composer steers a Run in progress. */
   allowed: boolean;
   onMessage: (message: string) => void;
+  composer: RefObject<HTMLElement | null>;
 }) {
   const [selected, setSelected] = useState<SkillPackageReference[]>([]);
   const [caret, setCaret] = useState<number>();
@@ -81,17 +83,19 @@ export function useSkillPicker({ skills, message, allowed, onMessage }: {
         }
       },
       "aria-controls": entries.length === 0 ? undefined : PICKER_ID,
-      "aria-activedescendant": entries.length === 0 ? undefined : optionId(entries[active]!.reference.name),
+      "aria-activedescendant": entries.length === 0 ? undefined
+        : menuRowId(PICKER_ID, entries[active]!.reference.name),
     },
-    list: entries.length === 0 ? null : <ul id={PICKER_ID} className="skill-picker" role="listbox"
-      aria-label="选择技能" data-skill-picker="">
-      {entries.map((entry, index) => <li key={entry.reference.name} id={optionId(entry.reference.name)}
-        role="option" aria-selected={index === active} data-skill-option={entry.reference.name}
-        // The text field keeps the focus while the author clicks an entry.
-        onMouseDown={(event) => event.preventDefault()} onClick={() => choose(entry)}>
-        <span className="skill-name">{entry.reference.name}</span>
-        <span className="skill-description">{entry.description}</span>
-      </li>)}
-    </ul>,
+    // The list has the width of the composer, 6 px above it.
+    list: entries.length === 0 ? null : <Menu label="选择技能" marker="data-skill-picker" control={field}
+      onClose={() => setDismissed(trigger?.start)}
+      field={{ id: PICKER_ID, active: entries[active]!.reference.name }}
+      place={() => {
+        const box = composer.current?.getBoundingClientRect();
+        return { x: box?.left ?? 0, y: (box?.top ?? 0) - 6, width: box?.width ?? 0, edge: "left", side: "above" };
+      }}
+      groups={[{ heading: "技能", rows: entries.map((entry) => ({ key: entry.reference.name,
+        label: skillTitle(entry), symbol: <SkillSymbol />, data: { "data-skill-option": entry.reference.name },
+        onChoose: () => choose(entry) })) }]} />,
   };
 }

@@ -105,11 +105,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // admission, so a reload shows them again (ADR 0123).
   const [hiddenKeys, setHiddenKeys] = useState<readonly string[]>([]);
   const taken = useRef<TakenSend>(undefined);
-  const choice = useChoiceMenu({ model, chosen, onEffort: (value) => onEffort?.(value) });
+  const composerBox = useRef<HTMLFormElement>(null);
+  const choice = useChoiceMenu({ model, chosen, onEffort: (value) => onEffort?.(value), composer: composerBox });
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
   // save or goes to the Server, so a failure gives back only the Skills of that message. The menu and the Skill list
   // have one place above the composer, so the list shows no entry while the menu is open.
-  const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active && !choice.open
+  const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: context !== undefined && !active && !choice.open
     && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
     setMessage(text);
     edited.current = true;
@@ -305,7 +306,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   return <div className="composer-dock">
     {picker.list}
     {choice.menu}
-    <form className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
+    <form ref={composerBox} className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
       event.preventDefault();
       submit();
     }}>

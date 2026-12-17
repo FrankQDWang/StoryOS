@@ -43,7 +43,11 @@ async function packagedSkills(): Promise<string[][]> {
   return Promise.all(names.map(async (name) => {
     const text = await readFile(join(SKILLS, name, "SKILL.md"), "utf8");
     const field = (key: string) => new RegExp(`^${key}: (.+)$`, "mu").exec(text.split("---")[1] ?? "")?.[1];
-    return [field("name") ?? "", field("description") ?? ""];
+    // The row of the picker shows the text of the description before the first ：, else the name.
+    const skill = field("name") ?? "";
+    const description = field("description") ?? "";
+    const end = description.indexOf("：");
+    return [skill, end > 0 ? description.slice(0, end) : skill];
   }));
 }
 
@@ -127,14 +131,14 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     const blocks = (await chapter()).chapter.current_revision.blocks.map((block) => block.manuscript_block_id);
     const target = (index: number) => page.locator(`[data-manuscript-editor] p[data-id="${blocks[index]}"]`);
 
-    // 1. The picker lists each SkillPackage of the release package with the description of its SKILL.md.
+    // 1. The picker lists each SkillPackage of the release package with the Chinese name of its SKILL.md.
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const composer = page.locator('textarea[name="assistant-message"]');
     await composer.click();
     await page.keyboard.type("$");
     await expect.poll(() => page.locator("#skill-picker [data-skill-option]").evaluateAll((options) =>
-      options.map((option) => [option.querySelector(".skill-name")?.textContent,
-        option.querySelector(".skill-description")?.textContent]))).toEqual(await packagedSkills());
+      options.map((option) => [option.getAttribute("data-skill-option"),
+        option.querySelector(".menu-label")?.textContent]))).toEqual(await packagedSkills());
     await page.keyboard.press("Backspace");
 
     // 2. A `local-revision` request on the two Blocks gives one Proposal with a candidate for each Block.

@@ -172,7 +172,7 @@ it("sends the kept Reasoning Effort with the Run that uses the research result",
 
   expect({ shown, sent: panel.created.map((request) =>
     (request.create_agent_run_input as Record<string, unknown>).reasoning_effort) })
-    .toEqual({ shown: "doubao-seed-2.1-pro · 低", sent: ["low"] });
+    .toEqual({ shown: "豆包 Seed 2.1 Pro 低", sent: ["low"] });
 });
 
 // ADR 0123: the message of the button shows at the click. It does not come from the composer, so the composer keeps

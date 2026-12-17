@@ -296,7 +296,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
         picker: picker === null ? null : {
           role: picker.getAttribute("role"), label: picker.getAttribute("aria-label"),
           options: [...picker.querySelectorAll("[role=option]")].map((option) =>
-            [...option.children].map((part) => part.textContent)),
+            [option.getAttribute("data-skill-option"), option.querySelector(".menu-label")?.textContent]),
           active: picker.querySelector("[aria-selected=true]")?.id ?? null,
         },
         activeDescendant: field().getAttribute("aria-activedescendant"),
@@ -337,21 +337,28 @@ it.each([
   expect({ open: panel.view().picker !== null, text: panel.view().text }).toEqual({ open, text });
 });
 
-it("lists the name and the description of each Skill and filters the entries by a part of the name", async () => {
-  const panel = await openPanel();
+it("lists the Chinese name of each Skill, else its name, and filters the entries by a part of the name", async () => {
+  const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "对白风格：对白的写法。" }, COMMS] });
   await panel.type("$");
   const all = panel.view();
+  const composer = document.querySelector("form.composer")!.getBoundingClientRect();
+  const list = document.querySelector("[data-skill-picker]")!;
+  // The list has the width of the composer, the heading 技能, and the spark at each row.
+  const place = { left: list.getBoundingClientRect().left - composer.left, width: list.getBoundingClientRect().width
+    - composer.width, heading: list.querySelector(".menu-heading")?.textContent,
+  sparks: [...list.querySelectorAll("[role=option]")].map((row) => row.querySelector("svg") !== null) };
   await panel.type("comm");
   const filtered = panel.view().picker;
   await panel.type("x");
 
   expect({ all: { picker: all.picker, activeDescendant: all.activeDescendant, digestShown: all.digestShown },
-    filtered, none: panel.view().picker, reads: panel.skillReads() }).toEqual({
-    all: { picker: { role: "listbox", label: "选择技能", active: "skill-option-dialogue-style-guide",
-      options: [["dialogue-style-guide", DIALOGUE.description], ["internal-comms", COMMS.description]] },
-    activeDescendant: "skill-option-dialogue-style-guide", digestShown: false },
-    filtered: { role: "listbox", label: "选择技能", active: "skill-option-internal-comms",
-      options: [["internal-comms", COMMS.description]] },
+    place, filtered, none: panel.view().picker, reads: panel.skillReads() }).toEqual({
+    all: { picker: { role: "listbox", label: "选择技能", active: "skill-picker-dialogue-style-guide",
+      options: [["dialogue-style-guide", "对白风格"], ["internal-comms", "internal-comms"]] },
+    activeDescendant: "skill-picker-dialogue-style-guide", digestShown: false },
+    place: { left: 0, width: 0, heading: "技能", sparks: [true, true] },
+    filtered: { role: "listbox", label: "选择技能", active: "skill-picker-internal-comms",
+      options: [["internal-comms", "internal-comms"]] },
     none: null,
     reads: 1,
   });
@@ -377,14 +384,14 @@ it("moves the active entry with the arrow keys, takes no key during a compositio
   expect({ steps, picker: selected.picker, text: selected.text, chips: selected.chips, focused: selected.focused,
     activeDescendant: selected.activeDescendant, left: panel.view().picker?.options, posts: panel.posts }).toEqual({
     steps: [
-      ["skill-option-internal-comms", "skill-option-internal-comms"],
-      ["skill-option-internal-comms", "skill-option-internal-comms"],
-      ["skill-option-dialogue-style-guide", "skill-option-dialogue-style-guide"],
-      ["skill-option-internal-comms", "skill-option-internal-comms"],
+      ["skill-picker-internal-comms", "skill-picker-internal-comms"],
+      ["skill-picker-internal-comms", "skill-picker-internal-comms"],
+      ["skill-picker-dialogue-style-guide", "skill-picker-dialogue-style-guide"],
+      ["skill-picker-internal-comms", "skill-picker-internal-comms"],
     ],
     picker: null, text: "Help ", chips: [["internal-comms", "移除技能"]], focused: true, activeDescendant: null,
     // A Skill with a chip is not in the picker.
-    left: [["dialogue-style-guide", DIALOGUE.description]],
+    left: [["dialogue-style-guide", "dialogue-style-guide"]],
     // The Enter that selects a Skill sends no message.
     posts: [],
   });
@@ -416,8 +423,8 @@ it("finds a Skill by a part of its description, with no case difference", async 
   await panel.type(" $memo");
 
   expect({ dialogue, memo: panel.view().picker?.options }).toEqual({
-    dialogue: [["dialogue-style-guide", "对白的写法。"]],
-    memo: [["internal-comms", "The Tone of Memos."]],
+    dialogue: [["dialogue-style-guide", "dialogue-style-guide"]],
+    memo: [["internal-comms", "internal-comms"]],
   });
 });
 
@@ -554,7 +561,7 @@ it("opens no picker with 8 chips, removes a chip, and drops the chips at a reloa
   expect({ full: [full.picker, full.chips.length], removed: [removed.chips.length, removed.picker?.options],
     reloaded: panel.view().chips }).toEqual({
     full: [null, 8],
-    removed: [7, [["skill-1", many[0]!.description], ["skill-9", many[8]!.description]]],
+    removed: [7, [["skill-1", "skill-1"], ["skill-9", "skill-9"]]],
     reloaded: [],
   });
 });

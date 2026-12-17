@@ -62,17 +62,17 @@ export async function verifyProductionEffortJourney(context: BrowserContext): Pr
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const choice = page.locator("[data-model-choice]");
 
-    await expect(choice).toHaveText("StoryOS fake model · 中");
+    await expect(choice).toHaveText("StoryOS fake model 中");
     assert.deepEqual(await sendAndSettle(page, server.baseUrl, setup), { effort: "medium" });
 
     await choice.click();
     await page.locator('[data-choice-menu] [data-effort-option="low"]').click();
-    await expect(choice).toHaveText("StoryOS fake model · 低");
+    await expect(choice).toHaveText("StoryOS fake model 低");
     assert.deepEqual(await sendAndSettle(page, server.baseUrl, setup), { effort: "low" });
 
     await page.reload();
     await page.locator('[data-assistant-availability="available"]').waitFor();
-    await expect(choice).toHaveText("StoryOS fake model · 低");
+    await expect(choice).toHaveText("StoryOS fake model 低");
     assert.deepEqual(errors, []);
   } finally {
     for (const close of started.reverse()) await close();

@@ -122,7 +122,8 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
     view: () => ({ button: button()?.textContent ?? null, menu: menu() !== null,
       skillList: host.querySelector("[data-skill-picker]") !== null,
       lines: [...menu()?.querySelectorAll("[role=menuitemradio]") ?? []].map((line) =>
-        `${line.textContent}${line.getAttribute("aria-checked") === "true" ? " ✓" : ""}`) }),
+        [line.querySelector(".menu-label")?.textContent, line.querySelector("small")?.textContent,
+          line.getAttribute("aria-checked") === "true" ? "✓" : undefined].filter(Boolean).join(" ")) }),
     /** Sends `text` as a new Run and gives the effort of its create request. */
     send: async (text: string) => {
       await userEvent.type(field(), text);
@@ -140,7 +141,7 @@ it.each([["fails", "failed"], ["gives an assistance that is not available",
   expect(panel.view()).toEqual({ button: null, menu: false, skillList: false, lines: [] });
 });
 
-it("opens the menu above the composer with the model and each effort of the read in its order, and a click on a value"
+it("opens the menu above the model button with the model and each effort of the read in its order, and a click on a value"
   + " selects it and closes the menu", async () => {
   // A value with no label shows as its value text.
   const panel = await openPanel({ model: { ...MODEL, reasoning_efforts: [...MODEL.reasoning_efforts, "xhigh"] } });
@@ -148,25 +149,29 @@ it("opens the menu above the composer with the model and each effort of the read
   await userEvent.click(panel.button()!);
   const opened = panel.view();
   const composer = panel.host.querySelector("form.composer")!.getBoundingClientRect();
+  const button = panel.button()!.getBoundingClientRect();
+  const actions = panel.host.querySelector(".composer-actions")!.getBoundingClientRect();
   const menu = panel.menu()!.getBoundingClientRect();
-  const headings = [...panel.menu()!.querySelectorAll(".choice-heading")].map((heading) => heading.textContent);
+  const headings = [...panel.menu()!.querySelectorAll(".menu-heading")].map((heading) => heading.textContent);
   await userEvent.click(panel.menu()!.querySelector<HTMLElement>('[data-effort-option="low"]')!);
 
-  expect({ closed, opened, headings, place: { left: menu.left - composer.left, right: menu.right - composer.right,
-    gap: composer.top - menu.bottom }, selected: panel.view() }).toEqual({
-    closed: { button: "doubao-seed-2.1-pro · 中", menu: false, skillList: false, lines: [] },
-    opened: { button: "doubao-seed-2.1-pro · 中", menu: true, skillList: false,
-      lines: ["doubao-seed-2.1-pro ✓", "关闭", "低", "中 ✓", "高", "xhigh"] },
+  expect({ closed, opened, headings, place: { width: menu.width, right: menu.right - composer.right,
+    gap: button.top - menu.bottom, beside: actions.left - button.right }, selected: panel.view() }).toEqual({
+    closed: { button: "豆包 Seed 2.1 Pro 中", menu: false, skillList: false, lines: [] },
+    opened: { button: "豆包 Seed 2.1 Pro 中", menu: true, skillList: false,
+      lines: ["豆包 Seed 2.1 Pro ✓", "关闭 最快", "低 较快", "中 默认 ✓", "高 想得更久", "xhigh"] },
     headings: ["模型", "思考强度"],
-    place: { left: 0, right: 0, gap: 4 },
-    selected: { button: "doubao-seed-2.1-pro · 低", menu: false, skillList: false, lines: [] },
+    // The model button is at the right end of the bottom row, before the send button.
+    place: { width: 232, right: -8, gap: 6, beside: 8 },
+    selected: { button: "豆包 Seed 2.1 Pro 低", menu: false, skillList: false, lines: [] },
   });
 });
 
 it.each([
   ["the Escape key", async () => { await userEvent.keyboard("{Escape}"); }],
   ["a click outside the menu", async (panel: Awaited<ReturnType<typeof openPanel>>) => {
-    await userEvent.click(panel.field());
+    // The menu covers the right part of the message field.
+    await userEvent.click(panel.field(), { position: { x: 10, y: 10 } });
   }],
   ["a second click on the button", async (panel: Awaited<ReturnType<typeof openPanel>>) => {
     await userEvent.click(panel.button()!);
@@ -178,7 +183,7 @@ it.each([
 
   await close(panel);
 
-  await expect.poll(panel.view).toEqual({ button: "doubao-seed-2.1-pro · 中", menu: false, skillList: false, lines: [] });
+  await expect.poll(panel.view).toEqual({ button: "豆包 Seed 2.1 Pro 中", menu: false, skillList: false, lines: [] });
 });
 
 it("never shows the menu and the Skill list at the same time", async () => {
@@ -186,15 +191,20 @@ it("never shows the menu and the Skill list at the same time", async () => {
   await userEvent.type(panel.field(), "$");
   await expect.poll(() => panel.view().skillList).toBe(true);
   const typed = panel.view();
-  // The click on the button opens the menu, and the Skill list goes.
+  // The Skill list is 6 px above the composer.
+  const gap = panel.host.querySelector("form.composer")!.getBoundingClientRect().top
+    - panel.host.querySelector("[data-skill-picker]")!.getBoundingClientRect().bottom;
+  // The click on the button opens the menu. It is a click beside the Skill list, so the list closes.
   await userEvent.click(panel.button()!);
   const opened = panel.view();
-  // After the menu closes, the Skill list of the trigger shows again.
   await userEvent.keyboard("{Escape}");
+  await expect.poll(() => panel.view().menu).toBe(false);
+  // A new trigger opens the Skill list again.
+  await userEvent.type(panel.field(), " $");
   await expect.poll(() => panel.view().skillList).toBe(true);
 
-  expect([typed, opened, panel.view()].map(({ menu, skillList }) => [menu, skillList]))
-    .toEqual([[false, true], [true, false], [false, true]]);
+  expect({ gap, views: [typed, opened, panel.view()].map(({ menu, skillList }) => [menu, skillList]) })
+    .toEqual({ gap: 6, views: [[false, true], [true, false], [false, true]] });
 });
 
 it("shows and sends the default effort of the read when the kept value is one that the read does not list", async () => {
@@ -202,7 +212,7 @@ it("shows and sends the default effort of the read when the kept value is one th
   const panel = await openPanel();
   const shown = panel.view().button;
 
-  expect({ shown, sent: await panel.send("Help.") }).toEqual({ shown: "doubao-seed-2.1-pro · 中", sent: "medium" });
+  expect({ shown, sent: await panel.send("Help.") }).toEqual({ shown: "豆包 Seed 2.1 Pro 中", sent: "medium" });
 });
 
 it("shows the default effort and sends the selected effort when the browser refuses each access to localStorage",
@@ -216,7 +226,7 @@ it("shows the default effort and sends the selected effort when the browser refu
     await panel.choose("low");
 
     expect({ shown, selected: panel.view().button, sent: await panel.send("Help.") })
-      .toEqual({ shown: "doubao-seed-2.1-pro · 中", selected: "doubao-seed-2.1-pro · 低", sent: "low" });
+      .toEqual({ shown: "豆包 Seed 2.1 Pro 中", selected: "豆包 Seed 2.1 Pro 低", sent: "low" });
   });
 
 it("moves the focus to the selected effort when the menu opens, so that the keyboard selects a value, and closes the"
@@ -231,7 +241,7 @@ it("moves the focus to the selected effort when the menu opens, so that the keyb
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => panel.view().menu).toBe(true);
   const opened = focused();
-  await userEvent.keyboard("{Shift>}{Tab}{/Shift}{Enter}");
+  await userEvent.keyboard("{ArrowUp}{Enter}");
   const selected = { ...panel.view(), focus: document.activeElement === panel.button() };
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => panel.view().menu).toBe(true);
@@ -245,7 +255,7 @@ it("moves the focus to the selected effort when the menu opens, so that the keyb
   expect({ opened, selected, reopened, left, sent: panel.creates[0]!.create_agent_run_input.reasoning_effort })
     .toEqual({
       opened: "medium",
-      selected: { button: "doubao-seed-2.1-pro · 低", menu: false, skillList: false, lines: [], focus: true },
+      selected: { button: "豆包 Seed 2.1 Pro 低", menu: false, skillList: false, lines: [], focus: true },
       reopened: "low",
       left: { menu: false, focus: "textarea" },
       sent: "low",
@@ -263,7 +273,7 @@ it("sends the effort of a message that waits for the save, also when the author 
     await expect.poll(() => panel.creates.length).toBe(1);
 
     expect({ waiting, sent: panel.creates[0]!.create_agent_run_input.reasoning_effort, shown: panel.view().button })
-      .toEqual({ waiting: 0, sent: "low", shown: "doubao-seed-2.1-pro · 高" });
+      .toEqual({ waiting: 0, sent: "low", shown: "豆包 Seed 2.1 Pro 高" });
   });
 
 const CURRENT: ProjectAssistanceModel = { ...MODEL, reasoning_efforts: ["low", "medium"],
@@ -279,7 +289,7 @@ it("shows the current model after the Server refuses an effort that it does not 
   await panel.choose("high");
   panel.answer({ model: CURRENT });
   const first = await panel.send("Help.");
-  await expect.poll(() => panel.view().button).toBe("doubao-seed-2.1-pro · 低");
+  await expect.poll(() => panel.view().button).toBe("豆包 Seed 2.1 Pro 低");
   await expect.poll(() => sendButton(panel).disabled).toBe(false);
   const refused = { status: statusLine(panel), text: panel.field().value };
   await userEvent.click(sendButton(panel));
@@ -298,7 +308,7 @@ it("keeps the held model when the assistance read after another refusal fails", 
   await expect.poll(() => statusLine(panel)).toBe(REFUSED);
   await expect.poll(() => sendButton(panel).disabled).toBe(false);
 
-  expect(panel.view().button).toBe("doubao-seed-2.1-pro · 高");
+  expect(panel.view().button).toBe("豆包 Seed 2.1 Pro 高");
 });
 
 it("shows no choice button and no menu after a refused send whose assistance read gave an assistance that is not"
