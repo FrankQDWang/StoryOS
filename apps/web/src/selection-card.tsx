@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { Editor } from "@tiptap/core";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
+import { followEditorPlace } from "./editor-place.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
 import { canRetypeBlock, retypeCurrentBlock } from "./manuscript-tiptap-adapter.ts";
 import { placeInWindow } from "./menu.tsx";
@@ -78,10 +79,12 @@ function markSelection(editor: Editor, shown: Shown | undefined): void {
  * keyboard selection, and it takes no focus. Tab from the selection goes into it. Its send and its Skills go by the
  * composer (`ComposerPort`). When it closes with text in its field, the text and its references go into the composer.
  */
-export function SelectionCard({ editor, source, tracked }: {
+export function SelectionCard({ editor, source, tracked, onShown }: {
   editor: Editor;
   source: EditorReferenceSource;
   tracked: Set<string>;
+  /** Receives true while the card shows, and false after. */
+  onShown?: (shown: boolean) => void;
 }) {
   useReferenceCopy(editor, source, tracked);
   const draft = useReferenceDraft(source.scope);
@@ -176,10 +179,6 @@ export function SelectionCard({ editor, source, tracked }: {
         first.focus();
       }
     };
-    // Only a scroll that moves the editor, and a new size of the window, place the card again.
-    const scrolled = (event: Event) => {
-      if (event.target instanceof Node && event.target.contains(dom)) update();
-    };
     editor.on("selectionUpdate", update);
     editor.on("update", update);
     editor.on("focus", update);
@@ -189,15 +188,11 @@ export function SelectionCard({ editor, source, tracked }: {
     dom.addEventListener("keydown", keys);
     addEventListener("pointerup", release, true);
     addEventListener("pointercancel", release, true);
-    addEventListener("scroll", scrolled, true);
-    addEventListener("resize", update);
-    // A new width of the editor wraps the selected lines again.
-    const resize = new ResizeObserver(update);
-    resize.observe(dom);
+    const stop = followEditorPlace(dom, update);
     // A new tree or Revision can give a label to the selection that is already there.
     update();
     return () => {
-      resize.disconnect();
+      stop();
       editor.off("selectionUpdate", update);
       editor.off("update", update);
       editor.off("focus", update);
@@ -207,10 +202,11 @@ export function SelectionCard({ editor, source, tracked }: {
       dom.removeEventListener("keydown", keys);
       removeEventListener("pointerup", release, true);
       removeEventListener("pointercancel", release, true);
-      removeEventListener("scroll", scrolled, true);
-      removeEventListener("resize", update);
     };
   }, [editor, source.chapterId, source.revisionId, source.saved, source.tree]);
+  const visible = shown?.inView === true;
+  useEffect(() => { onShown?.(visible); }, [visible]);
+  useEffect(() => () => onShown?.(false), []);
   // A Chapter switch, a Project switch, or another end of the editor ends the card too.
   useEffect(() => () => close(), [editor]);
 

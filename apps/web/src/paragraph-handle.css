@@ -1,0 +1,4 @@
+/* The handle of a paragraph (docs/design/ui-standards.md, "Manuscript"). It is outside the text of the editor. */
+.paragraph-handle { position: fixed; z-index: 15; color: var(--faint); user-select: none; }
+/* The Block of the open paragraph menu. */
+.manuscript-editor > .marked-block { border-radius: var(--radius-8); background: var(--fill); }

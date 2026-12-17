@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
   applyTrustedInput,
+  recordFrameRequests,
   updateClientSessionCookie,
   updateClipboardPermission,
 } from "../support/browser-command-client.ts";
@@ -157,3 +158,151 @@ it("moves and retypes Blocks with stable identity and refuses copy as a move", a
     { manuscript_block_id: copiedId, block_kind: "paragraph", text: "Extra" },
   ]);
 });
+
+/** Opens the menu of the Block at `index` from its handle, and chooses the row of `action`. */
+async function chooseFromHandle(root: Element, realm: Window & typeof globalThis, editor: HTMLElement, index: number,
+  action: string): Promise<void> {
+  const block = editor.querySelectorAll<HTMLElement>(":scope > :is(p, h1)")[index];
+  if (block === undefined) throw new Error("the Block is missing");
+  // The handle shows only for a first line in the view of the small frame.
+  block.scrollIntoView({ block: "center" });
+  const box = block.getBoundingClientRect();
+  block.dispatchEvent(new realm.PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
+    clientY: box.top + 6 }));
+  const handle = `[data-paragraph-handle="${block.dataset.id}"]`;
+  await expect.poll(() => root.querySelector(handle)).not.toBeNull();
+  root.querySelector<HTMLElement>(handle)!.click();
+  const row = `[data-paragraph-menu] [data-paragraph-action="${action}"]`;
+  await expect.poll(() => root.querySelector(row)).not.toBeNull();
+  root.querySelector<HTMLElement>(row)!.click();
+}
+
+/**
+ * A paragraph menu in the Chapter: `step` chooses a row, waits for the save, reads the stored Blocks, presses Undo, and
+ * reads them again. `local` is true when the editor shows the stored Blocks, so the local path gives the same Blocks as
+ * the Server.
+ */
+function paragraphMenu(frame: HTMLIFrameElement, projectId: string, chapterId: string, revision: string) {
+  const root = appRoot(frame);
+  const realm = applicationWindow(frame);
+  const editor = manuscriptEditor(root, realm);
+  let ids: string[] = [];
+  const stored = async () => (await readRevision(frame, projectId, chapterId)).blocks;
+  const shape = (blocks: Awaited<ReturnType<typeof stored>>) => blocks.map((block) =>
+    `${ids.indexOf(block.manuscript_block_id)}:${block.block_kind}:${block.text}`);
+  const local = (blocks: Awaited<ReturnType<typeof stored>>) =>
+    editor.getAttribute("data-manuscript-block-ids") === blocks.map((block) => block.manuscript_block_id).join(" ")
+    && editor.getAttribute("data-manuscript-block-kinds") === blocks.map((block) => block.block_kind).join(" ")
+    && manuscriptBody(editor) === blocks.map((block) => block.text).join("\n");
+  return {
+    editor, realm,
+    /** Waits for the save of the edits before, and takes the stored Blocks as the start. */
+    async begin() {
+      revision = await waitSaved(root, revision);
+      ids = (await stored()).map((block) => block.manuscript_block_id);
+    },
+    async step(index: number, action: string) {
+      await recordFrameRequests({ action: "start" });
+      await chooseFromHandle(root, realm, editor, index, action);
+      revision = await waitSaved(root, revision);
+      const requests = await recordFrameRequests({ action: "read" });
+      const after = await stored();
+      const afterLocal = local(after);
+      await applyTrustedInput({ operation: "undo_latest_author_action" });
+      revision = await waitSaved(root, revision);
+      const undone = await stored();
+      return { edits: requests.filter((request) =>
+        request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`).length, after: shape(after),
+      undone: shape(undone), local: afterLocal && local(undone) };
+    },
+  };
+}
+
+it("does each row of the paragraph menu as one Author Edit, and one Undo takes it back", async () => {
+  const { frame, projectId, chapterId } = await openChapterEditor(
+    "StoryOS exact-dist paragraph menu",
+    "Paragraph Menu Novel",
+  );
+  const menu = paragraphMenu(frame, projectId, chapterId, (await readRevision(frame, projectId, chapterId)).revision_id);
+  menu.editor.focus();
+  focusManuscriptEnd(menu.editor, menu.realm);
+  for (const [index, text] of ["标题", "乙", "丙"].entries()) {
+    if (index > 0) await applyTrustedInput({ operation: "enter" });
+    await applyTrustedInput({ operation: "insert_text", text });
+  }
+  await expect.poll(() => manuscriptBody(menu.editor), { timeout: 10_000 }).toBe("标题\n乙\n丙");
+  await menu.begin();
+  focusBlock(menu.editor, menu.realm, 0);
+  await applyTrustedInput({ operation: "retype_block" });
+  await menu.begin();
+  const undone = ["0:heading:标题", "1:paragraph:乙", "2:paragraph:丙"];
+  expect({
+    retype: await menu.step(1, "retype"),
+    down: await menu.step(1, "down"),
+    deleteMiddle: await menu.step(1, "delete"),
+    deleteFirst: await menu.step(0, "delete"),
+  }).toEqual({
+    retype: { edits: 1, after: ["0:heading:标题", "1:heading:乙", "2:paragraph:丙"], undone, local: true },
+    down: { edits: 1, after: ["0:heading:标题", "2:paragraph:丙", "1:paragraph:乙"], undone, local: true },
+    deleteMiddle: { edits: 1, after: ["0:heading:标题", "2:paragraph:丙"], undone, local: true },
+    // The first Block keeps its identity, with the text and the kind of the second Block.
+    deleteFirst: { edits: 1, after: ["0:paragraph:乙", "2:paragraph:丙"], undone, local: true },
+  });
+}, 120_000);
+
+it("keeps 删除段落 as its own Undo step when the author types at once after it", async () => {
+  const { frame, projectId, chapterId } = await openChapterEditor(
+    "StoryOS exact-dist paragraph menu then typing",
+    "Paragraph Menu Typing Novel",
+  );
+  const menu = paragraphMenu(frame, projectId, chapterId, (await readRevision(frame, projectId, chapterId)).revision_id);
+  menu.editor.focus();
+  focusManuscriptEnd(menu.editor, menu.realm);
+  for (const [index, text] of ["甲", "乙", "丙"].entries()) {
+    if (index > 0) await applyTrustedInput({ operation: "enter" });
+    await applyTrustedInput({ operation: "insert_text", text });
+  }
+  await expect.poll(() => manuscriptBody(menu.editor), { timeout: 10_000 }).toBe("甲\n乙\n丙");
+  await menu.begin();
+  // The letter comes at once after the delete, at the caret at the start of the next Block.
+  await chooseFromHandle(appRoot(frame), menu.realm, menu.editor, 1, "delete");
+  await applyTrustedInput({ operation: "insert_text", text: "x" });
+  await expect.poll(() => manuscriptBody(menu.editor), { timeout: 10_000 }).toBe("甲\nx丙");
+  await menu.begin();
+  const texts = async () => (await readRevision(frame, projectId, chapterId)).blocks.map((block) => block.text);
+  const typed = await texts();
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(texts, { timeout: 10_000 }).toEqual(["甲", "丙"]);
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(texts, { timeout: 10_000 }).toEqual(["甲", "乙", "丙"]);
+  expect(typed).toEqual(["甲", "x丙"]);
+}, 120_000);
+
+it("saves 删除段落 on the first Block when no text changes: two empty Blocks, and two Blocks with equal text", async () => {
+  const { frame, projectId, chapterId } = await openChapterEditor(
+    "StoryOS exact-dist paragraph menu with no text change",
+    "Paragraph Menu Equal Novel",
+  );
+  const menu = paragraphMenu(frame, projectId, chapterId, (await readRevision(frame, projectId, chapterId)).revision_id);
+  menu.editor.focus();
+  focusManuscriptEnd(menu.editor, menu.realm);
+  await applyTrustedInput({ operation: "enter" });
+  await expect.poll(() => menu.editor.querySelectorAll("p, h1").length, { timeout: 10_000 }).toBe(2);
+  await menu.begin();
+  focusBlock(menu.editor, menu.realm, 0);
+  await applyTrustedInput({ operation: "retype_block" });
+  await menu.begin();
+  const empty = await menu.step(0, "delete");
+  // A click, as the author does: ProseMirror takes a caret at the start of the document with no click soon after a
+  // focus as a reset of the browser, and puts its own caret back.
+  await applyTrustedInput({ operation: "click_block_start", block: 0 });
+  await applyTrustedInput({ operation: "insert_text", text: "甲" });
+  focusBlock(menu.editor, menu.realm, 1);
+  await applyTrustedInput({ operation: "insert_text", text: "甲" });
+  await expect.poll(() => manuscriptBody(menu.editor), { timeout: 10_000 }).toBe("甲\n甲");
+  await menu.begin();
+  expect({ empty, equal: await menu.step(0, "delete") }).toEqual({
+    empty: { edits: 1, after: ["0:paragraph:"], undone: ["0:heading:", "1:paragraph:"], local: true },
+    equal: { edits: 1, after: ["0:paragraph:甲"], undone: ["0:heading:甲", "1:paragraph:甲"], local: true },
+  });
+}, 120_000);

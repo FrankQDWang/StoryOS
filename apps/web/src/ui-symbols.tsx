@@ -118,8 +118,31 @@ export const HeadingSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M4 3v10M12 3v10M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
 </svg>;
 
+/** The handle of a paragraph: six points. */
+export const HandleSymbol = () => <svg {...symbol} width="16" height="16">
+  {[4, 8, 12].flatMap((y) => [6, 10].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" fill="currentColor" />))}
+</svg>;
+
 /** 添加到对话: a speech bubble. */
 export const ConversationSymbol = () => <svg {...symbol} width="15" height="15">
   <path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" fill="none" stroke="currentColor" strokeWidth="1.3"
     strokeLinejoin="round" />
+</svg>;
+
+/** 上移: an arrow up. */
+export const MoveUpSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;
+
+/** 下移: an arrow down. */
+export const MoveDownSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;
+
+/** A delete: a bin. */
+export const DeleteSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.6 8.5h6l.6-8.5" fill="none" stroke="currentColor" strokeWidth="1.3"
+    strokeLinecap="round" strokeLinejoin="round" />
 </svg>;

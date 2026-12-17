@@ -12,9 +12,11 @@ import type { EditorView } from "@tiptap/pm/view";
 import type { InputOrigin } from "./editor-types.ts";
 import { blockProposalDecoration, capturedCandidateEdit } from "./block-proposal-decoration.ts";
 import { landingMark } from "./landing-mark.ts";
+import { markedBlock } from "./marked-block.ts";
 import {
   captureManuscriptChange,
   type CapturedManuscriptEdit,
+  namedBlockIds,
   type ManuscriptParagraph,
   manuscriptBlocksJson,
   manuscriptJson,
@@ -76,7 +78,8 @@ export function originFromTransaction(
 ): InputOrigin {
   const origin: unknown = transaction.getMeta(STORYOS_ORIGIN);
   if (origin === "paste" || origin === "cut" || origin === "drop"
-    || origin === "move_block" || origin === "retype_block" || origin === "composition_confirmation") {
+    || origin === "move_block" || origin === "retype_block" || origin === "join_blocks"
+    || origin === "composition_confirmation") {
     return origin;
   }
   if (edit.text.length === 0 && edit.to > edit.from) return "deletion";
@@ -229,31 +232,13 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
   return true;
 }
 
-function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
-  const blocks = readManuscriptParagraphs(view.state.doc);
-  if (blocks === undefined) return true;
-  const selection = pageSelection(view);
-  if (selection === undefined || !isBlockNode(selection.$from.parent.type.name)) return true;
-  const fromIndex = manuscriptIndex(view.state.doc, selection.$from.index(0));
-  const toIndex = fromIndex + delta;
-  if (toIndex < 0 || toIndex >= blocks.length) return true;
-  const next = blocks.map((block) => ({ ...block }));
-  const [block] = next.splice(fromIndex, 1);
-  if (block === undefined) return true;
-  next.splice(toIndex, 0, block);
-  const content = manuscriptContentWithCandidates(view.state.doc, next);
-  const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, content);
-  transaction.setSelection(TextSelection.create(transaction.doc,
-    manuscriptPosition(transaction.doc, toIndex, selection.$from.parentOffset)));
-  transaction.setMeta(STORYOS_ORIGIN, "move_block");
-  view.dispatch(transaction);
-  return true;
-}
+/** The kinds of edit of one Block: the keys ⌘⌥1, ⌘↑, and ⌘↓, and the rows of the paragraph menu. */
+export type BlockEditKind = "retype" | "up" | "down" | "delete";
 
 /**
- * True when the author may change the kind of the Block: no open candidate of a Proposal targets it, because a new kind
- * of its target can make the candidate stale. The card of selected text and the paragraph menu use this rule. The key
- * ⌘⌥1 does not.
+ * True when no open candidate of a Proposal targets the Block. The Server counts the candidate of each Block that an
+ * Author Edit names as a Proposal head that the edit must expect, and an edit of the editor expects none, so such an
+ * edit gets a conflict.
  */
 export function canRetypeBlock(doc: ProseMirrorNode, blockId: string): boolean {
   let candidate = false;
@@ -263,23 +248,93 @@ export function canRetypeBlock(doc: ProseMirrorNode, blockId: string): boolean {
   return !candidate;
 }
 
+/** True when the change from `doc` to `next` is an edit, and the edit names no Block with an open candidate. */
+function leavesCandidates(doc: ProseMirrorNode, next: ProseMirrorNode): boolean {
+  const before = readManuscriptParagraphs(doc);
+  const after = readManuscriptParagraphs(next);
+  const edit = before === undefined || after === undefined ? undefined : captureManuscriptChange(before, after);
+  return edit !== undefined && namedBlockIds(edit).every((id) => canRetypeBlock(doc, id));
+}
+
+/**
+ * The edit `kind` of the top-level Block at `position`, from `selection` or else from the selection of the editor, or
+ * undefined when it has no effect or names a Block with an open candidate. The keys and the paragraph menu use this one
+ * rule. A change of kind keeps the selection, and a move keeps the offset of the caret in the Block.
+ */
+export function blockEdit(state: EditorState, kind: BlockEditKind, position: number, selection?: TextSelection)
+  : Transaction | undefined {
+  const { doc } = state;
+  const node = doc.nodeAt(position);
+  const blocks = readManuscriptParagraphs(doc);
+  if (node === null || !isBlockNode(node.type.name) || blocks === undefined) return undefined;
+  const index = manuscriptIndex(doc, doc.resolve(position).index(0));
+  const transaction = selection === undefined ? state.tr : state.tr.setSelection(selection);
+  const { $from } = transaction.selection;
+  const offset = $from.depth > 0 && $from.before(1) === position ? $from.parentOffset : 0;
+  if (kind === "retype") {
+    const heading = node.type.name === "heading";
+    const type = heading ? state.schema.nodes.paragraph : state.schema.nodes.heading;
+    if (type === undefined) return undefined;
+    transaction.setNodeMarkup(position, type, heading ? { id: node.attrs.id } : { ...node.attrs, level: 1 });
+    transaction.setMeta(STORYOS_ORIGIN, "retype_block");
+  } else if (kind === "up" || kind === "down") {
+    const toIndex = index + (kind === "up" ? -1 : 1);
+    if (toIndex < 0 || toIndex >= blocks.length) return undefined;
+    const next = blocks.map((block) => ({ ...block }));
+    const [block] = next.splice(index, 1);
+    next.splice(toIndex, 0, block!);
+    transaction.replaceWith(0, doc.content.size, manuscriptContentWithCandidates(doc, next));
+    transaction.setSelection(TextSelection.create(transaction.doc, manuscriptPosition(transaction.doc, toIndex, offset)));
+    transaction.setMeta(STORYOS_ORIGIN, "move_block");
+  } else {
+    const end = position + node.nodeSize;
+    const next = doc.nodeAt(end);
+    if (blocks.length === 1) transaction.delete(position + 1, end - 1);
+    else if (index > 0) transaction.delete(position, end);
+    else if (next !== null && isBlockNode(next.type.name)) {
+      // The first Block keeps its identity (ADR 0017): it joins the second Block and takes its kind, so the text of the
+      // second Block keeps its place for the references that point to it.
+      transaction.delete(position + 1, end + 1);
+      if (next.type !== node.type) transaction.setNodeMarkup(position, next.type, { ...next.attrs, id: node.attrs.id });
+    } else return undefined;
+    const caret = index < blocks.length - 1 || blocks.length === 1 ? manuscriptPosition(transaction.doc, index, 0)
+      : manuscriptPosition(transaction.doc, index - 1, Infinity);
+    transaction.setSelection(TextSelection.create(transaction.doc, caret)).scrollIntoView();
+    // A structural origin, as for a move: the next letter starts its own Undo step.
+    transaction.setMeta(STORYOS_ORIGIN, "join_blocks");
+  }
+  return leavesCandidates(doc, transaction.doc) ? transaction : undefined;
+}
+
+/** The selection of the page (#2019), the top-level position of its Block, and the position of its start. */
+export function pageBlock(view: EditorView): { selection: TextSelection; position: number; at: number } | undefined {
+  const selection = pageSelection(view);
+  if (selection === undefined || selection.$from.depth === 0 || !isBlockNode(selection.$from.parent.type.name)) {
+    return undefined;
+  }
+  return { selection, position: selection.$from.before(1), at: selection.from };
+}
+
+/**
+ * The present edit of the Block at the caret: ⌘⌥1 changes its kind, and ⌘↑ and ⌘↓ move it. The edit starts from the
+ * selection of the page, so the editor does not write its earlier selection to the page.
+ */
+function editCurrentBlock(view: EditorView, kind: BlockEditKind): boolean {
+  const block = pageBlock(view);
+  const transaction = block === undefined ? undefined
+    : blockEdit(view.state, kind, block.position, block.selection);
+  if (transaction !== undefined) view.dispatch(transaction);
+  return true;
+}
+
+/** The present edit of the place of the current Block (⌘↑ and ⌘↓): the Block goes one place up or down. */
+export function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
+  return editCurrentBlock(view, delta < 0 ? "up" : "down");
+}
+
 /** The present edit of the kind of the current Block (⌘⌥1): a paragraph becomes a small heading, and back. */
 export function retypeCurrentBlock(view: EditorView): boolean {
-  const selection = pageSelection(view);
-  if (selection === undefined || !isBlockNode(selection.$from.parent.type.name)) return true;
-  const { $from } = selection;
-  const heading = view.state.schema.nodes.heading;
-  const paragraph = view.state.schema.nodes.paragraph;
-  if (heading === undefined || paragraph === undefined) return true;
-  const nextType = $from.parent.type.name === "heading" ? paragraph : heading;
-  const attrs = nextType.name === "heading"
-    ? { ...$from.parent.attrs, level: 1 }
-    : { id: $from.parent.attrs.id };
-  // The retype starts from the selection of the page, so the editor does not write its earlier selection to the page.
-  const transaction = view.state.tr.setSelection(selection).setNodeMarkup($from.before($from.depth), nextType, attrs);
-  transaction.setMeta(STORYOS_ORIGIN, "retype_block");
-  view.dispatch(transaction);
-  return true;
+  return editCurrentBlock(view, "retype");
 }
 
 export function storyosManuscriptExtensions(
@@ -298,6 +353,7 @@ export function storyosManuscriptExtensions(
     Text,
     blockProposalDecoration,
     landingMark,
+    markedBlock,
     UniqueID.configure({
       attributeName: "id",
       types: ["paragraph", "heading"],
