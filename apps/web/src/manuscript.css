@@ -247,3 +247,97 @@
 
 /* The control that adds a Selection Reference to the next message (ADR 0062). */
 .add-selection-reference { position: fixed; z-index: 20; margin: 0; padding: 3px 10px; border: 0; border-radius: var(--radius-12); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink-soft); font-size: var(--text-12); }
+
+/* The short lines of the paragraphs stay at the right edge while the manuscript scrolls. */
+.paragraph-rail {
+  order: -1;
+  position: sticky;
+  z-index: 15;
+  top: 0;
+  height: 0;
+  flex: none;
+}
+.paragraph-rail-place {
+  position: absolute;
+  top: 38vh;
+  right: 12px;
+  transform: translateY(-38%);
+}
+.paragraph-rail-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 8px 6px 8px 10px;
+  cursor: pointer;
+}
+.paragraph-rail-lines span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 18px;
+  height: 11px;
+}
+.paragraph-rail-lines span::before {
+  content: "";
+  width: 10px;
+  height: 2px;
+  border-radius: var(--radius-mark);
+  background: var(--line-strong);
+  transition: background .12s;
+}
+.paragraph-rail-lines span[data-heading]::before { width: 16px; background: var(--faint); }
+.paragraph-rail-lines span[data-current]::before { background: var(--ink); }
+.paragraph-rail-card {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  width: 232px;
+  max-height: min(372px, 100vh - 120px);
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-12);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  scrollbar-width: thin;
+  font-family: var(--font-ui);
+  font-size: var(--text-13);
+}
+.paragraph-rail-card button {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px 0 20px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.paragraph-rail-card button[data-heading] { padding-left: 10px; color: var(--ink); font-weight: 600; }
+.paragraph-rail-card button:hover { background: var(--fill); }
+.paragraph-rail-card button[aria-current] { color: var(--ink); background: var(--fill); }
+
+/* The common part "Landing mark". Two names, so that a second jump to the same Block starts the fade again. */
+.manuscript-editor .landing-mark { border-radius: var(--radius-6); }
+.manuscript-editor .landing-mark-0 { animation: landing-mark-0 1.8s ease-out; }
+.manuscript-editor .landing-mark-1 { animation: landing-mark-1 1.8s ease-out; }
+@keyframes landing-mark-0 { from { background-color: var(--mark); } to { background-color: transparent; } }
+@keyframes landing-mark-1 { from { background-color: var(--mark); } to { background-color: transparent; } }
+
+/* The scrollbar of the manuscript is a thumb of 4 px that shows while the pointer is in the editor or while it scrolls. */
+.editor-panel::-webkit-scrollbar { width: 10px; }
+.editor-panel::-webkit-scrollbar-track { background: transparent; }
+.editor-panel::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-6);
+  background: transparent;
+  background-clip: padding-box;
+}
+.editor-panel:hover::-webkit-scrollbar-thumb,
+.editor-panel[data-scrolling]::-webkit-scrollbar-thumb { background-color: var(--line-strong); }
+.editor-panel::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
