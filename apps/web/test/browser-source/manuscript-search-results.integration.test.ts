@@ -8,7 +8,7 @@ import {
   useArrivalWorkspace,
   journalFaults, openWorkspace, openProposals, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
-import { openSearch } from "../support/open-search.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 
 useArrivalWorkspace();
 // An earlier test can leave the page scrolled, so each test starts at the top of the page.
@@ -23,16 +23,10 @@ const twoBlocks = (revision: string, title: string, second: string): Text => ({ 
 
 /** Searches the manuscript for `query`, and gives the button of each result. */
 async function searchFor(workspace: Awaited<ReturnType<typeof openWorkspace>>, query: string) {
-  await openSearch(workspace.root);
-  workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!
-    .click();
-  const input = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.form!.requestSubmit();
-  await expect.poll(() => workspace.root.querySelectorAll("[data-search-match] button").length)
+  await searchManuscriptFor(workspace.root, query);
+  await expect.poll(() => workspace.root.querySelectorAll("[data-search-match]").length)
     .toBe(workspace.server.search.length);
-  return [...workspace.root.querySelectorAll<HTMLButtonElement>("[data-search-match] button")];
+  return [...workspace.root.querySelectorAll<HTMLButtonElement>("[data-search-match]")];
 }
 
 /** The selection: the index of the Block of the editor that has it, its range in that Block, and its text. */
@@ -59,7 +53,7 @@ it("shows the Chapter title and the text around the match in each search result,
       ];
     });
     const rows = await searchFor(workspace, "星辰");
-    expect(rows.map((row) => ({ title: row.querySelector("[data-search-chapter]")?.textContent,
+    expect(rows.map((row) => ({ title: row.closest("[role=group]")?.querySelector("[data-search-chapter]")?.textContent,
       line: row.querySelector("[data-search-text]")?.textContent, marked: row.querySelector("mark")?.textContent,
       range: row.textContent.includes("第") }))).toEqual([
       { title: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
@@ -290,7 +284,9 @@ it("keeps the shown Chapter of a later result while the read of the Chapter of a
   const workspace = await openWorkspace((server) => {
     server.search = [searchMatch(CHAPTER_B, BLOCK, 0, 2), searchMatch(CHAPTER, BLOCK, 0, 2)];
   }, { editable: false });
-  const [inB, inA] = await searchFor(workspace, "Ba");
+  // The group of the open Chapter A is first, so the rows are found by their Chapter.
+  const rows = await searchFor(workspace, "Ba");
+  const [inB, inA] = [CHAPTER_B, CHAPTER].map((id) => rows.find((row) => row.dataset.chapterId === id));
   workspace.server.hold(READ_B);
   inB!.click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);

@@ -100,6 +100,7 @@ function CreateVolumeForm({
 
 export function ManuscriptTree({
   plusSlot,
+  hidden = false,
   projectId,
   tree,
   changes,
@@ -116,6 +117,8 @@ export function ManuscriptTree({
 }: {
   /** The place of the plus symbol in the top row (`TreeTop`). */
   plusSlot?: HTMLElement | null;
+  /** The matches of the search are in the place of the tree. The tree keeps its scroll and its closed Volumes. */
+  hidden?: boolean;
   projectId: string;
   /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
@@ -180,7 +183,7 @@ export function ManuscriptTree({
             } },
         ] }]} /> : null}
     </>, plusSlot)}
-    <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
+    <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined} hidden={hidden}>
       <ul>
         {tree.volumes.map((volume) => {
           const expanded = !collapsedVolumes.has(volume.volume_id);

@@ -4,6 +4,7 @@ import { listProjects, type ProjectListItem } from "../../../generated/typescrip
 import { Menu, type MenuRow } from "./menu.tsx";
 import { projectPath } from "./project-address.tsx";
 import type { ProjectChange } from "./project-change.ts";
+import type { ManuscriptSearch } from "./manuscript-search.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { DownSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
@@ -11,24 +12,22 @@ const PROJECT_MENU_WIDTH = 232;
 
 /**
  * The top row of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree"): the Project title with its
- * menu, the search symbol, and the place of the plus symbol, which the tree puts there. The search symbol shows the
- * search below the row.
+ * menu, the search symbol, and the place of the plus symbol, which the tree puts there. While the search is open, its
+ * field takes the row.
  */
 export function TreeTop({ title, search, plusSlot }: {
   title: ReactNode;
-  search: ReactNode;
+  search: ManuscriptSearch;
   plusSlot: (slot: HTMLElement | null) => void;
 }) {
-  const [searching, setSearching] = useState(false);
-  return <>
-    <div className="tree-top">
+  return <div className="tree-top" data-searching={search.open ? "" : undefined}>
+    {search.open ? search.field : <>
       {title}
-      <button type="button" className="symbol-button" data-search-toggle="" aria-label="搜索稿件" title="搜索稿件"
-        aria-expanded={searching} onClick={() => setSearching(!searching)}><SearchSymbol /></button>
+      <button ref={search.toggle} type="button" className="symbol-button" data-search-toggle="" aria-label="搜索稿件"
+        title="搜索稿件  ⌘⇧F" aria-keyshortcuts="Meta+Shift+F" onClick={search.start}><SearchSymbol /></button>
       <span className="tree-top-plus" ref={plusSlot} />
-    </div>
-    {searching ? search : null}
-  </>;
+    </>}
+  </div>;
 }
 
 /**

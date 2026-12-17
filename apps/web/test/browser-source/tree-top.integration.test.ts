@@ -231,15 +231,3 @@ it("greys 上移 of the first Chapter and 下移 of the last Chapter", async () 
   expect([await moves(chapters[0]!), await moves(chapters[chapters.length - 1]!)]).toEqual([
     [["重命名", ""], ["上移", "off"], ["下移", ""]], [["重命名", ""], ["上移", ""], ["下移", "off"]]]);
 });
-
-it("shows the present search below the top row from the search symbol, and hides it again", async () => {
-  await openWorkspace();
-  const field = () => document.querySelector('input[name="manuscript-search-query"]') !== null;
-  const steps = [field()];
-  await userEvent.click(document.querySelector("[data-search-toggle]")!);
-  steps.push(field());
-  await userEvent.click(document.querySelector("[data-search-toggle]")!);
-  steps.push(field());
-
-  expect(steps).toEqual([false, true, false]);
-});

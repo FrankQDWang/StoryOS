@@ -25,7 +25,7 @@ import {
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requestResult,
   requireRequestBody, trackDatabase,
 } from "./scenario.ts";
-import { openSearch } from "../support/open-search.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 
 const LATER_REVISION = "018f0000-0000-7001-8000-000000000a61";
 const NEW_SESSION = "018f0000-0000-7001-8000-000000000a62";
@@ -1537,15 +1537,10 @@ it.each([
     // The catch-up makes the editor read-only, and the new Editor Session of the later Revision waits.
     await expect.poll(() => server.requests.includes(CREATION)
       && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
-    await openSearch(root);
-    root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!.click();
-    const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "渡口");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.form!.requestSubmit();
-    await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match] button")).not.toBeNull();
+    await searchManuscriptFor(root, "渡口");
+    await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match]")).not.toBeNull();
 
-    root.querySelector<HTMLButtonElement>("[data-search-match] button")!.click();
+    root.querySelector<HTMLButtonElement>("[data-search-match]")!.click();
     // The read-only editor holds the place in its state until the new editor takes it.
     if (press) await userEvent.click(manuscriptEditor(root, window).querySelector("p")!);
     creation.open();
