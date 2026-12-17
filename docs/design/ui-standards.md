@@ -16,7 +16,7 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 
 ## Base values
 
-The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, or font family. `scripts/verify-web-source-guards.sh` refuses one. The palette has 13 colours (text, line, surface, mark, and accent). The four others are states of them: `--fill-strong`, `--selection`, `--accent-hover`, and `--scrim`.
+The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other file has a raw colour, radius, text size, shadow, font family, or filter, and a property takes only the variables of its group. A style in TS or TSX sets only a place or a size, and an HTML file has no style. `scripts/verify-web-source-guards.sh` refuses each other form. The palette has 13 colours (text, line, surface, mark, and accent). The four others are states of them: `--fill-strong`, `--selection`, `--accent-hover`, and `--scrim`.
 
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
@@ -35,13 +35,33 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | The send button and the main button of the export card, and nothing else |
 | Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | Behind a card or a drawer |
 
-- **Radius:** 4 (checkbox, small mark), 6 (tree row, field in a row), 8 (button, menu row), 12 (menu, message bubble), 14 (composer), 16 (card), 50% (round mark). The state marks of 9 px keep their 2 px, and the stop square has 4.
-- **Text size:** 12 (explanation, time, state, group heading), 13 (interface, Chapter name, the grey sentence below a heading), 14 (heading of a section), 17 (title of a card, name of a character), 20 (title of the home page). The manuscript has 16.5, its 小标题 has 18, and its Chapter title has `clamp(27px, 2.1vw, 32px)`. An earlier size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
-- **Font:** the interface uses the system font for Latin letters and digits, then PingFang SC. Titles and the manuscript use Noto Serif SC, then Songti SC.
-- **Shadow:** three, in `rgba(54, 51, 46, a)`. A menu and a card have no border: the first layer is the hairline.
-  - `--shadow-low` (composer): `0 1px 2px` a .04, `0 3px 10px` a .05.
-  - `--shadow-menu` (menu and small card): `0 0 0 1px` a .09, `0 2px 5px` a .04, `0 10px 28px` a .11.
-  - `--shadow-card` (card over the workspace): `0 0 0 1px` a .07, `0 4px 12px` a .06, `0 24px 64px` a .18.
+| Group | Variable | Value | Use |
+| --- | --- | --- | --- |
+| Radius | `--radius-4` | `4px` | Checkbox, small mark, the stop square |
+| | `--radius-6` | `6px` | Tree row, field in a row |
+| | `--radius-8` | `8px` | Button, menu row |
+| | `--radius-12` | `12px` | Menu, message bubble |
+| | `--radius-14` | `14px` | Composer |
+| | `--radius-16` | `16px` | Card |
+| | `--radius-round` | `50%` | Round mark |
+| | `--radius-mark` | `2px` | The state marks of 9 px |
+| Text size | `--text-12` | `12px` | Explanation, time, state, group heading |
+| | `--text-13` | `13px` | Interface, Chapter name, the grey sentence below a heading |
+| | `--text-14` | `14px` | Heading of a section |
+| | `--text-17` | `17px` | Title of a card, name of a character |
+| | `--text-20` | `20px` | Title of the home page |
+| | `--text-manuscript` | `16.5px` | The manuscript |
+| | `--text-manuscript-heading` | `18px` | 小标题 of the manuscript |
+| | `--text-chapter-title` | `clamp(27px, 2.1vw, 32px)` | Chapter title of the manuscript |
+| Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface: the system font for Latin letters and digits, then PingFang SC |
+| | `--font-serif` | `"Noto Serif SC", "Songti SC", serif` | Titles and the manuscript |
+| Shadow | `--shadow-low` | `0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05)` | Composer |
+| | `--shadow-menu` | `0 0 0 1px rgba(54, 51, 46, .09), 0 2px 5px rgba(54, 51, 46, .04), 0 10px 28px rgba(54, 51, 46, .11)` | Menu and small card |
+| | `--shadow-card` | `0 0 0 1px rgba(54, 51, 46, .07), 0 4px 12px rgba(54, 51, 46, .06), 0 24px 64px rgba(54, 51, 46, .18)` | Card over the workspace |
+
+- The two tables are the closed list of `ui-base.css`. `scripts/verify-web-style-values.py` compares them, and its error names the line to change.
+- An earlier text size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
+- A menu and a card have no border: the first layer of their shadow is the hairline.
 
 ## Common parts
 

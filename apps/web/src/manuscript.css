@@ -134,6 +134,11 @@
   display: none;
 }
 
+/* A part of a held Block that the accepted text replaces (accepted-at-click.ts). */
+.manuscript-editor .held-block-hidden {
+  display: none;
+}
+
 /* A removal card has no candidate area, so the card has the line and the focus mark of a candidate. */
 .manuscript-editor .block-proposal-removal {
   position: relative;

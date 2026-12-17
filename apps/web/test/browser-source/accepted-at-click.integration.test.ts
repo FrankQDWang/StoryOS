@@ -17,12 +17,13 @@ const OTHER = "018f0000-0000-7001-8000-000000229604";
 const BLOCKS: ManuscriptParagraph[] = [{ manuscript_block_id: FIRST, text: "Base" },
   { manuscript_block_id: SECOND, text: "Second" }, { manuscript_block_id: THIRD, text: "Third" }];
 
-let mounted: { root: Root; host: HTMLElement } | undefined;
+let mounted: { root: Root; host: HTMLElement; styles: HTMLLinkElement } | undefined;
 afterEach(async () => {
   if (mounted === undefined) return;
-  const { root, host } = mounted;
+  const { root, host, styles } = mounted;
   await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
   host.remove();
+  styles.remove();
   mounted = undefined;
 });
 
@@ -31,11 +32,12 @@ async function editorHost() {
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
   const host = document.createElement("div");
   host.className = "writing-workspace";
-  host.append(styles);
+  // The first render of React clears the host, so the style sheet is in the head.
+  document.head.append(styles);
   document.body.append(host);
   await new Promise((resolve) => { styles.onload = resolve; });
   const root = createRoot(host);
-  mounted = { root, host };
+  mounted = { root, host, styles };
   // The install of a new state starts a new editor (`editorKey` of `stage1-view.tsx`), so `installed` does too.
   let editors = 0;
   const show = (blocks: readonly ManuscriptParagraph[], heldBlocks: readonly HeldBlock[] = [],
