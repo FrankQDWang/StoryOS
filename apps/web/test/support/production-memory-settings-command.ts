@@ -140,7 +140,9 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal(await chapterOrigin.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
     await chapterOrigin.click();
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
-    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
+    // The Chapter opens with no page load, so the journey waits for the end of its switch (ADR 0105).
+    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"][data-chapter-switch-waiting=""]'
+      + '[data-arrival-no-open-suggestion=""]').waitFor();
     assert.equal(new URL(page.url()).search, "");
     const opened = await getProject({ baseUrl: server.baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl });
     assert.deepEqual(opened.project.open, { kind: "current_chapter", current_chapter_id: chapterB });
