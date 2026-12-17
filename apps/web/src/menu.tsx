@@ -21,6 +21,8 @@ export interface MenuRow {
   label: string;
   /** A grey note after the label. When the row is too narrow, the note is cut and the label keeps its width. */
   note?: ReactNode;
+  /** The keys of the same action, at the right of the row. */
+  keys?: string;
   symbol?: ReactNode;
   /** True for the selected row of a choice, false for another row of a choice, undefined for an action. */
   checked?: boolean;
@@ -209,6 +211,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
           {row.symbol}
           <span className="menu-label" title={row.label}>{row.label}</span>
           {row.note === undefined ? null : <small>{row.note}</small>}
+          {row.keys === undefined ? null : <kbd className="menu-keys">{row.keys}</kbd>}
           {row.checked === true ? <CheckSymbol /> : null}
         </>;
         return row.href === undefined

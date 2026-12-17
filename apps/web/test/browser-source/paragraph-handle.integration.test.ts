@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { Editor } from "@tiptap/core";
 
+import type { ArrivalSink } from "../../src/arrival-input.ts";
 import { publishComposerPort, type ComposerPort } from "../../src/composer-port.ts";
 import type { CapturedManuscriptEdit } from "../../src/manuscript-doc.ts";
 import { capturedManuscriptEditFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
@@ -54,11 +55,24 @@ async function openMenu(editor: HTMLElement, index: number) {
   await expect.poll(() => menu()).not.toBeNull();
 }
 
-/** Each row of the open menu as its label, its key, and `-` when it is disabled. */
+/** Each group of the open menu: its heading after `#`, and each row as its label and its key. */
 function rows() {
-  return [...menu()!.querySelectorAll<HTMLButtonElement>("[data-menu-row]")].map((row) =>
-    [row.querySelector(".menu-label")!.textContent, row.querySelector("small")?.textContent, row.disabled ? "-" : ""]
-      .filter((part) => part !== undefined && part !== "").join(" "));
+  return [...menu()!.querySelectorAll<HTMLElement>(".menu-group")].map((group) => [
+    ...[...group.querySelectorAll(".menu-heading")].map((heading) => `# ${heading.textContent}`),
+    ...[...group.querySelectorAll<HTMLButtonElement>("[data-menu-row]")].map((row) =>
+      [row.querySelector(".menu-label")!.textContent, row.querySelector("kbd")?.textContent]
+        .filter((part) => part !== undefined).join(" ")),
+  ]);
+}
+
+const slash = MAC ? "{Meta>}/{/Meta}" : "{Control>}/{/Control}";
+
+/** Puts the caret at `position` in the editor, with the focus, and waits for the selection of the page. */
+async function caretAt(editor: HTMLElement, position: number) {
+  const tiptap = tiptapOf(editor);
+  tiptap.commands.focus();
+  tiptap.commands.setTextSelection(position);
+  await frames(2);
 }
 
 const choose = async (action: string) => {
@@ -102,7 +116,7 @@ it("shows the handle at the left of the first line of the Block under the pointe
     atHeading: BLOCK_IDS[1], onCandidate: null });
 });
 
-it("shows the rows of each kind of Block, with the key of each row at its right", async () => {
+it("shows the rows of each kind of Block in their groups, and no row whose edit names a Block with a candidate", async () => {
   const shownRows = async (texts: Parameters<typeof blocks>, candidate: number | undefined, index: number) => {
     const { editor } = await showEditor(blocks(...texts),
       { proposals: candidate === undefined ? [] : [candidateOf(BLOCK_IDS[candidate]!, "候选。")] });
@@ -112,23 +126,58 @@ it("shows the rows of each kind of Block, with the key of each row at its right"
     return shown;
   };
   const four: Parameters<typeof blocks> = ["第一段。", { heading: "小标题" }, "", "末段。"];
+  const three: Parameters<typeof blocks> = ["甲。", "乙。", "丙。"];
   expect({
     first: await shownRows(four, undefined, 0),
     heading: await shownRows(four, undefined, 1),
     empty: await shownRows(four, undefined, 2),
-    withCandidate: await shownRows(four, 3, 3),
     only: await shownRows(["唯一的一段。"], undefined, 0),
-    firstBeforeCandidate: await shownRows(["第一段。", "第二段。"], 1, 0),
+    onlyEmpty: await shownRows([""], undefined, 0),
+    // A row shows only when its edit names no Block with a candidate, as the Server checks (proposal_head_present). A
+    // move of two Blocks names the later Block, so 下移 of the Block with a candidate and 上移 of the Block after it
+    // stay, and 上移 of the Block with a candidate and 下移 of the Block before it go.
+    withCandidate: await shownRows(three, 1, 1),
+    beforeCandidate: await shownRows(three, 1, 0),
+    afterCandidate: await shownRows(three, 1, 2),
     firstWithCandidate: await shownRows(["第一段。", "第二段。"], 0, 0),
   }).toEqual({
-    first: [`改成小标题 ${KEY.retype}`, `下移 ${KEY.down}`, "添加到对话", "删除段落"],
-    heading: [`改成正文 ${KEY.retype}`, `上移 ${KEY.up}`, `下移 ${KEY.down}`, "添加到对话", "删除段落"],
-    empty: [`改成小标题 ${KEY.retype}`, `上移 ${KEY.up}`, `下移 ${KEY.down}`, "删除段落"],
-    withCandidate: [`上移 ${KEY.up}`, "添加到对话"],
-    only: [`改成小标题 ${KEY.retype}`, "添加到对话", "删除段落"],
-    firstBeforeCandidate: [`改成小标题 ${KEY.retype}`, `下移 ${KEY.down}`, "添加到对话"],
-    firstWithCandidate: [`下移 ${KEY.down}`, "添加到对话"],
+    first: [["# 正文 · 4 字", `改成小标题 ${KEY.retype}`], [`下移 ${KEY.down}`], ["添加到对话"], ["删除段落"]],
+    heading: [["# 小标题 · 3 字", `改成正文 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话"],
+      ["删除段落"]],
+    empty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["删除段落"]],
+    only: [["# 正文 · 6 字", `改成小标题 ${KEY.retype}`], ["添加到对话"], ["删除段落"]],
+    onlyEmpty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`]],
+    withCandidate: [["# 正文 · 2 字"], [`下移 ${KEY.down}`], ["添加到对话"]],
+    beforeCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], ["添加到对话"]],
+    afterCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`], ["添加到对话"]],
+    firstWithCandidate: [["# 正文 · 4 字"], [`下移 ${KEY.down}`], ["添加到对话"]],
   });
+});
+
+it("shows no handle and opens no menu for a Block with no row", async () => {
+  const { editor } = await showEditor(blocks(""), { proposals: [candidateOf(BLOCK_IDS[0]!, "候选。")] });
+  await hover(blockElement(editor, 0));
+  const hovered = handle();
+  await caretAt(editor, 1);
+  await userEvent.keyboard(slash);
+  await frames(2);
+  expect({ hovered, menu: menu() }).toEqual({ hovered: null, menu: null });
+});
+
+it("does nothing with ⌘↑ and ⌘⌥1 when the edit names a Block with a candidate, as the rows", async () => {
+  const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"), { proposals: [candidateOf(BLOCK_IDS[1]!, "候选。")] });
+  const edits = recordEdits(editor);
+  await caretAt(editor, tiptapOf(editor).state.doc.child(0).nodeSize + 2);
+  await userEvent.keyboard(MAC ? "{Meta>}{ArrowUp}{/Meta}" : "{Control>}{ArrowUp}{/Control}");
+  await userEvent.keyboard(MAC ? "{Meta>}{Alt>}1{/Alt}{/Meta}" : "{Control>}{Alt>}1{/Alt}{/Control}");
+  await frames(2);
+  const refused = { edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor) };
+  // ⌘↓ names the Block after it, so it moves, as its row shows.
+  await userEvent.keyboard(MAC ? "{Meta>}{ArrowDown}{/Meta}" : "{Control>}{ArrowDown}{/Control}");
+  await frames(2);
+  expect({ refused, down: { edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor) } }).toEqual({
+    refused: { edits: [], blocks: ["0:p:甲。", "1:p:乙。", "2:p:丙。"] },
+    down: { edits: ["move_block"], blocks: ["0:p:甲。", "2:p:丙。", "1:p:乙。"] } });
 });
 
 it("does the edit of the key of each row on its Block, and gives the focus back to the editor", async () => {
@@ -202,10 +251,66 @@ it("opens the menu of the Block at the caret with ⌘/, and Esc gives the focus 
   await frames(2);
   // A press on the handle keeps the focus in the editor.
   const kept = handle()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-  expect({ opened, closed, edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor), kept,
-    focus: document.activeElement === editor }).toEqual({
+  const focus = document.activeElement === editor;
+  // The second press on the handle closes the menu, and the focus goes back to the editor.
+  await openMenu(editor, 2);
+  await userEvent.click(handle()!);
+  await frames(2);
+  expect({ opened, closed, edits: edits.map((edit) => edit.kind), blocks: shownBlocks(editor), kept, focus,
+    second: { menu: menu() === null, focus: document.activeElement === editor } }).toEqual({
     opened: { handle: BLOCK_IDS[1], focus: true }, closed: { menu: true, focus: true }, edits: ["retype_block"],
-    blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], kept: false, focus: true });
+    blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], kept: false, focus: true, second: { menu: true, focus: true } });
+});
+
+it("opens with ⌘/ the menu of the Block of a click at once, from the selection of the page", async () => {
+  const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"));
+  await caretAt(editor, 1);
+  await userEvent.click(blockElement(editor, 2));
+  await userEvent.keyboard(slash);
+  await frames(2);
+  expect(handle()?.dataset.paragraphHandle).toBe(BLOCK_IDS[2]);
+});
+
+it("opens with ⌘/ the menu at the line of the caret when the first line is out of view, and does not scroll", async () => {
+  const long = "江上的雾一直没有散，渡口的船也没有来。".repeat(60);
+  const { editor, panel } = await showEditor(blocks(long, "乙。"), { height: "400px" });
+  panel.scrollTop = 300;
+  await frames(2);
+  const box = panel.getBoundingClientRect();
+  const at = tiptapOf(editor).view.posAtCoords({ left: blockElement(editor, 0).getBoundingClientRect().left + 40,
+    top: box.top + box.height / 2 })!.pos;
+  await caretAt(editor, at);
+  const scrolled = panel.scrollTop;
+  await userEvent.keyboard(slash);
+  await frames(2);
+  const caret = tiptapOf(editor).view.coordsAtPos(at);
+  const shown = handle()!.getBoundingClientRect();
+  expect({ menu: menu() !== null, scroll: panel.scrollTop === scrolled,
+    middle: Math.round(shown.top + shown.height / 2 - (caret.top + caret.bottom) / 2) })
+    .toEqual({ menu: true, scroll: true, middle: 0 });
+});
+
+it("shows no handle and opens no menu during the hand-over of an Arriving Chapter", async () => {
+  const { editor, render } = await showEditor(blocks("甲。", "乙。"));
+  const arrival: ArrivalSink = { capture() {}, setComposing() {}, fail() {}, canAcceptInput: () => true,
+    abandonUndo() {}, showSaving() {}, accepts: () => true, select() {}, focus() {} };
+  await render({ arrival });
+  await hover(blockElement(editor, 0));
+  const hovered = handle();
+  await caretAt(editor, 1);
+  await userEvent.keyboard(slash);
+  await frames(2);
+  expect({ hovered, menu: menu() }).toEqual({ hovered: null, menu: null });
+});
+
+it("moves the handle with its Block when the panel gets another size", async () => {
+  const { editor, panel } = await showEditor(blocks("甲。", "乙。"));
+  await hover(blockElement(editor, 1));
+  const before = handle()!.getBoundingClientRect().left;
+  panel.style.paddingLeft = "200px";
+  await expect.poll(() => Math.round(handle()!.getBoundingClientRect().left)).not.toBe(Math.round(before));
+  expect(Math.round(blockElement(editor, 1).getBoundingClientRect().left - handle()!.getBoundingClientRect().right))
+    .toBe(8);
 });
 
 it("hides the handle while the author types, presses, or composes, and in a read-only editor", async () => {
@@ -244,7 +349,7 @@ it("hides the handle while the author types, presses, or composes, and in a read
 it("closes the menu and the handle when the editor stops taking input", async () => {
   const { editor, render } = await showEditor(blocks("甲。", "乙。"));
   await openMenu(editor, 0);
-  await render(false);
+  await render({ editable: false });
   await frames(2);
   expect({ menu: menu(), handle: handle() }).toEqual({ menu: null, handle: null });
 });
@@ -263,6 +368,18 @@ it("shows no handle while the card of selected text shows, and ⌘/ closes the c
   expect({ withCard, card: document.querySelector("[data-selection-card]"), menu: menu() !== null,
     handle: handle()?.dataset.paragraphHandle }).toEqual({ withCard: null, card: null, menu: true,
     handle: BLOCK_IDS[0] });
+});
+
+it("shows the handle again when the card of selected text goes away with its editor part", async () => {
+  const { editor, render } = await showEditor(blocks("江上的雾一直没有散。", "乙。"));
+  const text = blockElement(editor, 0).firstChild as Text;
+  editor.focus();
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+  document.getSelection()!.setBaseAndExtent(text, 0, text, 4);
+  await expect.poll(() => document.querySelector("[data-selection-card]")).not.toBeNull();
+  await render({ source: false });
+  await hover(blockElement(editor, 1));
+  expect(handle()?.dataset.paragraphHandle).toBe(BLOCK_IDS[1]);
 });
 
 it("adds the whole paragraph to the message with 添加到对话, and opens the panel", async () => {
@@ -293,15 +410,27 @@ it("keeps a reference to the text of the second Block after 删除段落 on the 
     .toEqual([[0, 0, 10, "江上的雾一直没有散。"]]);
 });
 
-it("opens a menu of 172 px beside the handle, with the keys at the right of the rows", async () => {
+it("opens the menu of the approved sample beside the handle, and marks its Block", async () => {
   const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"));
   await openMenu(editor, 1);
   const box = menu()!.getBoundingClientRect();
   const at = handle()!.getBoundingClientRect();
   const row = menu()!.querySelector<HTMLElement>('[data-paragraph-action="up"]')!;
-  const key = row.querySelector("small")!.getBoundingClientRect();
-  expect({ width: box.width, left: box.left - at.left, top: Math.round(box.top - at.bottom),
+  const key = row.querySelector("kbd")!.getBoundingClientRect();
+  const look = (element: HTMLElement) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, radius: style.borderRadius };
+  };
+  const open = { width: box.width, left: box.left - at.left, top: Math.round(box.top - at.bottom),
     keyEnd: Math.round(row.getBoundingClientRect().right - key.right),
-    last: [...menu()!.querySelectorAll(".menu-group")].at(-1)!.textContent }).toEqual({
-    width: 172, left: 0, top: 4, keyEnd: 10, last: "删除段落" });
+    symbols: [...menu()!.querySelectorAll("[data-menu-row]")].map((item) => item.querySelector("svg") !== null),
+    cursor: getComputedStyle(handle()!).cursor, marked: look(blockElement(editor, 1)),
+    others: look(blockElement(editor, 0)) };
+  await userEvent.keyboard("{Escape}");
+  await frames(2);
+  expect({ open, closed: look(blockElement(editor, 1)) }).toEqual({
+    open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true], cursor: "pointer",
+      marked: { background: "rgb(240, 238, 234)", radius: "8px" },
+      others: { background: "rgba(0, 0, 0, 0)", radius: "0px" } },
+    closed: { background: "rgba(0, 0, 0, 0)", radius: "0px" } });
 });

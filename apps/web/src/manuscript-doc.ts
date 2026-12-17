@@ -89,6 +89,16 @@ export type ContiguousReplacementPrimitive =
     block_kind: "paragraph" | "heading";
   };
 
+/** The ids of the Blocks that an edit names. */
+export function namedBlockIds(edit: CapturedManuscriptEdit | ContiguousReplacementPrimitive): string[] {
+  switch (edit.kind) {
+    case "contiguous_replacement": return edit.primitives.flatMap(namedBlockIds);
+    case "split_block": return [edit.manuscript_block_id, edit.new_manuscript_block_id];
+    case "join_blocks": return [edit.left_manuscript_block_id, edit.right_manuscript_block_id];
+    default: return [edit.manuscript_block_id];
+  }
+}
+
 export function flattenChapterBody(blocks: readonly { text: string }[]): string {
   return blocks.map((block) => block.text).join("\n");
 }

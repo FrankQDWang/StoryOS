@@ -1,6 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -57,17 +58,23 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   host.style.display = "contents";
   const root = createRoot(host);
   mounted = { root, page: workspace };
-  /** Renders the editor with the options of the call, and `editable`. */
-  const render = (editable: boolean) => withActEnvironment(async () => {
-    await act(async () => {
-      root.render(createElement(ManuscriptEditor, {
-        blocks: shown, editable, proposals: options.proposals ?? [],
-        referenceSource: { scope: SCOPE, chapterId: CHAPTER, revisionId: REVISION, saved: true,
-          tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
-      }));
+  /**
+   * Renders the editor with the options of the call and `change`: `source: false` gives no reference source, and
+   * `arrival` gives the sink of an Arriving Chapter.
+   */
+  const render = (change: { editable?: boolean; source?: boolean; arrival?: ArrivalSink } = {}) =>
+    withActEnvironment(async () => {
+      await act(async () => {
+        root.render(createElement(ManuscriptEditor, {
+          blocks: shown, editable: change.editable ?? options.editable ?? true, proposals: options.proposals ?? [],
+          arrival: change.arrival,
+          referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
+            revisionId: REVISION, saved: true,
+            tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
+        }));
+      });
     });
-  });
-  await render(options.editable ?? true);
+  await render();
   const editor = workspace.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   return { editor, panel: workspace.querySelector<HTMLElement>(".editor-panel")!, render };
 }

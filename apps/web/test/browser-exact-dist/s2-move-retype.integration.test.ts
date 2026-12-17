@@ -250,6 +250,34 @@ it("does each row of the paragraph menu as one Author Edit, and one Undo takes i
   });
 }, 120_000);
 
+it("keeps 删除段落 as its own Undo step when the author types at once after it", async () => {
+  const { frame, projectId, chapterId } = await openChapterEditor(
+    "StoryOS exact-dist paragraph menu then typing",
+    "Paragraph Menu Typing Novel",
+  );
+  const menu = paragraphMenu(frame, projectId, chapterId, (await readRevision(frame, projectId, chapterId)).revision_id);
+  menu.editor.focus();
+  focusManuscriptEnd(menu.editor, menu.realm);
+  for (const [index, text] of ["甲", "乙", "丙"].entries()) {
+    if (index > 0) await applyTrustedInput({ operation: "enter" });
+    await applyTrustedInput({ operation: "insert_text", text });
+  }
+  await expect.poll(() => manuscriptBody(menu.editor), { timeout: 10_000 }).toBe("甲\n乙\n丙");
+  await menu.begin();
+  // The letter comes at once after the delete, at the caret at the start of the next Block.
+  await chooseFromHandle(appRoot(frame), menu.realm, menu.editor, 1, "delete");
+  await applyTrustedInput({ operation: "insert_text", text: "x" });
+  await expect.poll(() => manuscriptBody(menu.editor), { timeout: 10_000 }).toBe("甲\nx丙");
+  await menu.begin();
+  const texts = async () => (await readRevision(frame, projectId, chapterId)).blocks.map((block) => block.text);
+  const typed = await texts();
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(texts, { timeout: 10_000 }).toEqual(["甲", "丙"]);
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  await expect.poll(texts, { timeout: 10_000 }).toEqual(["甲", "乙", "丙"]);
+  expect(typed).toEqual(["甲", "x丙"]);
+}, 120_000);
+
 it("saves 删除段落 on the first Block when no text changes: two empty Blocks, and two Blocks with equal text", async () => {
   const { frame, projectId, chapterId } = await openChapterEditor(
     "StoryOS exact-dist paragraph menu with no text change",

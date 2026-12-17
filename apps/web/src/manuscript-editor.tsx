@@ -622,7 +622,7 @@ export function ManuscriptEditor({
     {referenceSource === undefined ? null
       : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}
         onShown={setCardShown} />}
-    <ParagraphHandle editor={editor} editable={editable} cardShown={cardShown} source={referenceSource}
-      tracked={trackedReferencesRef.current} />
+    <ParagraphHandle editor={editor} editable={editable && arrival === undefined} cardShown={cardShown}
+      source={referenceSource} tracked={trackedReferencesRef.current} />
   </>;
 }

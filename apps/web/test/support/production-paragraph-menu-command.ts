@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect } from "playwright/test";
+import type { BrowserContext } from "playwright";
+import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, updateProjectAssistance }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ApplyAuthorEditResponse, CreateAgentRunResponse, UpdateProjectAssistanceRequest }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { SECURITY_POLICY_REVISION, uuidV7 as id } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
+import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-integration.ts";
+
+const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
+const EDITABLE = '[data-manuscript-editor][contenteditable="true"]';
+const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
+const TEXTS = ["One.", "Two.", "Three.", "Four."];
+
+/**
+ * The paragraph menu and its keys next to an open candidate, with the real Server. An Author Edit that names a Block with
+ * an open candidate gets `conflicted` with `proposal_head_present`, so its row does not show and its key does nothing:
+ * 上移, ⌘↑, and ⌘⌥1 of that Block, and 删除段落 of the Block after it. A move names the later Block of the two, so 下移 of
+ * that Block names the Block after it: the Server applies it, and the candidate stays.
+ */
+export async function verifyProductionParagraphMenu(context: BrowserContext, origin: string) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.goto(origin);
+  const projectId = await openEmptyProjectPage(page, origin, `Paragraph menu ${id()}`);
+  const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
+  const request: UpdateProjectAssistanceRequest = { command_schema: "storyos.command.update-project-assistance.request.v1",
+    update_project_assistance_input: { availability: "available", expected_assistance_revision: "0",
+      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
+  const key = id();
+  const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
+    route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
+    canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
+  await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+  await page.locator("[data-add-chapter]").click();
+  await page.locator("[data-create-volume-action]").click();
+  await page.locator('input[name="volume-title"]').fill("Volume");
+  await page.locator('input[name="volume-title"]').press("Enter");
+  let admitted: CreateAgentRunResponse | undefined;
+  await page.route((url) => url.pathname.endsWith("/agent-runs"), async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    admitted = await response.json() as CreateAgentRunResponse;
+    await route.fulfill({ response });
+  });
+  const edits: unknown[] = [];
+  page.on("response", async (response) => {
+    if (response.request().method() === "POST" && response.url().endsWith("/author-edits")) {
+      edits.push({ status: response.status(), request: response.request().postDataJSON(),
+        body: await response.json().catch(() => null) });
+    }
+  });
+  await page.locator("[data-add-chapter]").click();
+  await page.locator('[data-chapter-placement="append"]').click();
+  await page.locator('input[name="chapter-title"]').fill("Chapter A");
+  await page.locator('input[name="chapter-title"]').press("Enter");
+  const chapterId = await page.locator("li[data-chapter-id]").filter({ hasText: "Chapter A" })
+    .getAttribute("data-chapter-id");
+  assert.ok(chapterId);
+  const chapterBlocks = async () => (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks
+    .map((item) => item.text);
+  await page.locator(EDITABLE).click();
+  for (const [index, text] of TEXTS.entries()) {
+    if (index > 0) await page.keyboard.press("Enter");
+    await page.keyboard.insertText(text);
+  }
+  await expect.poll(chapterBlocks).toEqual(TEXTS);
+  await page.locator(SAVED).waitFor();
+  const third = (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks[2]!.manuscript_block_id;
+  await page.locator('[data-assistant-availability="available"]').waitFor();
+  await page.locator('[name="assistant-message"]').fill(`Remove paragraph 3 SCRIPT:remove_block ${third}`);
+  await page.locator(".composer button.send-button").click();
+  const run = () => admitted as CreateAgentRunResponse | undefined;
+  await expect.poll(() => run()?.effect.kind).toBe("admitted");
+  const effect = run()?.effect;
+  assert.ok(effect?.kind === "admitted");
+  const runId = effect.run_id;
+  for (let attempt = 0; attempt < 8 && (await getAgentRun({ ...options, runId })).status !== "completed"; attempt++) {
+    await runStoryOSWorker({ repositoryRoot, workerBinary: join(repositoryRoot, "target/release-package/storyos-worker"),
+      args: ["--once"] });
+  }
+  await expect(page.locator(".block-proposal-removal")).toHaveCount(1);
+  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
+    WHERE project_id='${projectId}'::uuid`);
+  const blocks = page.locator("[data-manuscript-editor] > p");
+  const rowsOf = async (index: number) => {
+    await blocks.nth(index).hover();
+    await page.locator("[data-paragraph-handle]").click();
+    const rows = await page.locator("[data-paragraph-menu] .menu-label").allTextContents();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-paragraph-menu]")).toHaveCount(0);
+    return rows;
+  };
+  expect({ candidate: await rowsOf(2), after: await rowsOf(3) })
+    .toEqual({ candidate: ["下移", "添加到对话"], after: ["改成小标题", "上移", "添加到对话"] });
+  edits.length = 0;
+  await blocks.nth(2).click();
+  await page.keyboard.press("ControlOrMeta+ArrowUp");
+  await page.keyboard.press("ControlOrMeta+Alt+1");
+  await page.waitForTimeout(1_000);
+  expect({ edits: edits.length, shown: await blocks.allTextContents(), stored: await chapterBlocks(),
+    candidates: await page.locator(".block-proposal-removal").count() })
+    .toEqual({ edits: 0, shown: TEXTS, stored: TEXTS, candidates: 1 });
+  await blocks.nth(2).hover();
+  await page.locator("[data-paragraph-handle]").click();
+  await page.locator('[data-paragraph-menu] [data-paragraph-action="down"]').click();
+  const moved = ["One.", "Two.", "Four.", "Three."];
+  await expect.poll(chapterBlocks).toEqual(moved);
+  await page.locator(SAVED).waitFor();
+  const effects = (edits as { body: ApplyAuthorEditResponse | null }[]).map((edit) => edit.body?.effect.kind);
+  expect({ effects, shown: await blocks.allTextContents(),
+    struck: await page.locator("[data-manuscript-editor] > p.block-proposal-removal-target").allTextContents() })
+    .toEqual({ effects: ["authoritative_applied"], shown: moved, struck: ["Three."] });
+  await page.close();
+}
