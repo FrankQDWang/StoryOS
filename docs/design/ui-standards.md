@@ -111,7 +111,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - The Project title opens a menu: the Projects that are not archived (the open one has a check), 全部项目, and 重命名, which edits the title in its place (Enter or blur saves, Esc gives up). A cut title shows in full at hover.
 - The plus opens 创建章, with the place in grey, for example 卷二末尾, and 创建卷.
 - The search symbol (⌘⇧F) puts a search field in the row. The tree stays until the first answer; then the matches take its place. The search is always in the whole manuscript, and the group of the open Chapter is first, with 本章. It starts after a typing pause of 200 ms and not during an IME composition. Up, Down, and Enter open a match, and the matches stay. Esc or the cross gives the tree back. The line above the matches is N 章，N 处, or 没有找到“…”.
-- A ⋯ button or a right click on a Chapter or a Volume opens its menu, 172 px wide, with the left edge on the ⋯ button, or at the pointer. The row stays marked.
+- A ⋯ button or a right click on a Chapter or a Volume opens its menu, 172 px wide, with the left edge on the ⋯ button, or at the pointer. The row stays marked. Each row of the menus of the tree has the line symbol of the sample: 在上方创建章 and 在下方创建章 a plus above or below a line, 创建章 a page, 创建卷 a box, 重命名 a pen, 上移 and 下移 arrows, a delete a bin, and 全部项目 four squares.
 - The bottom has the settings symbol and 导出稿件.
 
 ## Manuscript

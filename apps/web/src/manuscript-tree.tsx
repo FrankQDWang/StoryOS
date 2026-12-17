@@ -12,7 +12,9 @@ import {
 } from "./historical-acknowledgement.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
-import { FoldSymbol, PlusSymbol } from "./ui-symbols.tsx";
+import {
+  ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
+} from "./ui-symbols.tsx";
 
 const PLUS_MENU_WIDTH = 232;
 
@@ -172,12 +174,12 @@ export function ManuscriptTree({
             edge: "right", side: "below" };
         }}
         groups={[{ rows: [
-          { key: "chapter", label: "创建章", opensField: true, disabled: lastVolume === undefined,
+          { key: "chapter", label: "创建章", symbol: <ChapterSymbol />, opensField: true, disabled: lastVolume === undefined,
             note: lastVolume === undefined ? "请先创建卷"
               : <><span className="menu-note-cut">{lastVolume.title}</span>末尾</>,
             data: { "data-chapter-placement": "append" },
             onChoose: () => { if (lastVolume !== undefined) begin(lastVolume.volume_id); } },
-          { key: "volume", label: "创建卷", opensField: true, data: { "data-create-volume-action": "" },
+          { key: "volume", label: "创建卷", symbol: <VolumeSymbol />, opensField: true, data: { "data-create-volume-action": "" },
             onChoose: () => {
               if (blocked()) return;
               setCreation(undefined); setCreatingVolume(true);
@@ -225,7 +227,7 @@ export function ManuscriptTree({
                   cryptoImpl={cryptoImpl}
                   changes={changes}
                   onUpdated={onVolumeUpdated}
-                  creationRows={[{ key: "append", label: "创建章", opensField: true,
+                  creationRows={[{ key: "append", label: "创建章", symbol: <ChapterSymbol />, opensField: true,
                     data: { "data-chapter-placement": "append" }, onChoose: () => begin(volume.volume_id) }]}
                   onRemove={onRemoveVolume}
                 />
@@ -254,10 +256,10 @@ export function ManuscriptTree({
                     changes={changes}
                     onUpdated={onVolumeUpdated}
                     creationRows={[
-                      { key: "before", label: "在上方创建章", opensField: true,
+                      { key: "before", label: "在上方创建章", symbol: <CreateAboveSymbol />, opensField: true,
                         data: { "data-chapter-placement": "before" },
                         onChoose: () => begin(volume.volume_id, { kind: "before", chapter_id: chapter.chapter_id }) },
-                      { key: "after", label: "在下方创建章", opensField: true,
+                      { key: "after", label: "在下方创建章", symbol: <CreateBelowSymbol />, opensField: true,
                         data: { "data-chapter-placement": "after" },
                         onChoose: () => begin(volume.volume_id, { kind: "after", chapter_id: chapter.chapter_id }) },
                     ]}

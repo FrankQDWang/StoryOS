@@ -7,7 +7,7 @@ import type { ProjectChange } from "./project-change.ts";
 import type { ManuscriptSearch } from "./manuscript-search.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { DownSymbol, SearchSymbol } from "./ui-symbols.tsx";
+import { DownSymbol, ProjectsSymbol, RenameSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
 const PROJECT_MENU_WIDTH = 232;
 
@@ -82,8 +82,8 @@ export function ProjectTitle({ change, projectId, baseUrl, fetchImpl }: {
             width: PROJECT_MENU_WIDTH, edge: "left", side: "below" };
         }}
         groups={[{ rows: projects }, { rows: [
-          { key: "all", label: "全部项目", href: "/", data: { "data-all-projects": "" }, onChoose: () => undefined },
-          { key: "rename", label: "重命名", disabled: busy, opensField: true,
+          { key: "all", label: "全部项目", symbol: <ProjectsSymbol />, href: "/", data: { "data-all-projects": "" }, onChoose: () => undefined },
+          { key: "rename", label: "重命名", symbol: <RenameSymbol />, disabled: busy, opensField: true,
             data: { "data-begin-rename-project": "" },
             onChoose: rename.begin },
         ] }]} /> : null}

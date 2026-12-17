@@ -66,6 +66,42 @@ it("gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, 
         lines: ["1.3px non-scaling-stroke"] } });
 });
 
+/** The symbol of each row of the open menu with `marker`: the path of the sample (docs/design/ui-standards-samples). */
+const menuSymbols = async (control: Element, marker: string) => {
+  (control as HTMLElement).click();
+  await expect.poll(() => document.querySelector(`[${marker}] [data-menu-row]`)).not.toBeNull();
+  const rows = [...document.querySelectorAll(`[${marker}] [data-menu-row]`)].map((row) => {
+    const parts = [...row.querySelector("svg")?.children ?? []];
+    return parts.map((part) => part.getAttribute("d") ?? part.tagName).join(" ");
+  });
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector(`[${marker}]`)).toBeNull();
+  return rows;
+};
+
+it("gives each row of the tree menus the line symbol of the approved sample", async () => {
+  await page.viewport(1440, 860);
+  const workspace = await openWorkspace();
+  const root = workspace.root;
+  const UP = "M8 12.5v-9M4.5 7L8 3.5 11.5 7";
+  const DOWN = "M8 3.5v9M4.5 9L8 12.5 11.5 9";
+  const BIN = "M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.6 8.5h6l.6-8.5";
+  const PEN = "M10.8 3.2l2 2L6 12l-2.6.6L4 10z";
+  const PAGE = "M4 2.5h5l3 3v8H4zM9 2.5v3h3";
+
+  const chapter = await menuSymbols(root.querySelector(`[data-chapter-menu="${CHAPTER_B}"]`)!, "data-tree-item-menu");
+  const volume = await menuSymbols(root.querySelector("[data-create-chapter-menu]")!, "data-tree-item-menu");
+  const plus = await menuSymbols(root.querySelector("[data-add-chapter]")!, "data-plus-menu");
+  const project = await menuSymbols(root.querySelector("[data-project-menu]")!, "data-project-choices");
+
+  expect({ chapter, volume, plus, project: project.slice(-2) }).toEqual({
+    chapter: ["M8 9.5V3.5M5 6.5h6M3 12.8h10", "M8 12.5v-6M5 9.5h6M3 3.2h10", PEN, UP, DOWN, BIN],
+    volume: [PAGE, PEN, UP, DOWN, BIN],
+    plus: [PAGE, "M2.5 5.5h11v7.5h-11zM4 3h8"],
+    project: ["rect rect rect rect", PEN],
+  });
+});
+
 it("keeps the sentence above the manuscript at the left edge of the text, and the text in its place", async () => {
   await page.viewport(1440, 860);
   const workspace = await openWorkspace();

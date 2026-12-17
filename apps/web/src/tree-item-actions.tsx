@@ -6,7 +6,7 @@ import {
 } from "./historical-acknowledgement.ts";
 import { Menu, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { MoreSymbol } from "./ui-symbols.tsx";
+import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
@@ -150,15 +150,15 @@ export function TreeItemActions({
       groups={[
         { rows: creationRows },
         { rows: [
-          { key: "rename", label: "重命名", opensField: true, data: data(`begin-rename-${kind}`),
+          { key: "rename", label: "重命名", symbol: <RenameSymbol />, opensField: true, data: data(`begin-rename-${kind}`),
             onChoose: () => { setFailure(undefined); setEditing(true); } },
-          { key: "up", label: "上移", disabled: !canMove || currentOrder <= 1, data: data(`${kind}-move`, "up"),
+          { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: !canMove || currentOrder <= 1, data: data(`${kind}-move`, "up"),
             onChoose: () => submitUpdate(title, String(currentOrder - 1)) },
-          { key: "down", label: "下移", disabled: !canMove || currentOrder >= itemCount,
+          { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: !canMove || currentOrder >= itemCount,
             data: data(`${kind}-move`, "down"), onChoose: () => submitUpdate(title, String(currentOrder + 1)) },
         ] },
       ]}
-      deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel,
+      deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,
         data: data(`delete-${kind}`), onChoose: () => setPendingRemoval(true) }} />}
     {failure === undefined ? null : <p {...data(`rename-${kind}-error`, "")}>{failure.sentence}</p>}
     {onRemove !== undefined ? (

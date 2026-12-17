@@ -131,18 +131,48 @@ export const OpenSymbol = () => <svg {...symbol} width="11" height="11">
 
 /** 上移: an arrow up. */
 export const MoveUpSymbol = () => <svg {...symbol} width="15" height="15">
-  <path d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
-    strokeLinejoin="round" />
+  <path d="M8 12.5v-9M4.5 7L8 3.5 11.5 7" {...line} />
 </svg>;
 
 /** 下移: an arrow down. */
 export const MoveDownSymbol = () => <svg {...symbol} width="15" height="15">
-  <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
-    strokeLinejoin="round" />
+  <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" {...line} />
 </svg>;
 
 /** A delete: a bin. */
 export const DeleteSymbol = () => <svg {...symbol} width="15" height="15">
-  <path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.6 8.5h6l.6-8.5" fill="none" stroke="currentColor" strokeWidth="1.3"
-    strokeLinecap="round" strokeLinejoin="round" />
+  <path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.6 8.5h6l.6-8.5" {...line} />
+</svg>;
+
+/** 在上方创建章: a plus above a line. */
+export const CreateAboveSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M8 9.5V3.5M5 6.5h6M3 12.8h10" {...line} />
+</svg>;
+
+/** 在下方创建章: a plus below a line. */
+export const CreateBelowSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M8 12.5v-6M5 9.5h6M3 3.2h10" {...line} />
+</svg>;
+
+/** 创建章: a page. */
+export const ChapterSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" {...line} />
+</svg>;
+
+/** 创建卷: a box with a lid. */
+export const VolumeSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M2.5 5.5h11v7.5h-11zM4 3h8" {...line} />
+</svg>;
+
+/** 重命名: a pen. */
+export const RenameSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z" {...line} />
+</svg>;
+
+/** 全部项目: four squares. */
+export const ProjectsSymbol = () => <svg {...symbol} width="15" height="15">
+  <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" {...line} />
+  <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" {...line} />
+  <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" {...line} />
+  <rect x="9" y="9" width="4.5" height="4.5" rx="1" {...line} />
 </svg>;
