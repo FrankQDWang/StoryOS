@@ -4,7 +4,6 @@ import exportedFixture from "../../../../generated/golden-wire/storyos-public-re
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
-import type { EditorReadyState } from "../../src/editor-types.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
@@ -12,7 +11,7 @@ import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   VOLUME, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
+import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
@@ -115,18 +114,19 @@ function suggest(server: Server) {
   server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
     message: "The Project store is unavailable." }, 503));
 }
+/** The Project and the Chapter that the answers of a decision name. */
+const SCOPE: AnswerWorkspace = { partition: { project_scope: { owner_user_id: OWNER, project_id: PROJECT } },
+  session: { base_snapshot: { chapter_id: CHAPTER } } };
 const CANDIDATE = proposalFixture.proposal.operations[0]!.candidate_text;
 /** The suggestion of `suggest`, and an Acceptance that the Server applies to the text of Chapter A. */
 function suggestAndApply(server: Server) {
   suggest(server);
-  const scope = { partition: { project_scope: { owner_user_id: OWNER, project_id: PROJECT } },
-    session: { base_snapshot: { chapter_id: CHAPTER } } } as unknown as EditorReadyState;
   server.routes.set(ACCEPT, async (init) => {
     const revision = "018f0000-0000-7001-8000-000000000475";
     server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, revision, body: CANDIDATE };
     Reflect.deleteProperty(server.lists, CHAPTER);
     return jsonResponse(await acceptanceAnswer(String(init?.body), new Headers(init?.headers).get("idempotency-key") ?? "",
-      scope, PROPOSAL, { kind: "applied", authoritative_revision: { revision_id: revision },
+      SCOPE, PROPOSAL, { kind: "applied", authoritative_revision: { revision_id: revision },
         authoritative_commit_id: "018f0000-0000-7001-8000-000000000476" }));
   });
 }
@@ -353,10 +353,8 @@ it.each([
   { name: "a refused Reject", held: REJECT,
     prepare: (server: Server) => {
       suggest(server);
-      const scope = { partition: { project_scope: { owner_user_id: OWNER, project_id: PROJECT } },
-        session: { base_snapshot: { chapter_id: CHAPTER } } } as unknown as EditorReadyState;
       server.routes.set(REJECT, async (init) => jsonResponse(await rejectionAnswer(String(init?.body),
-        new Headers(init?.headers).get("idempotency-key") ?? "", scope, PROPOSAL,
+        new Headers(init?.headers).get("idempotency-key") ?? "", SCOPE, PROPOSAL,
         { kind: "refused", reason: "not_eligible" })));
     },
     start: async () => {
