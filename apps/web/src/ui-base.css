@@ -59,7 +59,7 @@ body,
 body {
   margin: 0;
   font-size: var(--text-13);
-  min-width: 920px;
+  min-width: 1000px;
   color: var(--ink);
   background: var(--canvas);
   font-family: var(--font-ui);
