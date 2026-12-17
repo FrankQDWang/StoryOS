@@ -164,6 +164,8 @@ async function chooseFromHandle(root: Element, realm: Window & typeof globalThis
   action: string): Promise<void> {
   const block = editor.querySelectorAll<HTMLElement>(":scope > :is(p, h1)")[index];
   if (block === undefined) throw new Error("the Block is missing");
+  // The handle shows only for a first line in the view of the small frame.
+  block.scrollIntoView({ block: "center" });
   const box = block.getBoundingClientRect();
   block.dispatchEvent(new realm.PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
     clientY: box.top + 6 }));
