@@ -1,9 +1,0 @@
-/* The styles of the Web Client, one file for each area, in the cascade order. index.html and the browser-source
-   tests link this file. */
-@import "./ui-base.css";
-@import "./workspace.css";
-@import "./tree.css";
-@import "./manuscript.css";
-@import "./assistant.css";
-@import "./settings.css";
-@import "./export.css";

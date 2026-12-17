@@ -1,4 +1,0 @@
-/* The workspace of a new Project and of a Project with no Chapter. */
-.chapter-creation-menu button:disabled { color: var(--faint); cursor: default; }
-.chapter-creation-menu button:disabled:hover { background: transparent; }
-.no-chapter-line { margin: 64px auto 0; padding: 0 24px; max-width: 36em; color: var(--muted); font-size: var(--text-14); line-height: 1.7; text-align: center; }

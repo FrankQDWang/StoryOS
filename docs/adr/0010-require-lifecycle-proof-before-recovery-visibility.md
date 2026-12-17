@@ -1,3 +1,0 @@
-# Require Lifecycle Proof Before Recovery Visibility
-
-A PostgreSQL physical backup and its WAL chain are bounded Recovery Copies, not a second Project history, so a restored copy becomes readable only after a Recovery Visibility Proof shows that the later lifecycle decisions of each Project apply; when that range is missing or cannot be verified, the copy stays in a recovery hold. Opening the newest recoverable state at once was rejected, because it can bring back content that a later protection decision removed, and destroying each backup at a redaction was rejected, because it breaks the recovery chain.
