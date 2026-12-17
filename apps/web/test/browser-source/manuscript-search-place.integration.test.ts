@@ -224,3 +224,45 @@ it("keeps the caret of an accepted removal after an earlier location link, and f
   await show(true, { ...earlier });
   expect({ afterReopen, afterLink: caret() }).toEqual({ afterReopen: ["One.", 4], afterLink: ["candidate", 0] });
 });
+
+it("shows the landing mark one time for a place when the same view first accepts no input and then accepts input",
+  async () => {
+    const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "开头" },
+      { manuscript_block_id: BLOCKS[2]!, text: "开头星辰结尾" }];
+    const place: ManuscriptPlace = { blockId: BLOCKS[2]!, start: 2, end: 4, text: "星辰" };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    mounted = { root, host };
+    // Each start of the mark: a new round class of a Block.
+    const starts: string[] = [];
+    const rounds = new WeakMap<Element, string>();
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        const block = record.target as Element;
+        const round = [...block.classList].find((name) => /^landing-mark-\d$/.test(name));
+        if (round === undefined || rounds.get(block) === round) continue;
+        rounds.set(block, round);
+        starts.push(block.textContent);
+      }
+    });
+    watch.observe(host, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    const show = (editable: boolean, focusPlace: ManuscriptPlace) => withActEnvironment(async () => {
+      await act(async () => {
+        root.render(createElement(ManuscriptEditor, { blocks, editable, proposals: [], focusPlace }));
+      });
+    });
+    await show(false, place);
+    await expect.poll(() => starts.length).toBe(1);
+    const view = host.querySelector("[contenteditable]");
+    await show(true, place);
+    await expect.poll(() => getSelection()!.toString()).toBe("星辰");
+    const same = { view: host.querySelector("[contenteditable]") === view, starts: [...starts] };
+    // A new place in the same view shows the mark again.
+    await show(true, { ...place, start: 0, end: 2, text: "开头" });
+    await expect.poll(() => getSelection()!.toString()).toBe("开头");
+    await expect.poll(() => starts.length).toBe(2);
+    watch.disconnect();
+
+    expect(same).toEqual({ view: true, starts: ["开头星辰结尾"] });
+  });

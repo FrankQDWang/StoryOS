@@ -42,15 +42,16 @@ function problemCode(error: unknown): string | undefined {
 }
 
 /**
- * ⌘⇧F (Ctrl+Shift+F) opens the search. Only the focus decides: not in a card and not in a rename field. An IME
+ * ⌘⇧F (Ctrl+Shift+F) opens the search, but not while a modal card is open, and not when the focus is in a rename
+ * field. A press on the text of a card can put the focus on the page, so the card is a check of the page. An IME
  * composition keeps the keys.
  */
 function opensSearch(event: KeyboardEvent): boolean {
   if (event.key.toLowerCase() !== "f" || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey
     || event.isComposing) return false;
+  if (document.querySelector("dialog:modal, [aria-modal='true']") !== null) return false;
   const target = event.target instanceof Element ? event.target : null;
-  return target?.closest("dialog, [aria-modal='true'], form[data-rename], form[data-rename-chapter], "
-    + "form[data-rename-volume]") == null;
+  return target?.closest("form[data-rename], form[data-rename-chapter], form[data-rename-volume]") == null;
 }
 
 /** The identity of a match: its Chapter, its Block, and its range. */

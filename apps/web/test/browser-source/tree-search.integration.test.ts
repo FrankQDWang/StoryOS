@@ -81,7 +81,7 @@ it("keeps the tree until the first answer, and searches the whole manuscript aft
   await expect.poll(status).toBe("2 章，3 处");
 
   const heading = document.querySelector("[data-search-heading]")!;
-  const named = { role: heading.getAttribute("role"),
+  const named = { role: heading.getAttribute("role"), note: getComputedStyle(heading.querySelector("small")!).color,
     group: heading.closest("[role=group]")!.getAttribute("aria-labelledby") === heading.id };
   workspace.editor().focus();
   const away = getComputedStyle(document.querySelector(".tree-search-symbol")!).color;
@@ -92,7 +92,7 @@ it("keeps the tree until the first answer, and searches the whole manuscript aft
     opened: { focus: "搜索稿件", placeholder: "搜索全书", title: false, plus: false, close: "关闭搜索",
       symbol: colour("var(--ink)") },
     spaces: { pauses: 0, tree: false }, typed: { tree: false, queries: [] },
-    groups: [["Chapter A本章", 2], ["Chapter B", 1]], named: { role: "presentation", group: true },
+    groups: [["Chapter A本章", 2], ["Chapter B", 1]], named: { role: "presentation", note: colour("var(--muted)"), group: true },
     away: colour("var(--muted)"), tree: true, queries: ["星辰"], unexpected: [] });
 });
 
@@ -320,6 +320,51 @@ it("gives the landing mark to the Block of a match in a read-only workspace, whi
   expect({ text: getSelection()!.toString(), editable: workspace.shown().editable }).toEqual({ text: "", editable: false });
 });
 
+it("shows the landing mark one time for each view of a place while the Chapter of the match opens slowly",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      server.search = [searchMatch(CHAPTER_B, BLOCK, 3, 4)];
+      // The copy has an open suggestion, so the Arriving Chapter accepts no input until its read answers.
+      server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000232302";
+    });
+    await workspace.copy(CHAPTER_B);
+    // Each start of the mark: the number of the editor view and the class of the start.
+    const views: Element[] = [];
+    const starts: [number, boolean][] = [];
+    const rounds = new WeakMap<Element, string>();
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        const block = record.target as Element;
+        const started = [...block.classList].find((name) => /^landing-mark-\d$/.test(name));
+        // A Block can get its class in more than one step, so a start is a new round class of the Block.
+        if (started === undefined || rounds.get(block) === started) continue;
+        rounds.set(block, started);
+        const view = block.closest("[data-manuscript-editor]")!;
+        if (!views.includes(view)) views.push(view);
+        starts.push([views.indexOf(view), workspace.shown().editable]);
+      }
+    });
+    watch.observe(workspace.root, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+    // A click in the tree opens Chapter B from its copy, and its read waits.
+    workspace.server.hold(READ_B);
+    workspace.button(CHAPTER_B).click();
+    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+    workspace.holdPauses();
+    await search(workspace, "a");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => ({ editable: workspace.shown().editable, landed: landed(workspace) }))
+      .toEqual({ editable: false, landed: 0 });
+    workspace.server.release(READ_B);
+    await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable }))
+      .toEqual({ title: "Chapter B", editable: true });
+    await frames(10);
+    watch.disconnect();
+
+    // A view shows the mark one time. A new editor view of the same place shows it again.
+    expect(new Set(starts.map(([view]) => view)).size).toBe(starts.length);
+    expect(starts.length).toBeGreaterThan(0);
+  });
+
 it("keeps the title row mounted during a search: a rename form with an empty title comes back, and ⌘⇧F works"
   + " outside it", async () => {
   await openWorkspace();
@@ -404,13 +449,26 @@ it.each([
   expect({ field: field(), focus: focused() }).toEqual({ field: null, focus: before });
 });
 
-it("opens no search at ⌘⇧F in a card", async () => {
+it("opens no search at ⌘⇧F while a card is open, also when the focus is on the page", async () => {
   await openWorkspace();
   await userEvent.click(document.querySelector(".export-entry")!);
   await expect.poll(() => document.querySelector("dialog:modal")).not.toBeNull();
-  await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
+  const card = document.querySelector<HTMLDialogElement>("dialog:modal")!;
+  await shortcut();
+  const inCard = field();
+  // A press on plain text of the card puts the focus on the card in Chromium.
+  await userEvent.click([...card.querySelectorAll<HTMLElement>("p, h2, h3")].find((text) => text.checkVisibility())!);
+  const pressed = document.activeElement?.tagName;
+  await shortcut();
+  const afterPress = field();
+  // When the control with the focus goes, the focus is on the page, and the key comes from body.
+  card.querySelector<HTMLElement>("button")!.focus();
+  (document.activeElement as HTMLElement).blur();
+  const page = document.activeElement?.tagName;
+  await shortcut();
 
-  expect(field()).toBeNull();
+  expect({ inCard, pressed, afterPress, page, field: field() })
+    .toEqual({ inCard: null, pressed: "DIALOG", afterPress: null, page: "BODY", field: null });
 });
 
 it("shows each match in at most two lines with at most ten characters before it, each space of the text, a long"
