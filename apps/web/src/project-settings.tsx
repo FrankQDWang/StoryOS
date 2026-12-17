@@ -66,6 +66,7 @@ export function ProjectSettingsView({
   const [leaving, setLeaving] = useState<string>();
   // The link of the leave question. After 留下, the focus goes back to it.
   const leaveFrom = useRef<HTMLElement | null>(null);
+  const navigation = useRef<HTMLElement>(null);
   const [saveWaits, setSaveWaits] = useState(false);
   const [saveFailures, setSaveFailures] = useState(0);
   // The link that waits for the commands, and the number of failures of each kind at its click.
@@ -93,9 +94,6 @@ export function ProjectSettingsView({
     deleteSections.current.set(entry.memory_entry_id, key);
     return memory.confirmDelete(entry);
   } });
-  // The leave question and a command that waits do not show at the same time, so `离开` cannot stop a request. The
-  // start of a save or a delete closes the question, and a later link waits.
-  useEffect(() => { if (commandWaits) setLeaving(undefined); }, [commandWaits]);
   useEffect(() => {
     if (held === undefined || commandWaits) return;
     setHeld(undefined);
@@ -129,6 +127,14 @@ export function ProjectSettingsView({
     if (commandWaits) setHeld({ href, saves: saveFailures, deletes: memory.failed.length });
     else if (hasUnsaved) setLeaving(href); else navigate(href);
   };
+  // After 留下, the focus goes back to the link. When the section of the link does not show now, it goes to the selected
+  // item of the navigation.
+  const stay = () => {
+    if (leaveFrom.current?.checkVisibility() !== true) {
+      leaveFrom.current = navigation.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
+    }
+    setLeaving(undefined);
+  };
   const workspace = `/projects/${project.project_id}`;
   return (
     <section className="project-settings" data-project-settings="" onClick={follow}>
@@ -138,7 +144,7 @@ export function ProjectSettingsView({
       </header>
       <h1>项目设置</h1>
       <div className="settings-body">
-        <nav className="settings-nav">
+        <nav className="settings-nav" ref={navigation}>
           <ul>
             {SECTIONS.map(({ key, item, Symbol }) => (
               <li key={key}>
@@ -160,13 +166,13 @@ export function ProjectSettingsView({
       </div>
       {leaving === undefined ? null : (
         <WorkspaceCard title="项目指令有未保存的修改" className="question-card" question mark="data-settings-leave-confirm"
-          opener={leaveFrom} onClose={() => setLeaving(undefined)}
+          opener={leaveFrom} onClose={stay}
           foot={<>
             <button type="button" className="card-cancel" data-settings-leave="" onClick={() => {
               discarded.current = true;
               navigate(leaving);
             }}>离开</button>
-            <button type="button" data-card-focus="" data-settings-stay="" onClick={() => setLeaving(undefined)}>留下</button>
+            <button type="button" data-card-focus="" data-settings-stay="" onClick={stay}>留下</button>
           </>}>
           <p>确定离开吗？</p>
         </WorkspaceCard>

@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -18,6 +18,9 @@ const OLD = "018f0000-0000-7001-8000-000000222513";
 const CREATED = "018f0000-0000-7001-8000-000000222514";
 const OTHER_OWNER = "018f0000-0000-7001-8000-000000000101";
 const QUESTION = (title: string) => `永久删除《${title}》？正文、对话、记忆和导出都会删除，无法恢复。`;
+/** The words of the focused control of the question card, or `undefined` when the focus is not in the card. */
+const focusedControl = () => document.activeElement?.closest("[data-project-delete-confirm]") === null ? undefined
+  : document.activeElement?.textContent;
 /** The title and the sentence of the question card, or `undefined` when no question shows. */
 function question(): string | undefined {
   const card = document.querySelector("[data-project-delete-confirm]");
@@ -277,7 +280,7 @@ it.each([
 ])("shows 正在删除… in the dialog from the click until the delete ends as $answer", async ({ answer, end, listed }) => {
   const server = homeServer([{ id: FIRST, title: "First Novel", revision: 1, archived: false }], { answer });
   const challenges = heldRequests(server.fetchImpl);
-  const { root, page, fromMenu, click } = await mountHomePage(challenges.fetchImpl);
+  const { page, fromMenu, click } = await mountHomePage(challenges.fetchImpl);
   await expect.poll(page).toMatchObject({ listed: ["First Novel"] });
   await fromMenu(FIRST);
   const shown = () => ({ question: page().question,
@@ -286,18 +289,59 @@ it.each([
   const pages = recordPages(shown);
   click("[data-project-delete-permanently]");
   await expect.poll(challenges.held).toBe(1);
-  // Esc does not close the question while 正在删除… shows.
+  // Esc does not close the question while 正在删除… shows, and the focus stays on 取消.
+  const dialog = document.querySelector("dialog")!;
+  const cancelled = new Promise((resolve) => { dialog.addEventListener("cancel", resolve, { once: true }); });
   await userEvent.keyboard("{Escape}");
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
-  const waiting = shown();
+  await cancelled;
+  const waiting = { ...shown(), focused: focusedControl() };
   challenges.release();
   // A refused Challenge gets one retry after 2 seconds, and the sentence stays during it.
   await expect.poll(shown, { timeout: 5_000 }).toEqual(end);
   await expect.poll(() => page().listed).toEqual(listed);
-  expect({ waiting, pages: pages.stop(), deletes: server.deletes.length }).toEqual({
-    waiting: { question: QUESTION("First Novel"), status: "正在删除…", error: undefined },
+  const endFocus = end.question === undefined ? undefined : focusedControl();
+  expect({ waiting, endFocus, pages: pages.stop(), deletes: server.deletes.length }).toEqual({
+    waiting: { question: QUESTION("First Novel"), status: "正在删除…", error: undefined, focused: "取消" },
+    endFocus: end.question === undefined ? undefined : "取消",
     pages: [{ question: QUESTION("First Novel") }, { question: QUESTION("First Novel"), status: "正在删除…" },
       JSON.parse(JSON.stringify(end))],
     deletes: answer === "unreachable" ? 0 : 1,
   });
+});
+
+// Issue 2327, review row 1: a long title has at most three lines, so that the author always sees what 永久删除 removes.
+it("shows the sentence and both buttons of the question for a title of 340 characters in a small window", async () => {
+  const before = { width: window.innerWidth, height: window.innerHeight };
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+  await browserPage.viewport(1000, 600);
+  try {
+    const title = "长".repeat(340);
+    const server = homeServer([{ id: FIRST, title, revision: 1, archived: false }]);
+    const { page, fromMenu } = await mountHomePage(server.fetchImpl);
+    await expect.poll(page).toMatchObject({ listed: [title] });
+    await fromMenu(FIRST);
+    await expect.poll(page).toMatchObject({ question: QUESTION(title) });
+    const card = document.querySelector<HTMLElement>("[data-project-delete-confirm]")!;
+    const heading = card.querySelector("h2")!;
+    const inside = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      const frame = card.getBoundingClientRect();
+      return box.height > 0 && box.top >= Math.max(frame.top, 0) && box.bottom <= Math.min(frame.bottom, innerHeight)
+        && box.left >= frame.left && box.right <= frame.right;
+    };
+    const dialog = card.closest("dialog")!;
+    expect({
+      shown: [card.querySelector(".workspace-card-content p")!, ...card.querySelectorAll("button")].map(inside),
+      lines: Math.round(heading.getBoundingClientRect().height / parseFloat(getComputedStyle(heading).lineHeight)),
+      full: heading.title === `永久删除《${title}》？`,
+      described: document.getElementById(dialog.getAttribute("aria-describedby")!)?.textContent,
+    }).toEqual({ shown: [true, true, true], lines: 3, full: true, described: "正文、对话、记忆和导出都会删除，无法恢复。" });
+    document.querySelector<HTMLButtonElement>("[data-project-delete-cancel]")!.click();
+  } finally {
+    await browserPage.viewport(before.width, before.height);
+    styles.remove();
+  }
 });

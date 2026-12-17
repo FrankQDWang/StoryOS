@@ -29,7 +29,7 @@
 .settings-section [role="status"], .settings-section [role="alert"] { margin: 12px 0 0; }
 /* The field of the instruction has the fill and no border. */
 .instruction-section textarea { display: block; width: 100%; min-height: 320px; margin-top: 16px; padding: 14px 16px; border: 1px solid transparent; border-radius: var(--radius-8); outline: 0; background: var(--fill); color: var(--ink); line-height: 24px; resize: vertical; }
-.instruction-section textarea:focus { border-color: var(--line-strong); background: var(--surface); }
+.instruction-section textarea:focus { border-color: var(--faint); background: var(--surface); }
 .instruction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 30px; margin-top: 14px; }
 .settings-section .instruction-actions p { min-width: 0; margin: 0; color: var(--muted); }
 .memory-group h3 { margin: 16px 0 8px; color: var(--muted); font-size: var(--text-13); font-weight: 600; }

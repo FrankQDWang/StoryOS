@@ -567,25 +567,22 @@ it.each([
     .toEqual({ navigated: [], panel, question: undefined, requests: SAVE_REQUESTS, visible: panel === "instruction" });
 });
 
-// The leave question and a save that waits do not show at the same time, so `离开` cannot stop the save. The start of
-// the save closes the question, and a later link waits for the save.
-it("closes the leave question at the start of a save, and holds the next link until the save is applied", async () => {
+// The leave question and a save that waits do not show at the same time, so `离开` cannot stop the save. A link that the
+// author clicks after the start of the save waits for the save, with no question.
+it("holds a link that the author clicks during a save until the save is applied, with no leave question", async () => {
   const server = fakeServer([applied("2")]);
   const challenge = heldRequests(server.fetchImpl);
   const navigated = await settingsPage(challenge.fetchImpl);
   type("New rule.");
   await expect.poll(leavePrompt).toBe(true);
-  click("[data-return-to-writing]");
-  await expect.poll(() => confirmStep() !== undefined).toBe(true);
   click("[data-project-instruction-save]");
   await expect.poll(challenge.held).toBe(1);
-  const atStart = { question: confirmStep(), leave: document.querySelector("[data-settings-leave]") };
   click("[data-return-to-writing]");
   const waiting = { navigated: [...navigated], question: confirmStep() };
   challenge.release();
   await answered();
   await expect.poll(() => navigated).toEqual([`/projects/${PROJECT}`]);
-  expect({ atStart, waiting, outcome: outcome(), requests: requests(server) }).toEqual({
-    atStart: { question: undefined, leave: null }, waiting: { navigated: [], question: undefined },
-    outcome: SENTENCE.applied, requests: SAVE_REQUESTS });
+  expect({ waiting, question: confirmStep(), outcome: outcome(), requests: requests(server) }).toEqual({
+    waiting: { navigated: [], question: undefined }, question: undefined, outcome: SENTENCE.applied,
+    requests: SAVE_REQUESTS });
 });

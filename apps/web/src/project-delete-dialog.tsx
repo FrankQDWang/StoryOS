@@ -21,6 +21,7 @@ export function ProjectDeleteDialog({ item, opener, baseUrl, fetchImpl, cryptoIm
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const confirm = () => {
+    if (sending) return;
     setSending(true);
     void deleteOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: item.project_scope.project_id,
       expectedProjectRevision: item.revision })
@@ -37,9 +38,11 @@ export function ProjectDeleteDialog({ item, opener, baseUrl, fetchImpl, cryptoIm
         {/* The sentence of a delete that started shows at the click (ADR 0123), in the place of the failure. */}
         {sending ? <p role="status" data-project-delete-sending="">正在删除…</p>
           : failed ? <p data-project-delete-error="">无法删除项目。</p> : null}
+        {/* During the delete the buttons do nothing and keep the focus. */}
         <button type="button" className="card-cancel" data-card-focus="" data-project-delete-cancel=""
-          disabled={sending} onClick={onClose}>取消</button>
-        <button type="button" data-project-delete-permanently="" disabled={sending} onClick={confirm}>永久删除</button>
+          aria-disabled={sending || undefined} onClick={() => { if (!sending) onClose(); }}>取消</button>
+        <button type="button" data-project-delete-permanently="" aria-disabled={sending || undefined}
+          onClick={confirm}>永久删除</button>
       </>}>
       <p>正文、对话、记忆和导出都会删除，无法恢复。</p>
     </WorkspaceCard>
