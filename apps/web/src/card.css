@@ -9,3 +9,13 @@
 .workspace-card-foot { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 24px; }
 @keyframes workspace-card-fade { from { opacity: 0; } }
 @keyframes workspace-card-rise { from { transform: translateY(6px); opacity: 0; } }
+/* A question that waits for an answer, such as 离开 and 留下: a small card. */
+.question-card { width: 360px; box-shadow: var(--shadow-menu); }
+.question-card .workspace-card-content p { margin: 6px 0 0; color: var(--muted); }
+.question-card .workspace-card-foot { justify-content: flex-end; }
+.question-card .workspace-card-foot p { flex: 1; min-width: 0; margin: 0; color: var(--ink); }
+.question-card .workspace-card-foot button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); cursor: pointer; }
+.question-card .workspace-card-foot button:not(:disabled):hover { background: var(--fill-strong); }
+.question-card .workspace-card-foot .card-cancel { background: transparent; color: var(--ink-soft); }
+.question-card .workspace-card-foot .card-cancel:not(:disabled):hover { background: var(--fill); }
+.question-card .workspace-card-foot button:disabled { cursor: default; opacity: 0.6; }

@@ -6,7 +6,8 @@ import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
-import { SettingsSymbol } from "./ui-symbols.tsx";
+import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol } from "./ui-symbols.tsx";
+import { WorkspaceCard } from "./workspace-card.tsx";
 
 export type SettingsSectionProps = {
   scope: ProjectScope;
@@ -21,14 +22,16 @@ export type SettingsSectionProps = {
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
 };
 
-/**
- * The sections of the settings page in the order of the navigation (ADR 0094, ADR 0101). The author
- * approved the item words with the sketch of the page on 2026-11-22.
- */
-const SECTIONS: ReadonlyArray<{ key: string; item: string; Section: (props: SettingsSectionProps) => ReactNode }> = [
-  { key: "instruction", item: "项目说明", Section: ProjectInstructionSection },
-  { key: "memory", item: "记忆", Section: MemorySection },
-  { key: "characters", item: "人物", Section: CharacterSection },
+/** The sections of the settings in the order of the navigation (docs/design/ui-standards.md, "Settings card"). */
+const SECTIONS: ReadonlyArray<{
+  key: string;
+  item: string;
+  Symbol: () => ReactNode;
+  Section: (props: SettingsSectionProps) => ReactNode;
+}> = [
+  { key: "instruction", item: "项目指令", Symbol: InstructionSymbol, Section: ProjectInstructionSection },
+  { key: "memory", item: "记忆", Symbol: MemorySymbol, Section: MemorySection },
+  { key: "characters", item: "人物", Symbol: CharacterSymbol, Section: CharacterSection },
 ];
 
 const projectSettingsPath = (projectId: string) => `/projects/${projectId}/settings`;
@@ -61,6 +64,8 @@ export function ProjectSettingsView({
   const { project_scope: scope, project } = state.project;
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<string>();
+  // The link of the leave question. After 留下, the focus goes back to it.
+  const leaveFrom = useRef<HTMLElement | null>(null);
   const [saveWaits, setSaveWaits] = useState(false);
   const [saveFailures, setSaveFailures] = useState(0);
   // The link that waits for the commands, and the number of failures of each kind at its click.
@@ -114,11 +119,13 @@ export function ProjectSettingsView({
   // Each link of the page into the application goes through the confirm step: `返回写作` and each source link of a
   // Memory entry (#1692).
   const follow = (event: MouseEvent<HTMLElement>) => {
-    const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
+    const link = (event.target as Element).closest<HTMLElement>("a[href]");
+    const href = link?.getAttribute("href");
     // A new tab or window does not leave this page.
     if (href?.startsWith("/") !== true || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey
       || event.altKey) return;
     event.preventDefault();
+    leaveFrom.current = link;
     if (commandWaits) setHeld({ href, saves: saveFailures, deletes: memory.failed.length });
     else if (hasUnsaved) setLeaving(href); else navigate(href);
   };
@@ -133,10 +140,10 @@ export function ProjectSettingsView({
       <div className="settings-body">
         <nav className="settings-nav">
           <ul>
-            {SECTIONS.map(({ key, item }) => (
+            {SECTIONS.map(({ key, item, Symbol }) => (
               <li key={key}>
                 <button type="button" aria-current={key === shown ? "true" : undefined} data-settings-item={key}
-                  onClick={() => setShown(key)}>{item}</button>
+                  onClick={() => setShown(key)}><Symbol />{item}</button>
               </li>
             ))}
           </ul>
@@ -152,15 +159,17 @@ export function ProjectSettingsView({
         </div>
       </div>
       {leaving === undefined ? null : (
-        <div className="settings-leave-confirm" role="alertdialog" aria-labelledby="settings-leave-question"
-          data-settings-leave-confirm="">
-          <p id="settings-leave-question">项目指令有未保存的修改。确定离开吗？</p>
-          <button type="button" data-settings-leave="" onClick={() => {
-            discarded.current = true;
-            navigate(leaving);
-          }}>离开</button>
-          <button type="button" autoFocus data-settings-stay="" onClick={() => setLeaving(undefined)}>留下</button>
-        </div>
+        <WorkspaceCard title="项目指令有未保存的修改" className="question-card" question mark="data-settings-leave-confirm"
+          opener={leaveFrom} onClose={() => setLeaving(undefined)}
+          foot={<>
+            <button type="button" className="card-cancel" data-settings-leave="" onClick={() => {
+              discarded.current = true;
+              navigate(leaving);
+            }}>离开</button>
+            <button type="button" data-card-focus="" data-settings-stay="" onClick={() => setLeaving(undefined)}>留下</button>
+          </>}>
+          <p>确定离开吗？</p>
+        </WorkspaceCard>
       )}
     </section>
   );

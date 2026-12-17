@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import type {
   GetProjectResponse, MemoryEntryInspect,
@@ -13,6 +14,7 @@ import openProposalsFixture
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
+import { SOURCE_SENTENCE } from "../../src/memory-section.tsx";
 import { announceProjectDeleted } from "../../src/project-deleted.ts";
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
@@ -184,7 +186,9 @@ it("opens the settings page of a Project of the session and no other Project or 
     ["项目指令", null],
     ["保存后从下一次请求开始生效，进行中的请求不受影响。", null],
     ["记忆", null],
+    [SOURCE_SENTENCE, null],
     ["人物", null],
+    [SOURCE_SENTENCE, null],
   ]);
   // The page opens no Editor Session.
   expect(server.sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
@@ -416,7 +420,7 @@ it("asks one time before the author leaves with a text that is not saved", async
   type("Unsaved rule.");
   await expect.poll(leavePrompt).toBe(true);
   click("[data-return-to-writing]");
-  await expect.poll(confirmStep).toBe("项目指令有未保存的修改。确定离开吗？离开留下");
+  await expect.poll(confirmStep).toBe("项目指令有未保存的修改确定离开吗？离开留下");
   click("[data-settings-stay]");
   await expect.poll(confirmStep).toBe(undefined);
   expect([field()?.value, navigated.length, leavePrompt()]).toEqual(["Unsaved rule.", 1, true]);
@@ -426,6 +430,27 @@ it("asks one time before the author leaves with a text that is not saved", async
   click("[data-settings-leave]");
   expect([navigated, puts(server.sent), leavePrompt()])
     .toEqual([[`/projects/${PROJECT}`, `/projects/${PROJECT}`], [], false]);
+});
+
+// docs/design/ui-standards.md, "Card over the workspace": the question is a small modal card. Its focus starts on
+// 留下, Esc is 留下, and after 留下 the focus goes back to the link.
+it("asks in a small modal card that Esc answers with 留下", async () => {
+  const server = fakeServer();
+  const navigated = await settingsPage(server.fetchImpl);
+  type("Unsaved rule.");
+  await expect.poll(leavePrompt).toBe(true);
+  const link = document.querySelector<HTMLElement>("[data-return-to-writing]")!;
+  link.click();
+  await expect.poll(confirmStep).toBeDefined();
+  const card = document.querySelector("[data-settings-leave-confirm]")!;
+  const shown = { role: card.closest("dialog")?.getAttribute("role"), modal: card.closest("dialog")?.matches(":modal"),
+    title: card.querySelector("h2")?.textContent, focused: document.activeElement?.textContent };
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(confirmStep).toBe(undefined);
+  expect({ shown, focusedLink: document.activeElement === link, navigated, value: field()?.value }).toEqual({
+    shown: { role: "alertdialog", modal: true, title: "项目指令有未保存的修改", focused: "留下" },
+    focusedLink: true, navigated: [], value: "Unsaved rule.",
+  });
 });
 
 /** The words of the navigation, the selected item, and the visible sections. */
@@ -440,25 +465,25 @@ it("shows the section of the selected item of the navigation (ADR 0101), and kee
   async () => {
     const server = fakeServer();
     const navigated = await settingsPage(server.fetchImpl);
-    const items = ["项目说明", "记忆", "人物"];
+    const items = ["项目指令", "记忆", "人物"];
     const shown = [navigation()];
     for (const key of ["memory", "characters", "instruction"]) {
       click(`[data-settings-item="${key}"]`);
       await expect.poll(() => navigation()[1]).toBe(items[["instruction", "memory", "characters"].indexOf(key)]);
       shown.push(navigation());
     }
-    expect(shown).toEqual([[items, "项目说明", ["项目指令"]], [items, "记忆", ["记忆"]], [items, "人物", ["人物"]],
-      [items, "项目说明", ["项目指令"]]]);
+    expect(shown).toEqual([[items, "项目指令", ["项目指令"]], [items, "记忆", ["记忆"]], [items, "人物", ["人物"]],
+      [items, "项目指令", ["项目指令"]]]);
 
     type("Unsaved rule.");
     await expect.poll(leavePrompt).toBe(true);
     click('[data-settings-item="characters"]');
     await expect.poll(() => navigation()[1]).toBe("人物");
     click('[data-settings-item="instruction"]');
-    await expect.poll(() => navigation()[1]).toBe("项目说明");
+    await expect.poll(() => navigation()[1]).toBe("项目指令");
     expect([field()?.value, leavePrompt(), confirmStep()]).toEqual(["Unsaved rule.", true, undefined]);
     click("[data-return-to-writing]");
-    await expect.poll(confirmStep).toBe("项目指令有未保存的修改。确定离开吗？离开留下");
+    await expect.poll(confirmStep).toBe("项目指令有未保存的修改确定离开吗？离开留下");
     expect([navigated, puts(server.sent)]).toEqual([[], []]);
   });
 
@@ -475,7 +500,7 @@ it("asks before a source link of a Memory entry leaves with a text that is not s
   type("Unsaved rule.");
   await expect.poll(leavePrompt).toBe(true);
   click(source);
-  await expect.poll(confirmStep).toBe("项目指令有未保存的修改。确定离开吗？离开留下");
+  await expect.poll(confirmStep).toBe("项目指令有未保存的修改确定离开吗？离开留下");
   click("[data-settings-stay]");
   await expect.poll(confirmStep).toBe(undefined);
   const stayed = [field()?.value, navigated.length];

@@ -37,12 +37,15 @@ it("the author deletes an open Project from the home page, and the other tab sho
   await expect.poll(() => root.querySelector(row)).not.toBeNull();
   await beginTreeAction(root, row, "[data-delete-project]");
   root.querySelector<HTMLButtonElement>(`${row} [data-delete-project]`)!.click();
-  await expect.poll(() => root.querySelector("[data-project-delete-confirm] p")?.textContent)
-    .toBe("永久删除《Delete Source》？正文、对话、记忆和导出都会删除，无法恢复。");
-  root.querySelector<HTMLButtonElement>("[data-project-delete-permanently]")!.click();
+  // The question is a card in the body of the page.
+  const page = home.contentDocument!;
+  await expect.poll(() => ["h2", ".workspace-card-content p"]
+    .map((part) => page.querySelector(`[data-project-delete-confirm] ${part}`)?.textContent))
+    .toEqual(["永久删除《Delete Source》？", "正文、对话、记忆和导出都会删除，无法恢复。"]);
+  page.querySelector<HTMLButtonElement>("[data-project-delete-permanently]")!.click();
   await expect.poll(() => ({
     listed: root.querySelector(`[data-project-id="${projectId}"]`) !== null,
-    dialog: root.querySelector("[data-project-delete-confirm]") !== null,
+    dialog: page.querySelector("[data-project-delete-confirm]") !== null,
   })).toEqual({ listed: false, dialog: false });
 
   const other = appRoot(workspace);

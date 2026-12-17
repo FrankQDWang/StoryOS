@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -17,6 +18,12 @@ const OLD = "018f0000-0000-7001-8000-000000222513";
 const CREATED = "018f0000-0000-7001-8000-000000222514";
 const OTHER_OWNER = "018f0000-0000-7001-8000-000000000101";
 const QUESTION = (title: string) => `永久删除《${title}》？正文、对话、记忆和导出都会删除，无法恢复。`;
+/** The title and the sentence of the question card, or `undefined` when no question shows. */
+function question(): string | undefined {
+  const card = document.querySelector("[data-project-delete-confirm]");
+  return card === null ? undefined
+    : `${card.querySelector("h2")?.textContent}${card.querySelector(".workspace-card-content p")?.textContent}`;
+}
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
 
 const journal = (owner: string, project: string) => `storyos-local-edit-journal:${owner}:${project}`;
@@ -128,10 +135,10 @@ async function mountHomePage(fetchImpl: typeof fetch) {
       .map((title) => title.textContent),
     archived: [...root.querySelectorAll(".archived-projects [data-archived-project-id]")]
       .map((title) => title.textContent),
-    question: root.querySelector("[data-project-delete-confirm] p")?.textContent,
+    question: question(),
   });
   const dialog = () => ({
-    labels: [...root.querySelectorAll("[data-project-delete-confirm] button")].map((button) => button.textContent),
+    labels: [...document.querySelectorAll("[data-project-delete-confirm] button")].map((button) => button.textContent),
     focused: document.activeElement?.textContent,
   });
   const fromMenu = async (id: string) => {
@@ -141,7 +148,8 @@ async function mountHomePage(fetchImpl: typeof fetch) {
     button.click();
     return label;
   };
-  const click = (selector: string) => { root.querySelector<HTMLButtonElement>(selector)!.click(); };
+  // The question is a card in `document.body`.
+  const click = (selector: string) => { document.querySelector<HTMLButtonElement>(selector)!.click(); };
   return { root, page, dialog, fromMenu, click };
 }
 
@@ -165,7 +173,12 @@ it("deletes a listed and an archived Project after one confirmation each, and re
   const shownDialog = dialog();
   click("[data-project-delete-cancel]");
   await expect.poll(page).toMatchObject({ question: undefined });
-  const afterCancel = server.deletes.length;
+  const afterCancel = { deletes: server.deletes.length, focused: document.activeElement?.getAttribute("aria-label") };
+  // Esc is 取消.
+  await fromMenu(FIRST);
+  await expect.poll(page).toMatchObject({ question: QUESTION("First Novel") });
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(page).toMatchObject({ question: undefined });
 
   await fromMenu(FIRST);
   click("[data-project-delete-permanently]");
@@ -177,18 +190,25 @@ it("deletes a listed and an archived Project after one confirmation each, and re
   const archivedLabel = archivedButton.textContent;
   archivedButton.click();
   await expect.poll(page).toMatchObject({ question: QUESTION("Old Novel") });
+  click("[data-project-delete-cancel]");
+  await expect.poll(page).toMatchObject({ question: undefined });
+  const archivedFocus = document.activeElement === archivedButton;
+  archivedButton.click();
+  await expect.poll(page).toMatchObject({ question: QUESTION("Old Novel") });
   click("[data-project-delete-permanently]");
   await expect.poll(page).toEqual({ listed: ["Second Novel"], archived: [], question: undefined });
 
   await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
   await expect.poll(() => told).toEqual([FIRST, OLD].map((project_id) => ({ owner_user_id: OWNER, project_id })));
   otherTab.close();
-  expect({ menuLabel, archivedLabel, shownDialog, afterCancel, deletes: server.deletes.map(({ key: _, ...rest }) => rest) })
+  expect({ menuLabel, archivedLabel, shownDialog, afterCancel, archivedFocus, deletes: server.deletes.map(({ key: _, ...rest }) => rest) })
     .toEqual({
     menuLabel: "删除",
     archivedLabel: "删除",
     shownDialog: { labels: ["取消", "永久删除"], focused: "取消" },
-    afterCancel: 0,
+    // The focus goes back to the menu control of the row, or to 删除 of an archived row.
+    afterCancel: { deletes: 0, focused: "项目菜单" },
+    archivedFocus: true,
     deletes: [{ project: FIRST, expected: "1" }, { project: OLD, expected: "3" }],
   });
 });
@@ -261,8 +281,8 @@ it.each([
   await expect.poll(page).toMatchObject({ listed: ["First Novel"] });
   await fromMenu(FIRST);
   const shown = () => ({ question: page().question,
-    status: root.querySelector("[data-project-delete-confirm] [role=status]")?.textContent,
-    error: root.querySelector("[data-project-delete-error]")?.textContent });
+    status: document.querySelector("[data-project-delete-confirm] [role=status]")?.textContent,
+    error: document.querySelector("[data-project-delete-error]")?.textContent });
   const pages = recordPages(shown);
   click("[data-project-delete-permanently]");
   await expect.poll(challenges.held).toBe(1);
