@@ -1538,9 +1538,9 @@ it.each([
     await expect.poll(() => server.requests.includes(CREATION)
       && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
     await searchManuscriptFor(root, "渡口");
-    await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match]")).not.toBeNull();
+    await expect.poll(() => root.querySelector<HTMLElement>("[data-search-match]")).not.toBeNull();
 
-    root.querySelector<HTMLButtonElement>("[data-search-match]")!.click();
+    root.querySelector<HTMLElement>("[data-search-match]")!.click();
     // The read-only editor holds the place in its state until the new editor takes it.
     if (press) await userEvent.click(manuscriptEditor(root, window).querySelector("p")!);
     creation.open();

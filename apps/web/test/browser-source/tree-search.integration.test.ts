@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { BLOCK, CHAPTER } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, SEARCH, openWorkspace, searchMatch, useArrivalWorkspace,
+  CHAPTER_B, CHAPTER_C, READ_B, SEARCH, journalFaults, openWorkspace, searchMatch, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { openSearch, typeSearch } from "../support/manuscript-search.ts";
 
@@ -28,12 +28,28 @@ const status = () => outcome()?.querySelector("[role=status]")?.textContent;
 const nav = () => document.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')!;
 /** The heading and the number of matches of each group. */
 const groups = () => [...document.querySelectorAll("[data-search-group]")].map((group) =>
-  [group.querySelector("h3")!.textContent, group.querySelectorAll("[data-search-match]").length]);
+  [group.querySelector("[data-search-heading]")!.textContent, group.querySelectorAll("[data-search-match]").length]);
 const options = () => [...document.querySelectorAll<HTMLElement>("[data-search-match]")];
 const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
 const frames = async (count = 5) => { for (let frame = 0; frame < count; frame += 1) await new Promise(requestAnimationFrame); };
-const press = (target: Element, key: string, composing = false) => target.dispatchEvent(new KeyboardEvent("keydown",
-  { key, bubbles: true, cancelable: true, isComposing: composing }));
+/** Sends a key to `target`: in a composition, or with the key code 229 that Safari gives the key that ends one. */
+const press = (target: Element, key: string, composing: "composing" | "229" | "" = "") => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: composing === "composing" });
+  if (composing === "229") Object.defineProperty(event, "keyCode", { value: 229 });
+  target.dispatchEvent(event);
+};
+/** The computed value of the CSS colour `value`, for a comparison with a computed colour. */
+const colour = (value: string) => {
+  const probe = document.body.appendChild(Object.assign(document.createElement("i"), { style: `color: ${value}` }));
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+  return computed;
+};
+const visible = (selector: string) => document.querySelector(selector)?.checkVisibility() ?? null;
+/** The Block of the editor that has the landing mark. */
+const landed = (workspace: Workspace) => [...workspace.editor().children]
+  .findIndex((block) => block.classList.contains("landing-mark"));
+const shortcut = () => userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
 
 // Two matches in the open Chapter A, after one in Chapter B in the order of the answer.
 const MATCHES = [searchMatch(CHAPTER_B, BLOCK, 0, 2), searchMatch(CHAPTER, BLOCK, 0, 2),
@@ -46,13 +62,16 @@ async function search(workspace: Workspace, text: string) {
   await expect.poll(() => outcome()?.dataset.searchQuery).toBe(text.trim());
 }
 
-it("keeps the tree until the first letter, and searches the whole manuscript after the typing pause, with the open"
+it("keeps the tree until the first answer, and searches the whole manuscript after the typing pause, with the open"
   + " Chapter first", async () => {
   const workspace = await openWorkspace((server) => { server.search = MATCHES; });
   workspace.holdPauses();
-  await userEvent.click(document.querySelector("[data-search-toggle]")!);
-  const opened = { focus: focused(), placeholder: field()?.placeholder, title: document.querySelector(".tree-top h1"),
-    plus: document.querySelector("[data-add-chapter]") };
+  const toggle = document.querySelector<HTMLElement>("[data-search-toggle]")!;
+  const names = { title: toggle.title, keys: toggle.getAttribute("aria-keyshortcuts") };
+  await userEvent.click(toggle);
+  const opened = { focus: focused(), placeholder: field()?.placeholder, title: visible(".tree-top h1"),
+    plus: visible("[data-add-chapter]"), close: document.querySelector<HTMLElement>("[data-search-close]")!.title,
+    symbol: getComputedStyle(document.querySelector(".tree-search-symbol")!).color };
   typeSearch(field()!, "   ");
   const spaces = { pauses: workspace.pause(), tree: nav().hidden };
   typeSearch(field()!, " 星辰");
@@ -60,11 +79,20 @@ it("keeps the tree until the first letter, and searches the whole manuscript aft
   expect(workspace.pause()).toBe(1);
   await expect.poll(status).toBe("2 章，3 处");
 
-  expect({ opened, spaces, typed, groups: groups(), tree: nav().hidden, queries: workspace.server.searchQueries,
-    unexpected: workspace.server.unexpected }).toEqual({
-    opened: { focus: "搜索稿件", placeholder: "搜索全书", title: null, plus: null },
+  const heading = document.querySelector("[data-search-heading]")!;
+  const named = { role: heading.getAttribute("role"),
+    group: heading.closest("[role=group]")!.getAttribute("aria-labelledby") === heading.id };
+  workspace.editor().focus();
+  const away = getComputedStyle(document.querySelector(".tree-search-symbol")!).color;
+
+  expect({ names, opened, spaces, typed, groups: groups(), named, away, tree: nav().hidden,
+    queries: workspace.server.searchQueries, unexpected: workspace.server.unexpected }).toEqual({
+    names: { title: "搜索稿件", keys: "Meta+Shift+F Control+Shift+F" },
+    opened: { focus: "搜索稿件", placeholder: "搜索全书", title: false, plus: false, close: "关闭搜索",
+      symbol: colour("var(--ink)") },
     spaces: { pauses: 0, tree: false }, typed: { tree: false, queries: [] },
-    groups: [["Chapter A本章", 2], ["Chapter B", 1]], tree: true, queries: ["星辰"], unexpected: [] });
+    groups: [["Chapter A本章", 2], ["Chapter B", 1]], named: { role: "presentation", group: true },
+    away: colour("var(--muted)"), tree: true, queries: ["星辰"], unexpected: [] });
 });
 
 it("starts no search during an IME composition, also one that starts during the typing pause, and keeps the search"
@@ -77,16 +105,41 @@ it("starts no search during an IME composition, also one that starts during the 
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Betaㄊ");
   input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
   const during = workspace.pause();
-  press(input, "Escape", true);
+  press(input, "Escape", "composing");
+  press(input, "Escape", "229");
   const open = field() !== null;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Beta");
   input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
   input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "ta" }));
   const after = workspace.pause();
   await expect.poll(() => outcome()?.dataset.searchQuery).toBe("Beta");
+  // The key that ends a composition in Safari opens no match.
+  press(input, "Enter", "229");
+  await frames();
 
-  expect({ during, open, after, queries: workspace.server.searchQueries })
-    .toEqual({ during: 0, open: true, after: 1, queries: ["Beta"] });
+  expect({ during, open, after, queries: workspace.server.searchQueries, title: workspace.shown().title,
+    reads: workspace.server.requests.filter((name) => name === READ_B) })
+    .toEqual({ during: 0, open: true, after: 1, queries: ["Beta"], title: "Chapter A", reads: [] });
+});
+
+it("opens no match of an older text with Enter or the arrows while the answer of the newer text waits", async () => {
+  const workspace = await openWorkspace((server) => { server.search = [searchMatch(CHAPTER_B, BLOCK, 0, 2)]; });
+  workspace.holdPauses();
+  await search(workspace, "Be");
+  typeSearch(field()!, "Bet");
+  workspace.server.hold(SEARCH);
+  workspace.pause();
+  await expect.poll(() => workspace.server.isHeld(SEARCH)).toBe(true);
+  await userEvent.keyboard("{ArrowDown}");
+  const arrow = field()!.getAttribute("aria-activedescendant");
+  await userEvent.keyboard("{Enter}");
+  await frames();
+  const waiting = { arrow, title: workspace.shown().title,
+    reads: workspace.server.requests.filter((name) => name === READ_B).length };
+  workspace.server.release(SEARCH);
+  await expect.poll(() => outcome()?.dataset.searchQuery).toBe("Bet");
+
+  expect(waiting).toEqual({ arrow: null, title: "Chapter A", reads: 0 });
 });
 
 it("keeps the matches of the newer text when the answer of an older text comes later", async () => {
@@ -106,20 +159,26 @@ it("keeps the matches of the newer text when the answer of an older text comes l
     .toEqual({ query: "Beta", queries: ["B", "Beta"] });
 });
 
-it("says that a search failed, and searches the same text again at the next change", async () => {
+it("says that a search failed, and searches the same text again at Enter and at the next change", async () => {
   const workspace = await openWorkspace();
   workspace.holdPauses();
   workspace.server.refuse.add(SEARCH);
   await search(workspace, "Beta");
   const failed = { status: status(), tree: nav().hidden };
   workspace.server.refuse.delete(SEARCH);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(status).toBe("1 章，1 处");
+  workspace.server.refuse.add(SEARCH);
   typeSearch(field()!, "Bet");
+  workspace.pause();
+  await expect.poll(status).toBe("无法搜索稿件。");
+  workspace.server.refuse.delete(SEARCH);
   typeSearch(field()!, "Beta");
   expect(workspace.pause()).toBe(1);
   await expect.poll(status).toBe("1 章，1 处");
 
   expect({ failed, queries: workspace.server.searchQueries })
-    .toEqual({ failed: { status: "无法搜索稿件。", tree: true }, queries: ["Beta", "Beta"] });
+    .toEqual({ failed: { status: "无法搜索稿件。", tree: true }, queries: ["Beta", "Beta", "Bet", "Beta"] });
 });
 
 it("gives the counts of a bounded answer and marks it, and says when nothing matches", async () => {
@@ -135,28 +194,65 @@ it("gives the counts of a bounded answer and marks it, and says when nothing mat
   expect(bounded).toEqual({ status: "2 章，3 处", completeness: "truncated" });
 });
 
-it("moves the highlighted match with Up and Down in the field, says it with aria-activedescendant, and opens it with"
-  + " Enter, and the matches stay", async () => {
-  const workspace = await openWorkspace((server) => { server.search = MATCHES; });
+// The letter "a" in each Chapter: A "Base", B "Beta", C "Gamma".
+const LETTERS = [searchMatch(CHAPTER, BLOCK, 1, 2), searchMatch(CHAPTER_B, BLOCK, 3, 4),
+  searchMatch(CHAPTER_C, BLOCK, 1, 2), searchMatch(CHAPTER_C, BLOCK, 4, 5)];
+/** The highlighted match: its Chapter and its start. */
+const highlighted = () => {
+  const option = document.getElementById(field()?.getAttribute("aria-activedescendant") ?? "");
+  return option === null ? null : [option.dataset.chapterId, option.dataset.rangeStart];
+};
+const place = (workspace: Workspace) => ({ title: workspace.shown().title, text: getSelection()!.toString(),
+  start: getSelection()!.anchorOffset, manuscript: workspace.editor().contains(document.activeElement) });
+
+it("moves the highlighted match with Up and Down in the field, opens it with Enter, and keeps it when the groups change"
+  + " their order", async () => {
+  const workspace = await openWorkspace((server) => { server.search = LETTERS; });
   workspace.holdPauses();
-  await search(workspace, "星辰");
+  await search(workspace, "a");
   const input = field()!;
   const steps: unknown[] = [];
-  const step = () => steps.push({ focus: document.activeElement === input,
-    active: options().findIndex((option) => option.id === input.getAttribute("aria-activedescendant")),
+  const step = () => steps.push({ focus: document.activeElement === input, active: highlighted(),
     selected: options().findIndex((option) => option.getAttribute("aria-selected") === "true") });
-  for (const key of ["{ArrowDown}", "{ArrowDown}", "{ArrowDown}", "{ArrowDown}", "{ArrowUp}"]) {
+  for (const key of ["{ArrowDown}", "{ArrowDown}", "{ArrowDown}", "{ArrowDown}", "{ArrowDown}", "{ArrowUp}",
+    "{ArrowUp}"]) {
     await userEvent.keyboard(key);
     step();
   }
+  const fill = getComputedStyle(options()[2]!).backgroundColor;
+  const markRadius = getComputedStyle(options()[2]!.querySelector("mark")!).borderTopLeftRadius;
+  // The open of a match gives the focus to the manuscript with the match selected.
   await userEvent.keyboard("{Enter}");
-  await expect.poll(workspace.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  await expect.poll(() => place(workspace)).toEqual({ title: "Chapter C", text: "a", start: 1, manuscript: true });
+  const opened = { groups: groups(), active: highlighted() };
+  // ⌘⇧F goes back to the field. The highlight stays on the same match, so Down and Enter go on from it.
+  await shortcut();
+  const back = { focus: document.activeElement === input, active: highlighted() };
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await expect.poll(() => place(workspace)).toEqual({ title: "Chapter C", text: "a", start: 4, manuscript: true });
 
-  expect({ steps, matches: options().length, focus: document.activeElement === input }).toEqual({
-    steps: [{ focus: true, active: 0, selected: 0 }, { focus: true, active: 1, selected: 1 },
-      { focus: true, active: 2, selected: 2 }, { focus: true, active: 0, selected: 0 },
-      { focus: true, active: 2, selected: 2 }],
-    matches: 3, focus: true });
+  expect({ steps, fill, markRadius, opened, back, matches: options().length }).toEqual({
+    steps: [{ focus: true, active: [CHAPTER, "1"], selected: 0 }, { focus: true, active: [CHAPTER_B, "3"], selected: 1 },
+      { focus: true, active: [CHAPTER_C, "1"], selected: 2 }, { focus: true, active: [CHAPTER_C, "4"], selected: 3 },
+      { focus: true, active: [CHAPTER, "1"], selected: 0 }, { focus: true, active: [CHAPTER_C, "4"], selected: 3 },
+      { focus: true, active: [CHAPTER_C, "1"], selected: 2 }],
+    fill: colour("var(--fill)"), markRadius: "4px",
+    opened: { groups: [["Chapter C本章", 2], ["Chapter A", 1], ["Chapter B", 1]], active: [CHAPTER_C, "1"] },
+    back: { focus: true, active: [CHAPTER_C, "1"] }, matches: 4 });
+});
+
+it.each([
+  { chapter: "the open Chapter", match: searchMatch(CHAPTER, BLOCK, 1, 2), title: "Chapter A", text: "a" },
+  { chapter: "another Chapter", match: searchMatch(CHAPTER_B, BLOCK, 3, 4), title: "Chapter B", text: "a" },
+  { chapter: "a Block whose text changed", match: searchMatch(CHAPTER_B, BLOCK, 0, 1), title: "Chapter B", text: "" },
+])("gives the landing mark to the Block of a match in $chapter", async ({ match, title, text }) => {
+  const workspace = await openWorkspace((server) => { server.search = [match]; });
+  workspace.holdPauses();
+  await search(workspace, "a");
+  await userEvent.keyboard("{Enter}");
+
+  await expect.poll(() => ({ title: workspace.shown().title, landed: landed(workspace) })).toEqual({ title, landed: 0 });
+  expect(getSelection()!.toString()).toBe(text);
 });
 
 it("gives the tree back at Esc with its scroll place, and the focus to the search symbol", async () => {
@@ -209,6 +305,55 @@ it("names a Chapter that is not in the tree, and shows the new title and the new
   expect(before).toEqual([["Chapter A本章", 2], ["Chapter B", 1], ["Chapter C", 1], ["章节暂不可读", 1]]);
 });
 
+it("gives the landing mark to the Block of a match in a read-only workspace, which selects nothing", async () => {
+  // The Journal does not open, so the tab opens in read-only local recovery.
+  journalFaults.opens = 1;
+  const workspace = await openWorkspace((server) => { server.search = [searchMatch(CHAPTER_B, BLOCK, 3, 4)]; },
+    { editable: false });
+  workspace.holdPauses();
+  await search(workspace, "a");
+  await userEvent.keyboard("{Enter}");
+
+  await expect.poll(() => ({ title: workspace.shown().title, landed: landed(workspace) }))
+    .toEqual({ title: "Chapter B", landed: 0 });
+  expect({ text: getSelection()!.toString(), editable: workspace.shown().editable }).toEqual({ text: "", editable: false });
+});
+
+it("keeps the title row mounted during a search: a rename form with an empty title comes back, and ⌘⇧F works"
+  + " outside it", async () => {
+  await openWorkspace();
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
+  await userEvent.clear(document.querySelector<HTMLInputElement>('input[name="rename-title"]')!);
+  document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!.focus();
+  await shortcut();
+  const searching = { field: document.activeElement === field(), form: visible("form[data-rename]") };
+  await userEvent.keyboard("{Escape}");
+
+  expect({ searching, form: visible("form[data-rename]"),
+    title: document.querySelector<HTMLInputElement>('input[name="rename-title"]')?.value }).toEqual({
+    searching: { field: true, form: false }, form: true, title: "" });
+});
+
+it("keeps the Projects of the Project menu that it read when a search opened and closed", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.otherProjects = [{ project_scope: { owner_user_id: OWNER, project_id: "018f0000-0000-7001-8000-000000232301" },
+      title: "Project B", revision: "1", open: { kind: "empty" }, archived: false }];
+  });
+  const choices = () => [...document.querySelectorAll("[data-project-choice]")].map((row) => row.textContent);
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await expect.poll(choices).toEqual(["Project A", "Project B"]);
+  await userEvent.keyboard("{Escape}");
+  await shortcut();
+  await userEvent.keyboard("{Escape}");
+  // The next list read fails, so the menu shows the list that it read before.
+  workspace.server.refuse.add("GET /api/v1/projects");
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await expect.poll(() => workspace.server.refusedLists).toBe(1);
+
+  expect(choices()).toEqual(["Project A", "Project B"]);
+});
+
 it.each([
   { menu: "the plus menu", control: "[data-add-chapter]", marker: "[data-plus-menu]" },
   { menu: "the Project menu", control: "[data-project-menu]", marker: "[data-project-choices]" },
@@ -220,7 +365,7 @@ it.each([
   const searching = { field: document.activeElement === field(), menu: document.querySelector(marker) };
   await userEvent.keyboard("{Escape}");
 
-  expect({ opened, searching, menu: document.querySelector(marker), control: document.querySelector(control) !== null })
+  expect({ opened, searching, menu: document.querySelector(marker), control: visible(control) })
     .toEqual({ opened: true, searching: { field: true, menu: null }, menu: null, control: true });
 });
 
@@ -267,12 +412,14 @@ it("opens no search at ⌘⇧F in a card", async () => {
   expect(field()).toBeNull();
 });
 
-it("shows each match in at most two lines with at most ten characters before it, a long match with no spaces in the"
-  + " width of the tree, and a long Chapter title in one line, in a window of 1000 px", async () => {
+it("shows each match in at most two lines with at most ten characters before it, each space of the text, a long"
+  + " match with no spaces in the width of the tree, and a long Chapter title in one line, in a window of 1000 px",
+async () => {
   const TWENTY = "江上的雾一直没有散渡口的人都在等那条船";
   const workspace = await openWorkspace((server) => {
     server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, title: "很长的章节标题".repeat(12) };
-    server.search = [searchMatch(CHAPTER_B, BLOCK, 21, 23, { before_text: TWENTY, after_text: TWENTY })];
+    server.search = [searchMatch(CHAPTER_B, BLOCK, 21, 23, { before_text: TWENTY, after_text: TWENTY }),
+      searchMatch(CHAPTER_C, BLOCK, 4, 6, { before_text: "江上  雾", after_text: "  船" })];
   });
   await page.viewport(1000, 760);
   workspace.holdPauses();
@@ -280,8 +427,9 @@ it("shows each match in at most two lines with at most ten characters before it,
   const row = options()[0]!;
   const box = row.getBoundingClientRect();
   const mark = row.querySelector("mark")!.getBoundingClientRect();
-  const heading = document.querySelector<HTMLElement>("[data-search-group] h3 [data-search-chapter]")!;
+  const heading = document.querySelector<HTMLElement>("[data-search-group] [data-search-chapter]")!;
   const shown = { text: row.querySelector("[data-search-text]")!.textContent, lines: Math.round((box.height - 12) / 20),
+    spaces: options()[1]!.querySelector<HTMLElement>("[data-search-text]")!.innerText,
     mark: mark.top >= box.top && mark.bottom <= box.bottom, title: heading.getBoundingClientRect().height,
     cut: heading.scrollWidth > heading.clientWidth };
   const long = "x".repeat(80);
@@ -292,6 +440,27 @@ it("shows each match in at most two lines with at most ten characters before it,
 
   expect({ ...shown, wide: matches.scrollWidth > matches.clientWidth,
     inside: options()[0]!.getBoundingClientRect().right <= matches.getBoundingClientRect().right }).toEqual({
-    text: `…${TWENTY.slice(-10)}星辰${TWENTY}`,
+    text: `…${TWENTY.slice(-10)}星辰${TWENTY}`, spaces: "江上  雾星辰  船",
     lines: 2, mark: true, title: 20, cut: true, wide: false, inside: true });
+});
+
+it("starts each new answer at the top of the list, and keeps 8 px free above the foot with a soft edge only while"
+  + " more matches follow", async () => {
+  const many = (count: number) => Array.from({ length: count }, (_, index) => searchMatch(CHAPTER_B, BLOCK, index, index + 1));
+  const workspace = await openWorkspace((server) => { server.search = many(40); });
+  workspace.holdPauses();
+  await search(workspace, "a");
+  const place = () => document.querySelector<HTMLElement>(".tree-search-place")!;
+  const list = () => document.querySelector<HTMLElement>(".tree-search-matches")!;
+  const free = place().getBoundingClientRect().bottom - list().getBoundingClientRect().bottom;
+  const top = place().dataset.searchMore;
+  list().scrollTop = list().scrollHeight;
+  await expect.poll(() => place().dataset.searchMore).toBe("false");
+  workspace.server.search = many(30);
+  typeSearch(field()!, "b");
+  workspace.pause();
+  await expect.poll(() => outcome()?.dataset.searchQuery).toBe("b");
+
+  expect({ free, top, scroll: list().scrollTop, more: place().dataset.searchMore })
+    .toEqual({ free: 8, top: "true", scroll: 0, more: "true" });
 });

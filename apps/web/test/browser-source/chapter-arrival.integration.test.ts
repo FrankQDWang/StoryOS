@@ -181,7 +181,7 @@ it.each([
   workspace.server.hold(READ_B);
 
   (source === "contents" ? workspace.button(CHAPTER_B)
-    : workspace.root.querySelector<HTMLButtonElement>("[data-search-match]")!).click();
+    : workspace.root.querySelector<HTMLElement>("[data-search-match]")!).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await expect.poll(() => ({ ...workspace.shown(),
     editors: document.querySelectorAll('[contenteditable="true"]').length })).toEqual(during);

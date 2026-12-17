@@ -5,6 +5,7 @@ import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
+import { showLandingMark } from "./landing-mark.ts";
 
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
@@ -438,6 +439,8 @@ export function ManuscriptEditor({
     placedFocusRef.current = focusProposal;
     editor.state.doc.forEach((node, offset) => {
       if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
+      // The Block of the place gets the landing mark, also when its text changed.
+      showLandingMark(editor.view, offset);
       if (!editable || node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
         // An earlier selection does not stay, so the editor selects nothing.
         const { state } = editor;

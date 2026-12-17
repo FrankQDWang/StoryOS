@@ -9,6 +9,7 @@ import {
 
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
+import { composing } from "./skill-picker.tsx";
 import { RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
 /** The place of a search match in the manuscript. */
@@ -39,15 +40,20 @@ function problemCode(error: unknown): string | undefined {
   }
 }
 
-/** ⌘⇧F (Ctrl+Shift+F) opens the search, except in a card, in a rename field, and during an IME composition. */
+/**
+ * ⌘⇧F (Ctrl+Shift+F) opens the search. Only the focus decides: not in a card and not in a rename field. An IME
+ * composition keeps the keys.
+ */
 function opensSearch(event: KeyboardEvent): boolean {
   if (event.key.toLowerCase() !== "f" || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey
     || event.isComposing) return false;
-  if (document.querySelector("dialog:modal, [aria-modal='true']") !== null) return false;
   const target = event.target instanceof Element ? event.target : null;
-  return target?.closest("form[data-rename], form[data-rename-chapter], form[data-rename-volume]") == null
-    && document.querySelector(".tree-top form[data-rename]") === null;
+  return target?.closest("dialog, [aria-modal='true'], form[data-rename], form[data-rename-chapter], "
+    + "form[data-rename-volume]") == null;
 }
+
+/** The identity of a match: its Chapter, its Block, and its range. */
+const matchKey = (match: Match) => `${match.chapter_id}:${match.manuscript_block_id}:${match.start}:${match.end}`;
 
 export interface ManuscriptSearch {
   /** The search field is in the top row of the tree. */
@@ -66,8 +72,8 @@ export interface ManuscriptSearch {
  * The search of the manuscript tree (docs/design/ui-standards.md, "Manuscript tree"). The search is always in the whole
  * manuscript. It starts after a typing pause of `SEARCH_PAUSE_MS` and not during an IME composition, and the answer
  * of an older text never replaces the matches of a newer text. The group of `currentChapterId` is first. Up and Down
- * move the highlighted match and keep the focus in the field, and Enter or a click opens a match. Esc and the cross
- * close the search.
+ * move the highlighted match and keep the focus in the field. Enter or a click opens a match, and the open gives the
+ * focus to the manuscript. Esc and the cross close the search.
  */
 export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitles, currentChapterId, onSelectMatch,
   timers }: {
@@ -86,10 +92,13 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [outcome, setOutcome] = useState<SearchOutcome>();
-  const [active, setActive] = useState(-1);
+  // The highlighted match by its identity, so that it stays when the groups change their order.
+  const [active, setActive] = useState<string>();
+  // True while more matches follow below the view: the list then has the soft edge.
+  const [more, setMore] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const latest = useRef(0);
   const timer = useRef<TimerHandle>(undefined);
   const backToToggle = useRef(false);
@@ -101,31 +110,33 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       required_watermark: null } }).then((page) => {
       if (mine !== latest.current) return;
       setOutcome({ kind: "ready", query, page });
-      setActive(-1);
+      setActive(undefined);
     }, (error: unknown) => {
       if (mine !== latest.current) return;
       setOutcome({ kind: problemCode(error) === "projection_not_ready" ? "projection_not_ready" : "unavailable", query });
-      setActive(-1);
+      setActive(undefined);
     });
   };
-  const schedule = (value: string) => {
+  const stopPause = () => {
     stop(timer.current);
     timer.current = undefined;
+  };
+  const schedule = (value: string) => {
+    stopPause();
     if (!value.trim()) {
       // A field with no letter gives the tree back, and an answer that comes later shows nothing.
       latest.current += 1;
       setOutcome(undefined);
-      setActive(-1);
+      setActive(undefined);
       return;
     }
     timer.current = later(() => { timer.current = undefined; run(value.trim()); }, SEARCH_PAUSE_MS);
   };
   const close = () => {
-    stop(timer.current);
-    timer.current = undefined;
+    stopPause();
     latest.current += 1;
     backToToggle.current = true;
-    setOpen(false); setText(""); setOutcome(undefined); setActive(-1);
+    setOpen(false); setText(""); setOutcome(undefined); setActive(undefined);
   };
   const start = () => {
     if (open) {
@@ -161,88 +172,107 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const groups = order.map((chapterId) => ({ chapterId, matches: items.filter((item) => item.chapter_id === chapterId) }));
   const rows = groups.flatMap((group) => group.matches);
   const showsMatches = open && text.trim() !== "" && outcome !== undefined;
+  // The keys act on the matches only when they are the answer to the text in the field.
+  const current = showsMatches && outcome.kind === "ready" && outcome.query === text.trim() && rows.length > 0;
+  const activeIndex = rows.findIndex((match) => matchKey(match) === active);
 
-  const choose = (index: number) => {
-    const match = rows[index];
+  const choose = (match: Match | undefined) => {
     if (match === undefined || outcome === undefined) return;
-    setActive(index);
+    setActive(matchKey(match));
     onSelectMatch?.({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start),
       end: Number(match.end), text: outcome.query });
   };
+  // A new answer starts at the top of the list.
   useLayoutEffect(() => {
-    if (active >= 0) list.current?.querySelector(`#${matchId(active)}`)?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+    if (scroller.current !== null) scroller.current.scrollTop = 0;
+  }, [outcome]);
+  useLayoutEffect(() => {
+    if (activeIndex >= 0) {
+      scroller.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIndex]);
+  useLayoutEffect(() => {
+    const view = scroller.current;
+    if (view === null) return;
+    const measure = () => setMore(view.scrollHeight - view.scrollTop - view.clientHeight >= 2);
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(view);
+    view.addEventListener("scroll", measure);
+    return () => {
+      resize.disconnect();
+      view.removeEventListener("scroll", measure);
+    };
+  }, [outcome, showsMatches]);
 
   const field = open ? <>
     <span className="tree-search-symbol"><SearchSymbol /></span>
     <input ref={input} name="manuscript-search-query" aria-label="搜索稿件" placeholder="搜索全书" maxLength={1024}
-      role="combobox" aria-autocomplete="list" aria-expanded={showsMatches && rows.length > 0}
-      aria-controls={showsMatches && rows.length > 0 ? MATCHES_ID : undefined}
-      aria-activedescendant={showsMatches && active >= 0 ? matchId(active) : undefined}
+      role="combobox" aria-autocomplete="list" aria-expanded={current}
+      aria-controls={current ? MATCHES_ID : undefined}
+      aria-activedescendant={current && activeIndex >= 0 ? matchId(activeIndex) : undefined}
       value={text}
       onChange={(event) => {
         setText(event.currentTarget.value);
         if (!(event.nativeEvent as InputEvent).isComposing) schedule(event.currentTarget.value);
       }}
       // A composition stops the pause, and its end starts it again.
-      onCompositionStart={() => {
-        stop(timer.current);
-        timer.current = undefined;
-      }}
+      onCompositionStart={stopPause}
       onCompositionEnd={(event) => schedule(event.currentTarget.value)}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (composing(event)) return;
+        const query = text.trim();
         if (event.key === "Escape") {
           event.preventDefault();
           close();
-        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && showsMatches && rows.length > 0) {
+        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && current) {
           event.preventDefault();
           const down = event.key === "ArrowDown";
-          setActive(active < 0 ? (down ? 0 : rows.length - 1) : (active + (down ? 1 : rows.length - 1)) % rows.length);
+          const next = activeIndex < 0 ? (down ? 0 : rows.length - 1)
+            : (activeIndex + (down ? 1 : rows.length - 1)) % rows.length;
+          setActive(matchKey(rows[next]!));
         } else if (event.key === "Enter") {
           event.preventDefault();
-          // Enter in the pause searches at once. Else it opens the highlighted match, or the first one.
-          if (timer.current !== undefined) {
-            stop(timer.current);
-            timer.current = undefined;
-            run(text.trim());
-          } else if (showsMatches) choose(active < 0 ? 0 : active);
+          // Enter in the pause, or after a failed search of the same text, searches at once. Else it opens the
+          // highlighted match, or the first one. While the answer to the text waits, it opens nothing.
+          if (query !== "" && (timer.current !== undefined
+            || (outcome !== undefined && outcome.kind !== "ready" && outcome.query === query))) {
+            stopPause();
+            run(query);
+          } else if (current) choose(rows[activeIndex < 0 ? 0 : activeIndex]);
         }
       }} />
-    <button type="button" className="symbol-button" data-search-close="" aria-label="关闭搜索" title="关闭搜索  Esc"
+    <button type="button" className="symbol-button" data-search-close="" aria-label="关闭搜索" title="关闭搜索"
       onClick={close}><RemoveSymbol /></button>
   </> : null;
 
-  const matches = !showsMatches || outcome === undefined ? null : <section className="tree-search-matches"
-    data-search-outcome={outcome.kind} data-search-query={outcome.query}
-    {...(outcome.kind === "ready" ? {
-      "data-search-completeness": outcome.page.completeness, "data-search-lag": outcome.page.lag,
-      "data-search-watermark": outcome.page.projection_watermark,
-      "data-search-snapshot-id": outcome.page.source_snapshot.snapshot_id, "data-search-count": String(items.length),
-    } : {})}
-    onKeyDown={(event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      close();
-    }}>
-    <p role="status">{outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
-      : outcome.kind === "unavailable" ? "无法搜索稿件。"
-      : items.length === 0 ? `没有找到“${outcome.query}”` : `${groups.length} 章，${items.length} 处`}</p>
-    {rows.length === 0 ? null : <div ref={list} id={MATCHES_ID} role="listbox" aria-label="搜索结果">
-      {groups.map((group) => <div key={group.chapterId} role="group" aria-labelledby={`${MATCHES_ID}-${group.chapterId}`}
-        data-search-group={group.chapterId}>
-        <h3 id={`${MATCHES_ID}-${group.chapterId}`}>
-          <span data-search-chapter="">{chapterTitles.get(group.chapterId) ?? "章节暂不可读"}</span>
-          {group.chapterId === currentChapterId ? <small>本章</small> : null}
-        </h3>
-        {group.matches.map((match) => {
-          const index = rows.indexOf(match);
-          return <MatchRow key={`${match.chapter_id}:${match.manuscript_block_id}:${match.start}:${match.end}`}
-            match={match} query={outcome.query} index={index} active={index === active} onChoose={() => choose(index)} />;
-        })}
-      </div>)}
-    </div>}
-  </section>;
+  const matches = !showsMatches ? null : <div className="tree-search-place" data-search-more={more}>
+    <section ref={scroller} className="tree-search-matches"
+      data-search-outcome={outcome.kind} data-search-query={outcome.query}
+      {...(outcome.kind === "ready" ? {
+        "data-search-completeness": outcome.page.completeness, "data-search-lag": outcome.page.lag,
+        "data-search-watermark": outcome.page.projection_watermark,
+        "data-search-snapshot-id": outcome.page.source_snapshot.snapshot_id, "data-search-count": String(items.length),
+      } : {})}>
+      <p role="status">{outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
+        : outcome.kind === "unavailable" ? "无法搜索稿件。"
+        : items.length === 0 ? `没有找到“${outcome.query}”` : `${groups.length} 章，${items.length} 处`}</p>
+      {rows.length === 0 ? null : <div id={MATCHES_ID} role="listbox" aria-label="搜索结果">
+        {groups.map((group) => <div key={group.chapterId} role="group"
+          aria-labelledby={`${MATCHES_ID}-${group.chapterId}`} data-search-group={group.chapterId}>
+          <div role="presentation" id={`${MATCHES_ID}-${group.chapterId}`} data-search-heading="">
+            <span data-search-chapter="">{chapterTitles.get(group.chapterId) ?? "章节暂不可读"}</span>
+            {group.chapterId === currentChapterId ? <small>本章</small> : null}
+          </div>
+          {group.matches.map((match) => {
+            const index = rows.indexOf(match);
+            return <MatchRow key={matchKey(match)} match={match} query={outcome.query} index={index}
+              active={index === activeIndex} onChoose={() => choose(match)} />;
+          })}
+        </div>)}
+      </div>}
+    </section>
+  </div>;
 
   return { open, showsMatches, start, toggle, field, matches };
 }
@@ -253,12 +283,10 @@ function MatchRow({ match, query, index, active, onChoose }: {
   const letters = [...match.before_text];
   const before = { text: letters.slice(-BEFORE_SHOWN).join(""),
     cut: match.before_truncated || letters.length > BEFORE_SHOWN };
-  // An option, not a button: the focus stays in the field, and the Chapter buttons of the tree are the only buttons
-  // with `data-chapter-id`.
+  // An option, not a button: a press keeps the focus in the field.
   return <div role="option" id={matchId(index)} aria-selected={active}
     data-search-match="" data-chapter-id={match.chapter_id} data-block-id={match.manuscript_block_id}
     data-range-start={match.start} data-range-end={match.end}
-    // A press keeps the focus in the field.
     onMouseDown={(event) => event.preventDefault()} onClick={onChoose}>
     <span data-search-text="">
       {before.cut ? "…" : ""}{before.text}<mark>{query}</mark>{match.after_text}

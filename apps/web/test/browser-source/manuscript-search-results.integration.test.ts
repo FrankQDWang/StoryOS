@@ -21,12 +21,32 @@ const twoBlocks = (revision: string, title: string, second: string): Text => ({ 
   body: `${FILLER}\n${second}`,
   blocks: [{ manuscript_block_id: BLOCK, text: FILLER }, { manuscript_block_id: BLOCK_2, text: second }] });
 
-/** Searches the manuscript for `query`, and gives the button of each result. */
-async function searchFor(workspace: Awaited<ReturnType<typeof openWorkspace>>, query: string) {
+type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
+
+/** Searches the manuscript for `query`, and gives the element of each result. */
+async function searchFor(workspace: Workspace, query: string) {
   await searchManuscriptFor(workspace.root, query);
   await expect.poll(() => workspace.root.querySelectorAll("[data-search-match]").length)
     .toBe(workspace.server.search.length);
-  return [...workspace.root.querySelectorAll<HTMLButtonElement>("[data-search-match]")];
+  return [...workspace.root.querySelectorAll<HTMLElement>("[data-search-match]")];
+}
+
+/**
+ * The result of the match in `chapterId`. When the matches of `query` do not show, the author searches for it first.
+ * The open Chapter is the first group, so a test finds a result by its Chapter.
+ */
+async function resultIn(workspace: Workspace, chapterId: string, query = "星辰") {
+  const shown = workspace.root.querySelector("[data-search-outcome]")?.getAttribute("data-search-query") === query;
+  const rows = shown ? [...workspace.root.querySelectorAll<HTMLElement>("[data-search-match]")]
+    : await searchFor(workspace, query);
+  return rows.find((row) => row.dataset.chapterId === chapterId)!;
+}
+
+/** The author gives the tree back with the cross before an action in the tree. */
+async function backToTree(workspace: Workspace) {
+  workspace.root.querySelector<HTMLElement>("[data-search-close]")!.click();
+  await expect.poll(() => workspace.root.querySelector('nav[aria-label="稿件目录"]')?.hasAttribute("hidden"))
+    .toBe(false);
 }
 
 /** The selection: the index of the Block of the editor that has it, its range in that Block, and its text. */
@@ -158,6 +178,7 @@ it("does not select a match again when the editor of its Chapter starts again af
   const [row] = await searchFor(workspace, "星辰");
   row!.click();
   await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
+  await backToTree(workspace);
   await workspace.copy(CHAPTER_B);
   workspace.server.refuse.add(READ_B);
   const arriving = workspace.editor();
@@ -195,7 +216,6 @@ it("selects the match of a result that waits for a switch with Arrival Input aft
     server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
     server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
   });
-  const [inC] = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.limited = true;
@@ -206,7 +226,7 @@ it("selects the match of a result that waits for a switch with Arrival Input aft
   workspace.server.release(CHALLENGE);
   await expect.poll(() => workspace.waits.length).toBe(1);
 
-  inC!.click();
+  (await resultIn(workspace, CHAPTER_C)).click();
   workspace.server.acceptEdits = true;
   workspace.waits[0]!();
 
@@ -225,7 +245,6 @@ it.each([
       server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
       server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
     });
-    const [inC] = await searchFor(workspace, "星辰");
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
     workspace.server.hold(READ_B);
@@ -233,7 +252,7 @@ it.each([
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
     if (typed) await workspace.typeAtEnd("?");
 
-    inC!.click();
+    (await resultIn(workspace, CHAPTER_C)).click();
     workspace.server.acceptEdits = true;
     workspace.server.release(READ_B);
 
@@ -251,7 +270,6 @@ it("opens no Chapter for a Proposal navigation that started during a switch in t
     server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6)];
   });
   await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
-  const [inB] = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.hold(READ_B);
@@ -262,7 +280,7 @@ it("opens no Chapter for a Proposal navigation that started during a switch in t
   workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
   await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
 
-  inB!.click();
+  (await resultIn(workspace, CHAPTER_B)).click();
   workspace.server.release(READ_B);
   await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 4, to: 6, text: "星辰" });
   workspace.server.release(READ_C);
@@ -311,7 +329,6 @@ it.each([
     server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: `${FILLER}Beta星辰` };
     server.search = [searchMatch(CHAPTER_B, BLOCK, FILLER.length + 4, FILLER.length + 6)];
   });
-  const [inB] = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.hold(READ_B);
@@ -319,8 +336,9 @@ it.each([
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
 
   const text = () => workspace.editor().querySelector("p")!;
+  const inB = await resultIn(workspace, CHAPTER_B);
   if (action === "a caret move away and back") await userEvent.click(text());
-  inB!.click();
+  inB.click();
   if (typed) await workspace.typeAtEnd("?");
   else if (action === "a click") await userEvent.click(text());
   else {
@@ -355,6 +373,7 @@ const withMatches = (server: Parameters<Parameters<typeof openWorkspace>[0] & ob
     searchMatch(CHAPTER_C, BLOCK, 5, 7)];
 };
 const MATCH = { "Chapter A": 4, "Chapter B": 4, "Chapter C": 5 };
+const CHAPTER_OF = { "Chapter A": CHAPTER, "Chapter B": CHAPTER_B, "Chapter C": CHAPTER_C };
 
 /** Waits until the editor shows `title` and selects its match, and gives the Set Current Chapter commands. */
 async function shownMatch(workspace: Awaited<ReturnType<typeof openWorkspace>>, title: keyof typeof MATCH) {
@@ -404,15 +423,14 @@ it.each([
 ] as const)("selects the match in $result of a result clicked during a switch that $start started, Arrival Input $typed",
   async ({ start, typed, result, switches }) => {
     const workspace = await openWorkspace(withMatches);
-    const rows = await searchFor(workspace, "星辰");
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
     workspace.server.hold(READ_B);
-    (start === "a click on a result" ? rows[1]! : workspace.button(CHAPTER_B)).click();
+    (start === "a click on a result" ? await resultIn(workspace, CHAPTER_B) : workspace.button(CHAPTER_B)).click();
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
     if (typed) await workspace.typeAtEnd("?");
 
-    rows[Object.keys(MATCH).indexOf(result)]!.click();
+    (await resultIn(workspace, CHAPTER_OF[result])).click();
     workspace.server.acceptEdits = true;
     workspace.server.release(READ_B);
 
@@ -427,7 +445,6 @@ it.each([
   { result: "Chapter C", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
 ] as const)("selects the match in $result of a result clicked while a hand-over waits", async ({ result, switches }) => {
   const workspace = await openWorkspace(withMatches);
-  const rows = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.hold(READ_B);
@@ -438,7 +455,7 @@ it.each([
   workspace.server.release(READ_B);
   await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
 
-  rows[Object.keys(MATCH).indexOf(result)]!.click();
+  (await resultIn(workspace, CHAPTER_OF[result])).click();
   workspace.server.acceptEdits = true;
   workspace.server.release(openProposals(CHAPTER_B));
 
@@ -449,14 +466,13 @@ it.each([
 it("keeps the caret of a key typed in the shown Chapter after a click on its result during a switch in the contents",
   async () => {
     const workspace = await openWorkspace(withMatches);
-    const rows = await searchFor(workspace, "星辰");
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
     workspace.server.hold(READ_B);
     workspace.button(CHAPTER_B).click();
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
 
-    rows[0]!.click();
+    (await resultIn(workspace, CHAPTER)).click();
     // Chapter A is now the Arriving Chapter, and it accepts input.
     await expect.poll(() => ({ title: workspace.shown().title, editable: workspace.shown().editable }))
       .toEqual({ title: "Chapter A", editable: true });
@@ -496,16 +512,17 @@ it.each([
 it("keeps the text of an IME composition that the author confirms while the Arriving Chapter waits for it after a click"
   + " on its result", async () => {
   const workspace = await openWorkspace(withMatches);
-  const rows = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.hold(READ_B);
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  // A press on a result keeps the focus where it is, so the author clicks it during the composition.
+  const inB = await resultIn(workspace, CHAPTER_B);
   focusManuscriptEnd(workspace.editor(), window);
   await applyImeComposition({ text: "zhong", replacementStart: 6, replacementEnd: 6, selectionStart: 5,
     selectionEnd: 5 });
-  rows[1]!.click();
+  inB.click();
   const answered = workspace.server.answered.length;
   workspace.server.release(READ_B);
   // The editor of Chapter B waits for the end of the composition, and the author confirms the text.
@@ -525,17 +542,16 @@ it.each([
   { action: "a key in the Arriving Chapter", result: 2, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
 ])("selects no match of a result after $action that came after the click", async ({ result, switches }) => {
   const workspace = await openWorkspace(withMatches);
-  const rows = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   const name = result === 0 ? SWITCH : READ_B;
   workspace.server.hold(name);
   // A switch from a result has no Arrival Input. A switch from the contents has Arrival Input, so a result waits.
-  (result === 0 ? rows[1]! : workspace.button(CHAPTER_B)).click();
+  (result === 0 ? await resultIn(workspace, CHAPTER_B) : workspace.button(CHAPTER_B)).click();
   await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
   if (result === 2) await workspace.typeAtEnd("?");
 
-  rows[result]!.click();
+  (await resultIn(workspace, [CHAPTER, CHAPTER_B, CHAPTER_C][result]!)).click();
   if (result === 0) await userEvent.click(workspace.editor().querySelector("p")!);
   else await workspace.typeAtEnd("!");
   workspace.server.acceptEdits = true;
@@ -555,7 +571,6 @@ it.each([
 it("selects the match of a result in the Arriving Chapter when the Chapter read gives a later Revision with the same "
   + "text", async () => {
   const workspace = await openWorkspace(withMatches);
-  const rows = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.texts[CHAPTER_B] = { ...workspace.server.texts[CHAPTER_B]!,
@@ -565,7 +580,7 @@ it("selects the match of a result in the Arriving Chapter when the Chapter read 
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await workspace.typeAtEnd("?");
 
-  rows[1]!.click();
+  (await resultIn(workspace, CHAPTER_B)).click();
   workspace.server.release(READ_B);
 
   // The read stops the input of the earlier Revision. That is not an action of the author.
@@ -580,13 +595,12 @@ it("moves the Block of a result into view in the Arriving Chapter that accepts n
       // The copy has an open suggestion, so the Arriving Chapter accepts no input.
       server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000209232";
     });
-    const [row] = await searchFor(workspace, "星辰");
     await workspace.copy(CHAPTER_B);
     workspace.server.hold(READ_B);
     workspace.button(CHAPTER_B).click();
     await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
 
-    row!.click();
+    (await resultIn(workspace, CHAPTER_B)).click();
 
     await expect.poll(() => inView(workspace.editor().querySelectorAll(":scope > p")[1]!)).toBe(true);
     expect({ title: workspace.shown().title, editable: workspace.shown().editable,
@@ -608,6 +622,7 @@ it("moves the Block of an earlier result into view no second time after selectio
   row!.click();
   await expect.poll(() => workspace.shown().title === "Chapter B" && inView(target())).toBe(true);
 
+  await backToTree(workspace);
   workspace.button(CHAPTER).click();
   await expect.poll(() => workspace.shown().title).toBe("Chapter A");
   // The page is at its top, so the scroll anchor of the browser does not move it when the tall Block comes back.

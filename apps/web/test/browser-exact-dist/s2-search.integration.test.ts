@@ -70,7 +70,7 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
   expect(currentHit.getAttribute("data-search-snapshot-id")).toMatch(UUID);
   expect(currentHit.getAttribute("data-search-watermark")).toMatch(/^[1-9][0-9]*$/);
   expect({ line: currentHit.querySelector("[role=status]")?.textContent,
-    group: currentHit.querySelector("h3")?.textContent }).toEqual({ line: "1 章，1 处", group: "Chapter B本章" });
+    group: currentHit.querySelector("[data-search-heading]")?.textContent }).toEqual({ line: "1 章，1 处", group: "Chapter B本章" });
   const currentMatch = currentHit.querySelector("[data-search-match]");
   expect(currentMatch?.getAttribute("data-chapter-id")).toBe(chapterBId);
   expect(currentMatch?.getAttribute("data-block-id")).toMatch(UUID);
@@ -83,8 +83,8 @@ it("searches the manuscript with bounded Snapshot identity, with the open Chapte
     .toBe(chapterAId);
   expect(matchIdentities(manuscriptHit)).toHaveLength(1);
   // The row shows the text of the match, and a click selects the match in Chapter A, which the editor does not show.
-  const result = manuscriptHit.querySelector<HTMLButtonElement>("[data-search-match]");
-  expect({ title: manuscriptHit.querySelector("h3")?.textContent,
+  const result = manuscriptHit.querySelector<HTMLElement>("[data-search-match]");
+  expect({ title: manuscriptHit.querySelector("[data-search-heading]")?.textContent,
     line: result?.querySelector("[data-search-text]")?.textContent, marked: result?.querySelector("mark")?.textContent })
     .toEqual({ title: "Chapter A", line: TEXT_A, marked: TOKEN_A });
   result?.click();
