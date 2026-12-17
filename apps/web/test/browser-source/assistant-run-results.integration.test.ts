@@ -444,6 +444,8 @@ it("shows 复制 and the time always below the newest answer, and below an earli
     const times = () => [0, 1].map((turn) => panel.actions(turn).querySelector("time")!.textContent);
     try {
       await expect.poll(() => panel.turns()[1]?.querySelector("[data-answer-actions] time")).not.toBeNull();
+      // The pointer of an earlier test can be over the earlier answer, so the test puts it on the composer.
+      await userEvent.hover(panel.host.querySelector("textarea")!);
       // The opacity changes in 120 ms.
       await expect.poll(seen).toEqual(["0", "1"]);
       const rest = { times: times(), height: panel.actions(0).getBoundingClientRect().height };
