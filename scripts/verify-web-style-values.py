@@ -1,26 +1,35 @@
 #!/usr/bin/env python3
-"""Refuse a raw style value outside apps/web/src/ui-base.css (docs/design/ui-standards.md, "Base values").
+"""Refuse a raw style value outside the :root rule of apps/web/src/ui-base.css (docs/design/ui-standards.md).
 
 The guard stops the usual regression by a person or an agent who does not know the standard. It is no defence against
 an attacker. It allows a small set and refuses all else:
-- In a CSS file other than ui-base.css, a colour, radius, text size, font family, shadow, or filter is a variable of its
-  group, `0`, or a keyword with no value of its own; `var()` has no fallback; a custom property is a layout size.
-- `--accent` is only on the send button and the export button.
-- In a TS or TSX file, a style is a literal object with only the names of a place or a size, or a call of a function of
-  the same file whose return type is such an object. A node style sets only those names. An SVG colour is `none` or
-  `currentColor`. An HTML file has no style.
-- The variables of ui-base.css and their values are the rows of the tables of the standard.
+- In CSS, a colour, radius, text size, font family, shadow, or filter is a variable of its group, `0`, or a keyword with
+  no value of its own. The groups are the tables of the standard. `var()` has no fallback, and a custom property outside
+  the :root rule of ui-base.css is a layout size. `--accent` is only on the send button and the export button.
+- In TS and TSX, a style is a literal object with only the names of a place or a size, or a call of a function of the
+  same file whose written return type is one such object type. A node style sets only those names. No string names a
+  style. An SVG colour is `none` or `currentColor`. An HTML file has no style.
+- The variables of the :root rule of ui-base.css and their values are the rows of the tables of the standard.
 scripts/verify-web-source-guards.sh runs this script, and scripts/verify-web-style-values-tests.py tests it."""
 
 from pathlib import Path
 import re
 import sys
 
+ROOT = Path(__file__).resolve().parent.parent
 BASE_FILE = "ui-base.css"
 STANDARD = "docs/design/ui-standards.md"
 LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-rail-width", "--assistant-panel-width",
                      "--tree-width"}
-PLACE_NAMES = {"left", "top", "right", "bottom", "width", "height", "transform", "visibility"}
+PLACE_NAMES = {"left", "top", "right", "bottom", "inset", "width", "height", "minWidth", "maxWidth", "minHeight",
+               "maxHeight", "transform", "visibility", "zIndex"}
+# The CSS names of the place names, for `setProperty` and `removeProperty`.
+PLACE_PROPERTIES = {re.sub(r"[A-Z]", lambda match: "-" + match.group().lower(), name) for name in PLACE_NAMES}
+PLACES_TEXT = "a place or a size (left, top, right, bottom, inset, width, height, their min and max, transform, " \
+              "visibility, z-index)"
+# The groups of the second table of the standard. Each other row is a colour.
+TABLE_GROUPS = {"Radius": "radius", "Text size": "text size", "Font": "font", "Shadow": "shadow"}
+SCRIPT_STYLE_NAMES = ("CSSStyleSheet", "insertRule", "replaceSync", "adoptedStyleSheets", "attributeStyleMap")
 ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
 
 VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*\)", re.IGNORECASE)
@@ -39,14 +48,32 @@ COLOUR_WORDS = KEYWORDS | {"none", "transparent", "currentcolor", "solid", "dash
 FONT_WORDS = {"inherit", "normal", "italic", "bold", "100", "200", "300", "400", "500", "600", "700", "800", "900"}
 LENGTH_WORDS = {"calc", "clamp", "min", "max", "+", "-", "*"}
 BRACKETS = {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}
+STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
 
 
-def group_of(variable: str) -> str:
-    """The group of a variable: a group of ui-base.css by its prefix, a layout size, or a colour."""
-    for group in ("radius", "text", "font", "shadow"):
-        if variable.startswith(f"--{group}-"):
-            return group
-    return "layout" if variable in LAYOUT_PROPERTIES else "colour"
+def table_rows(standard: str) -> dict[str, tuple[int, str, str]]:
+    """The variables of the tables of "Base values" in the standard, each with its line, its value, and its group."""
+    section = re.search(r"^## Base values\n(.*?)(?=^## )", standard, re.MULTILINE | re.DOTALL)
+    if section is None:
+        return {}
+    first = standard.count("\n", 0, section.start(1)) + 1
+    rows, group = {}, "colour"
+    for index, row in enumerate(section.group(1).split("\n")):
+        cells = [cell.strip() for cell in row.strip().strip("|").split("|")] if row.startswith("|") else []
+        if len(cells) < 3 or cells[0] in ("Group", "---"):
+            continue
+        group = TABLE_GROUPS.get(cells[0], "colour") if cells[0] else group
+        variables = re.findall(r"`(--[\w-]+)`", cells[1])
+        values = re.findall(r"`([^`]*)`", cells[2])
+        for variable, value in zip(variables, values if len(values) == len(variables) else []):
+            rows[variable] = (first + index, " ".join(value.split()), group)
+    return rows
+
+
+def read_groups(standard: str) -> dict[str, str]:
+    """The group of each variable: the group of its table row, or a layout size."""
+    return {**{name: group for name, (_, _, group) in table_rows(standard).items()},
+            **{name: "layout size" for name in LAYOUT_PROPERTIES}}
 
 
 def groups_of(name: str) -> set[str]:
@@ -55,8 +82,8 @@ def groups_of(name: str) -> set[str]:
         return {"radius"}
     if COLOUR_PROPERTY.fullmatch(name):
         return {"colour"}
-    return {"font-size": {"text"}, "font-family": {"font"}, "font": {"text", "font"}, "box-shadow": {"shadow"},
-            "text-shadow": {"shadow"}}.get(name, {"layout"})
+    return {"font-size": {"text size"}, "font-family": {"font"}, "font": {"text size", "font"},
+            "box-shadow": {"shadow"}, "text-shadow": {"shadow"}}.get(name, {"layout size"})
 
 
 def words(value: str) -> list[str]:
@@ -67,38 +94,43 @@ def one_variable_or_inherit(value: str) -> bool:
     return VARIABLE.fullmatch(value) is not None or value.lower() == "inherit"
 
 
-def raw_kinds(name: str, value: str) -> list[str]:
-    """The kinds of raw value in one CSS declaration outside ui-base.css."""
-    kinds = []
+def raw_kinds(name: str, value: str, groups: dict[str, str]) -> list[str]:
+    """Each problem of one CSS declaration outside the :root rule of ui-base.css, with what to do."""
+    value = re.sub(r"\s*!important\s*$", "", value, flags=re.IGNORECASE)
+    shown = f"`{name}: {value}`"
+    raw = [group for group, found in (
+        ("colour", COLOUR_PROPERTY.fullmatch(name) and any(not NUMBER.fullmatch(word) and word not in COLOUR_WORDS
+                                                           for word in words(value))),
+        ("radius", RADIUS_PROPERTY.fullmatch(name) and any(word not in ("0", *KEYWORDS) for word in words(value))),
+        ("text size", name == "font-size" and not one_variable_or_inherit(value)),
+        ("font", name == "font-family" and not one_variable_or_inherit(value)),
+        # A unitless line height after the slash is no text size.
+        ("text size or font", name == "font" and any(word not in FONT_WORDS for word in re.sub(
+            r"/\s*\d*\.?\d+(?![\w%])", " ", VARIABLE.sub(" ", value.lower())).split())),
+        ("shadow", (name in ("box-shadow", "text-shadow") and any(word not in ("none", *KEYWORDS)
+                                                                  for word in words(value)))
+         or "drop-shadow(" in value.lower())) if found]
+    kinds = [f"{shown} has a raw {group}. Use a {group} variable of the tables of {STANDARD}, \"Base values\"."
+             for group in raw]
     if FALLBACK.search(value):
-        kinds.append("var() fallback")
+        kinds.append(f"{shown} has a var() fallback. Remove the fallback: each variable has its value in ui-base.css.")
     if name.startswith("--") and name not in LAYOUT_PROPERTIES:
-        kinds.append("custom property")
+        kinds.append(f"{shown} makes a new custom property. Add a value only to the :root rule of ui-base.css and to "
+                     f"a table of {STANDARD}, or use a variable of the tables.")
     if name in LAYOUT_PROPERTIES and any(not NUMBER.fullmatch(word) and word not in LENGTH_WORDS
                                          for word in words(value)):
-        kinds.append("value in a layout size")
-    if COLOUR_PROPERTY.fullmatch(name) and any(not NUMBER.fullmatch(word) and word not in COLOUR_WORDS
-                                                for word in words(value)):
-        kinds.append("colour")
-    if RADIUS_PROPERTY.fullmatch(name) and any(word not in ("0", *KEYWORDS) for word in words(value)):
-        kinds.append("radius")
-    if name == "font-size" and not one_variable_or_inherit(value):
-        kinds.append("text size")
-    if name == "font-family" and not one_variable_or_inherit(value):
-        kinds.append("font family")
-    # A unitless line height after the slash is no text size.
-    if name == "font" and any(word not in FONT_WORDS for word in
-                              re.sub(r"/\s*\d*\.?\d+(?![\w%])", " ", VARIABLE.sub(" ", value.lower())).split()):
-        kinds.append("text size or font family")
-    if name in ("box-shadow", "text-shadow") and any(word not in ("none", *KEYWORDS) for word in words(value)):
-        kinds.append("shadow")
-    if "drop-shadow(" in value.lower():
-        kinds.append("shadow")
-    elif name in ("filter", "backdrop-filter") and value.lower() not in ("none", *KEYWORDS):
-        kinds.append("filter")
+        kinds.append(f"{shown} gives a layout size a value that is no length. Give a length, calc(), clamp(), min(), "
+                     "or max().")
+    if name in ("filter", "backdrop-filter") and value.lower() not in ("none", *KEYWORDS) and "shadow" not in raw:
+        kinds.append(f"{shown} changes the colours with a filter. Use a colour variable of the tables in its place.")
     allowed = groups_of(name)
-    kinds += [f"variable of the group {group_of(variable)}" for variable in VARIABLE.findall(value)
-              if group_of(variable) not in allowed]
+    for variable in VARIABLE.findall(value):
+        if variable not in groups:
+            kinds.append(f"`{variable}` is in no table of {STANDARD} and is no layout size. Use a variable of the "
+                         "tables.")
+        elif groups[variable] not in allowed:
+            kinds.append(f"`{variable}` is a {groups[variable]}, and `{name}` takes a {' or a '.join(sorted(allowed))}. "
+                         f"Use a variable of that group.")
     return kinds
 
 
@@ -131,25 +163,37 @@ def top_level(text: str, separator: str) -> list[str]:
     return parts + [text[start:]]
 
 
+def closing(text: str, start: int) -> int:
+    """The index after the bracket that closes the bracket at `start`."""
+    depth = 0
+    for index in range(start, len(text)):
+        depth += BRACKETS.get(text[index], 0)
+        if depth == 0:
+            return index + 1
+    return len(text)
+
+
 def alternatives(selector: str) -> list[str]:
     """The selectors that a selector with `:is()` or `:where()` lists."""
-    found = re.search(r":(?:is|where)\(([^()]*)\)", selector)
+    found = re.search(r":(?:is|where)\(", selector)
     if found is None:
         return [selector]
-    return [each for part in top_level(found.group(1), ",")
-            for each in alternatives(selector[:found.start()] + part.strip() + selector[found.end():])]
+    end = closing(selector, found.end() - 1)
+    return [each for part in top_level(selector[found.end():end - 1], ",")
+            for each in alternatives(selector[:found.start()] + part.strip() + selector[end:])]
 
 
-def check_css(relative: str, text: str) -> list[str]:
+def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
     failures = []
     text = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), text, flags=re.DOTALL)
     for line, selector, name, value in declarations(text):
-        if relative != BASE_FILE:
-            failures += [f"{relative}:{line}: raw {kind}: {name}: {value}" for kind in raw_kinds(name, value)]
+        if relative != BASE_FILE or selector != ":root":
+            failures += [f"{relative}:{line}: {kind}" for kind in raw_kinds(name, value, groups)]
         if re.search(r"var\(\s*--accent", value, re.IGNORECASE) and not all(
                 ACCENT_SELECTOR.fullmatch(each.strip()) for part in top_level(selector, ",")
                 for each in alternatives(part)):
-            failures.append(f"{relative}:{line}: --accent outside the send button and the export button: {selector}")
+            failures.append(f"{relative}:{line}: `--accent` is only for the send button and the export button, and "
+                            f"`{selector}` is another place. Use another colour variable.")
     return failures
 
 
@@ -161,18 +205,8 @@ def without_script_comments(text: str) -> str:
 
 def without_strings(text: str) -> str:
     """The text with each string as its quotes and spaces, so that each place in the text stays the same."""
-    return re.sub(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`",
-                  lambda match: match.group()[0] + re.sub(r"[^\n]", " ", match.group()[1:-1]) + match.group()[-1], text)
-
-
-def closing(text: str, start: int) -> int:
-    """The index after the bracket that closes the bracket at `start`."""
-    depth = 0
-    for index in range(start, len(text)):
-        depth += BRACKETS.get(text[index], 0)
-        if depth == 0:
-            return index + 1
-    return len(text)
+    return STRING.sub(lambda match: match.group()[0] + re.sub(r"[^\n]", " ", match.group()[1:-1]) + match.group()[-1],
+                      text)
 
 
 def conditional(blank: str) -> tuple[int, int] | None:
@@ -194,46 +228,69 @@ def conditional(blank: str) -> tuple[int, int] | None:
     return None
 
 
+def branches(blank: str, text: str) -> list[tuple[str, str]]:
+    """The results of an expression: each branch of a conditional, without the brackets around it."""
+    offset = len(blank) - len(blank.lstrip())
+    blank, text = blank.strip(), text[offset:offset + len(blank.strip())]
+    if blank.startswith("(") and closing(blank, 0) == len(blank):
+        return branches(blank[1:-1], text[1:-1])
+    parts = conditional(blank)
+    if parts is None:
+        return [(blank, text)]
+    question, colon = parts
+    return branches(blank[question + 1:colon], text[question + 1:colon]) + branches(blank[colon + 1:], text[colon + 1:])
+
+
 def place_functions(blank: str) -> set[str]:
-    """The functions of a file whose return type is an object type of place and size names only."""
+    """The functions of a file whose written return type is one object type with only place and size names."""
     names = set()
     for match in re.finditer(r"\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\(", blank):
-        returned = re.match(r"\s*:\s*\{([^{}]*)\}", blank[closing(blank, match.end() - 1):])
-        keys = re.findall(r"([A-Za-z_$][\w$]*)\??\s*:", returned.group(1)) if returned else []
-        if keys and set(keys) <= PLACE_NAMES:
+        after = closing(blank, match.end() - 1)
+        returned = re.match(r"\s*:\s*\{", blank[after:])
+        if returned is None:
+            continue
+        start = after + returned.end() - 1
+        end = closing(blank, start)
+        members = [member.strip() for part in top_level(blank[start + 1:end - 1], ";")
+                   for member in top_level(part, ",") if member.strip()]
+        keys = [re.match(r"([A-Za-z_$][\w$]*)\??\s*:", member) for member in members]
+        if re.match(r"\s*\{", blank[end:]) and members and all(key and key.group(1) in PLACE_NAMES for key in keys):
             names.add(match.group(1))
     return names
 
 
 def style_expression(blank: str, text: str, places: set[str]) -> list[str]:
-    """The names that the expression of a `style` attribute sets outside the allowed forms. `blank` has no strings."""
-    offset = len(blank) - len(blank.lstrip())
-    blank, text = blank.strip(), text[offset:offset + len(blank.strip())]
-    while blank.startswith("(") and closing(blank, 0) == len(blank):
-        blank, text = blank[1:-1], text[1:-1]
-        offset = len(blank) - len(blank.lstrip())
-        blank, text = blank.strip(), text[offset:offset + len(blank.strip())]
-    parts = conditional(blank)
-    if parts is not None:
-        question, colon = parts
-        return (style_expression(blank[question + 1:colon], text[question + 1:colon], places)
-                + style_expression(blank[colon + 1:], text[colon + 1:], places))
-    if blank == "undefined":
-        return []
+    """Each problem of the expression of a `style` attribute. `blank` is `text` with no strings."""
+    problems = []
+    for branch_blank, branch_text in branches(blank, text):
+        if branch_blank == "undefined":
+            continue
+        if branch_blank.startswith("{") and closing(branch_blank, 0) == len(branch_blank):
+            start = 1
+            for part in top_level(branch_blank[1:-1], ","):
+                entry = branch_text[start:start + len(part)].strip()
+                start += len(part) + 1
+                found = re.match(r"(?:([A-Za-z_$][\w$]*)|\"([^\"]*)\"|'([^']*)')\s*(?::|$)", entry)
+                name = next(group for group in found.groups() if group is not None) if found else None
+                if entry and name not in PLACE_NAMES:
+                    problems.append(f"An inline style sets `{name or entry.split(':')[0].strip()}`. Set only "
+                                    f"{PLACES_TEXT} inline, and give each other look by a class of a CSS file.")
+            continue
+        call = re.match(r"([A-Za-z_$][\w$]*)\s*\(", branch_blank)
+        if call and call.group(1) in places and closing(branch_blank, call.end() - 1) == len(branch_blank):
+            continue
+        problems.append(f"`style={{{' '.join(branch_text.split())}}}` is no literal place. Give an object with only "
+                        f"{PLACES_TEXT}, or call a function of this file whose written return type is one object type "
+                        "with only these names.")
+    return problems
+
+
+def svg_colour_problem(blank: str, text: str) -> bool:
+    """True when an SVG colour attribute value is other than `none` or `currentColor`."""
     if blank.startswith("{") and closing(blank, 0) == len(blank):
-        names, start = [], 1
-        for part in top_level(blank[1:-1], ","):
-            entry = text[start:start + len(part)].strip()
-            start += len(part) + 1
-            found = re.match(r"(?:([A-Za-z_$][\w$]*)|\"([^\"]*)\"|'([^']*)')\s*(?::|$)", entry)
-            name = next(group for group in found.groups() if group is not None) if found else None
-            if entry and name not in PLACE_NAMES:
-                names.append(name or entry.split(":")[0].strip())
-        return names
-    call = re.fullmatch(r"([A-Za-z_$][\w$]*)\s*\(.*\)", blank, re.DOTALL)
-    if call and call.group(1) in places and closing(blank, call.end(1) + blank[call.end(1):].index("(")) == len(blank):
-        return []
-    return [f"no literal place: {' '.join(text.split())}"]
+        return any(not re.fullmatch(r"[\"'`](none|currentColor)[\"'`]", branch_text)
+                   for _, branch_text in branches(blank[1:-1], text[1:-1]))
+    return text[1:-1] not in ("none", "currentColor")
 
 
 def check_script(relative: str, text: str) -> list[str]:
@@ -243,73 +300,71 @@ def check_script(relative: str, text: str) -> list[str]:
     def line(position: int) -> int:
         return text.count("\n", 0, position) + 1
 
-    failures = [f"{relative}: --accent outside the send button and the export button"] \
-        if re.search("--accent", text, re.IGNORECASE) else []
+    failures = []
+    if re.search("--accent", text, re.IGNORECASE):
+        failures.append(f"{relative}: `--accent` is only for the send button and the export button, in CSS. Use a "
+                        "class of a CSS file.")
+    for match in STRING.finditer(text):
+        content = match.group()[1:-1]
+        if content == "style" or re.search(r"style\s*=|<style", content):
+            failures.append(f"{relative}:{line(match.start())}: The string {match.group()} names a style. Give a look "
+                            f"by a class of a CSS file, and {PLACES_TEXT} by `element.style.NAME`.")
+    for match in re.finditer(rf"\b({'|'.join(SCRIPT_STYLE_NAMES)})\b", blank):
+        failures.append(f"{relative}:{line(match.start())}: `{match.group()}` makes a style in script. Give the look "
+                        "by a class of a CSS file.")
     places = place_functions(blank)
-    attribute = re.compile(r"style\s*=\s*\{")
-    member = re.compile(r"\.style\.([A-Za-z]+)\b")
-    for match in re.finditer(r"\bstyle\b|\battributeStyleMap\b", blank):
+    for match in re.finditer(r"(?<![\w$-])style(?![\w$-])", blank):
         start = match.start()
-        jsx = attribute.match(blank, start)
-        node = member.match(blank, start - 1)
+        jsx = re.compile(r"style\s*=\s*\{").match(blank, start)
+        node = re.compile(r"\.style\.([A-Za-z]+)\b").match(blank, start - 1)
         if jsx and blank[start - 1:start].isspace():
             end = closing(blank, jsx.end() - 1)
-            failures += [f"{relative}:{line(start)}: inline style sets {name}" for name in
+            failures += [f"{relative}:{line(start)}: {problem}" for problem in
                          style_expression(blank[jsx.end():end - 1], text[jsx.end():end - 1], places)]
         elif node and node.group(1) in ("setProperty", "removeProperty"):
             named = re.compile(r"\s*\(\s*[\"'`]([^\"'`]*)[\"'`]").match(text, node.end())
-            name = named.group(1) if named else "a property with no literal name"
-            if name not in PLACE_NAMES | LAYOUT_PROPERTIES:
-                failures.append(f"{relative}:{line(start)}: inline style sets {name}")
+            if named is None or named.group(1) not in PLACE_PROPERTIES | LAYOUT_PROPERTIES:
+                failures.append(f"{relative}:{line(start)}: `{node.group(1)}` sets "
+                                f"`{named.group(1) if named else 'a name that is not written'}`. Write the name of "
+                                f"{PLACES_TEXT} or of a layout size, and give each other look by a class of a CSS "
+                                "file.")
         elif node and node.group(1) not in PLACE_NAMES:
-            failures.append(f"{relative}:{line(start)}: inline style sets {node.group(1)}")
+            failures.append(f"{relative}:{line(start)}: An inline style sets `{node.group(1)}`. Set only {PLACES_TEXT} "
+                            "inline, and give each other look by a class of a CSS file.")
         elif not node:
-            failures.append(f"{relative}:{line(start)}: a style in another form: "
-                            f"{text[start:start + 40].split(chr(10))[0].strip()}")
-    for match in re.finditer(r"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`]style[\"'`]", text):
-        failures.append(f"{relative}:{line(match.start())}: a style attribute")
-    for match in re.finditer(r"<style\b", blank):
-        failures.append(f"{relative}:{line(match.start())}: a style element")
+            snippet = text[start:start + 40].split("\n")[0].strip()
+            failures.append(f"{relative}:{line(start)}: `{snippet}` is a style in another form. Set {PLACES_TEXT} by "
+                            "`element.style.NAME` or `style={{…}}`, and each other look by a class of a CSS file.")
+    for match in re.finditer(r"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`](fill|stroke)[\"'`]\s*,\s*", text):
+        value = re.match(r"[\"'`](none|currentColor)[\"'`]\s*\)", text[match.end():])
+        if value is None:
+            failures.append(f"{relative}:{line(match.start())}: The SVG colour `{match.group(1)}` is no `none` or "
+                            "`currentColor`. Use currentColor, and give the colour by the CSS `color` of a class.")
     if relative.endswith(".tsx"):
-        for match in re.finditer(r"\s(fill|stroke|color|stopColor|floodColor|lightingColor)=([\"'{])", blank):
-            end = closing(blank, match.end() - 1) if match.group(2) == "{" else blank.index(match.group(2),
-                                                                                              match.end()) + 1
-            value = text[match.end() - 1:end]
-            if value not in ('"none"', '"currentColor"'):
-                failures.append(f"{relative}:{line(match.start(1))}: SVG colour {match.group(1)}={value}")
+        for match in re.finditer(r"(?<=\s)(fill|stroke|color|stopColor|floodColor|lightingColor)\s*=\s*([\"'{])",
+                                 blank):
+            start = match.end() - 1
+            end = closing(blank, start) if match.group(2) == "{" else blank.index(match.group(2), start + 1) + 1
+            if svg_colour_problem(blank[start:end], text[start:end]):
+                failures.append(f"{relative}:{line(match.start(1))}: The SVG colour `{match.group(1)}="
+                                f"{' '.join(text[start:end].split())}` is no `none` or `currentColor`. Use "
+                                "currentColor, and give the colour by the CSS `color` of a class.")
     return failures
 
 
 def check_html(relative: str, text: str) -> list[str]:
     text = re.sub(r"<!--.*?-->", lambda match: "\n" * match.group().count("\n"), text, flags=re.DOTALL)
-    return [f"{relative}:{text.count(chr(10), 0, match.start()) + 1}: a style in HTML"
+    return [f"{relative}:{text.count(chr(10), 0, match.start()) + 1}: An HTML file has a style. Put the look in a CSS "
+            "file, and link the file."
             for match in re.finditer(r"<style\b|\sstyle\s*=", text, re.IGNORECASE)]
 
 
-def table_values(standard: str) -> dict[str, tuple[int, str]]:
-    """The variables of the tables of "Base values" in the standard, each with its line and its value."""
-    section = re.search(r"^## Base values\n(.*?)(?=^## )", standard, re.MULTILINE | re.DOTALL)
-    if section is None:
-        return {}
-    first = standard.count("\n", 0, section.start(1)) + 1
-    rows = {}
-    for index, row in enumerate(section.group(1).split("\n")):
-        cells = [cell.strip() for cell in row.strip().strip("|").split("|")] if row.startswith("|") else []
-        if len(cells) < 3:
-            continue
-        variables = re.findall(r"`(--[\w-]+)`", cells[1])
-        values = re.findall(r"`([^`]*)`", cells[2])
-        for variable, value in zip(variables, values if len(values) == len(variables) else []):
-            rows[variable] = (first + index, " ".join(value.split()))
-    return rows
-
-
 def check_base(base: str, standard: str) -> list[str]:
-    """The variables of ui-base.css and the rows of the standard are one list with the same values."""
+    """The variables of the :root rule of ui-base.css and the rows of the standard are one list with the same values."""
     base = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), base, flags=re.DOTALL)
     defined = {name: (line, value) for line, selector, name, value in declarations(base)
                if selector == ":root" and name.startswith("--")}
-    rows = table_values(standard)
+    rows = table_rows(standard)
     failures = []
     for name, (line, value) in defined.items():
         if name not in rows:
@@ -319,16 +374,18 @@ def check_base(base: str, standard: str) -> list[str]:
             failures.append(f"{STANDARD}:{rows[name][0]}: {name} is `{rows[name][1]}`, but apps/web/src/{BASE_FILE}:"
                             f"{line} has `{value}`: change the one that is wrong")
     failures += [f"{STANDARD}:{line}: {name} is not in apps/web/src/{BASE_FILE}: add it there, or remove the row"
-                 for name, (line, _) in rows.items() if name not in defined]
+                 for name, (line, _, _) in rows.items() if name not in defined]
     return failures
 
 
-def check(source: Path) -> list[str]:
+def check(source: Path, groups: dict[str, str] | None = None) -> list[str]:
+    if groups is None:
+        groups = read_groups((ROOT / STANDARD).read_text(encoding="utf-8"))
     failures = []
     for path in sorted(source.rglob("*")):
         relative = path.relative_to(source).as_posix()
         if path.suffix == ".css":
-            failures += check_css(relative, path.read_text(encoding="utf-8"))
+            failures += check_css(relative, path.read_text(encoding="utf-8"), groups)
         elif path.suffix in (".ts", ".tsx"):
             failures += check_script(relative, path.read_text(encoding="utf-8"))
         elif path.suffix == ".html":
@@ -337,15 +394,14 @@ def check(source: Path) -> list[str]:
 
 
 def main() -> int:
-    root = Path(__file__).resolve().parent.parent
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "apps/web/src"
+    source = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "apps/web/src"
     failures = check(source)
     if len(sys.argv) == 1:
-        failures += check_html("apps/web/index.html", (root / "apps/web/index.html").read_text(encoding="utf-8"))
+        failures += check_html("apps/web/index.html", (ROOT / "apps/web/index.html").read_text(encoding="utf-8"))
         failures += check_base((source / BASE_FILE).read_text(encoding="utf-8"),
-                               (root / STANDARD).read_text(encoding="utf-8"))
+                               (ROOT / STANDARD).read_text(encoding="utf-8"))
     if failures:
-        print("A raw style value is outside apps/web/src/ui-base.css (docs/design/ui-standards.md):", file=sys.stderr)
+        print(f"The style guard refused these lines ({STANDARD}). Each line says what to do:", file=sys.stderr)
         print("\n".join(failures), file=sys.stderr)
         return 1
     return 0

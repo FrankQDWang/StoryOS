@@ -15,10 +15,11 @@ SPEC.loader.exec_module(guard)
 
 
 def found(files: dict[str, str]) -> list[str]:
+    """The problem of each refused line: its place and its first sentence, without what to do."""
     with tempfile.TemporaryDirectory() as directory:
         for name, text in files.items():
             (Path(directory) / name).write_text(text, encoding="utf-8")
-        return guard.check(Path(directory))
+        return [failure.split(". ")[0] for failure in guard.check(Path(directory))]
 
 
 def css(declaration: str, selector: str = ".row") -> list[str]:
@@ -29,95 +30,87 @@ def tsx(style: str) -> list[str]:
     return found({"part.tsx": f"export const Part = () => <div style={{{style}}} />;\n"})
 
 
+def raw(declaration: str, group: str) -> str:
+    return f"area.css:1: `{declaration}` has a raw {group}"
+
+
 class RawValueTests(unittest.TestCase):
     def test_each_raw_colour_form_fails(self):
         for value in ("#fff", "#0002", "rgb(1, 2, 3)", "rgba(54, 51, 46, .1)", "hsl(0 0% 50%)", "white", "Red"):
             with self.subTest(value=value):
-                self.assertEqual(css(f"color: {value}"), [f"area.css:1: raw colour: color: {value}"])
-        self.assertEqual(css("background: linear-gradient(transparent, #fff)"),
-                         ["area.css:1: raw colour: background: linear-gradient(transparent, #fff)"])
-        self.assertEqual(css("border-left: 1px solid gray"), ["area.css:1: raw colour: border-left: 1px solid gray"])
+                self.assertEqual(css(f"color: {value}"), [raw(f"color: {value}", "colour")])
+        for declaration in ("background: linear-gradient(transparent, #fff)", "border-left: 1px solid gray"):
+            with self.subTest(declaration=declaration):
+                self.assertEqual(css(declaration), [raw(declaration, "colour")])
 
     def test_a_raw_radius_fails(self):
-        for value in ("6px", "50%", "0 8px"):
-            with self.subTest(value=value):
-                self.assertEqual(css(f"border-radius: {value}"), [f"area.css:1: raw radius: border-radius: {value}"])
-        self.assertEqual(css("border-top-left-radius: 4px"),
-                         ["area.css:1: raw radius: border-top-left-radius: 4px"])
+        for declaration in ("border-radius: 6px", "border-radius: 50%", "border-radius: 0 8px",
+                            "border-top-left-radius: 4px"):
+            with self.subTest(declaration=declaration):
+                self.assertEqual(css(declaration), [raw(declaration, "radius")])
 
     def test_a_raw_text_size_fails(self):
         for value in ("13px", "1.2em", "clamp(27px, 2.1vw, 32px)", "small"):
             with self.subTest(value=value):
-                self.assertEqual(css(f"font-size: {value}"), [f"area.css:1: raw text size: font-size: {value}"])
+                self.assertEqual(css(f"font-size: {value}"), [raw(f"font-size: {value}", "text size")])
         self.assertEqual(css("font: 600 14px/1.6 var(--font-ui)"),
-                         ["area.css:1: raw text size or font family: font: 600 14px/1.6 var(--font-ui)"])
+                         [raw("font: 600 14px/1.6 var(--font-ui)", "text size or font")])
 
     def test_a_raw_shadow_fails(self):
         self.assertEqual(css("box-shadow: 0 4px 16px var(--line)"),
-                         ["area.css:1: raw shadow: box-shadow: 0 4px 16px var(--line)",
-                          "area.css:1: raw variable of the group colour: box-shadow: 0 4px 16px var(--line)"])
+                         [raw("box-shadow: 0 4px 16px var(--line)", "shadow"),
+                          "area.css:1: `--line` is a colour, and `box-shadow` takes a shadow"])
         self.assertEqual(css("filter: drop-shadow(0 1px 2px var(--line))"),
-                         ["area.css:1: raw shadow: filter: drop-shadow(0 1px 2px var(--line))",
-                          "area.css:1: raw variable of the group colour: filter: drop-shadow(0 1px 2px var(--line))"])
+                         [raw("filter: drop-shadow(0 1px 2px var(--line))", "shadow"),
+                          "area.css:1: `--line` is a colour, and `filter` takes a layout size"])
 
     def test_a_raw_font_family_fails(self):
-        self.assertEqual(css('font-family: "PingFang SC", sans-serif'),
-                         ['area.css:1: raw font family: font-family: "PingFang SC", sans-serif'])
-        self.assertEqual(css("font: var(--text-13) serif"),
-                         ["area.css:1: raw text size or font family: font: var(--text-13) serif"])
+        for declaration in ('font-family: "PingFang SC", sans-serif', "font-family: Georgia"):
+            with self.subTest(declaration=declaration):
+                self.assertEqual(css(declaration), [raw(declaration, "font")])
+        self.assertEqual(css("font: var(--text-13) serif"), [raw("font: var(--text-13) serif", "text size or font")])
 
     def test_a_fallback_of_a_variable_fails(self):
-        self.assertEqual(css("font-size: var(--x, 19px)"), ["area.css:1: raw var() fallback: font-size: var(--x, 19px)",
-                                                            "area.css:1: raw text size: font-size: var(--x, 19px)"])
-        self.assertEqual(css("padding: var(--gap, 4px)"), ["area.css:1: raw var() fallback: padding: var(--gap, 4px)"])
+        self.assertEqual(css("font-size: var(--x, 19px)"), [raw("font-size: var(--x, 19px)", "text size"),
+                                                            "area.css:1: `font-size: var(--x, 19px)` has a var() "
+                                                            "fallback"])
+        self.assertEqual(css("padding: var(--gap, 4px)"), ["area.css:1: `padding: var(--gap, 4px)` has a var() "
+                                                           "fallback"])
 
-    def test_a_custom_property_outside_the_base_file_fails(self):
-        self.assertEqual(css("--paper: 19px"), ["area.css:1: raw custom property: --paper: 19px"])
+    def test_a_custom_property_outside_the_root_rule_of_the_base_file_fails(self):
+        self.assertEqual(css("--paper: 19px"), ["area.css:1: `--paper: 19px` makes a new custom property"])
         self.assertEqual(css("--assistant-rail-width: 44px"), [])
-
-    def test_an_unquoted_font_family_fails(self):
-        self.assertEqual(css("font-family: Georgia"), ["area.css:1: raw font family: font-family: Georgia"])
 
     def test_a_raw_value_in_a_nested_keyframe_or_media_rule_fails(self):
         self.assertEqual(found({"area.css": ".row {\n  color: var(--ink);\n  .cell { color: #fff; }\n}\n"}),
-                         ["area.css:3: raw colour: color: #fff"])
+                         ["area.css:3: `color: #fff` has a raw colour"])
         self.assertEqual(found({"area.css": "@keyframes land { 0% { background: #f1e6c8; } }\n"}),
-                         ["area.css:1: raw colour: background: #f1e6c8"])
+                         ["area.css:1: `background: #f1e6c8` has a raw colour"])
         self.assertEqual(found({"area.css": "@media (width < 900px) {\n  .row { font-size: 12px; }\n}\n"}),
-                         ["area.css:2: raw text size: font-size: 12px"])
+                         ["area.css:2: `font-size: 12px` has a raw text size"])
 
-    def test_the_base_file_can_have_raw_values(self):
+    def test_the_root_rule_of_the_base_file_can_have_raw_values(self):
         self.assertEqual(found({"ui-base.css": ':root { --ink: #23221e; --font-ui: "PingFang SC"; '
-                                               "--shadow-low: 0 1px 2px rgba(54, 51, 46, .04); }\n"
-                                               "body { font-size: 13px; }\n"}), [])
+                                               "--shadow-low: 0 1px 2px rgba(54, 51, 46, .04); }\n"}), [])
 
 
 class AccentTests(unittest.TestCase):
     def test_the_accent_outside_its_two_buttons_fails(self):
-        self.assertEqual(css("background: var(--accent)", ".choice-button"),
-                         ["area.css:1: --accent outside the send button and the export button: .choice-button"])
-        self.assertEqual(css("color: var(--accent-hover)", ".row"),
-                         ["area.css:1: --accent outside the send button and the export button: .row"])
-
-    def test_the_accent_with_spaces_in_the_variable_fails(self):
-        self.assertEqual(css("background: var( --accent )", ".row"),
-                         ["area.css:1: --accent outside the send button and the export button: .row"])
-
-    def test_the_accent_on_a_selector_list_with_another_control_fails(self):
-        self.assertEqual(css("background: var(--accent)", ".send-button, .choice-button"),
-                         ["area.css:1: --accent outside the send button and the export button: "
-                          ".send-button, .choice-button"])
-
-    def test_the_accent_on_a_longer_class_or_a_child_fails(self):
-        for selector in (".send-button-label", ".send-button svg"):
-            with self.subTest(selector=selector):
-                self.assertEqual(css("color: var(--accent)", selector),
-                                 [f"area.css:1: --accent outside the send button and the export button: {selector}"])
+        for declaration, selector in (("background: var(--accent)", ".choice-button"),
+                                      ("color: var(--accent-hover)", ".row"),
+                                      ("background: var( --accent )", ".row"),
+                                      ("background: var(--accent)", ".send-button, .choice-button"),
+                                      ("color: var(--accent)", ".send-button-label"),
+                                      ("color: var(--accent)", ".send-button svg")):
+            with self.subTest(declaration=declaration, selector=selector):
+                self.assertEqual(css(declaration, selector), [
+                    f"area.css:1: `--accent` is only for the send button and the export button, and `{selector}` is "
+                    "another place"])
 
     def test_the_accent_in_a_script_fails(self):
-        self.assertEqual(tsx('{ background: "var(--accent)" }'),
-                         ["part.tsx: --accent outside the send button and the export button",
-                          "part.tsx:1: inline style sets background"])
+        self.assertEqual(tsx('{ background: "var(--accent)" }'), [
+            "part.tsx: `--accent` is only for the send button and the export button, in CSS",
+            "part.tsx:1: An inline style sets `background`"])
 
     def test_the_accent_on_its_two_buttons_passes(self):
         self.assertEqual(css("background: var(--accent)", ".composer-controls .send-button:hover:not(:disabled)"), [])
@@ -127,62 +120,67 @@ class AccentTests(unittest.TestCase):
 class InlineStyleTests(unittest.TestCase):
     def test_an_inline_style_that_is_no_place_or_size_fails(self):
         for style, name in (('{ color: "#23221e" }', "color"), ("{ borderRadius: 6 }", "borderRadius"),
-                            ('{ fontSize: "13px" }', "fontSize"), ('{ "box-shadow": "none" }', "box-shadow")):
+                            ('{ fontSize: "13px" }', "fontSize"), ('{ "box-shadow": "none" }', "box-shadow"),
+                            ('open ? { left: 1, color: "red" } : undefined', "color"),
+                            ('{ transform: "translate(1px, 2px)", width: "calc(1px; 2px)", color: "red" }', "color")):
             with self.subTest(style=style):
-                self.assertEqual(tsx(style), [f"part.tsx:1: inline style sets {name}"])
-
-    def test_a_conditional_inline_style_fails(self):
-        self.assertEqual(tsx('open ? { left: 1, color: "red" } : undefined'), ["part.tsx:1: inline style sets color"])
+                self.assertEqual(tsx(style), [f"part.tsx:1: An inline style sets `{name}`"])
 
     def test_a_style_property_of_a_node_fails(self):
         self.assertEqual(found({"part.ts": 'node.style.color = "white";\nnode.style.setProperty("font-size", "1px");\n'
                                            'node.style.cssText = "top: 0";\n'}),
-                         ["part.ts:1: inline style sets color", "part.ts:2: inline style sets font-size",
-                          "part.ts:3: inline style sets cssText"])
+                         ["part.ts:1: An inline style sets `color`", "part.ts:2: `setProperty` sets `font-size`",
+                          "part.ts:3: An inline style sets `cssText`"])
 
-    def test_a_name_after_a_value_with_a_comma_or_a_semicolon_fails(self):
-        self.assertEqual(tsx('{ transform: "translate(1px, 2px)", width: "calc(1px; 2px)", color: "red" }'),
-                         ["part.tsx:1: inline style sets color"])
-
-    def test_a_comment_in_an_inline_style_passes(self):
+    def test_a_comment_or_an_empty_object_in_an_inline_style_passes(self):
         self.assertEqual(tsx("{ left: 1, /* the color: red of the sample */ top: 2 } // color: blue"), [])
-
-    def test_an_empty_inline_style_passes(self):
         self.assertEqual(tsx("{}"), [])
-
-    def test_a_place_a_size_or_the_visibility_passes(self):
-        self.assertEqual(tsx("{ left: position.x, top: position.y }"), [])
-        self.assertEqual(found({"part.tsx": "function place(anchor: A): { top: number; left: number } { return anchor; }\n"
-                                            "export const Part = () => <div style={height === undefined "
-                                            "? { visibility: \"hidden\" } : place(anchor)} />;\n"}), [])
-        self.assertEqual(found({"part.ts": "node.style.width = `${size}px`;\nif (node.style.top == \"0\") {}\n"}), [])
 
 
 class WayAroundTests(unittest.TestCase):
-    """The ways around the guard of issue 2345, finding 1."""
+    """The ways around the guard of issue 2345, finding 1, and of the cross review of PR 2349."""
 
     def test_the_accent_in_capitals_fails(self):
-        self.assertEqual(css("background: VAR(--accent)", ".row"),
-                         ["area.css:1: --accent outside the send button and the export button: .row"])
+        self.assertEqual(css("background: VAR(--accent)", ".row"), [
+            "area.css:1: `--accent` is only for the send button and the export button, and `.row` is another place"])
 
     def test_a_layout_variable_with_a_colour_fails(self):
-        self.assertEqual(css("--tree-width: red"), ["area.css:1: raw value in a layout size: --tree-width: red"])
+        self.assertEqual(css("--tree-width: red"),
+                         ["area.css:1: `--tree-width: red` gives a layout size a value that is no length"])
         self.assertEqual(css("color: var(--tree-width)"),
-                         ["area.css:1: raw variable of the group layout: color: var(--tree-width)"])
+                         ["area.css:1: `--tree-width` is a layout size, and `color` takes a colour"])
 
     def test_a_colour_in_a_text_stroke_a_border_image_or_a_filter_fails(self):
-        for declaration, kind in (("-webkit-text-stroke: 1px red", "colour"),
-                                  ("border-image: linear-gradient(red, blue) 1", "colour"),
-                                  ("filter: brightness(.8)", "filter"), ("backdrop-filter: blur(4px)", "filter")):
+        for declaration, problem in (("-webkit-text-stroke: 1px red", "has a raw colour"),
+                                     ("border-image: linear-gradient(red, blue) 1", "has a raw colour"),
+                                     ("filter: brightness(.8)", "changes the colours with a filter"),
+                                     ("backdrop-filter: blur(4px)", "changes the colours with a filter")):
             with self.subTest(declaration=declaration):
-                self.assertEqual(css(declaration), [f"area.css:1: raw {kind}: {declaration}"])
+                self.assertEqual(css(declaration), [f"area.css:1: `{declaration}` {problem}"])
 
     def test_a_variable_of_another_group_fails(self):
-        for declaration, group in (("border-radius: var(--text-17)", "text"), ("font-size: var(--radius-8)", "radius"),
-                                   ("color: var(--shadow-low)", "shadow"), ("box-shadow: var(--ink)", "colour"),
-                                   ("padding: var(--muted)", "colour")):
+        for declaration, variable, group, allowed in (
+                ("border-radius: var(--text-17)", "--text-17", "text size", "radius"),
+                ("font-size: var(--radius-8)", "--radius-8", "radius", "text size"),
+                ("color: var(--shadow-low)", "--shadow-low", "shadow", "colour"),
+                ("box-shadow: var(--ink)", "--ink", "colour", "shadow"),
+                ("padding: var(--muted)", "--muted", "colour", "layout size")):
             with self.subTest(declaration=declaration):
-                self.assertEqual(css(declaration), [f"area.css:1: raw variable of the group {group}: {declaration}"])
+                self.assertEqual(css(declaration), [f"area.css:1: `{variable}` is a {group}, and "
+                                                    f"`{declaration.split(':')[0]}` takes a {allowed}"])
+
+    def test_a_variable_that_no_table_has_fails(self):
+        for declaration, variable in (("color: var(--typo)", "--typo"), ("gap: var(--space-8)", "--space-8")):
+            with self.subTest(declaration=declaration):
+                self.assertEqual(css(declaration), [f"area.css:1: `{variable}` is in no table of "
+                                                    "docs/design/ui-standards.md and is no layout size"])
+
+    def test_a_value_in_another_rule_of_the_base_file_fails(self):
+        self.assertEqual(found({"ui-base.css": ":root { --ink: #23221e; }\nbody { --glow: #ff00aa; color: #fff; }\n"
+                                               ".row { color: var(--glow); }\n"}),
+                         ["ui-base.css:2: `--glow: #ff00aa` makes a new custom property",
+                          "ui-base.css:2: `color: #fff` has a raw colour",
+                          "ui-base.css:3: `--glow` is in no table of docs/design/ui-standards.md and is no layout size"])
 
     def test_a_variable_of_ui_base_css_that_is_in_no_table_of_the_standard_fails(self):
         base = ":root {\n  --ink: #23221e;\n  --glow: #ff00aa;\n}\n"
@@ -201,45 +199,97 @@ class WayAroundTests(unittest.TestCase):
         self.assertEqual(guard.check_base(":root { --ink: #23221e; }\n", standard), [
             "docs/design/ui-standards.md:5: --muted is not in apps/web/src/ui-base.css: add it there, or remove the row"])
 
+    def test_the_groups_come_from_the_tables_of_the_standard(self):
+        standard = "## Base values\n\n| Group | Variable | Value | Use |\n| --- | --- | --- | --- |\n" \
+                   "| Text | `--ink` | `#23221e` | Titles |\n| Radius | `--radius-4` | `4px` | Mark |\n" \
+                   "| | `--round` | `50%` | Mark |\n\n## Common parts\n"
+        self.assertEqual(guard.read_groups(standard), {"--ink": "colour", "--radius-4": "radius", "--round": "radius",
+                                                       **{name: "layout size" for name in guard.LAYOUT_PROPERTIES}})
+
     def test_an_svg_colour_in_tsx_fails(self):
-        for attribute in ('fill="#fff"', "stroke={tone}", 'color="red"'):
+        for attribute in ('fill="#fff"', "stroke={tone}", 'color="red"', 'fill = "#fff"', 'fill={on ? "red" : "none"}'):
             with self.subTest(attribute=attribute):
                 self.assertEqual(found({"part.tsx": f"export const A = () => <path {attribute} />;\n"}),
-                                 [f"part.tsx:1: SVG colour {attribute}"])
+                                 [f"part.tsx:1: The SVG colour `{attribute.replace(' = ', '=')}` is no `none` or "
+                                  "`currentColor`"])
+        self.assertEqual(found({"part.ts": 'path.setAttribute("fill", "#f00");\npath.setAttribute("stroke", tone);\n'}),
+                         ["part.ts:1: The SVG colour `fill` is no `none` or `currentColor`",
+                          "part.ts:2: The SVG colour `stroke` is no `none` or `currentColor`"])
 
     def test_a_style_attribute_in_another_form_fails(self):
         with self.subTest(style="style = {{ color }}"):
             self.assertEqual(found({"part.tsx": 'export const A = () => <div style = {{ color: "red" }} />;\n'}),
-                             ["part.tsx:1: inline style sets color"])
-        for style, name in (("look", "no literal place: look"), ("{ color }", "color"), ("{ ...look, left: 1 }", "...look"),
-                            ("{ [name]: 1 }", "[name]"), ('{ "color": "red" }', "color"),
-                            ("place(anchor)", "no literal place: place(anchor)")):
+                             ["part.tsx:1: An inline style sets `color`"])
+        for style, name in (("{ color }", "color"), ("{ ...look, left: 1 }", "...look"), ("{ [name]: 1 }", "[name]"),
+                            ('{ "color": "red" }', "color")):
             with self.subTest(style=style):
-                self.assertEqual(tsx(style), [f"part.tsx:1: inline style sets {name}"])
+                self.assertEqual(tsx(style), [f"part.tsx:1: An inline style sets `{name}`"])
+        for style in ("look", "place(anchor)"):
+            with self.subTest(style=style):
+                self.assertEqual(tsx(style), [f"part.tsx:1: `style={{{style}}}` is no literal place"])
+
+    def test_a_place_function_with_another_return_type_fails(self):
+        for returned in ("{ left: number } & CSSProperties", '{ "left": number; color: string }', "Place",
+                         "{ left: number; color: string }"):
+            with self.subTest(returned=returned):
+                self.assertEqual(found({"part.tsx": f"function at(a: A): {returned} {{ return a; }}\n"
+                                                    "export const B = () => <i style={at(a)} />;\n"}),
+                                 ["part.tsx:2: `style={at(a)}` is no literal place"])
 
     def test_a_node_style_in_another_form_fails(self):
-        for code, failure in (("const look = node.style;", "a style in another form: style;"),
-                              ("const { style } = node;", "a style in another form: style } = node;"),
+        for code, failure in (("const look = node.style;", "`style;` is a style in another form"),
+                              ("const { style } = node;", "`style } = node;` is a style in another form"),
                               ('Object.assign(node.style, { color: "red" });',
-                               'a style in another form: style, { color: "red" });'),
-                              ('node.style["color"] = "red";', 'a style in another form: style["color"] = "red";'),
-                              ('node.style.cssText = "color: red";', "inline style sets cssText"),
-                              ('node.style.setProperty(name, "red");',
-                               "inline style sets a property with no literal name"),
-                              ('node.style.setProperty("color", "red");', "inline style sets color"),
-                              ('node.setAttribute("style", "color: red");', "a style attribute"),
+                               '`style, { color: "red" });` is a style in another form'),
+                              ('node.style.setProperty(name, "red");', "`setProperty` sets `a name that is not written`"),
+                              ('node.style.setProperty("color", "red");', "`setProperty` sets `color`"),
                               ('node.attributeStyleMap.set("color", "red");',
-                               'a style in another form: attributeStyleMap.set("color", "red");')):
+                               "`attributeStyleMap` makes a style in script")):
             with self.subTest(code=code):
                 self.assertEqual(found({"part.ts": f"{code}\n"}), [f"part.ts:1: {failure}"])
+
+    def test_a_string_that_names_a_style_fails(self):
+        for code, string in (('node["style"] = "color: red";', '"style"'),
+                             ('node.setAttribute("style", "color: red");', '"style"'),
+                             ('document.createElement("style");', '"style"'),
+                             ('Decoration.node(0, 1, { "style": "display: none" });', '"style"'),
+                             ("host.innerHTML = '<p style=\"color: red\">a</p>';", "'<p style=\"color: red\">a</p>'"),
+                             ("host.innerHTML = `<style>p { color: red; }</style>`;",
+                              "`<style>p { color: red; }</style>`")):
+            with self.subTest(code=code):
+                self.assertEqual(found({"part.ts": f"{code}\n"}), [f"part.ts:1: The string {string} names a style"])
+
+    def test_a_style_sheet_in_script_fails(self):
+        for name in ("CSSStyleSheet", "insertRule", "replaceSync", "adoptedStyleSheets"):
+            with self.subTest(name=name):
+                self.assertEqual(found({"part.ts": f"sheet.{name};\n"}), [f"part.ts:1: `{name}` makes a style in script"])
 
     def test_a_style_in_html_fails(self):
         for html in ('<div style="color: red"></div>', "<style>p { color: red; }</style>"):
             with self.subTest(html=html):
-                self.assertEqual(found({"index.html": f"{html}\n"}), ["index.html:1: a style in HTML"])
+                self.assertEqual(found({"index.html": f"{html}\n"}), ["index.html:1: An HTML file has a style"])
 
-    def test_the_accent_on_its_two_buttons_in_a_selector_with_a_comma_in_brackets_passes(self):
+    def test_the_accent_on_its_two_buttons_in_a_selector_with_brackets_passes(self):
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button, .export-button)"), [])
+        self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button:not(:disabled), .export-button)"), [])
+
+
+class MessageTests(unittest.TestCase):
+    def test_each_message_says_what_to_do(self):
+        failures = guard.check_css("area.css", ".row { color: #fff; font-size: var(--x, 2px); --a: 1px; "
+                                               "--tree-width: red; filter: blur(1px); color: var(--typo); "
+                                               "gap: var(--ink); color: var(--accent); }\n",
+                                   {"--ink": "colour", "--accent": "colour"})
+        failures += guard.check_script("part.tsx", 'const a = "--accent";\nconst s = "style";\nx.insertRule;\n'
+                                                   "export const P = () => <i style={look} fill=\"red\" />;\n"
+                                                   "export const Q = () => <i style={{ color }} />;\n"
+                                                   "node.style.color = c;\nnode.style.setProperty(n, c);\n"
+                                                   "const l = node.style;\nnode.setAttribute(\"stroke\", c);\n")
+        failures += guard.check_html("index.html", '<p style="color: red"></p>\n')
+        self.assertEqual(len(failures), 20)
+        for failure in failures:
+            with self.subTest(failure=failure):
+                self.assertRegex(failure, r"\. (Use|Give|Set|Put|Remove|Add|Write) ")
 
 
 class AllowedFormTests(unittest.TestCase):
@@ -247,22 +297,29 @@ class AllowedFormTests(unittest.TestCase):
 
     def test_a_literal_place_a_conditional_and_a_place_function_pass(self):
         self.assertEqual(tsx("{ left: 1, top: 2, width: 3, height: 4, right: 5, bottom: 6, transform: t }"), [])
+        self.assertEqual(tsx("{ inset: 0, maxWidth: 1, minWidth: 2, maxHeight: 3, minHeight: 4, zIndex: 5 }"), [])
         self.assertEqual(tsx("(open ? { left } : undefined)"), [])
         self.assertEqual(found({"part.tsx": "function at(a: A): { top: number; left?: number } { return a; }\n"
-                                            "export const B = () => <i style={at(a)} />;\n"}), [])
+                                            "export const B = () => <i style={at(a)} />;\n"
+                                            "export const C = () => <i style={open ? { visibility: \"hidden\" } "
+                                            ": at(a)} />;\n"}), [])
 
     def test_a_node_style_of_a_place_or_a_layout_size_passes(self):
         self.assertEqual(found({"part.ts": "node.style.left = `${x}px`;\nnode.style.transform = move;\n"
-                                           "const top = node.style.top;\n"
+                                           "const top = node.style.top;\nnode.style.zIndex = \"2\";\n"
                                            "root.style.setProperty(\"--tree-width\", `${w}px`);\n"
+                                           "root.style.setProperty(\"max-width\", `${w}px`);\n"
                                            "root.style.removeProperty(\"--assistant-panel-width\");\n"}), [])
 
     def test_an_svg_colour_of_none_or_the_current_colour_passes(self):
-        self.assertEqual(found({"part.tsx": 'export const A = () => <path fill="none" stroke="currentColor" />;\n'}),
-                         [])
+        self.assertEqual(found({"part.tsx": 'export const A = () => <path fill="none" stroke = "currentColor" />;\n'
+                                            'export const B = () => <path fill={"none"} stroke={on ? "currentColor" '
+                                            ': "none"} />;\n',
+                                "part.ts": 'path.setAttribute("fill", "none");\n'}), [])
 
-    def test_a_word_style_in_a_string_or_a_comment_passes(self):
-        self.assertEqual(found({"part.ts": "// The style of the menu.\nconst text = \"style\";\n"}), [])
+    def test_a_data_attribute_a_word_in_a_comment_and_a_longer_string_pass(self):
+        self.assertEqual(found({"part.tsx": '// The style of the menu.\nconst sheet = "stylesheet";\n'
+                                            'export const A = () => <i data-style="wide" />;\n'}), [])
 
     def test_html_with_a_link_to_a_style_sheet_passes(self):
         self.assertEqual(found({"index.html": '<link rel="stylesheet" href="./src/a.css" />\n'}), [])
@@ -272,13 +329,18 @@ class AllowedFormTests(unittest.TestCase):
         self.assertEqual(css("grid-template-columns: var(--tree-width) minmax(480px, 1fr) var(--assistant-panel-width)"),
                          [])
 
+    def test_a_variable_with_important_passes(self):
+        self.assertEqual(css("color: var(--ink) !important; border-radius: var(--radius-8) !IMPORTANT"), [])
+
+    def test_the_other_rules_of_the_base_file_with_variables_pass(self):
+        self.assertEqual(found({"ui-base.css": ":root { --ink: #23221e; }\nbody { color: var(--ink); margin: 0; }\n"}),
+                         [])
+
     def test_the_standard_and_the_base_file_of_the_repository_are_one_list(self):
         root = SCRIPT.parent.parent
         self.assertEqual(guard.check_base((root / "apps/web/src/ui-base.css").read_text(encoding="utf-8"),
                                           (root / "docs/design/ui-standards.md").read_text(encoding="utf-8")), [])
 
-
-class AcceptedFormTests(unittest.TestCase):
     def test_an_issue_number_in_a_comment_passes(self):
         self.assertEqual(found({"area.css": "/* The question has a line (#2095). */\n.row { color: var(--ink); }\n",
                                 "part.tsx": "// The order of #1992 and #fff.\nexport const a = 1;\n"}), [])
@@ -292,8 +354,6 @@ class AcceptedFormTests(unittest.TestCase):
         self.assertEqual(css("color: var(--ink); border-radius: var(--radius-8); font-size: var(--text-13); "
                              "font: 500 var(--text-13)/1.9 var(--font-ui); font-family: var(--font-serif)"), [])
         self.assertEqual(css("border-radius: 0; box-shadow: none; font-size: inherit; font: inherit"), [])
-
-    def test_shadows_from_two_variables_and_inherit_pass(self):
         self.assertEqual(css("box-shadow: var(--shadow-low), var(--shadow-menu)"), [])
         self.assertEqual(css("box-shadow: inherit"), [])
 
