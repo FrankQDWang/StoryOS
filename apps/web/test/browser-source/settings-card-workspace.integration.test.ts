@@ -110,7 +110,7 @@ it.each([
   { name: "a Conversation during a send", source: conversationSource, sentence: CONVERSATION_BUSY_SENTENCE,
     prepare: (server: Server) => { server.acceptRuns = true; },
     before: async () => { await send("Help."); } },
-  { name: "a Chapter while the delete of a Chapter waits", source: chapterSource(CHAPTER_B), sentence: BUSY_CHAPTER,
+  { name: "a Chapter during a delete", source: chapterSource(CHAPTER_B), sentence: BUSY_CHAPTER,
     prepare: (server: Server) => {
       server.deleteChapter = true;
       server.hold(`DELETE ${P}/chapters/${CHAPTER_C}`);
@@ -121,7 +121,7 @@ it.each([
       await expect.poll(() => document.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)).not.toBeNull();
       click(`[data-confirm-delete-chapter="${CHAPTER_C}"]`);
     } },
-  { name: "a Chapter that is not in the tree", source: chapterSource("018f0000-0000-7001-8000-0000000a2107"),
+  { name: "a Chapter not in the tree", source: chapterSource("018f0000-0000-7001-8000-0000000a2107"),
     sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, prepare: () => {}, before: async () => {} },
 ])("keeps the card, its text, and the focus at a refusal of $name", async ({ source, sentence, prepare, before }) => {
   const workspace = await openWorkspace((server) => {
