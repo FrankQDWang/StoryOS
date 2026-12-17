@@ -16,7 +16,7 @@ import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 /** The text and the revision of the current Project Instruction. Revision "0" is a Project with no Revision. */
 export type SavedInstruction = { text: string; revision: string };
 
-/** The outcome of one save, as the settings page shows it. */
+/** The outcome of one save, as the settings card shows it. */
 export type InstructionSaveOutcome =
   | { kind: "applied"; saved: SavedInstruction }
   | { kind: "unchanged" }

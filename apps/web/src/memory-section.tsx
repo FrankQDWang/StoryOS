@@ -52,7 +52,7 @@ export function ReadFailed({ memory }: { memory: MemoryEntries }) {
 }
 
 /**
- * The Memory section of the settings page (ADR 0094). It shows each current Memory Entry at the time of the
+ * The Memory section of the settings card (ADR 0094). It shows each current Memory Entry at the time of the
  * read, except the entries of the type character: the section "人物" shows them (ADR 0101). The only control
  * that changes an entry is its delete control, and a delete has no undo.
  */
@@ -149,8 +149,8 @@ function chapterLine(source: MemoryEntrySourceInspect | null): string | undefine
 }
 
 /**
- * The origin line of an entry. An available Project Conversation or Chapter is a link to its workspace address with an
- * ordinary page load. An unavailable source has no link.
+ * The origin line of an entry. An available Project Conversation or Chapter is a link to its workspace address. The
+ * settings card opens it with no page load, and a new tab opens the address. An unavailable source has no link.
  */
 function Origin({ entry, projectId }: { entry: MemoryEntryInspect; projectId: string }) {
   const line = entry.origin === "chapter" ? chapterLine(entry.source) : ORIGIN_LINES[entry.origin];

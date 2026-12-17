@@ -1,13 +1,19 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { SymbolButton } from "./symbol-button.tsx";
+import { CloseSymbol } from "./ui-symbols.tsx";
+
 /**
  * A card over the workspace (docs/design/ui-standards.md, "Card over the workspace"). It is a modal dialog in
- * `document.body` while it is mounted: the workspace below stays mounted, the focus stays in the card, and each Esc or
- * click beside the card calls `onClose`. Only the owner closes the card, by its unmount. At the end the focus goes back
- * to `opener`. Only `children` scroll. The first element with `data-card-focus` gets the focus at the start.
+ * `document.body` while it is mounted and `shown`: the workspace below stays mounted, the focus stays in the card, and
+ * each Esc or click beside the card calls `onClose`. Only the owner closes the card, by its unmount or by `shown`. At
+ * the close the focus goes back to `opener`; an owner that sends the focus to another place clears `opener` first.
+ * Only `children` scroll, unless the class of the card gives other scroll areas. The first element with
+ * `data-card-focus` gets the focus at the start.
  */
-export function WorkspaceCard({ title, className, opener, onClose, children, foot, question = false, mark }: {
+export function WorkspaceCard({ title, className, opener, onClose, children, foot, question = false, mark, close,
+  shown = true }: {
   title: string;
   /** The control that opened the card. A click does not focus a button in each browser, so the card names it. */
   opener: RefObject<HTMLElement | null>;
@@ -15,7 +21,11 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
   className: string;
   onClose: () => void;
   children: ReactNode;
-  foot: ReactNode;
+  foot?: ReactNode;
+  /** The data attribute of the cross in the title row, which calls `onClose`. A card with no cross has none. */
+  close?: `data-${string}`;
+  /** False while the card is closed and its content stays mounted, for example while a command of the content waits. */
+  shown?: boolean;
   /** A question that waits for an answer, such as 离开 or 留下, is an alert dialog that its content describes. */
   question?: boolean;
   /** The data attribute of the card, by which tests find it. */
@@ -34,7 +44,7 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
 
   useEffect(() => {
     const element = dialog.current;
-    if (element === null) return;
+    if (element === null || !shown) return;
     let mounted = true;
     const show = () => {
       element.showModal();
@@ -56,7 +66,7 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
       element.close();
       opener.current?.focus();
     };
-  }, [opener]);
+  }, [opener, shown]);
 
   return createPortal(
     <dialog ref={dialog} className="workspace-card-layer" role={question ? "alertdialog" : undefined}
@@ -69,9 +79,14 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
       }}>
       <div className={`workspace-card ${className}`} {...(mark === undefined ? {} : { [mark]: "" })}>
         {/* The title of a question can be cut, so its full text is also in the title attribute. */}
-        <h2 id={titleId} title={question ? title : undefined}>{title}</h2>
+        {close === undefined ? <h2 id={titleId} title={question ? title : undefined}>{title}</h2> : (
+          <div className="workspace-card-head">
+            <h2 id={titleId}>{title}</h2>
+            <SymbolButton name="关闭" {...{ [close]: "" }} onClick={onClose}><CloseSymbol /></SymbolButton>
+          </div>
+        )}
         <div id={contentId} className="workspace-card-content">{children}</div>
-        <div className="workspace-card-foot">{foot}</div>
+        {foot === undefined ? null : <div className="workspace-card-foot">{foot}</div>}
       </div>
     </dialog>,
     document.body,

@@ -337,7 +337,7 @@ it("ingests assistance, Run, and Memory Activity without disabling manual writin
     payload: runPayload,
     payload_digest: await digest(runPayload),
   };
-  // The workspace accepts the delete of a Memory Entry on the settings page and shows nothing for it.
+  // The workspace accepts the delete of a Memory Entry on the settings card and shows nothing for it.
   const memoryPayload = {
     kind: "memory_entry_deleted",
     memory_entry_id: "018f0000-0000-7001-8000-000000000462",

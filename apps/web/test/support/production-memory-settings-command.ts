@@ -73,11 +73,11 @@ async function flagFirstEntry(projectId: string, chapterId: string): Promise<voi
 
 /**
  * ADR 0094 and ADR 0101: the author asks the assistant to remember a character, and opens the
- * settings page with the gear. The section "人物" has the file of the character with its text, its origin line, and the
+ * settings card with the gear. The section "人物" has the file of the character with its text, its origin line, and the
  * link to its source Conversation. The section "记忆" has the other entries and no group "人物".
  * The origin line of an entry from a Chapter opens the workspace at that Chapter (S7-D2c). A flagged entry shows
  * "可能已过时", the reason, and the link to the source of the conflict (S7-D6). The author deletes each
- * entry on the settings page, and the next Run sends no Memory index (S7-D2b).
+ * entry on the settings card, and the next Run sends no Memory index (S7-D2b).
  */
 export async function verifyProductionMemorySettings(context: BrowserContext): Promise<void> {
   const started: (() => Promise<unknown>)[] = [];
@@ -112,7 +112,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal((await settleRun(server.baseUrl, setup, runId)).status, "completed");
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
 
-    // 2. The author opens the settings page with the gear, selects "人物", and finds the file of the character.
+    // 2. The author opens the settings card with the gear, selects "人物", and finds the file of the character.
     await page.locator('.tree-footer a[aria-label="项目设置"]').click();
     await page.waitForURL(`${workspace}/settings`);
     await page.locator('[data-settings-item="characters"]').click();
@@ -140,7 +140,9 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal(await chapterOrigin.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
     await chapterOrigin.click();
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
-    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
+    // The Chapter opens with no page load, so the journey waits for the end of its switch (ADR 0105).
+    await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"][data-chapter-switch-waiting=""]'
+      + '[data-arrival-no-open-suggestion=""]').waitFor();
     assert.equal(new URL(page.url()).search, "");
     const opened = await getProject({ baseUrl: server.baseUrl, projectId: setup.projectId, fetchImpl: setup.fetchImpl });
     assert.deepEqual(opened.project.open, { kind: "current_chapter", current_chapter_id: chapterB });

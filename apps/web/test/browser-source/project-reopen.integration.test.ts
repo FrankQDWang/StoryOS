@@ -1352,8 +1352,20 @@ it("reads only the suggestions after a rejection", async () => {
   const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
   const otherCard = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${OTHER.proposal_id}"]`);
   const reject = () => card()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]");
+  // #2313: this wait failed one time with no reproduction. At a failure, the error has the two cards, with their
+  // attributes and controls, and the editor, so that it tells if the card was not there or its controls were not ready.
+  const recorded = (element: Element | null | undefined) => element === null || element === undefined ? null
+    : Object.fromEntries([...element.attributes].map(({ name, value }) => [name, value]));
+  const cardRecord = (shown: Element | null) => shown === null ? null : { ...recorded(shown),
+    controls: [...shown.querySelectorAll("button")].map((button) => ({ text: button.textContent,
+      disabled: button.disabled, ...recorded(button) })) };
   await expect.poll(() => ({ reject: reject()?.disabled, other: otherCard() !== null }))
-    .toEqual({ reject: false, other: true });
+    .toEqual({ reject: false, other: true }).catch((error: unknown) => {
+      const record = { card: cardRecord(card()), otherCard: cardRecord(otherCard()),
+        editor: recorded(workspace.root.querySelector("[contenteditable]")), shown: workspace.shown() };
+      throw new Error(`${String(error)}\nThe cards and the editor at the end of the wait: ${JSON.stringify(record)}`,
+        { cause: error });
+    });
   const before = server.log.started.length;
 
   reject()!.click();

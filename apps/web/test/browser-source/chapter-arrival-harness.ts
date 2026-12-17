@@ -150,6 +150,8 @@ export function arrivalServer() {
     // The query of each search, and the completeness of its answer.
     searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
+    /** More routes of a test, as the settings card needs. */
+    routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
@@ -487,6 +489,8 @@ export function arrivalServer() {
       return jsonResponse({ effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
         order: input.order, tree_revision: String(treeRevision) } });
     }
+    const route = server.routes.get(name);
+    if (route !== undefined) return route(init);
     // The tests are not about these panels.
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -574,18 +578,18 @@ export function useArrivalWorkspace() {
 }
 
 /**
- * Opens the workspace of Chapter A with the writer. The stay timers of the pointer wait until the test runs them; each
+ * Opens the workspace of Chapter A with the writer at the address `path`. The stay timers of the pointer wait until the test runs them; each
  * other timer is a real timer.
  */
 export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalServer>["server"]) => void = () => {},
-  { editable = true } = {}) {
+  { editable = true, path = `/projects/${PROJECT}` } = {}) {
   const { scenario, server, fetchImpl } = arrivalServer();
   servers.push(server);
   prepare(server);
   await deleteJournal(scenario.journalName);
   document.body.innerHTML = '<main id="app"></main>';
   const loaded = await loadStoryOSWebState({ documentImpl: document,
-    locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+    locationImpl: { origin: location.origin, pathname: path },
     fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   const stays: Timer[] = [];
   // After `holdPauses()`, the typing pause of the search ends only when the test calls `pause()`.

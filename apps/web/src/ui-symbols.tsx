@@ -81,6 +81,11 @@ export const PlusSymbol = () => <svg {...symbol} width="14" height="14">
   <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
 </svg>;
 
+/** The cross that closes a card. */
+export const CloseSymbol = () => <svg {...symbol} width="14" height="14">
+  <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+</svg>;
+
 /** Two sheets, one over the other: 复制. */
 export const CopySymbol = () => <svg {...symbol} width="16" height="16">
   <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.3" />

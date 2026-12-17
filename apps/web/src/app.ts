@@ -1,10 +1,11 @@
-import { bootProtectedWebClient, openControlledProject, openProjectSettings } from "./boot.ts";
+import { bootProtectedWebClient, openControlledProject } from "./boot.ts";
 import type {
   ControlledProjectState,
   ProjectBlockedState,
 } from "./editor-types.ts";
 
-// The writing workspace `/projects/{project_id}` and the settings page `/projects/{project_id}/settings`.
+// The writing workspace `/projects/{project_id}`, and `/projects/{project_id}/settings`: the workspace with its settings
+// card.
 const PROJECT_PATH =
   /^\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/settings)?\/?$/i;
 
@@ -14,6 +15,7 @@ interface LoadedStoryOSWebState {
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
+  settingsShown: boolean;
 }
 
 export async function loadStoryOSWebState({
@@ -39,12 +41,11 @@ export async function loadStoryOSWebState({
     heading: "StoryOS 无法打开项目",
     message: "项目地址缺少有效的受控项目身份。",
   };
-  const state: ControlledProjectState = projectId !== undefined && subPage === "/settings"
-    ? await openProjectSettings({ baseUrl, projectId, fetchImpl })
-    : projectId !== undefined && subPage === undefined
+  const settingsShown = projectId !== undefined && subPage === "/settings";
+  const state: ControlledProjectState = projectId !== undefined && (subPage === undefined || settingsShown)
     ? await openControlledProject({ baseUrl, projectId, fetchImpl, indexedDBImpl, cryptoImpl, panels: true })
     : locationImpl.pathname === "/"
       ? await bootProtectedWebClient({ baseUrl, fetchImpl })
       : invalidUrlState;
-  return { root, state, baseUrl, fetchImpl, cryptoImpl };
+  return { root, state, baseUrl, fetchImpl, cryptoImpl, settingsShown };
 }
