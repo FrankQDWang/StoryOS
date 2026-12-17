@@ -153,15 +153,17 @@ it("the author creates Chapters from the Volume row of an empty Project and from
   const open = async (index: number, pointer = false) => {
     const row = documentRoot.querySelectorAll<HTMLElement>("li[data-chapter-id]")[index]!;
     const trigger = row.querySelector<HTMLButtonElement>("[data-chapter-menu]")!;
-    trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    // A press closes the menu that is open.
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     if (pointer) row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 180, clientY: 240 }));
     else trigger.click();
-    await expect.poll(() => documentRoot.querySelector(".chapter-creation-menu")?.tagName).toBe("DIV");
-    const menu = documentRoot.querySelector<HTMLElement>(".chapter-creation-menu")!;
+    await expect.poll(() => documentRoot.querySelector("[data-tree-item-menu]")?.tagName).toBe("DIV");
+    const menu = documentRoot.querySelector<HTMLElement>("[data-tree-item-menu]")!;
     const rect = trigger.getBoundingClientRect();
     await expect.poll(() => [menu.getBoundingClientRect().left, menu.getBoundingClientRect().top])
       .toEqual(pointer ? [180, 240] : [rect.left, rect.bottom + 4]);
-    expect(documentRoot.defaultView!.getComputedStyle(menu).fontSize).toBe("12px");
+    expect([menu.getBoundingClientRect().width, documentRoot.defaultView!.getComputedStyle(menu).fontSize])
+      .toEqual([172, "13px"]);
     return [...menu.querySelectorAll<HTMLButtonElement>("button[data-chapter-placement]")]
       .map((button) => `${button.dataset.chapterPlacement}:${button.textContent}`);
   };

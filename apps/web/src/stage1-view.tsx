@@ -46,7 +46,6 @@ import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
 import type { ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
-import { ChapterCreationMenu } from "./chapter-creation-menu.tsx";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
 import { ManuscriptSearchPanel, type SearchPlace } from "./manuscript-search.tsx";
@@ -72,7 +71,11 @@ import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedC
 import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
   from "./proposal-navigation.ts";
 import { ProjectSettingsLink, ProjectSettingsView } from "./project-settings.tsx";
-import { ProjectListLink, projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
+import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
+import { Menu } from "./menu.tsx";
+import { ProjectTitle, TreeTop } from "./tree-top.tsx";
+import { useProjectRename } from "./project-rename.tsx";
+import { SaveStateText } from "./save-state-line.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
@@ -206,6 +209,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { state, baseUrl, fetchImpl, cryptoImpl, name } = props;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
+  // The place in the top row where the tree puts its plus symbol.
+  const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
     canSubmit: false, waitsForSave: false,
@@ -291,16 +296,18 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       }}
       tree={(
         <>
-          <RenameProjectForm change={name} workspace projectId={projectId} />
-          <ManuscriptSearchPanel
-            chapterTitles={new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.chapter_id, chapter.title])))}
-            onSelectMatch={(place) => editor.current?.showPlace(place)}
-            projectId={projectId}
-            baseUrl={baseUrl}
-            fetchImpl={fetchImpl}
-          />
+          <TreeTop plusSlot={setPlusSlot}
+            title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl} />}
+            search={<ManuscriptSearchPanel
+              chapterTitles={new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.chapter_id, chapter.title])))}
+              onSelectMatch={(place) => editor.current?.showPlace(place)}
+              projectId={projectId}
+              baseUrl={baseUrl}
+              fetchImpl={fetchImpl}
+            />} />
           {shownTree === undefined ? null : (
             <ManuscriptTree
+              plusSlot={plusSlot}
               projectId={projectId}
               tree={shownTree}
               changes={changes}
@@ -1240,6 +1247,8 @@ function ProjectEditorView({
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
+  // Each applied save moves the authoritative revision of the Editor Session.
+  const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
@@ -1381,21 +1390,14 @@ function ProjectEditorView({
         data-save-state={shownSaveState}
         data-editor-failure={editorFailure ?? (activityStopped ? ACTIVITY_STOPPED_MESSAGE : "")}
         data-unsettled-intent-count={pending?.unsettled_intent_count ?? ""}
-        data-authoritative-revision-id={
-          pending?.authoritative_revision_id
-            ?? selectedChapter.chapter.current_revision.revision_id
-        }
+        data-authoritative-revision-id={authoritativeRevision}
         data-author-undo-frontier={pending?.author_undo_frontier_sequence ?? ""}
         data-chapter-switch-waiting={switchWaiting ?? ""}
         data-arrival-no-open-suggestion={arriving !== undefined ? String(arriving.noOpenSuggestion)
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
-        {arrival !== undefined && !accepting && !hasArrivalInput ? "正在打开本章…"
-          : undoing ? "正在撤销…"
-          : shownSaveState === "saved" ? "已保存"
-          : shownSaveState === "saving" ? "保存中"
-          : shownSaveState === "needs_attention" ? "需要处理"
-          : "未保存"}
+        <SaveStateText state={shownSaveState} base={authoritativeRevision}
+          opening={arrival !== undefined && !accepting && !hasArrivalInput} undoing={undoing} />
       </small>
       <ProjectActivityStatus
         workspace={
@@ -1432,58 +1434,42 @@ function ProjectEditorView({
   );
 }
 
-/** The title of a Project, its menu, and its rename form. It shows `change` and starts its commands. */
-function RenameProjectForm({ change, workspace = false, projectId, onDelete }: {
+const PROJECT_ACTIONS_WIDTH = 172;
+
+/** The title of a Project of the home page and its menu: 重命名, 归档, and, with `onDelete`, 删除. */
+function RenameProjectForm({ change, projectId, onDelete }: {
   change: ProjectChange;
-  workspace?: boolean;
   projectId: string;
   /** With this, the menu also has 删除, which runs this with the menu control. */
   onDelete?: (opener: HTMLElement | null) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number }>();
-  const menuControl = useRef<HTMLButtonElement>(null);
-  const cancelled = useRef(false);
+  const rename = useProjectRename(change, projectId);
+  // The place of the menu: below the ⋯ button (above it with no room below), or at the pointer of a right click.
+  const [menu, setMenu] = useState<{ x: number; y: number; flip: number }>();
+  const control = useRef<HTMLButtonElement>(null);
   const { failure } = change;
   const busy = change.revision === undefined || change.waits;
-  const submit = (typed: string) => {
-    // A blank title keeps the form open and sends nothing.
-    if (cancelled.current || change.waits || !typed.trim()) return;
-    // The form closes at the click, so its blur sends nothing.
-    setEditing(false);
-    change.rename(typed);
-  };
-  // A failed rename opens the form again with the typed title.
-  const open = editing || failure?.typed !== undefined;
   return (
-    <div className={workspace ? "project-heading" : undefined} data-project-id={projectId}
-      aria-busy={(workspace && change.waits) || undefined}
-      onContextMenu={(event) => {
-      event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY });
+    <div data-project-id={projectId} onContextMenu={(event) => {
+      event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, flip: event.clientY });
     }}>
-      {workspace ? <ProjectListLink /> : null}
-      {open ?
-    <form
-      data-rename={projectId}
-      onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("rename-title") ?? "")); }}
-    >
-      <input autoFocus={failure?.focus ?? true} name="rename-title" aria-label="项目标题" required
-        maxLength={1024} defaultValue={failure?.typed ?? change.title}
-        onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
-          if (event.key === "Escape" && !change.waits) { cancelled.current = true; setEditing(false); change.dismiss(); }
-        }} />
-    </form> : workspace ? <h1>{change.title}</h1> : null}
-      <button type="button" ref={menuControl} data-project-menu aria-label="项目菜单" onClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect(); setMenu({ x: rect.left, y: rect.bottom + 4 });
+      {rename.form}
+      <button ref={control} type="button" data-project-menu aria-label="项目菜单" title="项目菜单" aria-haspopup="menu"
+        aria-expanded={menu !== undefined} onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        setMenu(menu === undefined ? { x: rect.left, y: rect.bottom + 4, flip: rect.top - 4 } : undefined);
       }}>⋯</button>
-      {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
-        <button type="button" data-begin-rename-project disabled={busy}
-          onClick={() => { cancelled.current = false; change.dismiss(); setEditing(true); }}>重命名</button>
-        {workspace ? null : <button type="button" data-archive-project
-          disabled={busy} onClick={() => { setMenu(undefined); change.archive(); }}>归档</button>}
-        {onDelete === undefined ? null : <button type="button" data-delete-project
-          disabled={busy} onClick={() => { setMenu(undefined); onDelete(menuControl.current); }}>删除</button>}
-      </ChapterCreationMenu>}
+      {menu === undefined ? null : <Menu label="项目菜单" marker="data-project-actions" control={control}
+        onClose={() => setMenu(undefined)}
+        place={() => ({ ...menu, width: PROJECT_ACTIONS_WIDTH, edge: "left", side: "below" })}
+        groups={[{ rows: [
+          { key: "rename", label: "重命名", disabled: busy, opensField: true, data: { "data-begin-rename-project": "" },
+            onChoose: rename.begin },
+          { key: "archive", label: "归档", disabled: busy, data: { "data-archive-project": "" },
+            onChoose: () => change.archive() },
+        ] }]}
+        deletes={onDelete === undefined ? undefined : { key: "delete", label: "删除", disabled: busy,
+          data: { "data-delete-project": "" }, onChoose: () => onDelete(control.current) }} />}
       {failure === undefined ? null : <p data-rename-error>{failure.sentence}</p>}
     </div>
   );
@@ -1512,6 +1498,7 @@ function EmptyProjectReadyView({
   unsavedNotice: ArrivalNotice;
 }) {
   useTabTitle(workspaceTabTitle(name.title, undefined));
+  const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
@@ -1533,14 +1520,17 @@ function EmptyProjectReadyView({
       }}
       tree={(
         <>
-            <RenameProjectForm change={name} workspace projectId={project.project.project_id} />
-          <ManuscriptSearchPanel projectId={project.project.project_id} baseUrl={baseUrl}
-            fetchImpl={fetchImpl} chapterTitles={new Map()} />
+          <TreeTop plusSlot={setPlusSlot}
+            title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
+              fetchImpl={fetchImpl} />}
+            search={<ManuscriptSearchPanel projectId={project.project.project_id} baseUrl={baseUrl}
+              fetchImpl={fetchImpl} chapterTitles={new Map()} />} />
           {(volumeRemoval ?? addressNotice) === undefined ? null : (
             <p role="alert">{volumeRemoval ?? addressNotice}</p>
           )}
           <ArrivalNoticeSlot notice={unsavedNotice} />
           <ManuscriptTree
+            plusSlot={plusSlot}
             projectId={project.project.project_id}
             tree={changes.shown}
             changes={changes}
@@ -1612,7 +1602,7 @@ function EmptyProjectReadyView({
           </div>
         </>
       )}
-      editor={<p className="no-chapter-line">还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。</p>}
+      editor={<p className="no-chapter-line">还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。</p>}
     />
   );
 }

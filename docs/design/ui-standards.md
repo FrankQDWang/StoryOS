@@ -93,7 +93,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ## Manuscript
 
-- The status line below the manuscript has the character count at the right. It shows no 已保存. 保存中 shows only when a save takes longer than 5 s. 需要处理, 未保存, 正在打开本章…, 正在撤销…, and the sentence of a failed synchronization show as they occur.
+- The status line below the manuscript has the character count at the right. It shows no 已保存. 保存中 shows only when the state stays `saving` for 5 s with no applied save. 需要处理, 未保存, 正在打开本章…, 正在撤销…, and the sentence of a failed synchronization show as they occur.
 - A short line for each paragraph stands at the right edge, longer for a small heading, at most 24 lines: the small headings first, then paragraphs at equal steps. An empty paragraph has no line. The line of the current place is `--ink`. Hover opens a card of 232 px with the first words of each paragraph that has text, and a click goes there. The card has at most 372 px, then it scrolls. The scrollbar is a 4 px thumb that shows while the pointer is in the editor or while it scrolls.
 - Selected text opens a card of 272 px below the selection, or above it when there is no room: 正文 and 小标题 with the character count; 添加到对话; the Skills; and the field 让助手怎么改这段…, where Enter sends at once with the Selection Reference. A selection in a candidate has no 正文 and 小标题, because a candidate has no kind to change. A Skill puts the Selection Reference and the Skill in the composer, and the author sends.
 - A handle of six points shows at the left of a paragraph at hover. Its menu has 改成小标题 (or 改成正文), 上移, 下移, 添加到对话, and 删除段落 alone in the last group. Each existing key shows at the right of its row. A candidate has no handle.

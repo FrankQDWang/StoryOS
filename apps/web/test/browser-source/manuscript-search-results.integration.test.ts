@@ -8,6 +8,7 @@ import {
   useArrivalWorkspace,
   journalFaults, openWorkspace, openProposals, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
+import { openSearch } from "../support/open-search.ts";
 
 useArrivalWorkspace();
 // An earlier test can leave the page scrolled, so each test starts at the top of the page.
@@ -22,6 +23,7 @@ const twoBlocks = (revision: string, title: string, second: string): Text => ({ 
 
 /** Searches the manuscript for `query`, and gives the button of each result. */
 async function searchFor(workspace: Awaited<ReturnType<typeof openWorkspace>>, query: string) {
+  await openSearch(workspace.root);
   workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!
     .click();
   const input = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;

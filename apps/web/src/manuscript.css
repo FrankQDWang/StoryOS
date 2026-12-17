@@ -190,6 +190,8 @@
 
 .editor-status { position: sticky; bottom: 0; margin-top: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; background: var(--canvas); color: var(--muted); font-size: var(--text-12); }
 .editor-status [data-manuscript-statistics] { margin-left: auto; order: 3; }
+/* The element of the save state has a size also with no text, so that a wait for its state sees it. */
+.editor-status [data-save-state] { display: inline-block; min-width: 1px; min-height: 1lh; }
 
 .editor-recovery {
   width: min(calc(100% - 118px), 732px);

@@ -564,7 +564,7 @@ it.each(PLACES)("waits with each action of the Project during a rename in the $p
   expect(waiting.length > 0 && waiting.every(Boolean)).toBe(true);
 });
 
-it.each(PLACES)("sends the requests of a rename in the $place as before, with no list read", async ({ place }) => {
+it.each(PLACES)("sends the requests of a rename in the $place as before, with only the list read of the menu", async ({ place }) => {
   const view = await opened(place);
   await rename(view.root, PROJECT, "  New  ");
   await expect.poll(view.held).toBe(1);
@@ -572,7 +572,9 @@ it.each(PLACES)("sends the requests of a rename in the $place as before, with no
   await expect.poll(() => view.commands().length).toBe(1);
   await nothingWaits(view.root);
   const revision = /"expected_project_revision":"(\d+)"/.exec(view.commands()[0] ?? "")?.[1];
-  expect(view.sent).toEqual(sentCommand(PROJECT, { title: "New", expected_project_revision: revision }));
+  // The menu of the Project title reads the list of Projects when it opens. The rename reads nothing.
+  expect(view.sent).toEqual(["GET /api/v1/projects",
+    ...sentCommand(PROJECT, { title: "New", expected_project_revision: revision })]);
 });
 
 /** Changes the view during the wait: a delete of the Chapter A, or a create of a first Chapter. */

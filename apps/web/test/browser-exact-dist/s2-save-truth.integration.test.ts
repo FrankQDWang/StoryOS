@@ -50,7 +50,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
   const root = appRoot(frame);
   expect(root.querySelector("h2")?.textContent).toBe("Chapter A");
   expect(saveNode(root)?.getAttribute("data-save-state")).toBe("saved");
-  expect(saveNode(root)?.textContent).toContain("已保存");
+  expect(saveNode(root)?.textContent).toBe("");
   expect(saveNode(root)?.textContent).not.toContain("需要处理");
 
   const editor = manuscriptEditor(root, applicationWindow(frame));
@@ -68,7 +68,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
   expect(seenWhileLocal.includes("saved")).toBe(false);
   expect(seenWhileLocal.some((state) => state === "pending" || state === "saving")).toBe(true);
   await waitSaveState(root);
-  expect(saveNode(root)?.textContent).toContain("已保存");
+  expect(saveNode(root)?.textContent).toBe("");
 
   const projectId = root.querySelector("[data-project-id]")?.getAttribute("data-project-id");
   const chapterAId = chapterButton(root, "Chapter A")?.getAttribute("data-chapter-id");
@@ -110,7 +110,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
     };
   }, { timeout: 15_000 }).toEqual({ title: "Chapter A", body: "Alpha prose", editable: true });
   expect(saveNode(switchedRoot)?.getAttribute("data-save-state")).toBe("saved");
-  expect(saveNode(switchedRoot)?.textContent).toContain("已保存");
+  expect(saveNode(switchedRoot)?.textContent).toBe("");
 
   const childWindow = applicationWindow(frame);
   const authoritativeA = await getChapter({

@@ -10,4 +10,10 @@
 .menu-row > svg { flex: none; color: var(--muted); }
 .menu-row > svg:last-child:not(:first-child) { margin-left: auto; color: var(--ink); }
 .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.menu-row small { color: var(--muted); font-size: var(--text-12); }
+.menu-row small { display: flex; min-width: 0; color: var(--muted); font-size: var(--text-12); }
+/* A row with a note keeps its label, and the note is cut. */
+.menu-label:has(+ small) { flex: none; }
+.menu-note-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+a.menu-row { box-sizing: border-box; text-decoration: none; }
+.menu-row:disabled { color: var(--faint); cursor: default; }
+.menu-row:disabled small { color: inherit; }

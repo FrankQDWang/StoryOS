@@ -25,6 +25,7 @@ import {
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestHeaders, requestResult,
   requireRequestBody, trackDatabase,
 } from "./scenario.ts";
+import { openSearch } from "../support/open-search.ts";
 
 const LATER_REVISION = "018f0000-0000-7001-8000-000000000a61";
 const NEW_SESSION = "018f0000-0000-7001-8000-000000000a62";
@@ -1536,6 +1537,7 @@ it.each([
     // The catch-up makes the editor read-only, and the new Editor Session of the later Revision waits.
     await expect.poll(() => server.requests.includes(CREATION)
       && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
+    await openSearch(root);
     root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!.click();
     const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "渡口");

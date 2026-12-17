@@ -23,6 +23,7 @@ import {
   openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { openSearch } from "../support/open-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SETTLED_A = "Alpha 中文 EN";
@@ -104,6 +105,7 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
   const inputMs = Math.round(performance.now() - inputStarted);
 
   const searchStarted = performance.now();
+  await openSearch(appRoot(frame));
   const searchInput = appRoot(frame).querySelector<HTMLInputElement>(
     'input[name="manuscript-search-query"]',
   );
