@@ -209,6 +209,35 @@ it("never shows the menu and the Skill list at the same time", async () => {
     .toEqual({ gap: 6, views: [[false, true], [true, false], [false, true]] });
 });
 
+it("gives the fill only to the row that the pointer or a key highlighted", async () => {
+  // The fill is a value of ui-base.css.
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/ui-base.css" });
+  await new Promise((resolve, reject) => {
+    styles.onload = resolve;
+    styles.onerror = reject;
+    document.head.append(styles);
+  });
+  cleanup.push(async () => styles.remove());
+  const fills = (panel: Awaited<ReturnType<typeof openPanel>>) =>
+    [...panel.menu()!.querySelectorAll("[data-menu-row]")].filter((row) =>
+      getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)").map((row) => row.textContent);
+  const panel = await openPanel();
+  await userEvent.click(panel.button()!);
+  await expect.poll(() => panel.view().menu).toBe(true);
+  const clicked = fills(panel);
+  await userEvent.hover(panel.menu()!.querySelector('[data-effort-option="low"]')!);
+  await expect.poll(() => fills(panel)).toHaveLength(1);
+  const hovered = fills(panel);
+  await userEvent.keyboard("{Escape}");
+  // The pointer leaves the place of the menu, and the keyboard opens it again.
+  await userEvent.hover(panel.field(), { position: { x: 10, y: 10 } });
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => panel.view().menu).toBe(true);
+
+  expect({ clicked, hovered, keyboard: fills(panel) })
+    .toEqual({ clicked: [], hovered: ["低较快"], keyboard: ["中默认"] });
+});
+
 it("shows at most six Skills and a half in the Skill list, above the composer", async () => {
   const skills = Array.from({ length: 32 }, (_, index) => ({ ...SKILL,
     reference: { ...SKILL.reference, name: `skill-${index}` } }));

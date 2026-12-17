@@ -2,9 +2,10 @@
 .menu-group + .menu-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
 .menu-heading { display: flex; align-items: center; height: 26px; padding: 0 10px; color: var(--muted); font-size: var(--text-12); }
 .menu-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; margin: 0; padding: 0 10px; border: 0; border-radius: var(--radius-8); background: transparent; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
-/* The fill of the one highlighted row is also the mark of the keyboard focus. */
+/* The highlighted row has the fill only when the pointer or a key put it there, so a selected row that a click
+   opened has no fill. The fill is also the mark of the keyboard focus. */
 .menu-row:focus-visible { outline: 0; }
-.menu-row[data-active] { background: var(--fill); }
+.menu-row[data-active]:is(:hover, :focus-visible, [aria-selected="true"]) { background: var(--fill); }
 .menu-row[aria-checked="true"] { color: var(--ink); }
 .menu-row > svg { flex: none; color: var(--muted); }
 .menu-row > svg:last-child:not(:first-child) { margin-left: auto; color: var(--ink); }
