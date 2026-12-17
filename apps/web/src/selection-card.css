@@ -16,6 +16,8 @@
 .selection-card-field:focus-within { border-color: var(--faint); background: var(--surface); }
 .selection-card-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
 .selection-card-field input::placeholder { color: var(--faint); }
+/* The border of the box shows the focus, as in the composer. */
+.selection-card-field input:focus-visible { outline: 0; }
 .selection-card-field .send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--surface); cursor: pointer; }
 .selection-card-field .send-button:hover { background: var(--accent-hover); }
 .selection-card-field .send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }

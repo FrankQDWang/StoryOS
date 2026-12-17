@@ -482,7 +482,7 @@ it("has the look of the standard: symbol buttons, rows, the field, and its words
       ...card()!.querySelectorAll("[data-selection-skill]")].map(start)).size,
     placeholder: field().placeholder, label: field().getAttribute("aria-label"),
     placeholderColor: getComputedStyle(field(), "::placeholder").color,
-    focus: { border: box.borderTopColor, ground: box.backgroundColor },
+    focus: { border: box.borderTopColor, ground: box.backgroundColor, ring: getComputedStyle(field()).outlineStyle },
   }).toEqual({ kind: "28x28", send: "28x28", labels: 1, placeholder: "让助手怎么改这段…", label: "让助手怎么改这段",
-    placeholderColor: faint, focus: { border: faint, ground: surface } });
+    placeholderColor: faint, focus: { border: faint, ground: surface, ring: "none" } });
 });
