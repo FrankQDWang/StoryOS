@@ -1437,11 +1437,12 @@ function RenameProjectForm({ change, workspace = false, projectId, onDelete }: {
   change: ProjectChange;
   workspace?: boolean;
   projectId: string;
-  /** With this, the menu also has 删除, which runs this. */
-  onDelete?: () => void;
+  /** With this, the menu also has 删除, which runs this with the menu control. */
+  onDelete?: (opener: HTMLElement | null) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const menuControl = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
   const { failure } = change;
   const busy = change.revision === undefined || change.waits;
@@ -1472,7 +1473,7 @@ function RenameProjectForm({ change, workspace = false, projectId, onDelete }: {
           if (event.key === "Escape" && !change.waits) { cancelled.current = true; setEditing(false); change.dismiss(); }
         }} />
     </form> : workspace ? <h1>{change.title}</h1> : null}
-      <button type="button" data-project-menu aria-label="项目菜单" onClick={(event) => {
+      <button type="button" ref={menuControl} data-project-menu aria-label="项目菜单" onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect(); setMenu({ x: rect.left, y: rect.bottom + 4 });
       }}>⋯</button>
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
@@ -1481,7 +1482,7 @@ function RenameProjectForm({ change, workspace = false, projectId, onDelete }: {
         {workspace ? null : <button type="button" data-archive-project
           disabled={busy} onClick={() => { setMenu(undefined); change.archive(); }}>归档</button>}
         {onDelete === undefined ? null : <button type="button" data-delete-project
-          disabled={busy} onClick={() => { setMenu(undefined); onDelete(); }}>删除</button>}
+          disabled={busy} onClick={() => { setMenu(undefined); onDelete(menuControl.current); }}>删除</button>}
       </ChapterCreationMenu>}
       {failure === undefined ? null : <p data-rename-error>{failure.sentence}</p>}
     </div>
@@ -1690,13 +1691,14 @@ async function createNewProject(
 function ArchivedProjectRow({ item, change, onDelete }: {
   item: ProjectListItem;
   change: ProjectChange;
-  onDelete: () => void;
+  onDelete: (opener: HTMLElement) => void;
 }) {
   return (
     <li className="project-row" aria-busy={change.waits || undefined}>
       <span data-archived-project-id={item.project_scope.project_id}>{change.title}</span>
       <button type="button" data-restore-project disabled={change.waits} onClick={change.restore}>恢复</button>
-      <button type="button" data-delete-project disabled={change.waits} onClick={onDelete}>删除</button>
+      <button type="button" data-delete-project disabled={change.waits}
+        onClick={(event) => onDelete(event.currentTarget)}>删除</button>
       {change.failure === undefined ? null : <p data-rename-error>{change.failure.sentence}</p>}
     </li>
   );
@@ -1747,6 +1749,12 @@ function ProtectedReadyView({
     readLibrary(() => { setLibrary([]); }, true);
   }, [baseUrl, fetchImpl]);
   const [deleting, setDeleting] = useState<ProjectListItem>();
+  // The control of the row whose delete question shows. The focus goes back to it.
+  const deleteOpener = useRef<HTMLElement | null>(null);
+  const askDelete = (item: ProjectListItem) => (opener: HTMLElement | null) => {
+    deleteOpener.current = opener;
+    setDeleting(item);
+  };
   const refreshLibrary = () => { readLibrary(() => {}); };
   // An applied answer goes into the shown list when its revision is higher than the revision of the row. A list read
   // follows it, and each list read that started before it shows nothing. A no-effect answer has nothing for the list,
@@ -1798,7 +1806,7 @@ function ProtectedReadyView({
                 {change.title}
               </button>
               <RenameProjectForm change={change} projectId={item.project_scope.project_id}
-                onDelete={() => { setDeleting(item); }} />
+                onDelete={askDelete(item)} />
             </li>
           ))}
         </ul>
@@ -1809,13 +1817,13 @@ function ProtectedReadyView({
           <ul className="project-list">
             {archived.map(({ item, change }) => (
               <ArchivedProjectRow key={item.project_scope.project_id} item={item} change={change}
-                onDelete={() => { setDeleting(item); }} />
+                onDelete={askDelete(item)} />
             ))}
           </ul>
         </details>
       ) : null}
-      {deleting === undefined ? null : <ProjectDeleteDialog item={deleting} baseUrl={baseUrl} fetchImpl={fetchImpl}
-        cryptoImpl={cryptoImpl} onClose={() => { setDeleting(undefined); }}
+      {deleting === undefined ? null : <ProjectDeleteDialog item={deleting} opener={deleteOpener} baseUrl={baseUrl}
+        fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} onClose={() => { setDeleting(undefined); }}
         onSettled={() => { setDeleting(undefined); refreshLibrary(); }} />}
       <form
         className="project-create"

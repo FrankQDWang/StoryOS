@@ -189,7 +189,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     // 2. The navigation has its three items. The list of the section "人物" has the name, a part of the name keeps it,
     // and other characters give no name.
     await openSection("characters");
-    await expect(page.locator("[data-settings-item]")).toHaveText(["项目说明", "记忆", "人物"]);
+    await expect(page.locator("[data-settings-item]")).toHaveText(["项目指令", "记忆", "人物"]);
     await expect(page.locator("[data-character-section] h2")).toHaveText("人物");
     await expect(page.locator("[data-character-name]")).toHaveText([NAME]);
     await page.locator("[data-character-search]").fill("林");
