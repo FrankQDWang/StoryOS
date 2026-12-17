@@ -796,21 +796,27 @@ const requests = (server: { sent: Sent[] }) => server.sent.map(({ method, path }
 const SAVE_REQUESTS = [`GET ${INSTRUCTION}`, `GET ${MEMORY}`, `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`,
   `PUT ${INSTRUCTION}`];
 
-// A failed save with no close keeps the selected section.
+// An open after a close during a save ends the close: a failed save then keeps the selected section.
 it("keeps the selected section at a failed save while the card shows", async () => {
   const server = fakeServer([saved({ kind: "conflicted", reason: "stale_instruction_revision" })]);
   const challenge = heldRequests(server.fetchImpl);
-  const events = await settingsPage(challenge.fetchImpl);
+  const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: challenge.fetchImpl });
+  roots.push(root);
+  await expect.poll(() => field()?.value).toBe("Old rule.");
   type("Stale rule.");
   click("[data-project-instruction-save]");
   await expect.poll(challenge.held).toBe(1);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  openAgain();
+  await expect.poll(cardShown).toBe(true);
   click('[data-settings-item="memory"]');
   challenge.release();
   await answered();
   await expect.poll(outcome).toBe(SENTENCE.conflicted);
   expect({ events, panel: shownPanel(), question: confirmStep(), requests: requests(server),
     visible: document.querySelector("[data-project-instruction-outcome]")!.checkVisibility() })
-    .toEqual({ events: [], panel: "memory", question: undefined, requests: SAVE_REQUESTS, visible: false });
+    .toEqual({ events: ["close card"], panel: "memory", question: undefined, requests: SAVE_REQUESTS, visible: false });
 });
 
 // An open while a save waits shows the same card: the text, the read-only field, and the sentence of the save.

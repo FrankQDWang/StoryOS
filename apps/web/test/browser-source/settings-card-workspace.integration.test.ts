@@ -273,9 +273,11 @@ it.each([
   await expect.poll(cardShown).toBe(true);
 });
 
-// A show of the card between `back()` of a close and its `popstate` waits for the `popstate`, and then adds the
-// entry of the card again.
+// A move of the card between `back()` of a close and its `popstate` waits for the `popstate`: a show then adds the
+// entry of the card again, and a close does not go back a second time.
 it("shows the card at a gear press between the close and its move of the history", async () => {
+  const earlier = { earlier: true };
+  history.pushState(earlier, "", WORKSPACE);
   await openWorkspace((server) => { settingsRoutes(server, []); });
   await openCard();
   await move(() => {
@@ -284,9 +286,13 @@ it("shows the card at a gear press between the close and its move of the history
   });
   await expect.poll(() => location.pathname).toBe(SETTINGS);
   expect([cardShown(), history.state]).toEqual([true, MARKED]);
-  await move(() => { history.back(); });
-  await expect.poll(cardShown).toBe(false);
-  expect(location.pathname).toBe(WORKSPACE);
+  await move(() => {
+    click("[data-return-to-writing]");
+    click("[data-project-settings-link]");
+    click("[data-return-to-writing]");
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  expect([cardShown(), location.pathname, history.state]).toEqual([false, WORKSPACE, earlier]);
 });
 
 // The focus ring shows after an open from the keyboard, and not after a press of the pointer.
