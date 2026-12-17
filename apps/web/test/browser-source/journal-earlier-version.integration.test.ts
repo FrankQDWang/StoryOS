@@ -13,6 +13,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { appendAuthorEdit, openEditorWorkspace } from "../../src/editor-session.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { captureDownloads } from "../support/download-capture.ts";
 import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import { restoreJournalVersion } from "./journal-version-fixture.ts";
 import {
@@ -205,10 +206,17 @@ it.each([3, 4] as const)("shows the Server text read-only for a version %i Journ
       expect({ editable: editor?.getAttribute("contenteditable"), text: editor?.textContent })
         .toEqual({ editable: "false", text: "Base" });
 
-      await expect.poll(() => loaded.root.querySelector("[data-readable-export] button") !== null).toBe(true);
-      loaded.root.querySelector<HTMLButtonElement>("[data-readable-export] button")?.click();
-      await expect.poll(() => loaded.root.querySelector("[data-readable-export-bytes]")?.textContent)
-        .toBe(EXPORT_TEXT);
+      const downloads = captureDownloads(window);
+      try {
+        await expect.poll(() => loaded.root.querySelector("[data-export-entry]") !== null).toBe(true);
+        loaded.root.querySelector<HTMLButtonElement>("[data-export-entry]")?.click();
+        await expect.poll(() => loaded.root.querySelector("[data-export-start]") !== null).toBe(true);
+        loaded.root.querySelector<HTMLButtonElement>("[data-export-start]")?.click();
+        await expect.poll(downloads.count).toBe(1);
+        expect((await downloads.downloads()).map(({ bytes }) => new TextDecoder().decode(bytes))).toEqual([EXPORT_TEXT]);
+      } finally {
+        downloads.stop();
+      }
 
       // The open did not upgrade or change the Journal.
       expect(await journalRows(scenario.journalName, openDatabases)).toEqual({ version, rows });

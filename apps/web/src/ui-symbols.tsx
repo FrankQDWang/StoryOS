@@ -32,6 +32,11 @@ export const SettingsSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
   <circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
 </svg>;
 
+export const DownloadSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;
+
 export const PanelSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
   <rect x="3.5" y="4.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
   <path d="M8.5 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />

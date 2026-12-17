@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { applyTrustedInput, settleWorkerOnce, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { expectedFile, exportThroughCard, shownFile } from "../support/exact-dist-export.ts";
 import {
   focusManuscriptEnd,
   manuscriptBody,
@@ -104,22 +105,9 @@ it("runs the AI-disabled production journey without losing Chapter work", {
   expect(appRoot(frame).querySelector("[data-statistics-outcome='ready']")
     ?.getAttribute("data-statistics-snapshot-id")).toMatch(UUID);
 
-  const exportButton = [...appRoot(frame).querySelectorAll<HTMLButtonElement>(
-    "[data-readable-export] button",
-  )].find((candidate) => candidate.textContent === "导出可读稿件");
-  if (exportButton === undefined) throw new Error("the readable export request button is missing");
-  exportButton.click();
-  await expect.poll(() =>
-    appRoot(frame).querySelector("[data-readable-export]")?.getAttribute("data-export-outcome"),
-  ).toBe("in_progress");
-  expect(appRoot(frame).querySelector("[data-export-id]")?.getAttribute("data-export-id")).toBeTruthy();
-  await settleWorkerOnce();
-  await expect.poll(() =>
-    appRoot(frame).querySelector("[data-readable-export]")?.getAttribute("data-export-outcome"),
-    { timeout: 15_000 },
-  ).toBe("ready");
-  expect(appRoot(frame).querySelector("[data-readable-export-bytes]")?.textContent)
-    .toContain(BODY_A);
+  const exported = await exportThroughCard(frame);
+  expect(shownFile(exported.file)).toEqual(expectedFile("Stage 2 Journey", exported.artifact));
+  expect(shownFile(exported.file).text).toContain(BODY_A);
 
   await reloadProject(frame, projectId);
   const reopenedRoot = appRoot(frame);

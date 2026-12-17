@@ -51,7 +51,7 @@ import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
 import { ManuscriptSearchPanel, type SearchPlace } from "./manuscript-search.tsx";
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
-import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx";
+import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
@@ -318,8 +318,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           )}
           <div className="tree-footer">
           <ProjectSettingsLink projectId={projectId} />
-          <ManuscriptReadableExportPanel
+          <ManuscriptExport
             projectId={projectId}
+            title={name.title}
+            volumes={shownTree?.volumes.length ?? 0}
+            chapters={shownTree?.volumes.reduce((count, volume) => count + volume.chapters.length, 0) ?? 0}
             baseUrl={baseUrl}
             fetchImpl={fetchImpl}
             cryptoImpl={cryptoImpl}

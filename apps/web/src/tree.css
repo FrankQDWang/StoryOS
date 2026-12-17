@@ -95,7 +95,7 @@
   display: flex;
   flex: none;
   min-height: 40px;
-  padding: 8px 22px;
+  padding: 8px 14px;
   border-top: 1px solid var(--line);
 }
 
@@ -156,4 +156,4 @@ li[data-chapter-id] { position: relative; }
 [data-search-text] mark { background: var(--mark); color: inherit; }
 [data-search-match-selected] { background: var(--fill); }
 
-.tree-footer { align-items: center; gap: 12px; }
+.tree-footer { align-items: center; gap: 6px; }
