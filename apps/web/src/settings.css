@@ -1,15 +1,13 @@
-/* The gear control and the settings page of a Project (ADR 0094). */
+/* The gear control and the settings card of a Project (ADR 0094). */
 .project-settings-link { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-6); color: var(--muted); }
 .project-settings-link:hover { background: var(--fill); color: var(--ink); }
 .project-settings-link svg { width: 18px; height: 18px; }
-.project-settings { width: min(100%, 1040px); margin: 0 auto; padding: 32px 40px 64px; }
-.project-settings header { display: flex; align-items: center; gap: 16px; color: var(--muted); }
-.project-settings header a { color: var(--ink); text-decoration: none; }
-.project-settings header p { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.project-settings h1 { margin: 40px 0 28px; font-family: var(--font-serif); font-size: var(--text-20); font-weight: 600; }
-/* The settings (docs/design/ui-standards.md, "Settings card"): the navigation at the left and the selected section at
-   the right. */
-.settings-body { display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 560px; border-radius: var(--radius-16); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink-soft); line-height: 20px; }
+/* The settings card: 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge. Only the
+   section scrolls; in 人物, the list and the file scroll alone. */
+.settings-card { width: min(920px, calc(100vw - 80px)); height: min(680px, calc(100vh - 80px)); padding: 0; }
+.settings-card > .workspace-card-head { height: 52px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--line); }
+.settings-card > .workspace-card-content { display: flex; overflow: hidden; }
+.settings-body { flex: 1; display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 0; }
 .settings-nav { padding: 14px 12px; border-right: 1px solid var(--line); }
 .settings-nav ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .settings-nav button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); text-align: left; cursor: pointer; }
@@ -17,8 +15,11 @@
 .settings-nav button:hover { background: var(--fill); }
 .settings-nav button[aria-current="true"] { background: var(--fill); color: var(--ink); }
 .settings-nav button[aria-current="true"] svg { color: var(--ink); }
-.settings-panels { min-width: 0; }
-.settings-section { padding: 22px 28px 28px; }
+.settings-panels { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* 8 px stay free between a scroll area and the edge of the card (docs/design/ui-standards.md, "Scroll"). */
+.settings-panels > [data-settings-panel] { flex: 1; min-height: 0; margin: 8px 0; overflow: auto; }
+.settings-refused { flex: none; margin: 0; padding: 10px 28px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.settings-section { padding: 14px 28px 20px; }
 .settings-section h2 { margin: 0; color: var(--ink); font-size: var(--text-14); font-weight: 600; line-height: 22px; }
 .settings-hint { margin: 2px 0 0; color: var(--muted); }
 .settings-section button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); cursor: pointer; }
@@ -27,8 +28,10 @@
 .settings-section [data-memory-delete-cancel] { background: transparent; color: var(--ink-soft); }
 .settings-section [data-memory-delete-cancel]:not(:disabled):hover { background: var(--fill); }
 .settings-section [role="status"], .settings-section [role="alert"] { margin: 12px 0 0; }
-/* The field of the instruction has the fill and no border. */
-.instruction-section textarea { display: block; width: 100%; min-height: 320px; margin-top: 16px; padding: 14px 16px; border: 1px solid transparent; border-radius: var(--radius-8); outline: 0; background: var(--fill); color: var(--ink); line-height: 24px; resize: vertical; }
+/* The field of the instruction has the fill and no border. It takes the height of the section, and 120 px or more. */
+.instruction-section { display: flex; flex-direction: column; min-height: 100%; }
+.instruction-section form { flex: 1; display: flex; flex-direction: column; }
+.instruction-section textarea { display: block; flex: 1; width: 100%; min-height: 120px; margin-top: 16px; padding: 14px 16px; border: 1px solid transparent; border-radius: var(--radius-8); outline: 0; background: var(--fill); color: var(--ink); line-height: 24px; resize: none; }
 .instruction-section textarea:focus { border-color: var(--faint); background: var(--surface); }
 .instruction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 30px; margin-top: 14px; }
 .settings-section .instruction-actions p { min-width: 0; margin: 0; color: var(--muted); }
@@ -41,14 +44,17 @@
 .memory-entry-origin { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; color: var(--muted); font-size: var(--text-13); }
 .memory-entry-origin a { color: var(--ink); }
 .memory-entry-origin > span { display: inline-flex; gap: 8px; }
-.character-columns { display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: stretch; margin-top: 18px; }
-.character-list { min-width: 0; padding-right: 16px; border-right: 1px solid var(--line); }
-.character-list input { width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); }
-.character-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 10px 0 0; padding: 0; list-style: none; }
+[data-settings-panel="characters"]:has(.character-columns) { overflow: hidden; }
+.character-section:has(.character-columns) { display: flex; flex-direction: column; height: 100%; }
+.character-columns { flex: 1; display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: stretch; min-height: 0; margin-top: 18px; }
+/* The search field stays, and only the names scroll. */
+.character-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-right: 16px; border-right: 1px solid var(--line); }
+.character-list input { flex: none; width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); }
+.character-list ul { flex: 0 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; min-height: 0; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
 .settings-section .character-list button { display: block; width: 100%; height: 32px; padding: 0 12px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); text-align: left; white-space: nowrap; text-overflow: ellipsis; }
 .settings-section .character-list button:hover { background: var(--fill); }
 .settings-section .character-list button[aria-current="true"] { background: var(--fill); color: var(--ink); }
-.character-file { min-width: 0; padding: 0 0 0 24px; }
+.character-file { min-width: 0; padding: 0 0 0 24px; overflow: auto; }
 .character-file h3 { margin: 0; overflow-wrap: anywhere; font-size: var(--text-17); font-weight: 500; }
 .character-file h4 { margin: 12px 0 4px; font-size: var(--text-13); font-weight: 500; }
 .character-part { padding: 12px 0; border-bottom: 1px solid var(--line); }

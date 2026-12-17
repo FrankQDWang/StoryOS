@@ -31,7 +31,7 @@ function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryE
 }
 
 /**
- * The section "人物" of the settings page (ADR 0101): a search, the list of the names, and the file of the
+ * The section "人物" of the settings card (ADR 0101): a search, the list of the names, and the file of the
  * selected character. The only control that changes an entry is its delete control.
  */
 export function CharacterSection({ scope, memory }: SettingsSectionProps) {
@@ -40,6 +40,18 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
   // the search at the end of the delete selects among them.
   const [chosen, setChosen] = useState<{ name: string; following?: readonly string[] }>();
   const { entries } = memory;
+  // A delete that ended with no change shows the file of its character with its sentence, also when the author
+  // selected another name or the search hides the name.
+  const [ends, setEnds] = useState(memory.failed.length);
+  if (ends !== memory.failed.length) {
+    setEnds(memory.failed.length);
+    const ended = memory.failed.at(-1);
+    const entry = typeof entries === "object" ? entries.find((item) => item.memory_entry_id === ended) : undefined;
+    if (entry?.entry_type === "character") {
+      setChosen({ name: entry.title });
+      if (!entry.title.includes(search.trim())) setSearch("");
+    }
+  }
   if (entries === undefined) return <CharacterFrame />;
   if (entries === "failed") return <CharacterFrame><ReadFailed memory={memory} /></CharacterFrame>;
   const files = characters(entries);
@@ -69,7 +81,7 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
         <div className="character-list">
           <input type="text" value={search} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER}
             data-character-search="" onChange={(event) => setSearch(event.currentTarget.value)} />
-          <ul data-character-names="">
+          <ul className="soft-edge" data-character-names="">
             {names.map((name) => (
               <li key={name}>
                 <button type="button" aria-current={name === selected ? "true" : undefined}
@@ -81,7 +93,7 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
         {selected === undefined || file === undefined ? null : (
           // The order of the sketch: the name with the delete control of the first part, its origin line, "档案",
           // and its text. Each later part has its origin line and its delete control on its first line.
-          <article className="character-file" aria-labelledby="character-file-name" data-character-file="">
+          <article className="character-file soft-edge" aria-labelledby="character-file-name" data-character-file="">
             {file.map((entry, index) => (
               <div key={entry.memory_entry_id} className="character-part" data-character-entry={entry.entry_number}>
                 <div className="character-part-head">

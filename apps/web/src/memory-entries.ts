@@ -10,7 +10,7 @@ import { sameScope } from "./project-instruction.ts";
 /** The step of the delete control of one entry, and the sentence under the entry after a delete. */
 export type DeleteStep = "confirm" | "sending" | "changed" | "failed";
 
-/** The current Memory Entries of the settings page and the delete steps of each entry. */
+/** The current Memory Entries of the settings card and the delete steps of each entry. */
 export type MemoryEntries = {
   /** `undefined` while the first read or a read after "重新读取" is open. */
   entries: readonly MemoryEntryInspect[] | "failed" | undefined;
@@ -26,7 +26,7 @@ export type MemoryEntries = {
 };
 
 /**
- * One read of `listMemoryEntries` for the whole settings page (ADR 0094), so that the sections "记忆" and
+ * One read of `listMemoryEntries` for the whole settings card (ADR 0094), so that the sections "记忆" and
  * "人物" show the same entries. After `entry_changed`, the page reads the list again.
  */
 export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
