@@ -83,7 +83,6 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
           choose(entries[active]!);
         } else if (event.key === "Escape") {
           event.preventDefault();
-          event.stopPropagation();
           setDismissed(trigger?.start);
         }
       },
