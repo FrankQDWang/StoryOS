@@ -212,6 +212,9 @@ function paragraphMenu(frame: HTMLIFrameElement, projectId: string, chapterId: s
       const afterLocal = local(after);
       await applyTrustedInput({ operation: "undo_latest_author_action" });
       revision = await waitSaved(root, revision);
+      // The Undo ends after the editor shows the Blocks of the Server again, which puts the caret in the last Block.
+      await expect.poll(() => root.querySelector("[data-save-state]")?.textContent?.includes("正在撤销"),
+        { timeout: 10_000 }).toBe(false);
       const undone = await stored();
       return { edits: requests.filter((request) =>
         request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`).length, after: shape(after),
