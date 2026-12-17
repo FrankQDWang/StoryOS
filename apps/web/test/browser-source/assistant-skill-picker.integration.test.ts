@@ -269,7 +269,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       processing: host.querySelector("[data-assistant-current-run] [data-assistant-run-status]") !== null,
       dispatch: host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-dispatch"),
     }),
-    sendDisabled: () => host.querySelector<HTMLButtonElement>("button.send-button")!.disabled,
+    // The send button shows only when the author can send.
+    sendDisabled: () => host.querySelector("button.send-button") === null,
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
       await panelHost.reload();
@@ -556,14 +557,14 @@ it("does not send and adds no line at Enter while the earlier message waits for 
     creates: [["First", null]] });
 });
 
-it("does not pause a Run in progress and adds no line at Enter in an empty field", async () => {
+it("sends no command and adds no line at Enter in an empty field during a Run in progress", async () => {
   const panel = await openPanel({ claimed: true });
   await panel.press("{Enter}");
   const pressed = panel.view().text;
   await panel.type("Shorter.");
   await panel.press("{Enter}");
 
-  // The send button is the pause button for the empty field. A pause would come before the steering input.
+  // A command of the empty field would come before the steering input.
   await expect.poll(() => panel.posts.length).toBeGreaterThanOrEqual(2);
   expect({ pressed, routes: panel.posts.slice(0, 2).map((post) => post.route) }).toEqual({
     pressed: "", routes: ["anti-forgery-challenges", "steering-inputs"] });

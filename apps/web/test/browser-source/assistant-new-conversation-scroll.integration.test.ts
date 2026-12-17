@@ -314,6 +314,21 @@ it("shows the newest exchange after a load of the page, also when its result arr
     .toEqual({ loaded: { overflows: true, bottom: true }, grew: true, bottom: true, result: true });
 });
 
+// The edge above the composer shows only while more of the conversation follows below the view (#2318).
+it("marks that more of the conversation follows only while the panel does not show its bottom", async () => {
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+  const more = () => panel.view().closest(".assistant-body")!.getAttribute("data-conversation-more");
+  await expect.poll(more).toBe("false");
+  const bottom = panel.atBottom();
+  await panel.scroll(0);
+  await expect.poll(more).toBe("true");
+  await panel.scroll(panel.view().scrollHeight - panel.view().clientHeight);
+
+  await expect.poll(more).toBe("false");
+  expect({ bottom, after: panel.atBottom() }).toEqual({ bottom: true, after: true });
+});
+
 it("shows the newest result when the collapsed panel opens again after the result arrived", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [CURRENT_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));

@@ -99,7 +99,8 @@ it.each([
       saysResearchNotOpen: result?.includes("没有开放") ?? null,
       runStatus: host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       newConversationEnabled: newConversation?.disabled === false,
-      sendLabel: host.querySelector(".send-button")?.getAttribute("aria-label") ?? null,
+      // The Run is settled, so the place of the send button has no stop square.
+      stop: host.querySelector("[data-cancel-agent-run]") !== null,
       unexpected,
     }).toEqual({
       result: sentence,
@@ -107,7 +108,7 @@ it.each([
       saysResearchNotOpen: false,
       runStatus: null,
       newConversationEnabled: true,
-      sendLabel: "发送",
+      stop: false,
       unexpected: [],
     });
   } finally {

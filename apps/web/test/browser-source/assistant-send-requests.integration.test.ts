@@ -373,7 +373,8 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
 /** The stored request record of the Project. */
 const stored = () => JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as unknown;
 const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
-const sendEnabled = () => !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled;
+// The send button shows only when the author can send.
+const sendEnabled = () => document.querySelector("button.send-button") !== null;
 
 it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
   + "again, and the author can send", async () => {

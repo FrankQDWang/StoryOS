@@ -163,8 +163,9 @@ it("opens the menu above the model button with the model and each effort of the 
     opened: { button: "豆包 Seed 2.1 Pro 中", menu: true, skillList: false,
       lines: ["豆包 Seed 2.1 Pro ✓", "关闭 最快", "低 较快", "中 默认 ✓", "高 想得更久", "xhigh"] },
     headings: ["模型", "思考强度"],
-    // The model button is at the right end of the bottom row, before the send button.
-    place: { width: 232, right: -8, gap: 6, beside: 8 },
+    // The model button is at the right end of the bottom row. The field is empty, so the place of the send button
+    // after it is empty.
+    place: { width: 232, right: -8, gap: 6, beside: 0 },
     selected: { button: "豆包 Seed 2.1 Pro 低", menu: false, skillList: false, lines: [] },
   });
 });
