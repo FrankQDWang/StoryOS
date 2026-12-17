@@ -1,0 +1,40 @@
+/* The base values of the Web Client (docs/design/ui-standards.md, "Base values"). No other file has a raw colour,
+   radius, text size, shadow, or font family; scripts/verify-web-source-guards.sh refuses one. */
+:root {
+  --canvas: #fbfbfa;
+  --tree-panel: #f7f6f5;
+  --assistant-panel: #f9f8f7;
+  --ink: #23221e;
+  --muted: #77756e;
+  --line: #ece9e5;
+  --hover: #f0eeea;
+}
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: 13px;
+  min-width: 920px;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+}
+
+button,
+textarea,
+input { font: inherit; }
+
+button:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid #78756e;
+  outline-offset: 2px;
+}

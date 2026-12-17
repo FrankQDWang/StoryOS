@@ -1,0 +1,3 @@
+/* The readable export of the manuscript. */
+[data-readable-export] button { border: 0; background: transparent; padding: 5px 0; cursor: pointer; }
+.tree-footer [data-readable-export] pre { position: absolute; bottom: 75px; left: 12px; width: 236px; max-height: 300px; overflow: auto; white-space: pre-wrap; background: var(--tree-panel); border: 1px solid var(--line); padding: 12px; font: 13px/1.8 "Noto Serif SC", "Songti SC", serif; z-index: 5; }
