@@ -19,8 +19,10 @@ import {
 import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { baseColour } from "./base-colour.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, emptyActivityStream, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // The author opens an earlier Project Conversation in the panel and continues it (ADR 0094).
 // Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
@@ -204,8 +206,7 @@ async function openPanel(setup: Setup) {
   };
   const panel = {
     requests, creates, runs, click, host,
-    /** True when the send button shows. */
-    sendable: () => host.querySelector("button.send-button") !== null,
+    sendable: () => authorCanSend(host),
     historyButton: () => host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!,
     openList: () => click("[data-assistant-conversation-history]"),
     open: async (conversationId: string) => {
@@ -354,9 +355,9 @@ it("shows 正在读取… until the list answers, scrolls a list of 50 to the op
 
   expect({ reading, shown, focused, next, closed: menu(), back: document.activeElement === panel.historyButton(),
     outside: panel.requests.filter((request) => request.startsWith("outside")) }).toEqual({
-    reading: { entries: [], controls: 0, lines: ["正在读取…"], color: "rgb(119, 117, 110)" },
+    reading: { entries: [], controls: 0, lines: ["正在读取…"], color: baseColour("--muted") },
     shown: { heading: "历史对话", width: 300, height: 405, scrolls: true, openInView: true,
-      timeColor: "rgb(119, 117, 110)", blank: "无标题对话", cut: true, time: true },
+      timeColor: baseColour("--muted"), blank: "无标题对话", cut: true, time: true },
     focused: B, next: A, closed: null, back: true, outside: [] });
 });
 
@@ -479,7 +480,7 @@ it("shows the labels above each bubble at the right, keeps the line breaks and a
         { labels: null, labelsFirst: true, atRight: 0, widthOfColumn: expect.toSatisfy((width: number) => width < 25),
           lines: 1, inside: true, text: "B first" },
       ],
-      look: { radius: "12px", fill: "rgb(240, 238, 234)", padding: "8px 14px" },
+      look: { radius: "12px", fill: baseColour("--fill"), padding: "8px 14px" },
     });
 });
 
@@ -572,7 +573,7 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     // The panel shows the answer of the Run read of the open, so it opens the Run Watch with no second Run read.
     const inProgress = { runStatus: panel.runStatus(), history: panel.historyButton().disabled,
       cancel: document.querySelector("[data-cancel-agent-run]") !== null,
-      send: document.querySelector(".send-button") !== null,
+      send: authorCanSend(),
       reads: panel.requests.filter((request) => request.startsWith(`GET /agent-runs/${claimed.runId}`)) };
     claimed.status = "completed";
     await panel.refresh();

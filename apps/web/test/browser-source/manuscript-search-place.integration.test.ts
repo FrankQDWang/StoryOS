@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { ManuscriptEditor, type ManuscriptPlace } from "../../src/manuscript-editor.tsx";
 import type { ProposalFocus } from "../../src/proposal-navigation.ts";
+import { baseColour } from "./base-colour.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 
 const BLOCKS = ["018f0000-0000-7001-8000-000000209221", "018f0000-0000-7001-8000-000000209222",
@@ -156,7 +157,9 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
     focused: false };
   const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[1]! };
   const observed = [];
+  let muted = "";
   try {
+    muted = baseColour("--muted");
     for (const [name, proposals] of [["the removal card", [removal]],
       ["a replacement card, then the removal card", [replacement, removal]]] as const) {
       const host = document.createElement("div");
@@ -188,7 +191,7 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   } finally {
     styles.remove();
   }
-  const expected = { focused: true, at: [1, 0], inCard: false, mark: "rgb(119, 117, 110)" };
+  const expected = { focused: true, at: [1, 0], inCard: false, mark: muted };
   expect(observed).toEqual([["the removal card", expected], ["a replacement card, then the removal card", expected]]);
 });
 

@@ -21,6 +21,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // ADR 0089: the author selects Skills with the $ or / picker, Enter sends
 // the message, and no view shows a digest.
@@ -270,7 +271,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       dispatch: host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-dispatch"),
     }),
     // The send button shows only when the author can send.
-    sendDisabled: () => host.querySelector("button.send-button") === null,
+    sendDisabled: () => !authorCanSend(host),
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
       await panelHost.reload();

@@ -122,7 +122,8 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     await expect(page.getByRole("button", { name: "暂停", exact: true })).toHaveCount(0);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-875", "composer-active-empty.png") });
     await composer.fill("Keep the voice.");
-    await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible();
+    // A trial click examines that the author can send: the button shows, is enabled, and a press reaches it.
+    await page.getByRole("button", { name: "发送", exact: true }).click({ trial: true });
     await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
     await composer.fill("");
     await pause(runId, options);
