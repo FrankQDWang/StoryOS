@@ -119,13 +119,15 @@ it("shows the rows of each kind of Block, with the key of each row at its right"
     withCandidate: await shownRows(four, 3, 3),
     only: await shownRows(["唯一的一段。"], undefined, 0),
     firstBeforeCandidate: await shownRows(["第一段。", "第二段。"], 1, 0),
+    firstWithCandidate: await shownRows(["第一段。", "第二段。"], 0, 0),
   }).toEqual({
     first: [`改成小标题 ${KEY.retype}`, `下移 ${KEY.down}`, "添加到对话", "删除段落"],
     heading: [`改成正文 ${KEY.retype}`, `上移 ${KEY.up}`, `下移 ${KEY.down}`, "添加到对话", "删除段落"],
     empty: [`改成小标题 ${KEY.retype}`, `上移 ${KEY.up}`, `下移 ${KEY.down}`, "删除段落"],
-    withCandidate: [`改成小标题 ${KEY.retype} -`, `上移 ${KEY.up}`, "添加到对话", "删除段落 -"],
+    withCandidate: [`上移 ${KEY.up}`, "添加到对话"],
     only: [`改成小标题 ${KEY.retype}`, "添加到对话", "删除段落"],
-    firstBeforeCandidate: [`改成小标题 ${KEY.retype}`, `下移 ${KEY.down}`, "添加到对话", "删除段落 -"],
+    firstBeforeCandidate: [`改成小标题 ${KEY.retype}`, `下移 ${KEY.down}`, "添加到对话"],
+    firstWithCandidate: [`下移 ${KEY.down}`, "添加到对话"],
   });
 });
 
@@ -154,6 +156,10 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
     // The first Block keeps its identity, with the text and the kind of the second Block.
     deleteFirst: await run("delete", 0, [{ heading: "小标题" }, "乙。", "丙。"]),
     deleteFirstSameKind: await run("delete", 0, three),
+    deleteFirstEmpty: await run("delete", 0, [{ heading: "" }, "乙。", "丙。"]),
+    // The text does not change: an empty small heading before an empty paragraph, and two Blocks with equal text.
+    deleteFirstNoText: await run("delete", 0, [{ heading: "" }, ""]),
+    deleteFirstEqualText: await run("delete", 0, [{ heading: "甲。" }, "甲。"]),
   }).toEqual({
     retype: { edits: ["retype_block"], blocks: ["0:p:甲。", "1:h:乙。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
     up: { edits: ["move_block"], blocks: ["1:p:乙。", "0:p:甲。", "2:p:丙。"], menu: true, focus: true, caret: 1 },
@@ -167,6 +173,12 @@ it("does the edit of the key of each row on its Block, and gives the focus back 
     deleteFirst: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:乙。", "2:p:丙。"],
       menu: true, focus: true, caret: 0 },
     deleteFirstSameKind: { edits: ["join_blocks+replace_block_selection"], blocks: ["0:p:乙。", "2:p:丙。"],
+      menu: true, focus: true, caret: 0 },
+    deleteFirstEmpty: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:乙。", "2:p:丙。"],
+      menu: true, focus: true, caret: 0 },
+    deleteFirstNoText: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:"],
+      menu: true, focus: true, caret: 0 },
+    deleteFirstEqualText: { edits: ["join_blocks+replace_block_selection+retype_block"], blocks: ["0:p:甲。"],
       menu: true, focus: true, caret: 0 },
   });
 });
@@ -257,6 +269,20 @@ it("adds the whole paragraph to the message with 添加到对话, and opens the 
     ? [BLOCK_IDS.indexOf(reference.start.manuscript_block_id), reference.start.offset, reference.end.offset] : []),
   calls, focus: document.activeElement === editor }).toEqual({ references: [[1, 0, 10]], calls: ["reveal"],
     focus: true });
+});
+
+it("keeps a reference to the text of the second Block after 删除段落 on the first Block", async () => {
+  publishComposerPort(SCOPE, { canSend: true, skills: [], send: () => true, addSkill: () => {}, reveal: () => {} });
+  const { editor } = await showEditor(blocks({ heading: "小标题" }, "江上的雾一直没有散。", "丙。"));
+  await openMenu(editor, 1);
+  await choose("chat");
+  await openMenu(editor, 0);
+  await choose("delete");
+  const tiptap = tiptapOf(editor);
+  expect(draftEntries(SCOPE).map(({ reference }) => reference.kind !== "chapter_text" ? [] : [
+    BLOCK_IDS.indexOf(reference.start.manuscript_block_id), reference.start.offset, reference.end.offset,
+    tiptap.state.doc.textBetween(1 + reference.start.offset, 1 + reference.end.offset)]))
+    .toEqual([[0, 0, 10, "江上的雾一直没有散。"]]);
 });
 
 it("opens a menu of 172 px beside the handle, with the keys at the right of the rows", async () => {

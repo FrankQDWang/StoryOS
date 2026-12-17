@@ -297,8 +297,8 @@ export function caretInBlock(view: EditorView, position: number): void {
 /**
  * 删除段落: the Block at `position` goes, as one edit. A Block after the first goes with its text, and the caret goes to
  * the start of the Block after it, or to the end of the Block before it. The first Block keeps its identity (ADR 0017),
- * so it takes the text and the kind of the second Block, and the second Block goes. The only Block keeps its identity
- * and kind, and its text goes.
+ * so its text goes, it joins the second Block, and it takes the kind of the second Block: the text of the second Block
+ * keeps its place for the references that point to it. The only Block keeps its identity and kind, and its text goes.
  */
 export function deleteBlock(view: EditorView, position: number): boolean {
   const { doc } = view.state;
@@ -312,8 +312,8 @@ export function deleteBlock(view: EditorView, position: number): boolean {
   if (count === 1) transaction.delete(position + 1, end - 1);
   else if (index > 0) transaction.delete(position, end);
   else if (next !== null && isBlockNode(next.type.name)) {
-    transaction.replaceWith(position, end + next.nodeSize,
-      next.type.create({ ...next.attrs, id: node.attrs.id }, next.content));
+    transaction.delete(position + 1, end + 1);
+    if (next.type !== node.type) transaction.setNodeMarkup(position, next.type, { ...next.attrs, id: node.attrs.id });
   } else return false;
   const caret = index < count - 1 || count === 1 ? manuscriptPosition(transaction.doc, index, 0)
     : manuscriptPosition(transaction.doc, index - 1, Infinity);

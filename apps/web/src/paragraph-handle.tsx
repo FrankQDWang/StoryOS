@@ -203,10 +203,11 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
   };
   const entries = source === undefined || node.content.size === 0 ? []
     : selectedEntries(editor, source, { from: position + 1, to: position + node.nodeSize - 1 });
+  // A row that a candidate of the Block refuses does not show, as in the card of selected text.
   const rows: MenuRow[] = [
-    { key: "retype", label: heading ? "改成正文" : "改成小标题", note: KEYS.retype, disabled: !free,
+    ...!free ? [] : [{ key: "retype", label: heading ? "改成正文" : "改成小标题", note: KEYS.retype,
       data: { "data-paragraph-action": "retype" },
-      onChoose: act((at) => { caretInBlock(view, at.position); retypeCurrentBlock(view); }) },
+      onChoose: act((at) => { caretInBlock(view, at.position); retypeCurrentBlock(view); }) }],
     ...index === 0 ? [] : [{ key: "up", label: "上移", note: KEYS.up, data: { "data-paragraph-action": "up" },
       onChoose: act((at) => { caretInBlock(view, at.position); moveCurrentBlock(view, -1); }) }],
     ...index === count - 1 ? [] : [{ key: "down", label: "下移", note: KEYS.down,
@@ -222,7 +223,7 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
   // The first Block takes the identity of the second, so a candidate of the second Block keeps it too.
   const removable = free && (index > 0 || count === 1 || (next !== undefined && canRetypeBlock(editor.state.doc,
     next.attrs.id as string)));
-  const removal: MenuRow = { key: "delete", label: "删除段落", disabled: !removable,
+  const removal: MenuRow | undefined = !removable ? undefined : { key: "delete", label: "删除段落",
     data: { "data-paragraph-action": "delete" }, onChoose: act((at) => { deleteBlock(view, at.position); }) };
 
   return <>
