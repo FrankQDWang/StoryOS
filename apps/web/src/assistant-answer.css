@@ -5,5 +5,5 @@
 .assistant-answer > * + *, .assistant-answer blockquote > * + * { margin-top: 0.6em; }
 .assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; }
 .assistant-answer blockquote {
-  padding-left: 0.8em; border-left: 3px solid var(--line, #ece9e5); color: var(--muted, #77756e);
+  padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted);
 }

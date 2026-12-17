@@ -20,6 +20,9 @@ const LINE = "rgb(236, 233, 229)";
 const MUTED = "rgb(119, 117, 110)";
 const CANVAS = "rgb(251, 251, 250)";
 const HOVER = "rgb(240, 238, 234)";
+const FAINT = "rgb(170, 167, 160)";
+// The system font gives the Latin letters and the digits, then PingFang SC gives the Chinese text.
+const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
 
 beforeAll(async () => {
   // The style sheets of index.html, in its order.
@@ -92,6 +95,7 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     titles: rows.map((row) => row.querySelector("button[data-project-id]")?.textContent),
     column: { width: pageBox.width, centred: Math.abs((pageBox.left - rootBox.left) - (rootBox.right - pageBox.right)) <= 1 },
     heading: style(".home-page h1").fontFamily.startsWith('"Noto Serif SC"'),
+    interface: style(".project-create label").fontFamily.split(", ").filter((name) => INTERFACE_FONT.includes(name)),
     title: { font: getComputedStyle(title).fontFamily.startsWith('"Noto Serif SC"'), colour: getComputedStyle(title).color },
     rows: rows.map((row) => row.getBoundingClientRect().height >= 44),
     list: style(".project-list").borderTopColor,
@@ -110,12 +114,13 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     titles: PROJECTS.map(([, name]) => name),
     column: { width: 560, centred: true },
     heading: true,
+    interface: INTERFACE_FONT,
     title: { font: true, colour: INK },
     rows: [true, true, true],
     list: LINE,
     between: LINE,
     create: { beside: true, label: MUTED, input: "rgb(223, 220, 215)",
-      button: { background: "rgb(52, 51, 47)", colour: CANVAS } },
+      button: { background: INK, colour: CANVAS } },
     unexpected: [],
   });
 });
@@ -172,9 +177,9 @@ it("shows the title buttons and the create button as disabled while a Project op
   await expect.poll(() => create.disabled).toBe(true);
   expect({ before, waiting: look(), unexpected }).toEqual({
     before: { titles: titles.map(() => ({ disabled: false, colour: INK, cursor: "pointer" })),
-      create: { disabled: false, background: "rgb(52, 51, 47)", cursor: "pointer" } },
+      create: { disabled: false, background: INK, cursor: "pointer" } },
     waiting: { titles: titles.map(() => ({ disabled: true, colour: MUTED, cursor: "default" })),
-      create: { disabled: true, background: "rgb(163, 159, 150)", cursor: "default" } },
+      create: { disabled: true, background: FAINT, cursor: "default" } },
     unexpected: [],
   });
 });

@@ -82,7 +82,8 @@ it("shows the marks and the tick of fixture row 1 and leaves the candidate text 
     text: ROW_1.new, target: targetBlock(plain).outerHTML });
 });
 
-const PAIR_COLOUR = "rgba(52, 50, 46, 0.12)";
+// The pair has the selection colour of ui-base.css.
+const PAIR_COLOUR = "rgb(230, 221, 207)";
 
 /** Moves the mouse pointer out of the editors, to an element below them. */
 async function movePointerOutside(): Promise<void> {

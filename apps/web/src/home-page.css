@@ -1,28 +1,28 @@
 /* The home page: the list of Projects and the create form, with the fonts, the colours, and the spacing of the workspace. */
 .home-page { max-width: 560px; margin: 0 auto; padding: 72px 24px 48px; }
-.home-page h1 { margin: 0 0 28px; font: 500 20px "Noto Serif SC", "Songti SC", serif; }
-.project-list { margin: 0 0 24px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: white; overflow: hidden; }
+.home-page h1 { margin: 0 0 28px; font: 500 var(--text-20) var(--font-serif); }
+.project-list { margin: 0 0 24px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--surface); overflow: hidden; }
 .project-row { display: flex; align-items: center; min-height: 44px; padding: 0 10px 0 4px; }
 .project-row + .project-row { border-top: 1px solid var(--line); }
-.project-row:hover { background: var(--hover); }
-.project-row > button[data-project-id] { flex: 1; min-width: 0; align-self: stretch; padding: 0 12px; border: 0; background: transparent; color: var(--ink); text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 14px "Noto Serif SC", "Songti SC", serif; cursor: pointer; }
+.project-row:hover { background: var(--fill); }
+.project-row > button[data-project-id] { flex: 1; min-width: 0; align-self: stretch; padding: 0 12px; border: 0; background: transparent; color: var(--ink); text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--text-14) var(--font-serif); cursor: pointer; }
 .project-row > button[data-project-id]:disabled { color: var(--muted); cursor: default; }
 .project-row > div { display: flex; align-items: center; gap: 8px; }
 /* During a rename, the input takes the place of the title. */
 .project-row:has(form[data-rename]) > button[data-project-id] { display: none; }
 .project-row:has(form[data-rename]) > div { flex: 1; padding-left: 8px; }
 .project-row form[data-rename] { flex: 1; min-width: 0; }
-.project-row form[data-rename] input { width: 100%; padding: 4px 6px; border: 1px solid #aaa295; border-radius: 3px; background: #fbfaf8; font: 14px "Noto Serif SC", "Songti SC", serif; }
-.project-row [data-project-menu] { opacity: 0; color: var(--muted); font-size: 18px; }
+.project-row form[data-rename] input { width: 100%; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-4); background: var(--canvas); font: var(--text-14) var(--font-serif); }
+.project-row [data-project-menu] { opacity: 0; color: var(--muted); font-size: var(--text-17); }
 .project-row:hover [data-project-menu], .project-row [data-project-menu]:focus-visible { opacity: 1; }
 /* The archived Projects: a collapsed section under the list, each row with its restore control (ADR 0120). */
 .archived-projects { margin: 0 0 24px; }
-.archived-projects summary { margin: 0 0 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
-.project-row > [data-archived-project-id] { flex: 1; min-width: 0; padding: 0 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 14px "Noto Serif SC", "Songti SC", serif; }
-.project-row [data-restore-project] { border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.archived-projects summary { margin: 0 0 8px; color: var(--muted); font-size: var(--text-12); cursor: pointer; }
+.project-row > [data-archived-project-id] { flex: 1; min-width: 0; padding: 0 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--text-14) var(--font-serif); }
+.project-row [data-restore-project] { border: 0; background: transparent; color: var(--muted); font-size: var(--text-12); cursor: pointer; }
 .project-create { display: flex; align-items: flex-end; gap: 8px; }
-.project-create label { flex: 1; display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
-.project-create input { padding: 8px 10px; border: 1px solid #dfdcd7; border-radius: 6px; background: white; color: var(--ink); font-size: 13px; }
-.project-create button { padding: 8px 16px; border: 0; border-radius: 6px; background: #34332f; color: var(--canvas); cursor: pointer; }
+.project-create label { flex: 1; display: grid; gap: 6px; color: var(--muted); font-size: var(--text-12); }
+.project-create input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface); color: var(--ink); font-size: var(--text-13); }
+.project-create button { padding: 8px 16px; border: 0; border-radius: var(--radius-6); background: var(--ink); color: var(--canvas); cursor: pointer; }
 /* While a Project opens or is created, the home page starts no other one (#1992), and its buttons look disabled. */
-.project-create button:disabled { background: #a39f96; cursor: default; }
+.project-create button:disabled { background: var(--faint); cursor: default; }

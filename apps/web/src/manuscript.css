@@ -15,8 +15,8 @@
 .editor-panel h2 {
   margin-top: 91px;
   margin-bottom: 38px;
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: clamp(27px, 2.1vw, 32px);
+  font-family: var(--font-serif);
+  font-size: var(--text-chapter-title);
   font-weight: 600;
 }
 
@@ -37,8 +37,8 @@
   background: transparent;
   white-space: pre-wrap;
   outline: none;
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 16.5px;
+  font-family: var(--font-serif);
+  font-size: var(--text-manuscript);
   line-height: 2;
 }
 
@@ -58,7 +58,7 @@
 
 .manuscript-editor .block-proposal {
   margin: 0 0 1em;
-  color: #34322e;
+  color: var(--ink);
   cursor: default;
   user-select: text;
 }
@@ -68,7 +68,7 @@
   margin: 0 -37px 0 -33px;
   padding: 12px 33px 13px;
   min-height: 1.9em;
-  background: #eeece7;
+  background: var(--fill);
   white-space: pre-wrap;
   outline: none;
   cursor: text;
@@ -81,16 +81,16 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: #aaa59b;
+  background: var(--faint);
 }
 
 .manuscript-editor [data-proposal-focused="true"] .block-proposal-text::before {
-  background: #5d5951;
+  background: var(--muted);
 }
 
 .manuscript-editor .proposal-change-mark {
   text-decoration: underline;
-  text-decoration-color: #8d877a;
+  text-decoration-color: var(--muted);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 5px;
   cursor: default;
@@ -109,15 +109,15 @@
   display: block;
   width: 2px;
   height: 100%;
-  background: #8d877a;
+  background: var(--muted);
 }
 
 .manuscript-editor .proposal-change-pair:not(.proposal-change-tick) {
-  background: rgba(52, 50, 46, 0.12);
+  background: var(--selection);
 }
 
 .manuscript-editor .proposal-change-pair > .proposal-change-tick-line {
-  outline: 3px solid rgba(52, 50, 46, 0.12);
+  outline: 3px solid var(--selection);
 }
 
 /* A removal Operation: its Block stays in grey with a strike-through, and its card has no candidate (ADR 0116). */
@@ -142,17 +142,17 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: #aaa59b;
+  background: var(--faint);
 }
 
 .manuscript-editor .block-proposal-removal[data-proposal-focused="true"]::before {
-  background: #5d5951;
+  background: var(--muted);
 }
 
 .manuscript-editor .block-proposal-removal-sentence,
 .manuscript-editor .block-proposal-explanation {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-14);
 }
 
 .manuscript-editor .block-proposal-explanation {
@@ -163,7 +163,7 @@
 .manuscript-editor .block-proposal-earlier-base {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-13);
 }
 
 .proposal-actions {
@@ -181,46 +181,46 @@
   padding: 0 66px 0 84px;
   box-sizing: border-box;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-13);
 }
 
-.editor-status { position: sticky; bottom: 0; margin-top: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; background: var(--canvas); color: var(--muted); font-size: 12px; }
+.editor-status { position: sticky; bottom: 0; margin-top: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; background: var(--canvas); color: var(--muted); font-size: var(--text-12); }
 .editor-status [data-manuscript-statistics] { margin-left: auto; order: 3; }
 
 .editor-recovery {
   width: min(calc(100% - 118px), 732px);
   box-sizing: border-box;
   margin: 18px auto 0;
-  border-left: 1px solid #9a958d;
-  background: #f7f5f2;
+  border-left: 1px solid var(--faint);
+  background: var(--fill);
   padding: 20px 24px 18px 28px;
-  color: #45423c;
+  color: var(--ink-soft);
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--text-12);
   line-height: 1.75;
 }
 .editor-recovery-heading { display: grid; gap: 7px; }
-.editor-recovery-heading > span, .editor-recovery-copy > span { color: #817d75; font-size: 11px; }
+.editor-recovery-heading > span, .editor-recovery-copy > span { color: var(--muted); font-size: var(--text-12); }
 .editor-recovery-heading h2 {
   width: auto;
   padding: 0;
   margin: 0;
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 17px;
+  font-family: var(--font-serif);
+  font-size: var(--text-17);
   line-height: 1.55;
   font-weight: 600;
-  color: #302e29;
+  color: var(--ink);
 }
-.editor-recovery-heading p { margin: 0; color: #716d66; }
-.editor-recovery-copy { margin-top: 17px; border-top: 1px solid rgba(78, 73, 66, .1); padding-top: 14px; }
+.editor-recovery-heading p { margin: 0; color: var(--muted); }
+.editor-recovery-copy { margin-top: 17px; border-top: 1px solid var(--line); padding-top: 14px; }
 .editor-recovery pre {
   margin: 10px 0 16px;
   white-space: pre-wrap;
-  font-family: "Noto Serif SC", "Songti SC", serif;
-  font-size: 14px;
+  font-family: var(--font-serif);
+  font-size: var(--text-14);
   line-height: 1.95;
   letter-spacing: .025em;
-  color: #35322d;
+  color: var(--ink);
 }
 .editor-recovery button {
   margin: 8px 18px 0 0;
@@ -228,18 +228,18 @@
   border-bottom: 1px solid transparent;
   background: transparent;
   padding: 4px 0;
-  color: #5b5750;
+  color: var(--muted);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-12);
 }
-.editor-recovery button:hover:not(:disabled) { border-bottom-color: #8b867e; color: #26241f; }
+.editor-recovery button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
 .editor-recovery button:disabled { opacity: .5; cursor: default; }
 .arrival-notice { flex: none; margin-bottom: 18px; }
-.arrival-notice h3 { margin: 0; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 17px; line-height: 1.55; font-weight: 600; color: #302e29; }
+.arrival-notice h3 { margin: 0; font-family: var(--font-serif); font-size: var(--text-17); line-height: 1.55; font-weight: 600; color: var(--ink); }
 .arrival-notice pre { max-height: 12em; overflow-y: auto; }
 
-.manuscript-editor .block-proposal button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: #5b5953; cursor: pointer; font: 12px "PingFang SC", sans-serif; }
-.manuscript-editor .block-proposal button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: #171612; }
+.manuscript-editor .block-proposal button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: var(--muted); cursor: pointer; font: var(--text-12) var(--font-ui); }
+.manuscript-editor .block-proposal button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: var(--ink); }
 
 /* The control that adds a Selection Reference to the next message (ADR 0062). */
-.add-selection-reference { position: fixed; z-index: 20; margin: 0; padding: 3px 10px; border: 1px solid #dfdcd7; border-radius: 12px; background: white; box-shadow: 0 4px 14px rgba(54, 51, 46, 0.12); color: #3f3d38; font-size: 12px; }
+.add-selection-reference { position: fixed; z-index: 20; margin: 0; padding: 3px 10px; border: 0; border-radius: var(--radius-12); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink-soft); font-size: var(--text-12); }

@@ -188,7 +188,7 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   } finally {
     styles.remove();
   }
-  const expected = { focused: true, at: [1, 0], inCard: false, mark: "rgb(93, 89, 81)" };
+  const expected = { focused: true, at: [1, 0], inCard: false, mark: "rgb(119, 117, 110)" };
   expect(observed).toEqual([["the removal card", expected], ["a replacement card, then the removal card", expected]]);
 });
 
