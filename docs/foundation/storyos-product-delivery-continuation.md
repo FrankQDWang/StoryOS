@@ -356,7 +356,7 @@ the decision of ADR 0096 completes this local MVP route.
 
 | Surface | Owner and required source |
 | --- | --- |
-| Workspace and browser continuity | [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70): [Web contract](web-editor-session-synchronization-and-recovery-semantics.md) and [approved workspace](../design/storyos-three-column-writing-workspace.md). |
+| Workspace and browser continuity | [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70): [Web contract](web-editor-session-synchronization-and-recovery-semantics.md) and [UI standards](../design/ui-standards.md). |
 | Core/Proposal | [Specify the Manuscript Revision and Proposal State Machine](https://github.com/FrankQDWang/StoryOS/issues/46): [state machine](manuscript-revision-proposal-state-machine.md), ADR 0003, and the approved workspace. |
 | Artifact and authority | [Define the Authoritative-State and Artifact Domain Vocabulary](https://github.com/FrankQDWang/StoryOS/issues/44): [domain model](artifact-domain-model.md), [GLOSSARY](../../GLOSSARY.md), and ADR 0001. |
 | Admission | [Specify Author Command Admission](https://github.com/FrankQDWang/StoryOS/issues/68): [admission](author-command-admission.md) and ADR 0013. |
