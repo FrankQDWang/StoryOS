@@ -68,7 +68,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 ### Button, symbol, and symbol button
 
 - A button of a card is 30 px high (34 px in the foot of the export card), radius 8, `--fill`, with no border. The cancel button has no fill.
-- A disabled control has `--faint` text and keeps its fill. No state uses opacity. 导出 keeps `--accent` while it shows 正在导出….
+- A disabled control has `--faint` text and keeps its fill. No state uses opacity: an opacity in CSS is 0 or 1, and the guard refuses each other value. 导出 keeps `--accent` while it shows 正在导出….
 - A symbol button is 28 x 28 px, radius 8, with no border and no fill. The fill shows at hover and while its menu is open. Its name shows at hover and is its accessible name.
 - The name shows 350 ms after the pointer enters the button, 5 px below it, or 5 px above it when the window has no room below, and inside the window: 12 px `--surface` text on `--ink-soft`, radius 6. It shows only while the button is enabled, under the pointer, and has no open menu. A scroll and Esc remove it. In a modal card, it is in the card. The send button, the stop square, the remove buttons of the chips, 项目设置, and each ⋯ button show their name in the same way (`symbol-button.tsx`).
 - Symbols are lines in the text colour, from one module (`ui-symbols.tsx`). Each line shows 1.3 px wide at each size of its symbol. An emoji or a letter is not a symbol. ⋯ (three points), ↗, ✓, ×, and the arrow of a Volume are symbols.
