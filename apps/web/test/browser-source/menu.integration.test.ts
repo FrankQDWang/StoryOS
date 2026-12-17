@@ -258,3 +258,47 @@ it("opens a link row as a link, and keeps the menu for the page load", async () 
   expect({ tag: opened.row("link").tagName, followed, events: opened.events, open: opened.menu() !== null })
     .toEqual({ tag: "A", followed: ["#menu-link"], events: ["link"], open: true });
 });
+
+it.each([
+  ["opens above from the other edge when the rows do not fit below and the room above is larger",
+    { ...BELOW, y: innerHeight - 20, flip: innerHeight - 40 }, { bottom: innerHeight - 40, scrolls: false }],
+  ["stays below with the free space below when it has no other edge",
+    { ...BELOW, y: innerHeight - 20 }, { top: innerHeight - 20, bottom: innerHeight - 8, scrolls: true }],
+  ["stays below when the rows fit below", { ...BELOW, flip: 30 }, { top: 40, scrolls: false }],
+] as const)("%s", async (_case, place, box) => {
+  const { menu } = await openMenu(place);
+  const shown = menu.getBoundingClientRect();
+
+  expect({ top: shown.top, bottom: shown.bottom, scrolls: menu.scrollHeight > menu.clientHeight })
+    .toMatchObject(box);
+});
+
+it("gives the focus to the menu box when no row can be chosen, and closes at Esc with the focus on the control",
+  async () => {
+    const panel = openPanelHost();
+    close = () => panel.close();
+    const control = createRef<HTMLButtonElement>();
+    const events: string[] = [];
+    function Owner() {
+      const [open, setOpen] = useState(true);
+      return [
+        createElement("button", { key: "control", ref: control }, "control"),
+        open ? createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control, place: () => BELOW,
+          onClose: () => { events.push("close"); setOpen(false); },
+          groups: [{ rows: [{ key: "rename", label: "重命名", disabled: true, onChoose: () => events.push("rename") }] }],
+          deletes: { key: "delete", label: "删除", disabled: true, onChoose: () => events.push("delete") } }) : null,
+      ];
+    }
+    await act(async () => panel.root.render(createElement(Owner)));
+    const opened = document.activeElement?.hasAttribute("data-test-menu");
+    await userEvent.keyboard("{Escape}");
+
+    expect({ opened, events, focus: document.activeElement === control.current }).toEqual({
+      opened: true, events: ["close"], focus: true });
+  });
+
+it("shows the full label of a row at hover", async () => {
+  const { row } = await openMixedMenu();
+
+  expect(row("first").querySelector(".menu-label")?.getAttribute("title")).toBe("first");
+});

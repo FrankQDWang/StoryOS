@@ -1374,8 +1374,9 @@ The author-facing save state is derived:
 
 The status line below the manuscript shows this state by the rule of
 [UI standards](../design/ui-standards.md) ("Manuscript"): `saved` has no text,
-`saving` shows 保存中 only when it stays for 5 s, and `needs_attention` shows
-需要处理. The attribute `data-save-state` of the line always has the state.
+`saving` shows 保存中 only when the state stays `saving` for 5 s with no
+applied save, and `needs_attention` shows 需要处理. The attribute
+`data-save-state` of the line always has the state.
 
 `Accepted` HTTP acknowledgement, an exact replay that remains in progress, a
 Receipt without its applicable result visibility or convergence proof, and an

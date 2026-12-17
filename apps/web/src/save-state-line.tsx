@@ -1,14 +1,20 @@
 import { useEffect, useState } from "react";
 
-/** A save shows 保存中 only when it takes longer than this. */
+/** 保存中 shows only when the state stays `saving` for this time with no applied save. */
 export const SLOW_SAVE_MS = 5_000;
 
 /**
  * The text of the status line below the manuscript (docs/design/ui-standards.md, "Manuscript"). The line shows no
- * text for `saved`, and 保存中 only when `saving` stays for `SLOW_SAVE_MS`. The attribute `data-save-state` of the line
- * keeps the state.
+ * text for `saved`, and 保存中 only when the state stays `saving` for `SLOW_SAVE_MS` with no applied save: each new
+ * `base`, the authoritative revision that an applied save moves, starts the time again. The element of the line keeps
+ * the state in `data-save-state`.
  */
-export function SaveStateText({ state, opening, undoing }: { state: string; opening: boolean; undoing: boolean }) {
+export function SaveStateText({ state, base, opening, undoing }: {
+  state: string;
+  base: string;
+  opening: boolean;
+  undoing: boolean;
+}) {
   const saving = state === "saving";
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -16,7 +22,7 @@ export function SaveStateText({ state, opening, undoing }: { state: string; open
     if (!saving) return undefined;
     const timer = setTimeout(() => setSlow(true), SLOW_SAVE_MS);
     return () => clearTimeout(timer);
-  }, [saving]);
+  }, [saving, base]);
   return opening ? "正在打开本章…"
     : undoing ? "正在撤销…"
     : state === "saved" ? null

@@ -2,7 +2,7 @@ import { beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { OWNER } from "./scenario.ts";
-import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHALLENGE, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // The top row of the manuscript tree and the menus of the tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -19,7 +19,7 @@ beforeAll(async () => {
 const LIST = "GET /api/v1/projects";
 const other = (id: string, title: string, archived = false) => ({
   project_scope: { owner_user_id: OWNER, project_id: `018f0000-0000-7001-8000-00000023220${id}` }, title,
-  revision: "1", open: { kind: "empty" as const }, ...(archived ? { archived } : {}) });
+  revision: "1", open: { kind: "empty" as const }, archived });
 
 /** The rows of the open menu: the text, the check, and the address of a link, by group. */
 const rows = (marker: string) => [...document.querySelectorAll(`[${marker}] .menu-group`)].map((group) =>
@@ -56,11 +56,66 @@ it("shows the open Project, 全部项目, and 重命名 at the click, and the ot
   await expect.poll(() => rows("data-project-choices")[0]!.length).toBe(2);
 
   expect({ clicked, read: rows("data-project-choices"), place: box("[data-project-choices]").left
-    - box("[data-project-menu]").left }).toEqual({
+    - box("[data-project-menu]").left,
+    hover: document.querySelector("[data-project-choices] [data-menu-row] .menu-label")?.getAttribute("title"),
+  }).toEqual({
     clicked: [[["Project A", "true"]], [["全部项目", "/"], ["重命名", ""]]],
     read: [[["Project A", "true"], ["Project B", `/projects/${other("1", "").project_scope.project_id}`]],
       [["全部项目", "/"], ["重命名", ""]]],
-    place: 0 });
+    place: 0, hover: "Project A" });
+});
+
+it("shows the last list at the next click, and the answer of the new read replaces it", async () => {
+  const workspace = await openWorkspace((server) => { server.otherProjects = [other("1", "Project B")]; });
+  const titles = () => rows("data-project-choices")[0]!.map(([title]) => title);
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await expect.poll(titles).toEqual(["Project A", "Project B"]);
+  await userEvent.keyboard("{Escape}");
+  workspace.server.otherProjects = [other("3", "Project C")];
+  workspace.server.hold(LIST);
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await expect.poll(() => workspace.server.isHeld(LIST)).toBe(true);
+  const clicked = titles();
+  workspace.server.release(LIST);
+
+  await expect.poll(titles).toEqual(["Project A", "Project C"]);
+  expect(clicked).toEqual(["Project A", "Project B"]);
+});
+
+it("closes the Project menu when a failed rename opens the form again, and keeps it closed after the form", async () => {
+  const workspace = await openWorkspace();
+  workspace.server.hold(CHALLENGE);
+  workspace.server.refuse.add(CHALLENGE);
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
+  await userEvent.fill(document.querySelector<HTMLInputElement>("form[data-rename] input")!, "Project Z");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  const waiting = document.querySelector("[data-project-choices]") !== null;
+  workspace.server.release(CHALLENGE);
+  await expect.poll(() => document.querySelector("form[data-rename]")).not.toBeNull();
+  const failed = document.querySelector("[data-project-choices]") !== null;
+  await userEvent.click(document.querySelector("form[data-rename] input")!);
+  await userEvent.keyboard("{Escape}");
+
+  expect({ waiting, failed, after: document.querySelector("[data-project-choices]") !== null,
+    title: document.querySelector(".project-heading h1")?.textContent }).toEqual({
+    waiting: true, failed: false, after: false, title: "Project A" });
+});
+
+it("keeps the rename at an Esc of an IME composition, and gives it up at an Esc after it", async () => {
+  await openWorkspace();
+  await userEvent.click(document.querySelector("[data-project-menu]")!);
+  await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
+  const input = document.querySelector<HTMLInputElement>("form[data-rename] input")!;
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+  await new Promise(requestAnimationFrame);
+  const composing = document.querySelector("form[data-rename]") !== null;
+  await userEvent.keyboard("{Escape}");
+
+  expect({ composing, after: document.querySelector("form[data-rename]") !== null })
+    .toEqual({ composing: true, after: false });
 });
 
 it("gives a menu with no other Project when the list read fails", async () => {
@@ -70,7 +125,7 @@ it("gives a menu with no other Project when the list read fails", async () => {
   const before = reads();
   await userEvent.click(document.querySelector("[data-project-menu]")!);
   await expect.poll(reads).toBe(before + 1);
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  await expect.poll(() => workspace.server.refusedLists).toBe(1);
 
   expect(rows("data-project-choices")).toEqual([[["Project A", "true"]], [["全部项目", "/"], ["重命名", ""]]]);
 });
@@ -85,6 +140,43 @@ it("edits the title in its place from 重命名, with the focus in the field, an
 
   expect({ editing, title: document.querySelector(".project-heading h1")?.textContent }).toEqual({
     editing: { menu: true, focus: "项目标题", value: "Project A" }, title: "Project A" });
+});
+
+it("keeps the label 创建章 in full and cuts a long Volume title in its note, with 末尾 shown", async () => {
+  await openWorkspace((server) => { server.volumeTitle = "第一卷 长长的卷标题".repeat(8); });
+  await userEvent.click(document.querySelector("[data-add-chapter]")!);
+  const row = document.querySelector<HTMLElement>("[data-plus-menu] [data-chapter-placement]")!;
+  const label = row.querySelector<HTMLElement>(".menu-label")!;
+  const note = row.querySelector<HTMLElement>("small")!;
+  const cut = note.querySelector<HTMLElement>(".menu-note-cut")!;
+
+  expect({ label: label.scrollWidth <= label.clientWidth, cut: cut.scrollWidth > cut.clientWidth,
+    end: note.lastChild?.textContent, inside: note.getBoundingClientRect().right <= row.getBoundingClientRect().right })
+    .toEqual({ label: true, cut: true, end: "末尾", inside: true });
+});
+
+it.each([
+  { open: "the ⋯ button", pointer: false },
+  { open: "a right click", pointer: true },
+])("opens the menu of the last Chapter at the bottom of the window above its place, from $open", async ({
+  pointer }) => {
+  await openWorkspace();
+  const row = [...document.querySelectorAll<HTMLElement>("li[data-chapter-id]")].at(-1)!;
+  const button = row.querySelector<HTMLElement>("[data-chapter-menu]")!;
+  await page.viewport(1440, Math.ceil(row.getBoundingClientRect().bottom) + 8);
+  try {
+    let pointed = 0;
+    row.addEventListener("contextmenu", (event) => { pointed = event.clientY; });
+    if (pointer) await userEvent.click(row, { button: "right", position: { x: 30, y: 10 } });
+    else await userEvent.click(button, { force: true });
+    const menu = document.querySelector<HTMLElement>("[data-tree-item-menu]")!;
+    const at = pointer ? pointed : button.getBoundingClientRect().top - 4;
+
+    expect({ bottom: Math.round(menu.getBoundingClientRect().bottom - at), height: menu.clientHeight > 100 })
+      .toEqual({ bottom: 0, height: true });
+  } finally {
+    await page.viewport(1440, 900);
+  }
 });
 
 it("opens 创建章 with its place in grey and 创建卷 from the plus symbol, and gives the focus to the new field",
@@ -118,12 +210,12 @@ it.each([
   const at = pointer ? pointed
     : { x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().bottom + 4 };
 
-  expect({ rows: rows("data-tree-item-menu"), width: menu.width, left: Math.round(menu.left - at.x),
+  expect({ name: button.title, rows: rows("data-tree-item-menu"), width: menu.width, left: Math.round(menu.left - at.x),
     top: Math.round(menu.top - at.y),
     marked: getComputedStyle(row).backgroundColor !== getComputedStyle(document.querySelector("nav")!).backgroundColor,
   }).toEqual({
     rows: [[["在上方创建章", ""], ["在下方创建章", ""]], [["重命名", ""], ["上移", ""], ["下移", ""]], [["删除章节", ""]]],
-    width: 172, left: 0, top: 0, marked: true });
+    name: "章菜单", width: 172, left: 0, top: 0, marked: true });
 });
 
 it("greys 上移 of the first Chapter and 下移 of the last Chapter", async () => {

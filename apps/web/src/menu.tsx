@@ -4,18 +4,21 @@ import "./menu.css";
 
 /**
  * Where a menu opens. `x` is its left edge, or its right edge with `edge: "right"`. `y` is its top edge, or its
- * bottom edge with `side: "above"`. The menu moves into the window when the place is outside it. Its height is not
- * more than the free space on its side, or than `maxHeight`.
+ * bottom edge with `side: "above"`. With `flip`, the edge of the other side (the other edge of the control, or the
+ * pointer), the menu opens on the other side from `flip` when its rows do not fit on `side` and the other side has more
+ * room. The menu moves into the window when the place is outside it. Its height is not more than the free space on
+ * its side, or than `maxHeight`.
  */
 export interface MenuPlace {
   x: number; y: number; width: number; edge: "left" | "right"; side: "above" | "below"; maxHeight?: number;
+  flip?: number;
 }
 
 export interface MenuRow {
   key: string;
   label: string;
-  /** A grey note after the label. */
-  note?: string | undefined;
+  /** A grey note after the label. When the row is too narrow, the note is cut and the label keeps its width. */
+  note?: ReactNode;
   symbol?: ReactNode;
   /** True for the selected row of a choice, false for another row of a choice, undefined for an action. */
   checked?: boolean;
@@ -42,10 +45,13 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 export const menuRowId = (menuId: string, key: string) => `${menuId}-${key}`;
 
 /**
- * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. One row is highlighted: the pointer and the keys move it, it
- * scrolls into the view, and it is the one Tab stop of the menu. Without `field`, the menu owns that row and the row
- * has the focus: Up and Down move it, Enter chooses, and Esc closes. With `field`, the text field owns it. A press or a
- * focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to `control`.
+ * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. One row that is
+ * not disabled is highlighted: the pointer and the keys move it, it scrolls into the view, and it is the one Tab stop of
+ * the menu. Without `field`, the menu owns that row and the row has the focus: Up and Down move it, Enter chooses, and
+ * Esc closes. With no such row, the menu box has the focus, and Esc closes. With `field`, the text field owns the row.
+ * A press or a focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to
+ * `control`, but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the
+ * menu until its page load.
  */
 export function Menu({ label, groups: given, deletes, place, control, onClose, marker, field }: {
   label: string;
@@ -88,11 +94,18 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
     const last = menu.lastElementChild instanceof HTMLElement ? menu.lastElementChild : null;
     const content = last === null ? 0
       : last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(menu).paddingBottom);
-    const room = at.side === "above" ? at.y - WINDOW_EDGE : innerHeight - WINDOW_EDGE - at.y;
-    const height = Math.max(0, Math.min(content, room, at.maxHeight ?? Infinity));
+    const roomOf = (side: MenuPlace["side"], y: number) => side === "above" ? y - WINDOW_EDGE
+      : innerHeight - WINDOW_EDGE - y;
+    let { side, y } = at;
+    const other = side === "above" ? "below" : "above";
+    if (at.flip !== undefined && content > roomOf(side, y) && roomOf(other, at.flip) > roomOf(side, y)) {
+      side = other;
+      y = at.flip;
+    }
+    const height = Math.max(0, Math.min(content, roomOf(side, y), at.maxHeight ?? Infinity));
     menu.style.height = `${height}px`;
     const left = at.edge === "left" ? at.x : at.x - width;
-    const top = at.side === "below" ? at.y : at.y - height;
+    const top = side === "below" ? y : y - height;
     menu.style.left = `${clamp(left, WINDOW_EDGE, innerWidth - WINDOW_EDGE - width)}px`;
     menu.style.top = `${clamp(top, WINDOW_EDGE, innerHeight - WINDOW_EDGE - height)}px`;
   };
@@ -103,7 +116,11 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
     const menu = box.current;
     const row = [...menu?.querySelectorAll<HTMLElement>("[data-menu-row]") ?? []]
       .find((element) => element.dataset.menuRow === active);
-    if (menu === null || row === undefined) return;
+    if (menu === null) return;
+    if (row === undefined) {
+      if (field === undefined) menu.focus({ preventScroll: true });
+      return;
+    }
     if (field === undefined) row.focus({ preventScroll: true });
     if (pointed.current === active) return;
     const pad = parseFloat(getComputedStyle(menu).paddingTop);
@@ -133,11 +150,11 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
     control.current?.focus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (field !== undefined || active === undefined) return;
+    if (field !== undefined) return;
     if (event.key === "Escape") {
       event.preventDefault();
       back();
-    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    } else if (active !== undefined && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : keys.length - 1;
       highlight(keys[(keys.indexOf(active) + step) % keys.length]!, false);
@@ -145,7 +162,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
   };
 
   return <div ref={box} className="menu" role={field === undefined ? "menu" : "listbox"} aria-label={label}
-    id={field?.id} {...{ [marker]: "" }} onKeyDown={onKeyDown}
+    id={field?.id} {...{ [marker]: "" }} tabIndex={-1} onKeyDown={onKeyDown}
     // A press in the menu keeps the focus where it is: on the highlighted row, or in the text field.
     onMouseDown={(event) => event.preventDefault()}>
     {groups.map((group, index) => <div key={group.heading ?? index} className="menu-group" role="group"
@@ -174,7 +191,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
         };
         const content = <>
           {row.symbol}
-          <span className="menu-label">{row.label}</span>
+          <span className="menu-label" title={row.label}>{row.label}</span>
           {row.note === undefined ? null : <small>{row.note}</small>}
           {row.checked === true ? <CheckSymbol /> : null}
         </>;

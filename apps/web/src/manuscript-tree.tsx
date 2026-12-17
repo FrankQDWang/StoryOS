@@ -164,12 +164,13 @@ export function ManuscriptTree({
       {plusOpen ? <Menu label="新建" marker="data-plus-menu" control={plus} onClose={() => setPlusOpen(false)}
         place={() => {
           const box = plus.current?.getBoundingClientRect();
-          return { x: box?.right ?? 0, y: (box?.bottom ?? 0) + 4, width: PLUS_MENU_WIDTH, edge: "right",
-            side: "below" };
+          return { x: box?.right ?? 0, y: (box?.bottom ?? 0) + 4, flip: (box?.top ?? 0) - 4, width: PLUS_MENU_WIDTH,
+            edge: "right", side: "below" };
         }}
         groups={[{ rows: [
           { key: "chapter", label: "创建章", opensField: true, disabled: lastVolume === undefined,
-            note: lastVolume === undefined ? "请先创建卷" : `${lastVolume.title}末尾`,
+            note: lastVolume === undefined ? "请先创建卷"
+              : <><span className="menu-note-cut">{lastVolume.title}</span>末尾</>,
             data: { "data-chapter-placement": "append" },
             onChoose: () => { if (lastVolume !== undefined) begin(lastVolume.volume_id); } },
           { key: "volume", label: "创建卷", opensField: true, data: { "data-create-volume-action": "" },

@@ -55,7 +55,7 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
     ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
       correlation_id: "018f0000-0000-7001-8000-000000199304", owner_user_id: OWNER,
       projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
-        title, revision: "1", open: { kind: "empty" } })) })],
+        title, revision: "1", open: { kind: "empty" }, archived: false })) })],
   ]);
   if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
   if (failing !== undefined) {
@@ -159,6 +159,21 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
     renaming: { title: "none", value: "First Novel", font: true, wide: true, inline: true },
     unexpected: [],
   });
+});
+
+it("keeps the ⋯ of a row while its menu is open, and shows its name at hover", async () => {
+  const { root } = await openHome();
+  const row = root.querySelector<HTMLElement>(".project-row")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
+  await userEvent.hover(root.querySelector(".home-page h1")!);
+  await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
+  row.querySelector<HTMLButtonElement>("button[data-project-id]")!.focus();
+  await userEvent.keyboard("{Tab}");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => root.querySelector("[data-project-actions]")).not.toBeNull();
+
+  expect({ inMenu: document.activeElement?.closest("[data-project-actions]") !== null,
+    shown: getComputedStyle(menu).opacity, name: menu.title }).toEqual({ inMenu: true, shown: "1", name: "项目菜单" });
 });
 
 it("shows the title buttons and the create button as disabled while a Project opens", async () => {

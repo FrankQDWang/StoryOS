@@ -74,6 +74,7 @@ import { ProjectSettingsLink, ProjectSettingsView } from "./project-settings.tsx
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu } from "./menu.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
+import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText } from "./save-state-line.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
@@ -1246,6 +1247,8 @@ function ProjectEditorView({
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
+  // Each applied save moves the authoritative revision of the Editor Session.
+  const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
@@ -1387,17 +1390,14 @@ function ProjectEditorView({
         data-save-state={shownSaveState}
         data-editor-failure={editorFailure ?? (activityStopped ? ACTIVITY_STOPPED_MESSAGE : "")}
         data-unsettled-intent-count={pending?.unsettled_intent_count ?? ""}
-        data-authoritative-revision-id={
-          pending?.authoritative_revision_id
-            ?? selectedChapter.chapter.current_revision.revision_id
-        }
+        data-authoritative-revision-id={authoritativeRevision}
         data-author-undo-frontier={pending?.author_undo_frontier_sequence ?? ""}
         data-chapter-switch-waiting={switchWaiting ?? ""}
         data-arrival-no-open-suggestion={arriving !== undefined ? String(arriving.noOpenSuggestion)
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
-        <SaveStateText state={shownSaveState} opening={arrival !== undefined && !accepting && !hasArrivalInput}
-          undoing={undoing} />
+        <SaveStateText state={shownSaveState} base={authoritativeRevision}
+          opening={arrival !== undefined && !accepting && !hasArrivalInput} undoing={undoing} />
       </small>
       <ProjectActivityStatus
         workspace={
@@ -1434,7 +1434,6 @@ function ProjectEditorView({
   );
 }
 
-/** The title of a Project, its menu, and its rename form. It shows `change` and starts its commands. */
 const PROJECT_ACTIONS_WIDTH = 172;
 
 /** The title of a Project of the home page and its menu: 重命名, 归档, and, with `onDelete`, 删除. */
@@ -1444,48 +1443,28 @@ function RenameProjectForm({ change, projectId, onDelete }: {
   /** With this, the menu also has 删除, which runs this with the menu control. */
   onDelete?: (opener: HTMLElement | null) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  // The place of the menu: below the ⋯ button, or at the pointer of a right click.
-  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const rename = useProjectRename(change, projectId);
+  // The place of the menu: below the ⋯ button (above it with no room below), or at the pointer of a right click.
+  const [menu, setMenu] = useState<{ x: number; y: number; flip: number }>();
   const control = useRef<HTMLButtonElement>(null);
-  const cancelled = useRef(false);
   const { failure } = change;
   const busy = change.revision === undefined || change.waits;
-  const submit = (typed: string) => {
-    // A blank title keeps the form open and sends nothing.
-    if (cancelled.current || change.waits || !typed.trim()) return;
-    // The form closes at the click, so its blur sends nothing.
-    setEditing(false);
-    change.rename(typed);
-  };
-  // A failed rename opens the form again with the typed title.
-  const open = editing || failure?.typed !== undefined;
   return (
     <div data-project-id={projectId} onContextMenu={(event) => {
-      event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY });
+      event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, flip: event.clientY });
     }}>
-      {open ?
-    <form
-      data-rename={projectId}
-      onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("rename-title") ?? "")); }}
-    >
-      <input autoFocus={failure?.focus ?? true} name="rename-title" aria-label="项目标题" required
-        maxLength={1024} defaultValue={failure?.typed ?? change.title}
-        onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
-          if (event.key === "Escape" && !change.waits) { cancelled.current = true; setEditing(false); change.dismiss(); }
-        }} />
-    </form> : null}
-      <button ref={control} type="button" data-project-menu aria-label="项目菜单" aria-haspopup="menu"
+      {rename.form}
+      <button ref={control} type="button" data-project-menu aria-label="项目菜单" title="项目菜单" aria-haspopup="menu"
         aria-expanded={menu !== undefined} onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
-        setMenu(menu === undefined ? { x: rect.left, y: rect.bottom + 4 } : undefined);
+        setMenu(menu === undefined ? { x: rect.left, y: rect.bottom + 4, flip: rect.top - 4 } : undefined);
       }}>⋯</button>
       {menu === undefined ? null : <Menu label="项目菜单" marker="data-project-actions" control={control}
         onClose={() => setMenu(undefined)}
         place={() => ({ ...menu, width: PROJECT_ACTIONS_WIDTH, edge: "left", side: "below" })}
         groups={[{ rows: [
           { key: "rename", label: "重命名", disabled: busy, opensField: true, data: { "data-begin-rename-project": "" },
-            onChoose: () => { cancelled.current = false; change.dismiss(); setEditing(true); } },
+            onChoose: rename.begin },
           { key: "archive", label: "归档", disabled: busy, data: { "data-archive-project": "" },
             onChoose: () => change.archive() },
         ] }]}
