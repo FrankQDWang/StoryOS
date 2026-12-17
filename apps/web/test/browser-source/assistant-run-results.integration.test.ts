@@ -4,11 +4,11 @@ import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
-import { COPY_REFUSED_SENTENCE } from "../../src/answer-actions.tsx";
-import { relativeTime } from "../../src/relative-time.ts";
+import { COPY_REFUSED_SENTENCE, answerCopyText } from "../../src/answer-actions.tsx";
 import { RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -77,8 +77,11 @@ const ARTIFACT_LINES = [
 async function renderPanel(runs: readonly { run_id: string }[], stored: object) {
   seedProseRequest({ scope, chapterId: CHAPTER,
     conversationId: CONVERSATION, ...stored });
-  const fetchImpl: typeof fetch = async (input) => {
+  const watch = runWatchFake();
+  const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
+    // A Run that works opens its Run Watch, which stays open.
+    if (runs.some((item) => path.endsWith(`/agent-runs/${item.run_id}/watch`))) return watch.answer(init);
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
     if (run !== undefined) return jsonResponse(run);
@@ -212,32 +215,41 @@ const LIST_ANSWER = { kind: "answer", decision_id: "018f0000-0000-7001-8000-0000
   text: "先看两处：\n\n- **开头**太快\n- 结尾\n\n3. 甲\n4. 乙" };
 // The text of the answer as the page shows it: no Markdown mark, and the marker of each list item.
 const LIST_COPY = "先看两处：\n\n• 开头太快\n• 结尾\n\n3. 甲\n4. 乙";
-const SENT_AT = "2026-12-18T06:03:00.000Z";
+// The clock of the tests of the time: the earlier question was sent 5 minutes before it, the current one 20 s before.
+const NOW = new Date("2026-12-10T10:00:00.000Z");
+const SENT_AT = new Date(NOW.getTime() - 5 * 60_000).toISOString();
+const CURRENT_SENT_AT = new Date(NOW.getTime() - 20_000).toISOString();
 const REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
 const FULL_TIME = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" })
   .format(new Date(SENT_AT));
 
-/** The panel with an earlier turn and the current turn of one Conversation, and each text that 复制 wrote. */
+/** One answer of the clipboard to a write: a copy, a refusal, or a throw at the call, as a page with no clipboard does. */
+type Clipboard = (text: string) => Promise<void>;
+
+/**
+ * The panel with an earlier turn and the current turn of one Conversation, and each text that 复制 wrote. `clipboard`
+ * answers each write; a test can change it. `times` gives the stored time of the two questions.
+ */
 async function renderTurns(earlier: { run_id: string; status: string }, current: { run_id: string },
-  { refused = false, result }: { refused?: boolean; result?: string } = {}) {
+  { result, times = [SENT_AT, CURRENT_SENT_AT] }: { result?: string; times?: readonly (string | undefined)[] } = {}) {
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
   await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
   const copies: string[] = [];
-  const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => {
-    if (refused) throw new DOMException("The page has no clipboard access.", "NotAllowedError");
-    copies.push(text);
-  });
+  const clipboard: { answer: Clipboard } = { answer: async (text) => { copies.push(text); } };
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation((text) => clipboard.answer(text));
+  const at = (time: string | undefined) => time === undefined ? {} : { sentAt: time };
   const panel = await renderPanel([earlier, current], { message: "Check the tides and revise the passage.",
     correlationId: "018f0000-0000-7001-8000-000000000d51", idempotencyKey: "018f0000-0000-7001-8000-000000000d52",
-    snapshotId: "018f0000-0000-7001-8000-000000000d53", runId: current.run_id, sentAt: new Date().toISOString(),
+    snapshotId: "018f0000-0000-7001-8000-000000000d53", runId: current.run_id, ...at(times[1]),
     history: [{ requestId: "018f0000-0000-7001-8000-000000000d54", chapterId: CHAPTER, conversationId: CONVERSATION,
-      runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: earlier.status, sentAt: SENT_AT,
+      runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: earlier.status, ...at(times[0]),
       ...(result === undefined ? {} : { result }) }] });
   Object.assign(panel.host.style, { width: "390px", height: "640px" });
   const turns = () => [panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`),
     panel.host.querySelector("[data-assistant-current-run]")];
   const copy = (turn: number) => turns()[turn]!.querySelector<HTMLButtonElement>("[data-copy-answer]")!;
-  return { ...panel, copies, turns, copy, remove: async () => {
+  const actions = (turn: number) => turns()[turn]!.querySelector<HTMLElement>("[data-answer-actions]")!;
+  return { ...panel, copies, clipboard, write, turns, copy, actions, remove: async () => {
     write.mockRestore();
     styles.remove();
     await panel.remove();
@@ -274,21 +286,74 @@ it("copies each answer as the page shows it, with its results and no step, Skill
   });
 });
 
-it("removes the check and shows one sentence when the browser refuses the copy", async () => {
+it.each([
+  ["refuses the copy", "refused"],
+  ["has no clipboard", "none"],
+] as const)("removes the check and shows one sentence in the row of the answer when the browser %s", async (_, kind) => {
   const earlier = completedRun("018f0000-0000-7001-8000-000000000d56", [answer]);
   const current = completedRun("018f0000-0000-7001-8000-000000000d57", [LIST_ANSWER]);
   await inActEnvironment(async () => {
-    const panel = await renderTurns(earlier, current, { refused: true });
+    const panel = await renderTurns(earlier, current);
+    panel.clipboard.answer = kind === "refused"
+      ? async () => { throw new DOMException("The page has no clipboard access.", "NotAllowedError"); }
+      : () => { throw new TypeError("navigator.clipboard is undefined"); };
+    const row = () => ({ name: panel.copy(0).getAttribute("aria-label"),
+      status: [...panel.actions(0).querySelectorAll("[role=status]")].map((line) => line.textContent),
+      seen: getComputedStyle(panel.actions(0)).opacity,
+      elsewhere: [...panel.host.querySelectorAll("[role=status]")].filter((line) => !panel.actions(0).contains(line))
+        .map((line) => line.textContent) });
     try {
       await expect.poll(() => panel.turns()[1]?.querySelector("[data-copy-answer]")).not.toBeNull();
-      await act(async () => panel.copy(1).click());
-      await expect.poll(() => ({ name: panel.copy(1).getAttribute("aria-label"),
-        status: [...panel.host.querySelectorAll(".assistant-conversation > [role=status]")].map((line) => line.textContent),
-      })).toEqual({ name: "复制", status: [COPY_REFUSED_SENTENCE] });
+      const before = row().elsewhere;
+      // The write starts in the click.
+      panel.copy(0).click();
+      const written = panel.write.mock.calls.length;
+      // The sentence keeps the row of the earlier answer visible with no hover.
+      await expect.poll(row).toEqual({ name: "复制", status: [COPY_REFUSED_SENTENCE], seen: "1", elsewhere: before });
+      // The next press removes the sentence.
+      panel.clipboard.answer = async (text) => { panel.copies.push(text); };
+      await act(async () => panel.copy(0).click());
+      expect({ written, after: row(), copies: panel.copies })
+        .toEqual({ written: 1, after: { name: "已复制", status: [], seen: "1", elsewhere: before }, copies: [ANSWER] });
     } finally {
       await panel.remove();
     }
   });
+});
+
+it("lets only the last press decide when an earlier write of the clipboard fails after it", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d5d", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d5e", [LIST_ANSWER]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    let refuse = () => {};
+    panel.clipboard.answer = () => new Promise((_, reject) => {
+      refuse = () => reject(new DOMException("Late refusal.", "NotAllowedError"));
+    });
+    try {
+      await expect.poll(() => panel.turns()[1]?.querySelector("[data-copy-answer]")).not.toBeNull();
+      await act(async () => panel.copy(1).click());
+      panel.clipboard.answer = async (text) => { panel.copies.push(text); };
+      await act(async () => panel.copy(1).click());
+      await act(async () => refuse());
+      expect({ name: panel.copy(1).getAttribute("aria-label"),
+        status: panel.actions(1).querySelectorAll("[role=status]").length, copies: panel.copies })
+        .toEqual({ name: "已复制", status: 0, copies: [LIST_COPY] });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+it("keeps the start of each line of an answer, and leaves out an empty list and the empty lines at its ends", () => {
+  const part = document.createElement("div");
+  part.innerHTML = '<p style="white-space: pre-wrap">\n  他说：\n    “走吧。”\n\n</p><ul></ul><ul><li></li></ul><p>末行</p>';
+  document.body.append(part);
+  try {
+    expect(answerCopyText([part])).toBe("  他说：\n    “走吧。”\n\n末行");
+  } finally {
+    part.remove();
+  }
 });
 
 it("folds the steps of a settled Run into one line above its result, which a click and the keyboard open", async () => {
@@ -345,31 +410,74 @@ it("folds the steps of a settled Run into one line above its result, which a cli
   });
 });
 
+it.each([
+  ["works", { status: "claimed", results: [], decision: { kind: "absent" } }],
+  ["was refused", { status: "refused", results: [], decision: { kind: "execution_refused",
+    capability: "destination_refused" } }],
+  ["was stopped after a search only", { status: "cancelled", results: [], decision: { kind: "absent" },
+    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }] }],
+] as const)("keeps 复制 and the time on the newest answer while the newest Run %s, and gives that Run no 复制",
+  async (_, fields) => {
+    const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);
+    const current = { ...completedRun("018f0000-0000-7001-8000-000000000d60", []), ...fields };
+    await inActEnvironment(async () => {
+      const panel = await renderTurns(earlier, current);
+      try {
+        await expect.poll(() => panel.turns().map((turn) => turn?.querySelectorAll("[data-copy-answer]").length))
+          .toEqual([1, 0]);
+        await expect.poll(() => [panel.actions(0).hasAttribute("data-newest"),
+          getComputedStyle(panel.actions(0)).opacity]).toEqual([true, "1"]);
+      } finally {
+        await panel.remove();
+      }
+    });
+  });
+
 it("shows 复制 and the time always below the newest answer, and below an earlier answer at hover or focus", async () => {
   const earlier = completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]);
   const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [LIST_ANSWER]);
   await inActEnvironment(async () => {
+    // The clock of the page is that of the test, so each relative time is known.
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: NOW });
     const panel = await renderTurns(earlier, current);
-    const actions = (turn: number) => panel.turns()[turn]!.querySelector<HTMLElement>("[data-answer-actions]")!;
-    const seen = () => [0, 1].map((turn) => getComputedStyle(actions(turn)).opacity);
+    const seen = () => [0, 1].map((turn) => getComputedStyle(panel.actions(turn)).opacity);
+    const times = () => [0, 1].map((turn) => panel.actions(turn).querySelector("time")!.textContent);
     try {
       await expect.poll(() => panel.turns()[1]?.querySelector("[data-answer-actions] time")).not.toBeNull();
       // The opacity changes in 120 ms.
       await expect.poll(seen).toEqual(["0", "1"]);
-      const rest = { times: [0, 1].map((turn) => actions(turn).querySelector("time")!.textContent),
-        height: actions(0).getBoundingClientRect().height };
+      const rest = { times: times(), height: panel.actions(0).getBoundingClientRect().height };
+      // The one clock of the panel moves each time once a minute.
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      const minuteLater = times();
       await userEvent.hover(panel.turns()[0]!.querySelector(".assistant-result")!);
       await expect.poll(seen).toEqual(["1", "1"]);
-      await userEvent.hover(actions(0).querySelector("time")!);
+      await userEvent.hover(panel.actions(0).querySelector("time")!);
       await expect.poll(() => document.querySelector("[data-hover-name]")?.textContent, { timeout: 2000 })
         .toBe(FULL_TIME);
-      await userEvent.unhover(actions(0).querySelector("time")!);
+      await userEvent.unhover(panel.actions(0).querySelector("time")!);
       await userEvent.hover(panel.turns()[1]!.querySelector(".assistant-result")!);
       await expect.poll(seen).toEqual(["0", "1"]);
       panel.copy(0).focus();
       await expect.poll(seen).toEqual(["1", "1"]);
-      expect(rest).toEqual({ times: [
-        relativeTime(new Date(SENT_AT), new Date()), "刚刚"], height: 28 });
+      expect({ rest, minuteLater }).toEqual({ rest: { times: ["5 分钟前", "刚刚"], height: 28 },
+        minuteLater: ["6 分钟前", "1 分钟前"] });
+    } finally {
+      await panel.remove();
+      vi.useRealTimers();
+    }
+  });
+});
+
+it("shows 复制 with no time for a stored question with no time or with a time that is not valid", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d61", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d62", [LIST_ANSWER]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current, { times: ["昨天", undefined] });
+    try {
+      await expect.poll(() => panel.turns().map((turn) => turn?.querySelectorAll("[data-copy-answer]").length))
+        .toEqual([1, 1]);
+      expect([0, 1].map((turn) => panel.actions(turn).querySelectorAll("time").length)).toEqual([0, 0]);
     } finally {
       await panel.remove();
     }

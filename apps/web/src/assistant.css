@@ -68,12 +68,14 @@
 }
 
 /* The question at the top (question-pin.tsx): a copy of the bubble of at most 3 lines on a band of the panel colour,
-   then 8 px of the band and a soft edge of 4 px. */
+   then 8 px of the band and a soft edge of 4 px. The band takes a press. The bubble has the padding, and its text has the
+   cut, so no fourth line shows in the padding. */
 .assistant-question-pin { position: sticky; z-index: 1; top: 0; height: 0; }
 .assistant-question-pin[hidden] { display: none; }
-.assistant-question-pin > div { position: absolute; top: 0; right: 0; left: 0; padding: 10px 28px 8px; background: var(--assistant-panel); color: var(--ink-soft); font: var(--text-13)/1.9 var(--font-ui); pointer-events: none; }
+.assistant-question-pin > div { position: absolute; top: 0; right: 0; left: 0; padding: 10px 28px 8px; background: var(--assistant-panel); color: var(--ink-soft); font: var(--text-13)/1.9 var(--font-ui); }
 .assistant-question-pin > div::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); }
-.assistant-question-pin p { display: -webkit-box; width: fit-content; margin-left: auto; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.assistant-question-pin p { width: fit-content; margin-left: auto; }
+.assistant-question-pin span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
 .assistant-result { margin: 0; white-space: pre-wrap; }
 /* The change texts that the model writes while the Run works. The dashed border tells that they are not a Proposal. */
@@ -170,10 +172,12 @@
 .assistant-steps ul { margin: 0; padding: 0 8px; list-style: none; }
 .assistant-steps li { padding: 3px 0; }
 
-/* 复制 and the time below an answer. They show on the newest answer, and at hover or focus on an earlier one. */
+/* 复制 and the time below an answer. They show on the newest answer, and at hover or focus on an earlier one. The
+   sentence of a refused copy keeps them visible. */
 .answer-actions { display: flex; align-items: center; gap: 2px; height: 28px; margin: 6px 0 0 -7px; color: var(--muted); font-size: var(--text-12); opacity: 0; transition: opacity 120ms; }
 .answer-actions time { margin-left: 6px; }
-.assistant-exchange:last-of-type .answer-actions, .assistant-exchange:hover .answer-actions, .answer-actions:focus-within { opacity: 1; }
+.answer-actions [role="status"] { margin-left: 6px; }
+.answer-actions:is([data-newest], [data-copy-refused], :focus-within), .assistant-exchange:hover .answer-actions { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .assistant-steps svg, .answer-actions { transition: none; } }
 .proposal-locations { margin-top: 22px; }
 .proposal-locations p { margin: 0 0 21px; }

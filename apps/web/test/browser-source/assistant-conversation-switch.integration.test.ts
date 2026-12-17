@@ -13,6 +13,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import { relativeTime } from "../../src/relative-time.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
@@ -446,6 +447,22 @@ it("reads only the newest Run of a Conversation of three Runs after its Conversa
   expect({ inFlight, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() })
     .toEqual({ inFlight: [A3], opened: A_SHOWN, unexpected: [], unused: [] });
 });
+
+it("shows the time of each Run row of an opened Conversation below its answer, and no time for a record with none",
+  async () => {
+    const panel = await openPanel({ conversations: [A] });
+    const times = () => [...panel.host.querySelectorAll("[data-answer-actions]")].map((row) => {
+      const time = row.querySelector("time");
+      return time === null ? null : [time.dateTime, time.textContent];
+    });
+    // The stored request of B is from before the time of a send, so its answer has no time.
+    const before = times();
+    await panel.select(A);
+    await expect.poll(() => panel.exchanges()).toEqual(A_SHOWN);
+    const shown = ["2026-11-27T09:30:00.000Z", relativeTime(new Date("2026-11-27T09:30:00.000Z"), new Date())];
+    expect({ before, opened: times(), unexpected: panel.unexpected }).toEqual({ before: [null],
+      opened: [shown, shown, shown], unexpected: [] });
+  });
 
 it.each([
   ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],

@@ -18,7 +18,7 @@ import {
   USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, stoppedWithoutResult, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
-import { QuestionPin } from "./question-pin.tsx";
+import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
@@ -72,11 +72,27 @@ function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
-/** True when a settled Run shows an answer: a result, or a decision that is not the sentence of a failure. */
+/**
+ * True when a settled Run shows an answer: a result, or the text of its decision. A Run with only steps, a failure
+ * sentence, or the sentence of a Run with no result has no answer.
+ */
 function answered(run: ShownRun): boolean {
-  return settledRun(run) && (runResults(run) !== undefined || (resultText(run) !== undefined
-    && !stoppedWithoutResult(run) && run.decision.kind !== "execution_refused"));
+  if (!settledRun(run)) return false;
+  if (runResults(run) !== undefined) return true;
+  if (stoppedWithoutResult(run)) return false;
+  switch (run.decision.kind) {
+    case "advisory":
+      return run.decision.text.trim() !== "";
+    case "prose_change":
+    case "research_synthesis":
+      return true;
+    default:
+      return false;
+  }
 }
+
+/** The time between two reads of the clock of the panel, which gives each relative time. */
+const CLOCK_STEP = 60_000;
 
 /**
  * The labels of the references and of the Skills that went with one message: a line symbol, else the spark, and the
@@ -198,7 +214,8 @@ export function WritingAssistantPanel({
   const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
-  // puts it at the top of the view, or at the bottom of the panel when the content after it is lower than the view.
+  // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
+  // bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
@@ -207,33 +224,58 @@ export function WritingAssistantPanel({
     if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
     // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
-    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - PIN_TOP;
     return true;
   };
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
     const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
-    // The edge above the composer shows while more of the conversation follows below the view.
-    const more = () => setConversationMore(!atBottom());
+    // The edge above the composer shows while more of the conversation follows below the view. The copy of the
+    // question at the top goes with the same place.
+    const more = () => {
+      setConversationMore(!atBottom());
+      placeQuestionPin(view);
+    };
     const placed = () => {
       followNewest.current = atBottom();
       more();
     };
+    // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
+    // as an open fold or a late read does, gives the edge and the copy. It does not move the view.
+    const resized = new ResizeObserver(more);
+    const watch = () => {
+      for (const part of view.children) resized.observe(part);
+    };
     const follow = () => {
+      watch();
       if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
       more();
     };
-    const changed = new MutationObserver(follow);
-    const resized = new ResizeObserver(more);
+    // The copy of the question at the top is not a part of the conversation, so its text moves no view.
+    const changed = new MutationObserver((records) => {
+      const pin = view.querySelector("[data-question-pin]");
+      if (!records.every((record) => pin?.contains(record.target))) follow();
+    });
     view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
     resized.observe(view);
+    watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
       view.removeEventListener("scroll", placed);
     };
+  }, []);
+  // Each render can change the exchange at the top, so the copy of its question is placed again.
+  useLayoutEffect(() => {
+    if (conversationView.current !== null) placeQuestionPin(conversationView.current);
+  });
+  // The clock of the relative times of the panel.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const clock = setInterval(() => setNow(new Date()), CLOCK_STEP);
+    return () => clearInterval(clock);
   }, []);
   // The panel shows the newest message before its first paint. A collapsed panel does not scroll, so it also shows
   // the newest message, or a steering input that came in, when it opens again.
@@ -416,7 +458,10 @@ export function WritingAssistantPanel({
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
 
-  const showStatus = (text: string) => requests?.setStatus(text);
+  // The actions of the newest exchange with an answer always show.
+  const newestAnswer = currentRun !== undefined && answered(currentRun) ? "current"
+    : shownHistory.reduce((newest, exchange, index) => exchange.run !== undefined && answered(exchange.run) ? index
+      : newest, -1);
 
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
     onClick={() => submit({ message: USE_RESEARCH_MESSAGE, onAdmitted: () => {}, onRecorded: undefined,
@@ -447,11 +492,11 @@ export function WritingAssistantPanel({
             : null}
         </header>
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
-          <QuestionPin view={conversationView} />
+          <QuestionPin />
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
           ) : null}
-          {shownHistory.map((exchange) => (
+          {shownHistory.map((exchange, index) => (
             <section className="assistant-exchange" key={exchange.requestId} data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
@@ -479,7 +524,7 @@ export function WritingAssistantPanel({
                       sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
                 </>}
               {exchange.run !== undefined && answered(exchange.run)
-                ? <AnswerActions sentAt={exchange.sentAt} onRefused={showStatus} /> : null}
+                ? <AnswerActions sentAt={exchange.sentAt} now={now} newest={newestAnswer === index} /> : null}
             </section>
           ))}
           {current === undefined ? null : (
@@ -522,7 +567,7 @@ export function WritingAssistantPanel({
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
               {currentRun !== undefined && answered(currentRun)
-                ? <AnswerActions sentAt={current.sentAt} onRefused={showStatus} /> : null}
+                ? <AnswerActions sentAt={current.sentAt} now={now} newest={newestAnswer === "current"} /> : null}
             </section>
           )}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}

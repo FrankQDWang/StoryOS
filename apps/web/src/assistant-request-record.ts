@@ -211,6 +211,15 @@ const RUN_STATUSES: readonly unknown[] = [
   "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
 ] satisfies readonly GetAgentRunResponse["status"][];
 
+/** `value` with no `sentAt` when its `sentAt` is not a time: the message then shows no time, and the record stays. */
+function withTime<T extends { sentAt?: string }>(value: T): T {
+  if (value.sentAt === undefined || (typeof value.sentAt === "string" && !Number.isNaN(Date.parse(value.sentAt)))) {
+    return value;
+  }
+  const { sentAt: _wrong, ...kept } = value;
+  return kept as T;
+}
+
 function readReference(raw: string | null, scope: ProjectScope): RequestReference | undefined {
   if (raw === null) return undefined;
   try {
@@ -230,14 +239,13 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
         || typeof ref.opened.truncated !== "boolean"))
       || (ref.conversationId !== undefined && !UUID.test(ref.conversationId))
       || (ref.conversationChoice !== undefined && ref.conversationChoice !== "new")
-      || (ref.sentAt !== undefined && typeof ref.sentAt !== "string")
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
           && UUID.test(exchange.requestId) && UUID.test(exchange.conversationId)
           && (exchange.runId === undefined || UUID.test(exchange.runId))
           && typeof exchange.message === "string" && RUN_STATUSES.includes(exchange.status)
           && (exchange.result === undefined || typeof exchange.result === "string"))))) return undefined;
-    return ref;
+    return { ...withTime(ref), ...(ref.history === undefined ? {} : { history: ref.history.map(withTime) }) };
   } catch {
     return undefined;
   }
