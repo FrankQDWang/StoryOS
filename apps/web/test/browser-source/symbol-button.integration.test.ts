@@ -162,7 +162,8 @@ it("has the colour --muted at rest in the tree and in the panel, and the name of
         createElement(SymbolButton, { name: "搜索稿件" }, createElement(PlusSymbol)))),
       createElement("aside", { className: "agent-panel" }, createElement("header", { className: "agent-header" },
         createElement(SymbolButton, { name: "新对话" }, createElement(PlusSymbol)))),
-      createElement(ProjectSettingsLink, { projectId: "018f0000-0000-7001-8000-000000000002" })));
+      createElement(ProjectSettingsLink, { projectId: "018f0000-0000-7001-8000-000000000002",
+        onOpen: () => {} })));
   });
   const ink = (name: string) => getComputedStyle(panel.host.querySelector(`[aria-label="${name}"]`)!).color;
   await userEvent.hover(panel.host.querySelector("[data-project-settings-link]")!);

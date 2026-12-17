@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+
+import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import {
+  ProjectSettingsCard, projectSettingsPath, type SettingsCardHandle, type SettingsCommands, type SettingsSource,
+} from "./project-settings.tsx";
+import type { ConversationOpener, OpenResult } from "./writing-assistant-panel.tsx";
+
+/** The functions of the workspace that open a source of the settings card with no page load. */
+export type SettingsSources = {
+  /** Opens a Chapter in the editor, as a click in the contents does. */
+  chapter?: ((chapterId: string) => OpenResult) | undefined;
+  conversation?: ConversationOpener | undefined;
+};
+
+/** What a workspace view gives to the settings card: the open from the gear control, and its sources. */
+export type SettingsControl = {
+  open: (link: HTMLElement) => void;
+  sources: RefObject<SettingsSources>;
+  takeConversationOpener: (open: ConversationOpener | undefined) => void;
+  /** The commands of the card. A message that starts a Run waits while one waits, and goes back after a failure. */
+  commands: SettingsCommands;
+};
+
+const trimmed = (path: string) => path.replace(/\/$/, "");
+
+// The mark of a settings entry that the gear control added over the workspace. The entry keeps it after a reload.
+const MARK = "storyosSettingsCard";
+const marked = () => (globalThis.history.state as Record<string, unknown> | null)?.[MARK] === true;
+
+/**
+ * The settings card of the open Project (docs/design/ui-standards.md, "Settings card"). The address
+ * `/projects/{id}/settings` is the workspace with the card open. `settle` is the one place that makes the address agree
+ * with the card after each open, close, and move of the history. An open adds a marked settings entry over the
+ * workspace, and a close goes back over a marked entry or replaces an entry with no mark (a load of the address). So
+ * Back closes an open card, and Back after a close does not open it again. While a move of the card waits for its
+ * `popstate`, its `popstate` settles. The card stays mounted after a close only while a command of it waits.
+ */
+export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initiallyShown, shownPath }: {
+  /** The open Project, or `undefined` when the view shows no Project. */
+  scope: ProjectScope | undefined;
+  baseUrl: string;
+  fetchImpl: typeof fetch;
+  cryptoImpl: Crypto;
+  /** True when the page loaded the settings address. */
+  initiallyShown: boolean;
+  /** The path of the address that the view shows. */
+  shownPath: RefObject<string>;
+}): { card: ReactNode; control: SettingsControl; moved: () => boolean } {
+  const [shown, setShown] = useState(initiallyShown);
+  const [commands, setCommands] = useState<SettingsCommands>("idle");
+  // The card that the address agrees with, at once. `shown` follows it at the next render.
+  const wanted = useRef(initiallyShown);
+  // True from a move of the history that the card started (`back()` or `go(1)`) until its `popstate`.
+  const moving = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const handle = useRef<SettingsCardHandle>(null);
+  const sources = useRef<SettingsSources>({});
+  // The control that gets the focus after a close by a source link.
+  const focusAfter = useRef<string>(undefined);
+  const projectId = scope?.project_id;
+  const workspacePath = `/projects/${projectId}`;
+  const settingsPath = projectSettingsPath(projectId ?? "");
+
+  const settle = () => {
+    if (moving.current) return;
+    const at = trimmed(globalThis.location.pathname);
+    if (wanted.current && at === workspacePath) {
+      globalThis.history.pushState({ [MARK]: true }, "", settingsPath);
+    } else if (!wanted.current && at === settingsPath) {
+      if (marked()) {
+        moving.current = true;
+        globalThis.history.back();
+      } else {
+        globalThis.history.replaceState(null, "", workspacePath);
+      }
+    }
+    shownPath.current = wanted.current ? settingsPath : workspacePath;
+  };
+  const show = (value: boolean) => {
+    wanted.current = value;
+    setShown(value);
+    // A failure that showed the card ends when the card closes: a message can start a Run again.
+    if (!value) setCommands((now) => now === "failed" ? "idle" : now);
+    settle();
+  };
+  const close = () => {
+    // A card that the address opened has no control that opened it: the focus goes to the gear control.
+    opener.current ??= document.querySelector<HTMLElement>("[data-project-settings-link]");
+    show(false);
+  };
+  const openSource = (source: SettingsSource): OpenResult => {
+    const id = source.kind === "chapter" ? source.chapterId : source.conversationId;
+    const open = source.kind === "chapter" ? sources.current.chapter : sources.current.conversation;
+    if (open === undefined) {
+      // A Project with no Chapter has no editor, so the page of the address opens the Chapter.
+      globalThis.location.assign(`${workspacePath}?${source.kind}=${id}`);
+      return { opened: true };
+    }
+    const result = open(id);
+    if (!result.opened) return result;
+    focusAfter.current = source.kind === "chapter" ? ".editor-panel .ProseMirror" : 'textarea[name="assistant-message"]';
+    opener.current = null;
+    show(false);
+    return result;
+  };
+  useEffect(() => {
+    const target = focusAfter.current;
+    if (shown || target === undefined) return;
+    focusAfter.current = undefined;
+    document.querySelector<HTMLElement>(target)?.focus();
+  }, [shown]);
+
+  const takeConversationOpener = useCallback((open: ConversationOpener | undefined) => {
+    sources.current.conversation = open;
+  }, []);
+  const control: SettingsControl = {
+    open: (link) => {
+      opener.current = link;
+      if (!wanted.current) show(true);
+    },
+    sources,
+    takeConversationOpener,
+    commands,
+  };
+  // A move in the history between the workspace and the settings address of the Project opens or closes the card with
+  // no page load. The result is false for each other move.
+  const moved = () => {
+    if (projectId === undefined) return false;
+    const to = trimmed(globalThis.location.pathname);
+    const ours = [workspacePath, settingsPath];
+    if (!ours.includes(to) || !ours.includes(trimmed(shownPath.current))) return false;
+    shownPath.current = globalThis.location.pathname;
+    if (moving.current) {
+      moving.current = false;
+      settle();
+    } else if (to === settingsPath) {
+      // Forward during the question of Back is 留下.
+      handle.current?.returned();
+      if (!wanted.current) show(true);
+    } else if (wanted.current) {
+      handle.current?.requestClose("back");
+    }
+    return true;
+  };
+  const card = scope === undefined || !(shown || commands === "waiting") ? null : (
+    <ProjectSettingsCard key={`${scope.owner_user_id}:${scope.project_id}`} scope={scope} baseUrl={baseUrl}
+      fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} opener={opener} shown={shown} handle={handle}
+      onClose={close}
+      onStay={(via) => {
+        if (via !== "back") return;
+        moving.current = true;
+        globalThis.history.go(1);
+      }}
+      onShowAgain={() => show(true)}
+      onCommands={setCommands}
+      onSource={openSource} />
+  );
+  return { card, control, moved };
+}

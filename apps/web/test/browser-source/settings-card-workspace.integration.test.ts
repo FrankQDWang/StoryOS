@@ -1,0 +1,311 @@
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
+import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
+import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE } from "../../src/address-chapter.ts";
+import { CONVERSATION_BUSY_SENTENCE } from "../../src/writing-assistant-panel.tsx";
+import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import {
+  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, RUN, openWorkspace, useArrivalWorkspace,
+} from "./chapter-arrival-harness.ts";
+import { cardShown } from "./settings-card-host.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+
+// The settings card over the workspace of the Chapter switch tests (docs/design/ui-standards.md, "Settings card").
+useArrivalWorkspace();
+
+const WORKSPACE = `/projects/${PROJECT}`;
+const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
+const CONVERSATION = conversationFixture.conversation_id;
+const INSTRUCTION = `${P}/instruction`;
+const SOURCE = "a[data-memory-entry-origin]";
+const BUSY_CHAPTER = "现在不能打开这个章节，请等当前的章节操作完成。";
+let startAddress = "";
+beforeEach(() => {
+  startAddress = location.href;
+  history.replaceState(null, "", WORKSPACE);
+});
+afterEach(() => { history.replaceState(null, "", startAddress); });
+
+const entry = (source: MemoryEntryInspect["source"]): MemoryEntryInspect => ({
+  memory_entry_id: "018f0000-0000-7001-8000-0000000a2101", entry_number: "1", version: "1", entry_type: "other",
+  title: "铜铃", description: "铃声。", text: "铜铃会再响。", origin: source?.kind ?? "author_request", source,
+  changed_at: "2026-11-17T08:30:00.000Z" });
+const chapterSource = (chapterId: string) => entry({ kind: "chapter", chapter_id: chapterId, title: "Chapter B",
+  availability: "available" });
+const conversationSource = entry({ kind: "conversation", conversation_id: CONVERSATION, availability: "available" });
+
+type Server = Awaited<ReturnType<typeof openWorkspace>>["server"];
+/** Serves the reads of the settings card, and gives each save of the instruction the next answer of `saves`. */
+function settingsRoutes(server: Server, entries: MemoryEntryInspect[], saves: Promise<Response>[] = []) {
+  server.assistance = true;
+  server.routes.set(`GET ${INSTRUCTION}`, () => jsonResponse({ schema_id: "storyos.query.project-instruction.response.v1",
+    correlation_id: "018f0000-0000-7001-8000-0000000a2102", project_scope: SCOPE,
+    instruction: { instruction_revision_id: "018f0000-0000-7001-8000-0000000a2103", revision: "1", text: "Old rule." } }));
+  server.routes.set(`GET ${P}/memory-entries`, () => jsonResponse({ schema_id: "storyos.query.memory-entries.response.v1",
+    correlation_id: "018f0000-0000-7001-8000-0000000a2104", project_scope: SCOPE, entries }));
+  server.routes.set(`PUT ${INSTRUCTION}`, () => saves.shift()!);
+  server.routes.set(`GET ${P}/conversations/${CONVERSATION}`, () => jsonResponse({ ...conversationFixture,
+    project_scope: SCOPE }));
+  const run = conversationFixture.runs[0]!.run_id;
+  server.routes.set(`GET ${P}/agent-runs/${run}`, () => jsonResponse({ ...agentRunFixture, project_scope: SCOPE,
+    run_id: run, conversation_id: CONVERSATION, status: "completed" }));
+  server.routes.set(`GET ${P}/agent-runs/${run}/research-sources`, () => jsonResponse({
+    schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404));
+}
+
+const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
+const field = () => document.querySelector<HTMLTextAreaElement>("[data-project-instruction]");
+const message = () => document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+const refused = () => document.querySelector("[data-settings-source-refused]")?.textContent;
+function typeInto(element: HTMLTextAreaElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, text);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+async function openCard(section = "memory") {
+  click("[data-project-settings-link]");
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  click(`[data-settings-item="${section}"]`);
+}
+async function send(text: string) {
+  typeInto(message(), text);
+  message().focus();
+  await userEvent.keyboard("{Enter}");
+}
+const saved = (kind: string) => jsonResponse({ schema_id: "storyos.command.update-project-instruction.response.v1",
+  correlation_id: "018f0000-0000-7001-8000-0000000a2105", project_scope: SCOPE, effect: kind === "applied"
+    ? { kind: "authoritative_applied", revision: "2", instruction_revision_id: "018f0000-0000-7001-8000-0000000a2106",
+      project_activity_position: "7" } : { kind: "conflicted", reason: "stale_instruction_revision" } });
+
+// A source in another Chapter opens as a click in the contents does: the input of the shown Chapter is saved, the
+// Chapter opens with the caret at its start, and the editor has the focus. No page loads.
+it("opens a source in another Chapter after the input of the shown Chapter, and focuses its editor", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.acceptEdits = true;
+    settingsRoutes(server, [chapterSource(CHAPTER_B)]);
+  });
+  Object.assign(globalThis, { settingsCardMark: true });
+  await workspace.typeAtEnd("!", CHAPTER);
+  await openCard();
+  await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
+  click(SOURCE);
+  await expect.poll(() => [cardShown(), location.pathname, workspace.shown().title]).toEqual([false, WORKSPACE,
+    "Chapter B"]);
+  await expect.poll(() => workspace.editor().contains(document.activeElement)).toBe(true);
+  await expect.poll(workspace.saveState).toBe("saved");
+  const caret = getSelection()!;
+  expect({ marked: document.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id"),
+    caret: [caret.anchorOffset, caret.focusOffset], edits: workspace.server.editRequests.length,
+    switches: workspace.server.switches, mark: "settingsCardMark" in globalThis,
+    unexpected: workspace.server.unexpected }).toEqual({ marked: CHAPTER_B, caret: [0, 0], edits: 1,
+    switches: [[CHAPTER, CHAPTER_B]], mark: true, unexpected: [] });
+});
+
+// The workspace refuses a source that it cannot open now. 离开 then drops nothing: the card, the text that is not
+// saved, and the focus stay, and the card shows the sentence.
+it.each([
+  { name: "a Conversation during a send", source: conversationSource, sentence: CONVERSATION_BUSY_SENTENCE,
+    prepare: (server: Server) => { server.acceptRuns = true; },
+    before: async () => { await send("Help."); } },
+  { name: "a Chapter during a delete", source: chapterSource(CHAPTER_B), sentence: BUSY_CHAPTER,
+    prepare: (server: Server) => {
+      server.deleteChapter = true;
+      server.hold(`DELETE ${P}/chapters/${CHAPTER_C}`);
+    },
+    before: async () => {
+      await beginTreeAction(document, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
+      click(`[data-delete-chapter="${CHAPTER_C}"]`);
+      await expect.poll(() => document.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)).not.toBeNull();
+      click(`[data-confirm-delete-chapter="${CHAPTER_C}"]`);
+    } },
+  { name: "a Chapter not in the tree", source: chapterSource("018f0000-0000-7001-8000-0000000a2107"),
+    sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, prepare: () => {}, before: async () => {} },
+])("keeps the card, its text, and the focus at a refusal of $name", async ({ source, sentence, prepare, before }) => {
+  const workspace = await openWorkspace((server) => {
+    settingsRoutes(server, [source]);
+    prepare(server);
+  });
+  await before();
+  await openCard("instruction");
+  typeInto(field()!, "Unsaved rule.");
+  click('[data-settings-item="memory"]');
+  await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
+  document.querySelector<HTMLElement>(SOURCE)!.focus();
+  click(SOURCE);
+  await expect.poll(() => document.querySelector("[data-settings-leave]")).not.toBeNull();
+  click("[data-settings-leave]");
+  await expect.poll(refused).toBe(sentence);
+  await expect.poll(() => document.activeElement?.matches(SOURCE)).toBe(true);
+  expect({ card: cardShown(), path: location.pathname, value: field()?.value, title: workspace.shown().title,
+    switches: workspace.server.switches, unexpected: workspace.server.unexpected }).toEqual({ card: true,
+    path: `${WORKSPACE}/settings`, value: "Unsaved rule.", title: "Chapter A", switches: [], unexpected: [] });
+});
+
+// A Conversation source opens the Conversation in the panel and focuses the composer, with no page load.
+it("opens a Conversation source in the panel and focuses the composer", async () => {
+  const workspace = await openWorkspace((server) => { settingsRoutes(server, [conversationSource]); });
+  await openCard();
+  await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
+  click(SOURCE);
+  await expect.poll(() => document.querySelector("[data-writing-assistant]")!.textContent!
+    .includes(conversationFixture.runs[0]!.author_message)).toBe(true);
+  expect({ card: cardShown(), path: location.pathname, focused: document.activeElement === message(),
+    unexpected: workspace.server.unexpected }).toEqual({ card: false, path: WORKSPACE, focused: true, unexpected: [] });
+});
+
+// The workspace works on behind the card: the selection of the editor stays, the automatic save ends, and an AgentRun
+// goes on. After the close, each shows as it is.
+it("keeps the selection, the save, and a working AgentRun of the workspace behind the card", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.acceptEdits = true;
+    server.sessionBases = true;
+    server.acceptRuns = true;
+    server.admitRuns = true;
+    settingsRoutes(server, []);
+  });
+  await send("Help.");
+  await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"))
+    .toBe(RUN);
+  workspace.server.holdAnswer(AUTHOR_EDITS);
+  await workspace.typeAtEnd("!", CHAPTER);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await userEvent.keyboard("{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}");
+  // The writing place of the editor, which the focus in the card does not change.
+  const selection = () => {
+    const state = document.querySelector<TiptapEditorHTMLElement>("[data-manuscript-editor]")!.editor!.state;
+    return state.doc.textBetween(state.selection.from, state.selection.to);
+  };
+  const before = selection();
+  await openCard();
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(workspace.saveState).toBe("saved");
+  workspace.server.watch.last.send({ ...workspace.server.run, status: "running" });
+  await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-dispatch"))
+    .toBe("running");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+  expect({ before, after: selection(), body: workspace.shown().body, unexpected: workspace.server.unexpected })
+    .toEqual({ before: "e!", after: "e!", body: "Base!", unexpected: [] });
+});
+
+// A message that starts a Run waits for a save of the card, as it waits for the automatic save, so that the AgentRun
+// gets the saved instruction. After a failure, the message goes back to the input and no Run starts.
+it.each([
+  { name: "applied", answer: "applied", runs: [`PUT ${INSTRUCTION}`], left: "" },
+  { name: "conflicted", answer: "conflicted", runs: [], left: "Help." },
+])("sends a message after the save of the card is $name", async ({ answer, runs, left }) => {
+  let give: (response: Response) => void = () => {};
+  const workspace = await openWorkspace((server) => {
+    server.acceptRuns = true;
+    settingsRoutes(server, [], [new Promise<Response>((resolve) => { give = resolve; })]);
+  });
+  await openCard("instruction");
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  await send("Help.");
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  const waiting = { runs: workspace.server.runRequests.length, send: document.querySelector("button.send-button") };
+  give(saved(answer));
+  if (answer === "applied") await expect.poll(() => workspace.server.runRequests.length).toBe(1);
+  else await expect.poll(() => message().value).toBe(left);
+  expect({ waiting, runs: workspace.server.runRequests.map((run) => run.answered.filter((name) => name.startsWith("PUT"))),
+    card: cardShown(), left: message().value, unexpected: workspace.server.unexpected }).toEqual({
+    waiting: { runs: 0, send: null }, runs: runs.length === 0 ? [] : [runs], card: answer !== "applied",
+    left: answer === "applied" ? "" : left, unexpected: [] });
+});
+
+const SETTINGS = `${WORKSPACE}/settings`;
+const MARKED = { storyosSettingsCard: true };
+const question = () => document.querySelector("[data-settings-leave]") !== null;
+/** Runs `go`, and waits for the `popstate` of the move that it starts. */
+const move = (go: () => void) => new Promise<void>((done) => {
+  addEventListener("popstate", () => { done(); }, { once: true });
+  go();
+});
+
+// The history of the card (docs/design/ui-standards.md, "Settings card"): the entry of the card has a mark, and the
+// address agrees with the card after each move.
+it("ends the question of Back as 留下 at Forward and at 留下, and 离开 closes the card at the workspace", async () => {
+  const workspace = await openWorkspace((server) => { settingsRoutes(server, []); });
+  await openCard("instruction");
+  expect([location.pathname, history.state]).toEqual([SETTINGS, MARKED]);
+  typeInto(field()!, "New rule.");
+  for (const stay of [() => { history.forward(); }, () => { click("[data-settings-stay]"); }]) {
+    await move(() => { history.back(); });
+    await expect.poll(question).toBe(true);
+    await move(stay);
+    await expect.poll(question).toBe(false);
+    expect([cardShown(), location.pathname, history.state, field()?.value])
+      .toEqual([true, SETTINGS, MARKED, "New rule."]);
+  }
+  await move(() => { history.back(); });
+  await expect.poll(question).toBe(true);
+  click("[data-settings-leave]");
+  await expect.poll(cardShown).toBe(false);
+  expect(location.pathname).toBe(WORKSPACE);
+  await move(() => { history.forward(); });
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  expect([cardShown(), location.pathname, workspace.server.unexpected]).toEqual([true, SETTINGS, []]);
+});
+
+// A reload keeps the mark of the entry: the close goes back over it, so Forward opens the card again. A load of the
+// address with no mark replaces its entry at the close.
+it.each([
+  { name: "a marked entry", state: MARKED, moves: true },
+  { name: "an entry with no mark", state: null, moves: false },
+])("closes the card that a load of $name showed", async ({ state, moves }) => {
+  history.pushState(state, "", SETTINGS);
+  const length = history.length;
+  await openWorkspace((server) => { settingsRoutes(server, []); }, { path: SETTINGS });
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  if (moves) await move(() => { click("[data-return-to-writing]"); });
+  else click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  expect([location.pathname, history.state, history.length]).toEqual([WORKSPACE, null, length]);
+  if (!moves) return;
+  await move(() => { history.forward(); });
+  await expect.poll(cardShown).toBe(true);
+});
+
+// A move of the card between `back()` of a close and its `popstate` waits for the `popstate`: a show then adds the
+// entry of the card again, and a close does not go back a second time.
+it("shows the card at a gear press between the close and its move of the history", async () => {
+  const earlier = { earlier: true };
+  history.pushState(earlier, "", WORKSPACE);
+  await openWorkspace((server) => { settingsRoutes(server, []); });
+  await openCard();
+  await move(() => {
+    click("[data-return-to-writing]");
+    click("[data-project-settings-link]");
+  });
+  await expect.poll(() => location.pathname).toBe(SETTINGS);
+  expect([cardShown(), history.state]).toEqual([true, MARKED]);
+  await move(() => {
+    click("[data-return-to-writing]");
+    click("[data-project-settings-link]");
+    click("[data-return-to-writing]");
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  expect([cardShown(), location.pathname, history.state]).toEqual([false, WORKSPACE, earlier]);
+});
+
+// The focus ring shows after an open from the keyboard, and not after a press of the pointer.
+it.each([
+  { name: "a press of the pointer", ring: false, open: async (gear: HTMLElement) => { await userEvent.click(gear); } },
+  { name: "Enter", ring: true, open: async (gear: HTMLElement) => {
+    gear.focus();
+    await userEvent.keyboard("{Enter}");
+  } },
+])("shows the focus ring in the card only after an open from the keyboard: $name", async ({ ring, open }) => {
+  await openWorkspace((server) => { settingsRoutes(server, []); });
+  await open(document.querySelector<HTMLElement>("[data-project-settings-link]")!);
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  const focused = document.activeElement!;
+  expect([focused.closest("[data-project-settings]") !== null, focused.matches(":focus-visible")]).toEqual([true, ring]);
+});

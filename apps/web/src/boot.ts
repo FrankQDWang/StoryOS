@@ -142,7 +142,7 @@ export async function openControlledProject(options: ProjectOpenOptions & {
   const queryOptions = { baseUrl, fetchImpl, signal } as StoryOSQueryOptions;
   // The protocol profile, the Project, and the list of Projects are independent reads.
   const booted = bootProtectedWebClient(queryOptions);
-  const listed = settle(readSessionProject(queryOptions, projectId, "together"));
+  const listed = settle(readSessionProject(queryOptions, projectId));
   const boot = await booted;
   if (boot.kind !== "protected-ready") return boot;
   const read = await listed;
@@ -206,7 +206,7 @@ export async function reopenControlledProject(options: ReopenOptions):
     opening: startEditorWorkspace({ baseUrl, project: opened.project, profile: opened.profile, fetchImpl,
       indexedDBImpl, cryptoImpl, earlyChallenge: false }) };
   try {
-    const read = await readSessionProject(queryOptions, scope.project_id, "together");
+    const read = await readSessionProject(queryOptions, scope.project_id);
     if (read === undefined) {
       void early?.opening.abandon();
       return projectUnavailable();
@@ -295,7 +295,7 @@ async function openProjectWorkspace(
       const next = await opening.leave(error);
       let finishing = false;
       try {
-        const now = await readSessionProject(queryOptions, projectId, "together");
+        const now = await readSessionProject(queryOptions, projectId);
         if (now === undefined) return projectUnavailable();
         const nowOpen = now.project.project.open;
         if (nowOpen.kind !== "current_chapter") {
@@ -393,7 +393,7 @@ async function setChapterBack(options: ProjectOpenOptions, project: GetProjectRe
       expectedTargetRevisionId: chapter.chapter.current_revision.revision_id, editorSessionId: other.editorSessionId });
     const applied = switched.effect.kind === "authoritative_applied";
     if (!applied && (switched.effect.kind !== "conflicted" || attempt === SET_CHAPTER_BACK_ATTEMPTS)) return undefined;
-    const now = await readSessionProject(queryOptions, projectId, "together");
+    const now = await readSessionProject(queryOptions, projectId);
     const reopened = now?.project.project.open;
     if (reopened?.kind !== "current_chapter") return undefined;
     if (reopened.current_chapter_id === other.chapterId) {
@@ -426,32 +426,10 @@ export async function readCurrentChapter(
   return chapterValue as GetChapterResponse;
 }
 
-/** The settings page of a Project in the Scope of the session (ADR 0094). It opens no Editor Session. */
-export async function openProjectSettings(options: {
-  baseUrl: string;
-  projectId: string;
-  fetchImpl?: typeof fetch;
-  signal?: AbortSignal;
-}): Promise<ControlledProjectState> {
-  const { baseUrl, projectId, fetchImpl = globalThis.fetch, signal } = options;
-  const queryOptions = { baseUrl, fetchImpl, signal } as StoryOSQueryOptions;
-  const boot = await bootProtectedWebClient(queryOptions);
-  if (boot.kind !== "protected-ready") return boot;
-  try {
-    const listed = await readSessionProject(queryOptions, projectId, "in series");
-    return listed === undefined
-      ? projectUnavailable()
-      : { kind: "project-settings-ready", profile: boot.profile, project: listed.project };
-  } catch (error) {
-    return projectUnavailable(error);
-  }
-}
-
 /** The Project and its revision in the list when its read has the Scope of the path and the Project list of the session has it. */
 async function readSessionProject(
   queryOptions: StoryOSQueryOptions,
   projectId: string,
-  order: "together" | "in series",
 ): Promise<{ project: GetProjectResponse; revision: string } | undefined> {
   const projectRead = (getProject({ ...queryOptions, projectId }) as Promise<unknown>).then((projectValue) => {
     const projectView = projectValue as {
@@ -464,9 +442,7 @@ async function readSessionProject(
       || projectView?.project?.project_id !== projectId) throw new Error("Project Scope mismatch");
     return projectValue as GetProjectResponse;
   });
-  const [project, listed] = order === "together"
-    ? await Promise.all([projectRead, listProjects(queryOptions)])
-    : [await projectRead, await listProjects(queryOptions)];
+  const [project, listed] = await Promise.all([projectRead, listProjects(queryOptions)]);
   const item = listed.projects.find((entry) => entry.project_scope.project_id === projectId);
   return item === undefined ? undefined : { project, revision: item.revision };
 }

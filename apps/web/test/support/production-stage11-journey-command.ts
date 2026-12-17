@@ -250,7 +250,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await assertNoIntent(page);
 
     // 5. Statement 4 resets the Challenge rate windows. The deployment restarts with no model destination on the same
-    // database. The editor saves a line in Chapter A, and the settings page shows the file that exists.
+    // database. The editor saves a line in Chapter A, and the settings card shows the file that exists.
     await resetChallenges();
     await stopFirst();
     started.splice(started.indexOf(stopFirst), 1);
