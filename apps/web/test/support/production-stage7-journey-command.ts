@@ -235,6 +235,11 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(chapterA).toHaveAttribute("aria-current", "true");
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
     await page.locator(SAVED).waitFor();
+    // The steps of a settled Run are in the fold above its result (ADR 0124).
+    const stepsOf = async (lines: readonly (string | RegExp)[]) => {
+      await current.locator("[data-assistant-steps]").click();
+      await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(lines);
+    };
     const read = await message("回到第一段对话。\nSCRIPT:read_memory_entry 2");
     assert.equal(read.request.create_agent_run_input.conversation.kind, "existing");
     assert.equal(read.conversationId, first.conversationId);
@@ -242,7 +247,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       { kind: "current_chapter", chapter_id: setup.chapterId });
     assert.deepEqual([(await sent(read.runId, "chapter_list")).length, (await sent(read.runId, "memory_index")).length],
       [1, 1]);
-    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(["查看了记忆「林舟与阿禾」"]);
+    await stepsOf(["查看了记忆「林舟与阿禾」"]);
     // The read settles, and its result has the text of entry 2 that the pass of step 3 created.
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state || ' '
         || (result_text LIKE '%林舟与阿禾。%')::text, ', ' ORDER BY call_id)
@@ -252,7 +257,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${recalled.runId}'::uuid AND function_name <> 'finish'`),
     "search_memory settled");
-    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText([/^检索了记忆「铜铃」（\d+ 条）$/u]);
+    await stepsOf([/^检索了记忆「铜铃」（\d+ 条）$/u]);
     await value(`UPDATE storyos.passage_index_work SET not_before = clock_timestamp() - interval '1 second'
       WHERE project_id = '${project}'::uuid`);
     await workUntil("the index work", async () => await value(`SELECT (count(*) > 0
@@ -260,7 +265,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       FROM storyos.passage_index_work WHERE project_id = '${project}'::uuid`) === "true");
     const searched = await message("SCRIPT:search_manuscript 阿禾\nSCRIPT:read_chapter 2\n"
       + "SCRIPT:hybrid_search_manuscript 谁在渡口卖鱼？");
-    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText([
+    await stepsOf([
       /^在全书中搜索了「阿禾」（\d+ 处）$/u, "读了「Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`),

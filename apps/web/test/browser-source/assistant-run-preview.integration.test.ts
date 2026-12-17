@@ -163,7 +163,8 @@ it.each([
   }
 });
 
-it("shows each Tool Use above the status line while the Run works, and only its done calls after the Run settles",
+it("shows each Tool Use above the status line while the Run works, and its done calls in a closed fold above the "
+  + "result after the Run settles",
   async () => {
     seedRun();
     const read = (state: "working" | "done") => state === "working"
@@ -193,8 +194,10 @@ it("shows each Tool Use above the status line while the Run works, and only its 
     const panel = openPanelHost();
     const { host, root } = panel;
     const turn = () => host.querySelector("[data-assistant-current-run]");
-    // The lines of the list, and the shown parts of the turn in their order.
+    // The lines of the list, the line of the fold, and the shown parts of the turn in their order.
     const panelState = () => ({
+      fold: turn()?.querySelector("[data-assistant-steps]")?.textContent ?? "",
+      hidden: turn()?.querySelector<HTMLElement>("[data-assistant-tool-uses]")?.hidden,
       lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] li") ?? []].map((line) => line.textContent),
       order: [...turn()?.querySelectorAll("[data-assistant-tool-uses], [data-assistant-run-status], "
         + "[data-assistant-result]") ?? []].map((part) => part.hasAttribute("data-assistant-tool-uses") ? "list"
@@ -221,10 +224,11 @@ it("shows each Tool Use above the status line while the Run works, and only its 
         states: [
           { lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」", "正在查看记忆", "正在检索记忆「铜铃」",
             "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」", "正在打开网页「example.org」"],
-          order: ["list", "status"] },
-          { lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"], order: ["list", "status"] },
-          { lines: done, order: ["list", "status"] },
-          { lines: done, order: ["result", "list"] },
+          order: ["list", "status"], fold: "", hidden: false },
+          { lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"], order: ["list", "status"], fold: "",
+            hidden: false },
+          { lines: done, order: ["list", "status"], fold: "", hidden: false },
+          { lines: done, order: ["list", "result"], fold: "做了 3 步", hidden: true },
         ],
         unexpected: [],
       });

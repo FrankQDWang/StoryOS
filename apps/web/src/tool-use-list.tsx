@@ -1,5 +1,8 @@
+import { useId, useState } from "react";
+
 import type { ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { FoldSymbol } from "./ui-symbols.tsx";
 
 /** The host of each URL of a `web_fetch` call, or the URL when it is not valid. */
 function hosts(urls: readonly string[]): string {
@@ -36,15 +39,24 @@ function toolUseLine(use: ToolUseInspect): string {
 
 /**
  * The Tool Uses of a Run (ADR 0119): one plain line for each call that works or is done, in the order of the Run read.
- * While the Run works, the panel shows the list above the status line. A settled Run shows only its done calls, in the
- * place of the list of what the assistant read, for the current turn and for each history turn, from the shown data
- * that the panel holds for the turn: the Run read, or the row of the Conversation read (ADR 0115). A Run with no entry
- * shows no list. The list has no control and shows no text of a result (ADR 0040).
+ * While the Run works, the panel shows the list above the status line. A settled Run shows one line 做了 N 步 above its
+ * first result, and the line opens the list of its done calls (ADR 0124). The panel shows it for the current turn and
+ * for each history turn, from the shown data that the panel holds for the turn: the Run read, or the row of the
+ * Conversation read (ADR 0115). A Run with no entry shows nothing. The list shows no text of a result (ADR 0040).
+ * The fold changes only the `hidden` attribute of the list, so the panel does not take it as new content.
  */
 export function ToolUseList({ run }: { run: ShownRun }) {
-  const uses = (run.tool_uses ?? []).filter((use) => !settledRun(run) || use.state === "done");
-  return uses.length === 0 ? null
-    : <ul className="assistant-skill-uses" aria-label="助手的步骤" data-assistant-tool-uses="">
-      {uses.map((use, index) => <li key={index} data-tool-use-state={use.state}>{toolUseLine(use)}</li>)}
-    </ul>;
+  const [open, setOpen] = useState(false);
+  const list = useId();
+  const settled = settledRun(run);
+  const uses = (run.tool_uses ?? []).filter((use) => !settled || use.state === "done");
+  if (uses.length === 0) return null;
+  const lines = <ul className="assistant-skill-uses" id={list} aria-label="助手的步骤" data-assistant-tool-uses=""
+    hidden={settled && !open}>
+    {uses.map((use, index) => <li key={index} data-tool-use-state={use.state}>{toolUseLine(use)}</li>)}
+  </ul>;
+  return !settled ? lines : <div className="assistant-steps">
+    <button type="button" aria-expanded={open} aria-controls={list} data-assistant-steps="" onClick={() => setOpen(!open)}>做了 {uses.length} 步<FoldSymbol /></button>
+    {lines}
+  </div>;
 }

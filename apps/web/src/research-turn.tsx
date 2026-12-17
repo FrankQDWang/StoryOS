@@ -104,7 +104,8 @@ export function ResearchTurn({ context, run, artifactId = researchArtifactId(run
       ? <ul className="assistant-research-sources" aria-label="本次检索的来源" data-assistant-research-sources="">
         {sourceLines.map((line, index) => <li key={index}>{line}</li>)}
       </ul> : null}
-    {artifactLines === undefined ? null : <div className="assistant-research-artifact" data-assistant-research-artifact="">
+    {artifactLines === undefined ? null : <div className="assistant-research-artifact" data-assistant-research-artifact=""
+      data-answer-part="">
       <p>{artifact!.read.summary}</p>
       <ul aria-label="研究结论">{artifactLines.claims.map((line, index) => <li key={index}>{line}</li>)}</ul>
       <ul aria-label="结论引用的来源" data-assistant-research-citations="">
