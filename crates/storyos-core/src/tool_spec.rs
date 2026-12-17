@@ -270,8 +270,11 @@ struct FetchArguments {
 #[serde(deny_unknown_fields)]
 struct FinishArguments {
     answer: String,
-    // TRIAL-USED-MEMORY: the probe reads the list from the raw items of the Model Attempt.
+    // TRIAL-USED-MEMORY: the probe reads the list from the raw items of the Model Attempt. The
+    // default keeps the Host fake of the rehearsal, which gives no list, working; the probe
+    // records each call with no list.
     #[allow(dead_code)]
+    #[serde(default)]
     used_memory: Vec<UsedMemory>,
 }
 
