@@ -70,7 +70,7 @@ function CreateVolumeForm({
     }).finally(() => { pending.current = false; onPendingChanged(false); });
     return true;
   };
-  const later = useSubmitThatWaits(changes, send, onPendingChanged);
+  const later = useSubmitThatWaits("create-volume", changes, send, onPendingChanged);
   const submit = (value: string) => {
     if (!value.trim() || pending.current || closed.current) return;
     if (!changes.waits()) { send(value); return; }

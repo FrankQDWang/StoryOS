@@ -180,6 +180,8 @@ it("keeps the selection, the save, and a working AgentRun of the workspace behin
   };
   const before = selection();
   await openCard();
+  // The search of the manuscript does not open over the card.
+  await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(workspace.saveState).toBe("saved");
   workspace.server.watch.last.send({ ...workspace.server.run, status: "running" });
@@ -187,8 +189,9 @@ it("keeps the selection, the save, and a working AgentRun of the workspace behin
     .toBe("running");
   await userEvent.keyboard("{Escape}");
   await expect.poll(cardShown).toBe(false);
-  expect({ before, after: selection(), body: workspace.shown().body, unexpected: workspace.server.unexpected })
-    .toEqual({ before: "e!", after: "e!", body: "Base!", unexpected: [] });
+  expect({ before, after: selection(), body: workspace.shown().body, unexpected: workspace.server.unexpected,
+    search: document.querySelector('input[name="manuscript-search-query"]') })
+    .toEqual({ before: "e!", after: "e!", body: "Base!", unexpected: [], search: null });
 });
 
 // A message that starts a Run waits for a save of the card, as it waits for the automatic save, so that the AgentRun

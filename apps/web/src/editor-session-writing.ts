@@ -18,6 +18,7 @@ import type {
   PendingEditProjection,
 } from "./editor-types.ts";
 import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.ts";
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
@@ -60,7 +61,11 @@ export interface EditorSessionWritingController {
   subscribe(listener: () => void): () => void;
   /** Reads the Journal and installs the result if no input was captured and nothing was installed during the read. */
   refresh(): Promise<PendingEditProjection>;
-  flush(): Promise<void>;
+  /**
+   * Sends the input that was captured before the call, and waits for its save. True when the shown save state is
+   * saved at the end. Input after the call does not make the wait longer.
+   */
+  flush(): Promise<boolean>;
   whenIdle(): Promise<void>;
   /**
    * Starts one Author Undo. Does nothing while an Undo is in progress.
@@ -149,6 +154,7 @@ export function createEditorSessionWritingController({
   submitGroup = submitOnePendingAuthorEdit,
   onFailure,
   onEarlierBase,
+  shownWork,
   now = Date.now,
   setTimeoutImpl = (callback, timeout) => globalThis.setTimeout(callback, timeout),
   clearTimeoutImpl = (timer) => globalThis.clearTimeout(timer),
@@ -164,6 +170,8 @@ export function createEditorSessionWritingController({
    * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
+  /** Gets each Author Undo as work of the page (#2342). */
+  shownWork?: Pick<ShownWork, "start"> | undefined;
   now?: () => number;
   setTimeoutImpl?: (callback: () => void, timeout: number) => TimerHandle;
   clearTimeoutImpl?: (timer: TimerHandle) => void;
@@ -219,6 +227,8 @@ export function createEditorSessionWritingController({
     undoing: false };
   // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
   let undoingOwner: (() => void) | undefined;
+  // The end of the work of the Undo in progress.
+  let undoWork: ((end: WorkEnd) => void) | undefined;
   const endUndoing = (owner: () => void) => {
     if (undoingOwner !== owner) return;
     undoingOwner = undefined;
@@ -584,7 +594,7 @@ export function createEditorSessionWritingController({
   };
 
   /** Resolves when each input captured before the call is settled, needs attention, or has a still-unknown outcome. */
-  const flush = async (): Promise<void> => {
+  const flush = async (): Promise<boolean> => {
     clearIdle();
     // Records enter the Journal in the order of capture, and groups settle in that order.
     const through = appendedTotal + unjournaled;
@@ -598,7 +608,11 @@ export function createEditorSessionWritingController({
       while (waitEnded !== undefined && !stopped && !failed) await waitEnded;
       // A settled group can leave a later run. A still-unknown outcome settles no group, so the flush ends.
       if (stopped || failed || attention || inputStopped || appendedTotal >= through && unsettledBefore() <= 0
-        || state.settlements === settlementsBefore) return;
+        || state.settlements === settlementsBefore) {
+        // The close of the part ends its save state, so then only the Server answers count.
+        const done = appendedTotal >= through && unsettledBefore() <= 0;
+        return done && !failed && !inputStopped && (stopped || state.projection.save_state === "saved");
+      }
     }
   };
 
@@ -656,7 +670,11 @@ export function createEditorSessionWritingController({
       let abandoned = false;
       const isCurrent = () => !abandoned && !stopped;
       const undoAdmission = createChallengeAdmissionWait({ setTimeoutImpl, clearTimeoutImpl });
+      const work = shownWork?.start();
+      undoWork = work;
+      // Input abandons the Undo, so its state no longer shows. The close of the editor part ends it first.
       const abandon = () => {
+        work?.("gone");
         abandoned = true;
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
@@ -700,7 +718,13 @@ export function createEditorSessionWritingController({
           if (isCurrent()) onFailure(error);
           return undefined;
         }
-      })().finally(() => {
+      })().then((result) => {
+        work?.(result === undefined ? "not_saved" : "saved");
+        return result;
+      }, (error: unknown) => {
+        work?.("not_saved");
+        throw error;
+      }).finally(() => {
         if (abandonUndo === abandon) abandonUndo = undefined;
         endUndoing(abandon);
       });
@@ -759,6 +783,7 @@ export function createEditorSessionWritingController({
     },
     close() {
       stopped = true;
+      undoWork?.("not_saved");
       abandonUndo?.();
       clearIdle();
       cancelWait();
