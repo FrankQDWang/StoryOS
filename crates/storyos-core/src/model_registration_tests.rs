@@ -125,6 +125,7 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
         (
             resolved,
             AGENT_PLAN_REGISTRATION.provider_model_id,
+            AGENT_PLAN_REGISTRATION.display_name,
             AGENT_PLAN_REGISTRATION.mapping_revision,
             AGENT_PLAN_REGISTRATION.capability_profile.revision,
         ),
@@ -135,6 +136,7 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
                 (revision("fa35"), &AGENT_PLAN_REGISTRATION),
             ],
             "doubao-seed-2-1-pro-260915",
+            "豆包 Seed 2.1 Pro",
             "storyos.volcengine-agent-plan.responses.create.v20",
             "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5",
         )

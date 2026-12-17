@@ -84,7 +84,7 @@ pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",
-    display_name: "doubao-seed-2.1-pro",
+    display_name: "豆包 Seed 2.1 Pro",
     mapping_revision: AGENT_PLAN_MAPPING_REVISION,
     requirement: RECOVERY_REQUIREMENT,
     capability_profile: &crate::AGENT_PLAN_CAPABILITY_PROFILE,

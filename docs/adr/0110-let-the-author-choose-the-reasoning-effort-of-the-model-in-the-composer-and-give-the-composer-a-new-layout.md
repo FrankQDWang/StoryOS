@@ -13,3 +13,4 @@ The time of a model request is mostly the output of the model, StoryOS sent no r
 ## Consequences
 
 - The new head Registration `fa31` replaced `fa30`, and `fa32` replaced the fake Registration `fa18`, in the same change, an exception to ADR 0097. A kept `fa30` would serve only a Run that continues between the installation and the first admission on `fa31`, and after the removal such a Run refuses before its dispatch. Thus the installation does the check of ADR 0097 before the upgrade: a read shows that no Run that can continue (queued, paused, or working) exists on the instance.
+- [UI standards](../design/ui-standards.md) ("Menu" and "Composer") replace the layout of the composer and of its menu that this decision gave. The decision about the Reasoning Effort stays.

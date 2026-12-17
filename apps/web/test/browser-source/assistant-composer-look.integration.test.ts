@@ -142,7 +142,7 @@ async function renderComposer(runState: "no-run" | "run-works") {
         gap: send.getBoundingClientRect().left - stop.getBoundingClientRect().right },
       width: Math.round(form.getBoundingClientRect().width),
       overflow: form.scrollWidth > form.clientWidth,
-      // The left end of the bottom row stays free for the choice of the model.
+      // The actions stay at the right end of the bottom row.
       freeStart: actions.left - row.left >= 200,
     };
   };
@@ -167,6 +167,21 @@ it("shows a dark filled send button when the composer can send and an outlined o
       message: { placeholder: "给写作助手发消息…", send: filled, stop: null, width: 350, overflow: false, freeStart: true },
       unexpected: [],
     });
+  } finally {
+    await composer.close();
+  }
+});
+
+it("shows the keyboard focus of the message field on the border of the composer, and no line on the field", async () => {
+  // This file links ui-base.css after the style sheet of the composer, so its focus outline comes later.
+  const composer = await renderComposer("no-run");
+  try {
+    await userEvent.type(composer.field, "Help.");
+    const field = getComputedStyle(composer.field);
+
+    expect({ visible: composer.field.matches(":focus-visible"), outline: field.outlineStyle,
+      border: getComputedStyle(composer.host.querySelector("form.composer")!).borderTopColor })
+      .toEqual({ visible: true, outline: "none", border: "rgb(170, 167, 160)" });
   } finally {
     await composer.close();
   }

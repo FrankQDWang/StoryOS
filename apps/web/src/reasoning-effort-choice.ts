@@ -8,6 +8,11 @@ const LABELS = new Map([["minimal", "关闭"], ["low", "低"], ["medium", "中"]
 /** The label of a Reasoning Effort value. A value with no label shows as its text. */
 export const effortLabel = (value: string) => LABELS.get(value) ?? value;
 
+/** The grey note of a Reasoning Effort value in the model menu (docs/design/ui-standards.md, "Composer"). */
+const NOTES = new Map([["minimal", "最快"], ["low", "较快"], ["medium", "默认"], ["high", "想得更久"]]);
+
+export const effortNote = (value: string) => NOTES.get(value);
+
 export const reasoningEffortKey = (scope: ProjectScope) => `reasoning_effort:${scope.owner_user_id}:${scope.project_id}`;
 
 /**
