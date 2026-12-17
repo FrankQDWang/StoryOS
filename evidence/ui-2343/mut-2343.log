@@ -1,0 +1,328 @@
+mutation-rows: row 1 "Esc goes on to the card": the test alone on the head
+mutation-rows: row 1 "Esc goes on to the card": the test alone under the mutation
+mutation-rows: row 2 "no mark at a jump to a Proposal": the test alone on the head
+mutation-rows: row 2 "no mark at a jump to a Proposal": the test alone under the mutation
+mutation-rows: row 3 "a mark at each render": the test alone on the head
+mutation-rows: row 3 "a mark at each render": the test alone under the mutation
+mutation-rows: row 4 "the mark stays after its fade": the test alone on the head
+mutation-rows: row 4 "the mark stays after its fade": the test alone under the mutation
+mutation-rows: row 5 "the sentence pushes the text": the test alone on the head
+mutation-rows: row 5 "the sentence pushes the text": the test alone under the mutation
+mutation-rows: row 6 "a letter for ⋯": the test alone on the head
+mutation-rows: row 6 "a letter for ⋯": the test alone under the mutation
+mutation-rows: row 7 "lines scale with the symbol": the test alone on the head
+mutation-rows: row 7 "lines scale with the symbol": the test alone under the mutation
+mutation-rows: row 8 "项目设置 has its own look": the test alone on the head
+mutation-rows: row 8 "项目设置 has its own look": the test alone under the mutation
+mutation-rows: row 9 "导出稿件 radius 6": the test alone on the head
+mutation-rows: row 9 "导出稿件 radius 6": the test alone under the mutation
+mutation-rows: row 10 "no edge on the tree": the test alone on the head
+mutation-rows: row 10 "no edge on the tree": the test alone under the mutation
+mutation-rows: row 11 "no edge on a menu": the test alone on the head
+mutation-rows: row 11 "no edge on a menu": the test alone under the mutation
+mutation-rows: row 12 "no edge on the lines card": the test alone on the head
+mutation-rows: row 12 "no edge on the lines card": the test alone under the mutation
+mutation-rows: row 13 "no free place below the tree": the test alone on the head
+mutation-rows: row 13 "no free place below the tree": the test alone under the mutation
+mutation-rows: row 14 "a disabled card button with no faint text": the test alone on the head
+mutation-rows: row 14 "a disabled card button with no faint text": the test alone under the mutation
+mutation-rows: row 15 "a disabled symbol button with opacity": the test alone on the head
+mutation-rows: row 15 "a disabled symbol button with opacity": the test alone under the mutation
+mutation-rows: row 16 "the state below the manuscript is small": the test alone on the head
+mutation-rows: row 16 "the state below the manuscript is small": the test alone under the mutation
+mutation-rows: row 17 "13 px in Memory": the test alone on the head
+mutation-rows: row 17 "13 px in Memory": the test alone under the mutation
+mutation-rows: row 18 "the intent on the tree ground": the test alone on the head
+mutation-rows: row 18 "the intent on the tree ground": the test alone under the mutation
+mutation-rows: row 19 "a retained pause is not read": the test alone on the head
+mutation-rows: row 19 "a retained pause is not read": the test alone under the mutation
+mutation-rows: row 20 "no edge on the matches": the test alone on the head
+mutation-rows: row 20 "no edge on the matches": the test alone under the mutation
+mutation-rows: row 21 "no edge on the conversation": the test alone on the head
+mutation-rows: row 21 "no edge on the conversation": the test alone under the mutation
+mutation-rows: row 22 "重命名 with no symbol": the test alone on the head
+mutation-rows: row 22 "重命名 with no symbol": the test alone under the mutation
+mutation-rows: row 23 "在上方创建章 with the other symbol": the test alone on the head
+mutation-rows: row 23 "在上方创建章 with the other symbol": the test alone under the mutation
+mutation-rows: row 24 "上移 with a line that scales": the test alone on the head
+mutation-rows: row 24 "上移 with a line that scales": the test alone under the mutation
+mutation-rows: row 25 "the second bar again": the test alone on the head
+mutation-rows: row 25 "the second bar again": the test alone under the mutation
+mutation-rows: row 26 "the text moves 2 px": the test alone on the head
+mutation-rows: row 26 "the text moves 2 px": the test alone under the mutation
+| Row | File | Test | On the head | Under the mutation | Expected |
+|---|---|---|---|---|---|
+| 1. Esc goes on to the card | `apps/web/src/menu.tsx` | closes only the menu at Esc, and not the card around it | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { Object (closed, card, ...) } to deeply equal { Object (closed, card, ...) } | fail |
+| 2. no mark at a jump to a Proposal | `apps/web/src/manuscript-editor.tsx` | marks the candidate of a location click one time | passed: 1 passed \| 76 skipped (77) | failed: 1 failed \| 76 skipped (77): Error: expected 0 to be greater than 0 | fail |
+| 3. a mark at each render | `apps/web/src/manuscript-editor.tsx` | marks the candidate of a location click one time | passed: 1 passed \| 76 skipped (77) | passed: 1 passed \| 76 skipped (77) | pass |
+| 4. the mark stays after its fade | `apps/web/src/landing-mark.ts` | marks the target of a jump for 1.8 s, with no change of the document and no save | passed: 1 passed (1) | failed: 1 failed (1): Error: expected true to be false // Object.is equality | fail |
+| 5. the sentence pushes the text | `apps/web/src/manuscript.css` | keeps the sentence above the manuscript at the left edge of the text, and the text in its place | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { moved: 18, left: +0, …(3) } to deeply equal { moved: +0, left: +0, …(3) } | fail |
+| 6. a letter for ⋯ | `apps/web/src/tree-item-actions.tsx` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: { …(4) }, …(6) } to deeply equal { chapter: { …(4) }, …(6) } | fail |
+| 7. lines scale with the symbol | `apps/web/src/ui-symbols-dom.ts` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: { …(4) }, …(6) } to deeply equal { chapter: { …(4) }, …(6) } | fail |
+| 8. 项目设置 has its own look | `apps/web/src/project-settings.tsx` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: { …(4) }, …(6) } to deeply equal { chapter: { …(4) }, …(6) } | fail |
+| 9. 导出稿件 radius 6 | `apps/web/src/export.css` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: { …(4) }, …(6) } to deeply equal { chapter: { …(4) }, …(6) } | fail |
+| 10. no edge on the tree | `apps/web/src/manuscript-tree.tsx` | uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { tree: { common: false, …(1) }, …(3) } to deeply equal { tree: { common: true, …(1) }, …(3) } | fail |
+| 11. no edge on a menu | `apps/web/src/menu.tsx` | uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { tree: { common: true, …(1) }, …(3) } to deeply equal { tree: { common: true, …(1) }, …(3) } | fail |
+| 12. no edge on the lines card | `apps/web/src/paragraph-rail.tsx` | uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { tree: { common: true, …(1) }, …(3) } to deeply equal { tree: { common: true, …(1) }, …(3) } | fail |
+| 13. no free place below the tree | `apps/web/src/tree.css` | uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { tree: { common: true, …(1) }, …(3) } to deeply equal { tree: { common: true, …(1) }, …(3) } | fail |
+| 14. a disabled card button with no faint text | `apps/web/src/card.css` | gives a card button, a symbol button, and each disabled control one look with no opacity | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { exportCard: { …(2) }, …(7) } to deeply equal { exportCard: { …(2) }, …(7) } | fail |
+| 15. a disabled symbol button with opacity | `apps/web/src/symbol-button.css` | gives a card button, a symbol button, and each disabled control one look with no opacity | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { exportCard: { …(2) }, …(7) } to deeply equal { exportCard: { …(2) }, …(7) } | fail |
+| 16. the state below the manuscript is small | `apps/web/src/manuscript.css` | gives a card button, a symbol button, and each disabled control one look with no opacity | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { exportCard: { …(2) }, …(7) } to deeply equal { exportCard: { …(2) }, …(7) } | fail |
+| 17. 13 px in Memory | `apps/web/src/settings.css` | gives a card button, a symbol button, and each disabled control one look with no opacity | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { exportCard: { …(2) }, …(7) } to deeply equal { exportCard: { …(2) }, …(7) } | fail |
+| 18. the intent on the tree ground | `apps/web/src/settings.css` | gives a card button, a symbol button, and each disabled control one look with no opacity | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { exportCard: { …(2) }, …(7) } to deeply equal { exportCard: { …(2) }, …(7) } | fail |
+| 19. a retained pause is not read | `apps/web/src/run-control-intent.ts` | sends a retained pause of an earlier page at once after the load, one time | passed: 1 passed \| 14 skipped (15) | failed: 1 failed \| 14 skipped (15): Error: expected null to be '任务已暂停，候选文字保持原样。' // Object.is equality | fail |
+| 20. no edge on the matches | `apps/web/src/manuscript-search.tsx` | starts each new answer at the top of the list, and keeps 8 px free above the foot with a soft edge only while more matches follow | passed: 1 passed \| 24 skipped (25) | failed: 1 failed \| 24 skipped (25): Error: expected '1' to be '0' // Object.is equality | fail |
+| 21. no edge on the conversation | `apps/web/src/writing-assistant-panel.tsx` | shows the soft edge above the composer only while more of the conversation follows, also after new text, and keeps 20 px free at the right of each part | passed: 1 passed \| 11 skipped (12) | failed: 1 failed \| 11 skipped (12): Error: expected true to be false // Object.is equality | fail |
+| 22. 重命名 with no symbol | `apps/web/src/tree-item-actions.tsx` | gives each row of the tree menus the line symbol of the approved sample | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: [ …(6) ], …(3) } to deeply equal { chapter: [ …(6) ], …(3) } | fail |
+| 23. 在上方创建章 with the other symbol | `apps/web/src/manuscript-tree.tsx` | gives each row of the tree menus the line symbol of the approved sample | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: [ …(6) ], …(3) } to deeply equal { chapter: [ …(6) ], …(3) } | fail |
+| 24. 上移 with a line that scales | `apps/web/src/ui-symbols.tsx` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { chapter: { …(4) }, …(6) } to deeply equal { chapter: { …(4) }, …(6) } | fail |
+| 25. the second bar again | `apps/web/src/tree.css` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { bars: [ '2px', '2px' ], text: 62 } to deeply equal { bars: [ '2px', '0px' ], text: 60 } | fail |
+| 26. the text moves 2 px | `apps/web/src/tree.css` | gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight | passed: 1 passed \| 5 skipped (6) | failed: 1 failed \| 5 skipped (6): AssertionError: expected { bars: [ '2px', '0px' ], text: 58 } to deeply equal { bars: [ '2px', '0px' ], text: 60 } | fail |
+
+<details>
+<summary>The list file</summary>
+
+```json
+[
+ {
+  "name": "Esc goes on to the card",
+  "file": "apps/web/src/menu.tsx",
+  "find": "      event.stopPropagation();\n      back();",
+  "replace": "      back();",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "closes only the menu at Esc, and not the card around it"
+ },
+ {
+  "name": "no mark at a jump to a Proposal",
+  "file": "apps/web/src/manuscript-editor.tsx",
+  "find": "        if (marksLanding) showLandingMark(editor.view, position);\n",
+  "replace": "",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/project-reopen.integration.test.ts",
+  "test": "marks the candidate of a location click one time"
+ },
+ {
+  "name": "a mark at each render",
+  "file": "apps/web/src/manuscript-editor.tsx",
+  "find": "        if (marksLanding) showLandingMark(editor.view, position);\n        focusedProposalRef.current = identity;\n      }",
+  "replace": "        focusedProposalRef.current = identity;\n      }\n      if (marksLanding) showLandingMark(editor.view, position);",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/project-reopen.integration.test.ts",
+  "test": "marks the candidate of a location click one time",
+  "expect": "pass",
+  "reason": "In this jump the effect runs one time, so a mark outside the guard shows one time too. The mark is inside the identity guard of the caret, which focuses the candidate one time."
+ },
+ {
+  "name": "the mark stays after its fade",
+  "file": "apps/web/src/landing-mark.ts",
+  "find": "              view.dispatch(view.state.tr.setMeta(landingKey, null).setMeta(\"addToHistory\", false));\n            }\n            return false;",
+  "replace": "            }\n            return false;",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/landing-mark.integration.test.ts",
+  "test": "marks the target of a jump for 1.8 s, with no change of the document and no save"
+ },
+ {
+  "name": "the sentence pushes the text",
+  "file": "apps/web/src/manuscript.css",
+  "find": ".manuscript-notice > p { position: absolute; top: 40px; right: 66px; left: 84px; margin: 0;",
+  "replace": ".manuscript-notice > p { margin: 0;",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "keeps the sentence above the manuscript at the left edge of the text, and the text in its place"
+ },
+ {
+  "name": "a letter for ⋯",
+  "file": "apps/web/src/tree-item-actions.tsx",
+  "find": "onClick={openMenu}><MoreSymbol /></SymbolButton>",
+  "replace": "onClick={openMenu}>⋯</SymbolButton>",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ },
+ {
+  "name": "lines scale with the symbol",
+  "file": "apps/web/src/ui-symbols-dom.ts",
+  "find": ",\n  strokeLinejoin: \"round\", vectorEffect: \"non-scaling-stroke\" } as const;",
+  "replace": ",\n  strokeLinejoin: \"round\", vectorEffect: \"none\" } as const;",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ },
+ {
+  "name": "项目设置 has its own look",
+  "file": "apps/web/src/project-settings.tsx",
+  "find": "<a className=\"symbol-button\" href=",
+  "replace": "<a className=\"project-settings-link\" href=",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ },
+ {
+  "name": "导出稿件 radius 6",
+  "file": "apps/web/src/export.css",
+  "find": "padding: 0 9px; border: 0; border-radius: var(--radius-8);",
+  "replace": "padding: 0 9px; border: 0; border-radius: var(--radius-6);",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ },
+ {
+  "name": "no edge on the tree",
+  "file": "apps/web/src/manuscript-tree.tsx",
+  "find": "<ul className=\"tree-list soft-edge\">",
+  "replace": "<ul className=\"tree-list\">",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page"
+ },
+ {
+  "name": "no edge on a menu",
+  "file": "apps/web/src/menu.tsx",
+  "find": "className=\"menu soft-edge\"",
+  "replace": "className=\"menu\"",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page"
+ },
+ {
+  "name": "no edge on the lines card",
+  "file": "apps/web/src/paragraph-rail.tsx",
+  "find": "className=\"paragraph-rail-card soft-edge\"",
+  "replace": "className=\"paragraph-rail-card\"",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page"
+ },
+ {
+  "name": "no free place below the tree",
+  "file": "apps/web/src/tree.css",
+  "find": "margin-bottom: 8px; padding-top: 18px;",
+  "replace": "padding-top: 18px;",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "uses the one soft edge on the tree, a menu, and the lines card, and their scroll does not move the page"
+ },
+ {
+  "name": "a disabled card button with no faint text",
+  "file": "apps/web/src/card.css",
+  "find": "button:is(:disabled, [aria-disabled=\"true\"]) { color: var(--faint);",
+  "replace": "button:is(:disabled, [aria-disabled=\"true\"]) {",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives a card button, a symbol button, and each disabled control one look with no opacity"
+ },
+ {
+  "name": "a disabled symbol button with opacity",
+  "file": "apps/web/src/symbol-button.css",
+  "find": ".symbol-button:disabled { color: var(--faint); cursor: default; }",
+  "replace": ".symbol-button:disabled { opacity: .4; cursor: default; }",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives a card button, a symbol button, and each disabled control one look with no opacity"
+ },
+ {
+  "name": "the state below the manuscript is small",
+  "file": "apps/web/src/manuscript.css",
+  "find": ".editor-status small { font-size: inherit; }\n",
+  "replace": "",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives a card button, a symbol button, and each disabled control one look with no opacity"
+ },
+ {
+  "name": "13 px in Memory",
+  "file": "apps/web/src/settings.css",
+  "find": ".memory-group h3 { margin: 16px 0 8px; color: var(--muted); font-size: var(--text-12);",
+  "replace": ".memory-group h3 { margin: 16px 0 8px; color: var(--muted); font-size: var(--text-13);",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives a card button, a symbol button, and each disabled control one look with no opacity"
+ },
+ {
+  "name": "the intent on the tree ground",
+  "file": "apps/web/src/settings.css",
+  "find": "background: var(--fill); overflow-wrap: anywhere; }",
+  "replace": "background: var(--tree-panel); overflow-wrap: anywhere; }",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives a card button, a symbol button, and each disabled control one look with no opacity"
+ },
+ {
+  "name": "a retained pause is not read",
+  "file": "apps/web/src/run-control-intent.ts",
+  "find": "      case \"pause\":\n        return intent.request.command_schema",
+  "replace": "      case \"pause\":\n        return undefined && intent.request.command_schema",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/assistant-composer-save.integration.test.ts",
+  "test": "sends a retained pause of an earlier page at once after the load, one time"
+ },
+ {
+  "name": "no edge on the matches",
+  "file": "apps/web/src/manuscript-search.tsx",
+  "find": "className=\"tree-search-matches soft-edge\"",
+  "replace": "className=\"tree-search-matches\"",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/tree-search.integration.test.ts",
+  "test": "starts each new answer at the top of the list, and keeps 8 px free above the foot with a soft edge only while more matches follow"
+ },
+ {
+  "name": "no edge on the conversation",
+  "file": "apps/web/src/writing-assistant-panel.tsx",
+  "find": "className=\"assistant-conversation soft-edge\"",
+  "replace": "className=\"assistant-conversation\"",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/assistant-new-conversation-scroll.integration.test.ts",
+  "test": "shows the soft edge above the composer only while more of the conversation follows, also after new text, and keeps 20 px free at the right of each part"
+ },
+ {
+  "name": "重命名 with no symbol",
+  "file": "apps/web/src/tree-item-actions.tsx",
+  "find": "label: \"重命名\", symbol: <RenameSymbol />, ",
+  "replace": "label: \"重命名\", ",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each row of the tree menus the line symbol of the approved sample"
+ },
+ {
+  "name": "在上方创建章 with the other symbol",
+  "file": "apps/web/src/manuscript-tree.tsx",
+  "find": "label: \"在上方创建章\", symbol: <CreateAboveSymbol />",
+  "replace": "label: \"在上方创建章\", symbol: <CreateBelowSymbol />",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each row of the tree menus the line symbol of the approved sample"
+ },
+ {
+  "name": "上移 with a line that scales",
+  "file": "apps/web/src/ui-symbols.tsx",
+  "find": "<path d=\"M8 12.5v-9M4.5 7L8 3.5 11.5 7\" {...line} />",
+  "replace": "<path d=\"M8 12.5v-9M4.5 7L8 3.5 11.5 7\" fill=\"none\" stroke=\"currentColor\" strokeWidth=\"1.3\" />",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ },
+ {
+  "name": "the second bar again",
+  "file": "apps/web/src/tree.css",
+  "find": "  padding: 0 8px 0 58px;\n  border: 0;\n",
+  "replace": "  padding: 0 8px 0 58px;\n  border: 0;\n  border-left: 2px solid transparent;\n",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ },
+ {
+  "name": "the text moves 2 px",
+  "file": "apps/web/src/tree.css",
+  "find": "  padding: 0 8px 0 58px;\n",
+  "replace": "  padding: 0 8px 0 56px;\n",
+  "project": "browser-source",
+  "test_file": "apps/web/test/browser-source/one-look.integration.test.ts",
+  "test": "gives each ⋯, 项目设置, and 导出稿件 the look of a symbol button, and each symbol one line weight"
+ }
+]
+```
+
+</details>
+
+Mutation Evidence Line: commit=f45318b62b0918c9d7be3f9c322b5c6566bad5cf tree=55be34fc504c4c828b4194c9d0c2adf67b5ebb83 rows=26 failed=25 passed=1 result=PASS time=2026-12-17T23:59:28Z
