@@ -57,17 +57,19 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   host.style.display = "contents";
   const root = createRoot(host);
   mounted = { root, page: workspace };
-  await withActEnvironment(async () => {
+  /** Renders the editor with the options of the call, and `editable`. */
+  const render = (editable: boolean) => withActEnvironment(async () => {
     await act(async () => {
       root.render(createElement(ManuscriptEditor, {
-        blocks: shown, editable: options.editable ?? true, proposals: options.proposals ?? [],
+        blocks: shown, editable, proposals: options.proposals ?? [],
         referenceSource: { scope: SCOPE, chapterId: CHAPTER, revisionId: REVISION, saved: true,
           tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
       }));
     });
   });
+  await render(options.editable ?? true);
   const editor = workspace.querySelector<HTMLElement>("[data-manuscript-editor]")!;
-  return { editor, panel: workspace.querySelector<HTMLElement>(".editor-panel")! };
+  return { editor, panel: workspace.querySelector<HTMLElement>(".editor-panel")!, render };
 }
 
 export const frames = async (count: number) => {

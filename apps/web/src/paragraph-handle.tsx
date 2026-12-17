@@ -201,7 +201,7 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
     const now = blockAt(editor.state.doc, (item) => item.attrs.id === id);
     if (now !== undefined) edit(now);
   };
-  const entries = source === undefined || node.content.size === 0 ? []
+  const entries = source === undefined ? []
     : selectedEntries(editor, source, { from: position + 1, to: position + node.nodeSize - 1 });
   // A row that a candidate of the Block refuses does not show, as in the card of selected text.
   const rows: MenuRow[] = [

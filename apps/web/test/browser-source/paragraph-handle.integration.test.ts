@@ -241,6 +241,14 @@ it("hides the handle while the author types, presses, or composes, and in a read
     moveAfterPress: true, composition: false, moveInComposition: false, readOnly: false });
 });
 
+it("closes the menu and the handle when the editor stops taking input", async () => {
+  const { editor, render } = await showEditor(blocks("甲。", "乙。"));
+  await openMenu(editor, 0);
+  await render(false);
+  await frames(2);
+  expect({ menu: menu(), handle: handle() }).toEqual({ menu: null, handle: null });
+});
+
 it("shows no handle while the card of selected text shows, and ⌘/ closes the card for the menu", async () => {
   const { editor } = await showEditor(blocks("江上的雾一直没有散。", "乙。"));
   const text = blockElement(editor, 0).firstChild as Text;
