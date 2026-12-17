@@ -20,6 +20,7 @@ import {
   reloadProject,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { openSearch } from "../support/open-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BODY_A = "Hello 中文";
@@ -80,6 +81,7 @@ it("runs the AI-disabled production journey without losing Chapter work", {
   await reloadProject(frame, projectId);
   expect(manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame)))).toBe(BODY_B);
 
+  await openSearch(appRoot(frame));
   const searchInput = appRoot(frame).querySelector<HTMLInputElement>(
     'input[name="manuscript-search-query"]',
   );

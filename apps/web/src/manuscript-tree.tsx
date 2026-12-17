@@ -1,8 +1,9 @@
 import { Fragment, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { GetManuscriptTreeResponse, CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { InlineCreateChapter } from "./inline-create-chapter.tsx";
-import { ChapterCreationMenu } from "./chapter-creation-menu.tsx";
+import { Menu } from "./menu.tsx";
 import { createOwnedVolume } from "./create-volume.ts";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
@@ -10,6 +11,9 @@ import {
 } from "./historical-acknowledgement.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
+import { PlusSymbol } from "./ui-symbols.tsx";
+
+const PLUS_MENU_WIDTH = 232;
 
 /** The form of a new Volume. At the click it becomes the row of the new Volume (ADR 0123). */
 function CreateVolumeForm({
@@ -95,6 +99,7 @@ function CreateVolumeForm({
 }
 
 export function ManuscriptTree({
+  plusSlot,
   projectId,
   tree,
   changes,
@@ -109,6 +114,8 @@ export function ManuscriptTree({
   onRemoveChapter,
   onRemoveVolume,
 }: {
+  /** The place of the plus symbol in the top row (`TreeTop`). */
+  plusSlot?: HTMLElement | null;
   projectId: string;
   /** The tree with the change that the Server did not confirm. */
   tree: GetManuscriptTreeResponse;
@@ -126,7 +133,8 @@ export function ManuscriptTree({
 }) {
   const pendingCreation = useRef(false);
   const [creation, setCreation] = useState<{ volumeId: string; placement?: CreateChapterPlacement }>();
-  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const [plusOpen, setPlusOpen] = useState(false);
+  const plus = useRef<HTMLButtonElement>(null);
   const [creatingVolume, setCreatingVolume] = useState(false);
   // A create form opens while a change of the tree waits (#2308), but not while the read can change the view between
   // the Project with no Chapter and the workspace: that view has another tree, so the form would go away.
@@ -135,16 +143,12 @@ export function ManuscriptTree({
     || (changes.waits() && hasChapter(tree) !== hasChapter(changes.tree));
   const begin = (volumeId: string, placement?: CreateChapterPlacement) => {
     if (blocked()) return;
-    setMenu(undefined); setCreatingVolume(false);
+    setPlusOpen(false); setCreatingVolume(false);
     setCreation({ volumeId, ...(placement === undefined ? {} : { placement }) });
     setCollapsedVolumes((current) => new Set([...current].filter((id) => id !== volumeId)));
   };
-  const openMenu = (event: React.MouseEvent) => {
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    setMenu({ x: rect.left, y: rect.bottom + 4 });
-  };
   const volumeCount = tree.volumes.length;
+  const lastVolume = tree.volumes.at(-1);
   const [collapsedVolumes, setCollapsedVolumes] = useState<ReadonlySet<string>>(() => new Set());
   const renderCreation = () => creation === undefined ? null : <InlineCreateChapter
     projectId={projectId} volumeId={creation.volumeId}
@@ -152,18 +156,30 @@ export function ManuscriptTree({
     onPendingChanged={(pending) => { pendingCreation.current = pending; }}
     onCancel={() => setCreation(undefined)} onCreated={(chapterId) => { setCreation(undefined); onChapterCreated(chapterId); }} />;
   return (
+    <>
+    {/* The plus symbol stands in the top row, and its menu acts on the state of the tree. */}
+    {!plusSlot ? null : createPortal(<>
+      <button ref={plus} type="button" className="symbol-button" data-add-chapter="" aria-label="新建" title="新建"
+        aria-haspopup="menu" aria-expanded={plusOpen} onClick={() => setPlusOpen(!plusOpen)}><PlusSymbol /></button>
+      {plusOpen ? <Menu label="新建" marker="data-plus-menu" control={plus} onClose={() => setPlusOpen(false)}
+        place={() => {
+          const box = plus.current?.getBoundingClientRect();
+          return { x: box?.right ?? 0, y: (box?.bottom ?? 0) + 4, width: PLUS_MENU_WIDTH, edge: "right",
+            side: "below" };
+        }}
+        groups={[{ rows: [
+          { key: "chapter", label: "创建章", opensField: true, disabled: lastVolume === undefined,
+            note: lastVolume === undefined ? "请先创建卷" : `${lastVolume.title}末尾`,
+            data: { "data-chapter-placement": "append" },
+            onChoose: () => { if (lastVolume !== undefined) begin(lastVolume.volume_id); } },
+          { key: "volume", label: "创建卷", opensField: true, data: { "data-create-volume-action": "" },
+            onChoose: () => {
+              if (blocked()) return;
+              setCreation(undefined); setCreatingVolume(true);
+            } },
+        ] }]} /> : null}
+    </>, plusSlot)}
     <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
-      <div className="tree-heading">目录<button type="button" data-add-chapter
-        aria-label="目录菜单" onClick={openMenu}>＋</button></div>
-      {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
-        <button type="button" data-create-volume-action onClick={() => {
-          if (blocked()) return;
-          setCreation(undefined); setCreatingVolume(true);
-        }}>创建卷</button>
-        <button type="button" data-chapter-placement="append" disabled={tree.volumes.length === 0}
-          onClick={() => begin(tree.volumes[tree.volumes.length - 1]!.volume_id)}>
-          创建章{tree.volumes.length === 0 ? "（请先创建卷）" : null}</button>
-      </ChapterCreationMenu>}
       <ul>
         {tree.volumes.map((volume) => {
           const expanded = !collapsedVolumes.has(volume.volume_id);
@@ -204,8 +220,8 @@ export function ManuscriptTree({
                   cryptoImpl={cryptoImpl}
                   changes={changes}
                   onUpdated={onVolumeUpdated}
-                  creationActions={<button type="button" data-chapter-placement="append"
-                    onClick={() => begin(volume.volume_id)}>创建章</button>}
+                  creationRows={[{ key: "append", label: "创建章", opensField: true,
+                    data: { "data-chapter-placement": "append" }, onChoose: () => begin(volume.volume_id) }]}
                   onRemove={onRemoveVolume}
                 />
               </div>
@@ -232,12 +248,14 @@ export function ManuscriptTree({
                     cryptoImpl={cryptoImpl}
                     changes={changes}
                     onUpdated={onVolumeUpdated}
-                    creationActions={<>
-                      <button type="button" data-chapter-placement="before"
-                        onClick={() => begin(volume.volume_id, { kind: "before", chapter_id: chapter.chapter_id })}>在上方创建章</button>
-                      <button type="button" data-chapter-placement="after"
-                        onClick={() => begin(volume.volume_id, { kind: "after", chapter_id: chapter.chapter_id })}>在下方创建章</button>
-                    </>}
+                    creationRows={[
+                      { key: "before", label: "在上方创建章", opensField: true,
+                        data: { "data-chapter-placement": "before" },
+                        onChoose: () => begin(volume.volume_id, { kind: "before", chapter_id: chapter.chapter_id }) },
+                      { key: "after", label: "在下方创建章", opensField: true,
+                        data: { "data-chapter-placement": "after" },
+                        onChoose: () => begin(volume.volume_id, { kind: "after", chapter_id: chapter.chapter_id }) },
+                    ]}
                   />
                   {creation?.volumeId === volume.volume_id && creation.placement?.kind === "after"
                     && creation.placement.chapter_id === chapter.chapter_id ? renderCreation() : null}
@@ -254,5 +272,6 @@ export function ManuscriptTree({
           onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /> : null}
       </ul>
     </nav>
+    </>
   );
 }

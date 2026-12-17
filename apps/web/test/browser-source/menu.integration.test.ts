@@ -179,3 +179,82 @@ it("lets the text field own the highlighted row: the pointer moves it, a move of
     focus: document.activeElement === opened.field, events: opened.events, tabStops: opened.row(2).tabIndex }).toEqual({
     pointed: [["test-list-row-2"], ["test-list-row-2"]], shown: true, focus: true, events: [], tabStops: -1 });
 });
+
+/** A menu with a disabled row, a row that opens a field, a link row, and a row that deletes. */
+async function openMixedMenu() {
+  const panel = openPanelHost();
+  close = () => panel.close();
+  const control = createRef<HTMLButtonElement>();
+  const events: string[] = [];
+  function Owner() {
+    const [open, setOpen] = useState(true);
+    const [field, setField] = useState(false);
+    const row = (key: string, extra: object = {}) => ({ key, label: key, onChoose: () => events.push(key), ...extra });
+    return [
+      createElement("button", { key: "control", ref: control, onFocus: () => events.push("control focus") },
+        "control"),
+      field ? createElement("input", { key: "field", autoFocus: true, "aria-label": "field" }) : null,
+      open ? createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control, place: () => BELOW,
+        onClose: () => { events.push("close"); setOpen(false); },
+        groups: [{ rows: [row("first"), row("off", { disabled: true }), row("field", { opensField: true,
+          onChoose: () => { events.push("field"); setField(true); } }), row("link", { href: "#menu-link" })] }],
+        deletes: row("delete") }) : null,
+    ];
+  }
+  await act(async () => panel.root.render(createElement(Owner)));
+  const menu = () => panel.host.querySelector<HTMLElement>("[data-test-menu]");
+  return {
+    menu, events, control: control.current!,
+    row: (key: string) => menu()!.querySelector<HTMLElement>(`[data-menu-row="${key}"]`)!,
+    highlighted: () => [...menu()?.querySelectorAll("[data-active]") ?? []].map((row) => row.textContent),
+    focused: () => document.activeElement === control.current ? "control"
+      : document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent,
+  };
+}
+
+it("puts the row that deletes alone in the last group, and greys a disabled row that the keys and the pointer pass",
+  async () => {
+    const opened = await openMixedMenu();
+    const groups = [...opened.menu()!.querySelectorAll(".menu-group")].map((group) =>
+      [...group.querySelectorAll("[data-menu-row]")].map((row) => row.textContent));
+    const steps = [opened.highlighted()];
+    await userEvent.keyboard("{ArrowDown}");
+    steps.push(opened.highlighted());
+    await userEvent.keyboard("{ArrowUp}");
+    steps.push(opened.highlighted());
+    await userEvent.hover(opened.row("off"));
+    steps.push(opened.highlighted());
+    opened.row("off").click();
+    const off = opened.row("off");
+
+    expect({ groups, steps, events: opened.events, disabled: (off as HTMLButtonElement).disabled,
+      sameColour: getComputedStyle(off).color === getComputedStyle(opened.row("first")).color }).toEqual({
+      groups: [["first", "off", "field", "link"], ["delete"]],
+      steps: [["first"], ["field"], ["first"], ["first"]], events: [], disabled: true, sameColour: false });
+  });
+
+it("gives the focus to the field that a choice shows, and at no time to the control", async () => {
+  const opened = await openMixedMenu();
+  await userEvent.click(opened.row("field"));
+
+  expect({ events: opened.events, open: opened.menu() !== null, focus: opened.focused() })
+    .toEqual({ events: ["field", "close"], open: false, focus: "field" });
+});
+
+it("opens a link row as a link, and keeps the menu for the page load", async () => {
+  const opened = await openMixedMenu();
+  const followed: string[] = [];
+  const follow = (event: MouseEvent) => {
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    if (link !== null) { event.preventDefault(); followed.push(link.getAttribute("href") ?? ""); }
+  };
+  document.addEventListener("click", follow);
+  try {
+    await userEvent.click(opened.row("link"));
+  } finally {
+    document.removeEventListener("click", follow);
+  }
+
+  expect({ tag: opened.row("link").tagName, followed, events: opened.events, open: opened.menu() !== null })
+    .toEqual({ tag: "A", followed: ["#menu-link"], events: ["link"], open: true });
+});

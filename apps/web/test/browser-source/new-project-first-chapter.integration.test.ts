@@ -13,7 +13,7 @@ const VOLUME = "018f0000-0000-7001-8000-000000199003";
 const OTHER_VOLUME = "018f0000-0000-7001-8000-000000199004";
 const P = `/api/v1/projects/${PROJECT}`;
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
-const NO_CHAPTER_LINE = "还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。";
+const NO_CHAPTER_LINE = "还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。";
 
 /**
  * A Server with no Project. Create Chapter always fails. Create Volume fails with `"unavailable"`. With `"other tab"`,
@@ -125,8 +125,8 @@ it.each([
     await expect.poll(() => [...tree.querySelectorAll("[data-volume-title]")].map((node) => node.textContent?.trim()))
       .toEqual(volumes);
     loaded.root.querySelector<HTMLButtonElement>("[data-add-chapter]")!.click();
-    await expect.poll(() => loaded.root.querySelector(".chapter-creation-menu")).not.toBeNull();
-    const append = loaded.root.querySelector<HTMLButtonElement>('.chapter-creation-menu [data-chapter-placement="append"]')!;
+    await expect.poll(() => loaded.root.querySelector("[data-plus-menu]")).not.toBeNull();
+    const append = loaded.root.querySelector<HTMLButtonElement>('[data-plus-menu] [data-chapter-placement="append"]')!;
     const createVolume = loaded.root.querySelector<HTMLButtonElement>("[data-create-volume-action]")!;
     expect({
       line: [...loaded.root.querySelectorAll("p")].some((line) => line.textContent === NO_CHAPTER_LINE),
@@ -137,8 +137,9 @@ it.each([
       unexpected: server.unexpected,
     }).toEqual({
       line: true, volume, chapter,
-      append: volumes.length === 0 ? { disabled: true, text: "创建章（请先创建卷）", muted: true }
-        : { disabled: false, text: "创建章", muted: false },
+      // The note of 创建章 gives its place in grey, or the step before it.
+      append: volumes.length === 0 ? { disabled: true, text: "创建章请先创建卷", muted: true }
+        : { disabled: false, text: `创建章${volumes.at(-1)}末尾`, muted: false },
       unexpected: [],
     });
   } finally {

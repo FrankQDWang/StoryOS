@@ -137,6 +137,9 @@ export function arrivalServer() {
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
     deleted: false,
+    // The other Projects of the list read.
+    otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
+      revision: string; open: { kind: "empty" }; archived?: boolean }[],
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
@@ -194,9 +197,11 @@ export function arrivalServer() {
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
     if (name === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (name === "GET /api/v1/projects") {
+      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
-        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open() }] });
+        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open() },
+          ...server.otherProjects] });
     }
     if (server.deleted && name.split(" ")[1]!.startsWith(P)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);

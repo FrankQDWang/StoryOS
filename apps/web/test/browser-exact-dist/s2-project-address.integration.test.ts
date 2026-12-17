@@ -50,6 +50,14 @@ async function afterLoad(frame: HTMLIFrameElement, step: () => void, state: stri
   return page(frame);
 }
 
+/** Opens the menu of the Project title in `frame`, and gives its row that `selector` names when the row shows. */
+async function projectMenuRow(frame: HTMLIFrameElement, selector: string): Promise<HTMLElement> {
+  const root = appRoot(frame);
+  root.querySelector<HTMLButtonElement>(".project-heading [data-project-menu]")!.click();
+  await expect.poll(() => root.querySelector(`[data-project-choices] ${selector}`), { timeout: 10_000 }).not.toBeNull();
+  return root.querySelector<HTMLElement>(`[data-project-choices] ${selector}`)!;
+}
+
 /** Renames the Project of the workspace in `frame` to `title`, and waits for the new heading and the answer. */
 async function renameProject(frame: HTMLIFrameElement, title: string): Promise<void> {
   const root = appRoot(frame);
@@ -85,11 +93,10 @@ it("opens a Project at its address, and a reload, the back and forward buttons, 
   expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
   expect(await afterLoad(frame, () => { realm().history.forward(); }, "project-ready")).toEqual(project);
 
-  // The link next to the Project title goes to the list of Projects.
-  const link = appRoot(frame).querySelector<HTMLAnchorElement>(".project-heading a[data-project-list-link]");
-  expect({ href: link?.getAttribute("href"), label: link?.getAttribute("aria-label") })
-    .toEqual({ href: "/", label: "项目列表" });
-  expect(await afterLoad(frame, () => { link!.click(); }, "protected-ready")).toEqual(home);
+  // 全部项目 in the menu of the Project title goes to the list of Projects.
+  const all = await projectMenuRow(frame, "[data-all-projects]");
+  expect({ href: all.getAttribute("href"), text: all.textContent }).toEqual({ href: "/", text: "全部项目" });
+  expect(await afterLoad(frame, () => { all.click(); }, "protected-ready")).toEqual(home);
 
   // A Project that the list opens is also at its address. The back button in the same page goes to the list, and the
   // forward button to the Project again.
@@ -98,6 +105,17 @@ it("opens a Project at its address, and a reload, the back and forward buttons, 
   await expect.poll(() => page(frame), { timeout: 15_000 }).toEqual(project);
   expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
   expect(await afterLoad(frame, () => { realm().history.forward(); }, "project-ready")).toEqual(project);
+
+  // The menu of the Project title of another Project opens this Project at its address, as the list does.
+  await afterLoad(frame, () => { frame.src = "/"; }, "protected-ready");
+  const otherInput = appRoot(frame).querySelector<HTMLInputElement>('input[name="title"]')!;
+  otherInput.value = "Other Novel";
+  otherInput.form!.requestSubmit();
+  await expect.poll(() => page(frame).tab, { timeout: 15_000 }).toBe("第一章 · Other Novel");
+  const row = await projectMenuRow(frame, `[data-project-choice="${projectId}"]`);
+  expect({ href: row.getAttribute("href"), text: row.textContent })
+    .toEqual({ href: `/projects/${projectId}`, text: "Address Novel" });
+  expect(await afterLoad(frame, () => { row.click(); }, "project-ready")).toEqual(project);
 });
 
 it("stays on the Project at its address when the back button comes during unsaved Arrival Input", {

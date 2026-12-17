@@ -46,3 +46,12 @@ export const SearchSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
   <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" />
   <path d="m12 12 5 5" stroke="currentColor" />
 </svg>;
+
+export const DownSymbol = () => <svg {...symbol} width="10" height="10">
+  <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;
+
+export const PlusSymbol = () => <svg {...symbol} width="14" height="14">
+  <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+</svg>;

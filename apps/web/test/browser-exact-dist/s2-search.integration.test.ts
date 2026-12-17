@@ -11,6 +11,7 @@ import {
   openProjectWithChapters,
   typeIntoCurrent,
 } from "../support/exact-dist-frame.ts";
+import { openSearch } from "../support/open-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TOKEN_A = "AlphaSearch";
@@ -30,6 +31,7 @@ async function search(
   selection: "current_chapter" | "manuscript",
 ): Promise<Element> {
   const root = appRoot(frame);
+  await openSearch(root);
   const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]');
   const radio = root.querySelector<HTMLInputElement>(
     `input[name="manuscript-search-selection"][value="${selection}"]`,

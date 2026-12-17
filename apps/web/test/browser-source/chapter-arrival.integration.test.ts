@@ -13,6 +13,7 @@ import {
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
   RUN, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
+import { openSearch } from "../support/open-search.ts";
 
 useArrivalWorkspace();
 
@@ -171,6 +172,7 @@ it.each([
   const workspace = await openWorkspace();
   if (source !== "a search result with no copy") await workspace.copy(CHAPTER_B);
   if (source !== "contents") {
+    await openSearch(workspace.root);
     workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!
       .click();
     const query = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
@@ -1381,8 +1383,8 @@ it("accepts no input in an Arriving Chapter whose copy does not have the fact of
   const typed = { ...workspace.shown(), fact: workspace.fact(), save: workspace.saveState(), footer: workspace.footer() };
   workspace.server.release(READ_B);
 
-  await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice(), footer: workspace.footer() }))
-    .toEqual({ ...READY, notice: undefined, footer: "已保存" });
+  await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice(), footer: workspace.footer(),
+    save: workspace.saveState() })).toEqual({ ...READY, notice: undefined, footer: "", save: "saved" });
   // The copy has no fact, so the switch reads the open suggestions again with its Chapter read (#1934).
   await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, `GET ${P}/proposals/${PROPOSAL}`]);
@@ -1517,8 +1519,8 @@ it("keeps the focus and the caret of a click in an Arriving Chapter that accepts
     await expect.poll(workspace.runIdle).toBe(true);
 
     const body = `${"Beta".slice(0, clicked.offset)}?${"Beta".slice(clicked.offset)}`;
-    await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer() }))
-      .toEqual({ ...READY, body, footer: "已保存" });
+    await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer(), save: workspace.saveState() }))
+      .toEqual({ ...READY, body, footer: "", save: "saved" });
     await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
       [...PANEL_READS, ACTIVITY], ...SAVE_B);
     expect({ ...clicked, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ footer: OPENING, editable: false,
@@ -1690,8 +1692,8 @@ it("keeps the focus and the caret of a click when a newer Revision replaces the 
   await expect.poll(workspace.runIdle).toBe(true);
 
   const body = `${"Beta two".slice(0, offset)}?${"Beta two".slice(offset)}`;
-  await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer() }))
-    .toEqual({ ...READY, body, footer: "已保存" });
+  await expect.poll(() => ({ ...workspace.ready(), footer: workspace.footer(), save: workspace.saveState() }))
+    .toEqual({ ...READY, body, footer: "", save: "saved" });
   await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), ...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY], ...SAVE_B);
   expect({ replaced, caret, stored: workspace.server.texts[CHAPTER_B]!.body }).toEqual({ replaced: { editable: false,
@@ -1781,8 +1783,8 @@ it("accepts no more input when the Chapter read of the switch gives another Revi
   await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice()?.text })).toEqual({ ...READY,
     body: "Beta two", notice: "Beta?" });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY]);
-  // While Arrival Input exists, the footer shows the saving state (ADR 0105).
-  expect(stopped).toEqual({ ...READY, body: "Beta?", editable: false, save: "saving", footer: "保存中" });
+  // While Arrival Input exists, the line has the saving state (ADR 0105), with no text before 5 s.
+  expect(stopped).toEqual({ ...READY, body: "Beta?", editable: false, save: "saving", footer: "" });
 });
 
 it("accepts 240 operations of Arrival Input, refuses the next one, writes none to the Local Edit Journal before the hand-over, and saves them after it",
@@ -2820,7 +2822,7 @@ it.each([
   } else {
     // The ready screen of a Project with no Current Chapter.
     await expect.poll(() => ({ editor: workspace.root.querySelector("[data-manuscript-editor]"),
-      empty: [...workspace.root.querySelectorAll("p")].some((line) => line.textContent === "还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。"),
+      empty: [...workspace.root.querySelectorAll("p")].some((line) => line.textContent === "还没有章。请在左侧上方的 ＋ 菜单中先创建卷，再创建章。"),
       alert: workspace.root.querySelector('[role="alert"]')?.textContent }))
       .toEqual({ editor: null, empty: true, alert: undefined });
     // The open of a Project with no Current Chapter reads with no order between the reads.

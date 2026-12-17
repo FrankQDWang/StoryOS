@@ -26,8 +26,7 @@ const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
 
 beforeAll(async () => {
   // The style sheets of index.html, in its order.
-  for (const href of ["/src/writing-workspace.css", "/src/new-project.css", "/src/project-address.css",
-    "/src/home-page.css"]) {
+  for (const href of ["/src/writing-workspace.css", "/src/new-project.css", "/src/home-page.css"]) {
     const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
     const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
     document.head.append(styles);

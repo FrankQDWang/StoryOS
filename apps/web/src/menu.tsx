@@ -21,6 +21,12 @@ export interface MenuRow {
   checked?: boolean;
   /** The data attributes that tests and journeys read. */
   data?: Record<`data-${string}`, string>;
+  /** A row that the author cannot choose now: grey, and the keys and the pointer go past it. */
+  disabled?: boolean;
+  /** The choice shows a field that takes the focus, so the focus does not go back to the control. */
+  opensField?: boolean;
+  /** A row that opens this address with a page load. It is a link, and `onChoose` runs before the load. */
+  href?: string;
   onChoose: () => void;
 }
 
@@ -36,14 +42,15 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 export const menuRowId = (menuId: string, key: string) => `${menuId}-${key}`;
 
 /**
- * The menu of docs/design/ui-standards.md ("Menu"). One row is highlighted: the pointer and the keys move it, it
+ * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. One row is highlighted: the pointer and the keys move it, it
  * scrolls into the view, and it is the one Tab stop of the menu. Without `field`, the menu owns that row and the row
  * has the focus: Up and Down move it, Enter chooses, and Esc closes. With `field`, the text field owns it. A press or a
  * focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to `control`.
  */
-export function Menu({ label, groups, place, control, onClose, marker, field }: {
+export function Menu({ label, groups: given, deletes, place, control, onClose, marker, field }: {
   label: string;
   groups: readonly MenuGroup[];
+  deletes?: MenuRow | undefined;
   /** Read at each render and each resize of the window. */
   place: () => MenuPlace;
   control: RefObject<HTMLElement | null>;
@@ -56,10 +63,11 @@ export function Menu({ label, groups, place, control, onClose, marker, field }: 
   placeRef.current = place;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const keys = groups.flatMap((group) => group.rows.map((row) => row.key));
+  const groups = deletes === undefined ? given : [...given, { rows: [deletes] }];
+  const enabled = groups.flatMap((group) => group.rows).filter((row) => row.disabled !== true);
+  const keys = enabled.map((row) => row.key);
   // The first highlighted row is the last selected row, which is the choice of the last group, else the first row.
-  const [own, setOwn] = useState(() => groups.flatMap((group) => group.rows)
-    .filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
+  const [own, setOwn] = useState(() => enabled.filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
   const active = field?.active ?? (own !== undefined && keys.includes(own) ? own : keys[0]);
   // The row that the pointer highlighted. The menu does not scroll for it.
   const pointed = useRef<string>(undefined);
@@ -143,26 +151,37 @@ export function Menu({ label, groups, place, control, onClose, marker, field }: 
     {groups.map((group, index) => <div key={group.heading ?? index} className="menu-group" role="group"
       aria-label={group.heading}>
       {group.heading === undefined ? null : <div className="menu-heading" aria-hidden="true">{group.heading}</div>}
-      {group.rows.map((row) => <button key={row.key} type="button" className="menu-row" data-menu-row={row.key}
-        {...row.data}
-        data-active={row.key === active ? "" : undefined}
-        id={field === undefined ? undefined : menuRowId(field.id, row.key)}
-        role={field !== undefined ? "option" : row.checked === undefined ? "menuitem" : "menuitemradio"}
-        aria-checked={field === undefined ? row.checked : undefined}
-        aria-selected={field === undefined ? undefined : row.key === active}
-        tabIndex={field === undefined && row.key === active ? 0 : -1}
-        onPointerMove={() => {
-          if (row.key !== active) highlight(row.key, true);
-        }}
-        onClick={() => {
-          row.onChoose();
-          if (field === undefined) back();
-        }}>
-        {row.symbol}
-        <span className="menu-label">{row.label}</span>
-        {row.note === undefined ? null : <small>{row.note}</small>}
-        {row.checked === true ? <CheckSymbol /> : null}
-      </button>)}
+      {group.rows.map((row) => {
+        const props = {
+          className: "menu-row", "data-menu-row": row.key, ...row.data,
+          "data-active": row.key === active ? "" : undefined,
+          id: field === undefined ? undefined : menuRowId(field.id, row.key),
+          role: field !== undefined ? "option" : row.checked === undefined ? "menuitem" : "menuitemradio",
+          "aria-checked": field === undefined ? row.checked : undefined,
+          "aria-selected": field === undefined ? undefined : row.key === active,
+          tabIndex: field === undefined && row.key === active ? 0 : -1,
+          onPointerMove: () => {
+            if (row.key !== active && row.disabled !== true) highlight(row.key, true);
+          },
+          onClick: () => {
+            if (row.disabled === true) return;
+            row.onChoose();
+            // A link keeps the menu until the page load, so that the link stays on the page for its load.
+            if (field !== undefined || row.href !== undefined) return;
+            if (row.opensField === true) closeRef.current();
+            else back();
+          },
+        };
+        const content = <>
+          {row.symbol}
+          <span className="menu-label">{row.label}</span>
+          {row.note === undefined ? null : <small>{row.note}</small>}
+          {row.checked === true ? <CheckSymbol /> : null}
+        </>;
+        return row.href === undefined
+          ? <button key={row.key} type="button" disabled={row.disabled} {...props}>{content}</button>
+          : <a key={row.key} href={row.href} {...props}>{content}</a>;
+      })}
     </div>)}
   </div>;
 }

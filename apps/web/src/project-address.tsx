@@ -18,8 +18,3 @@ export function useTabTitle(title: string): void {
   useEffect(() => { document.title = title; }, [title]);
   useEffect(() => () => { document.title = HOME_TAB_TITLE; }, []);
 }
-
-/** The link of the workspace to the list of Projects. It opens the home page with an ordinary page load. */
-export function ProjectListLink() {
-  return <a className="project-list-link" href="/" aria-label="项目列表" data-project-list-link="">‹</a>;
-}
