@@ -5,6 +5,7 @@ import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
+import { showLandingMark } from "./landing-mark.ts";
 
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
@@ -145,6 +146,8 @@ export function ManuscriptEditor({
   const focusedProposalRef = useRef<string | undefined>(undefined);
   const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
   const revealedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  // The place whose Block got the landing mark in this view. A view shows the mark one time for each place.
+  const landedRef = useRef<ManuscriptPlace | undefined>(undefined);
   // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
   const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
@@ -438,6 +441,9 @@ export function ManuscriptEditor({
     placedFocusRef.current = focusProposal;
     editor.state.doc.forEach((node, offset) => {
       if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
+      // The Block of the place gets the landing mark, also when its text changed.
+      if (landedRef.current !== focusPlace) showLandingMark(editor.view, offset);
+      landedRef.current = focusPlace;
       if (!editable || node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
         // An earlier selection does not stay, so the editor selects nothing.
         const { state } = editor;
