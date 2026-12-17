@@ -1122,11 +1122,13 @@ it("shows the Arrival Input in a notice and ends a waiting selection when a Prop
 });
 
 it.each([
-  { command: "a removal of Chapter C", alert: "无法删除章节：请先完成当前输入。", start: async (workspace: Workspace) => {
+  // The menu takes the focus, and so ends a composition. The delete question opens before the composition starts.
+  { command: "a removal of Chapter C", alert: "无法删除章节：请先完成当前输入。", prepare: async (workspace: Workspace) => {
     await beginTreeAction(workspace.root, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
     workspace.root.querySelector<HTMLButtonElement>(`[data-delete-chapter="${CHAPTER_C}"]`)!.click();
     await expect.poll(() => workspace.root.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)?.tagName)
       .toBe("BUTTON");
+  }, start: (workspace: Workspace) => {
     workspace.root.querySelector<HTMLButtonElement>(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)!.click();
   } },
   { command: "a Proposal navigation to Chapter C", alert: "请先完成当前输入。", run: true,
@@ -1134,7 +1136,7 @@ it.each([
       workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
     } },
 ])("refuses $command while the hand-over has an open IME composition, as the quiet step does", async ({ alert, start,
-  run }) => {
+  run, prepare }) => {
   // The Run of a stored assistant request came from Chapter C, and its result has a return to Chapter C. The first read
   // of the list then also reads its Proposal. After a complete list, the editor does not read it (#2105).
   const workspace = await openWorkspace((server) => { if (run === true) seedRun(server, CHAPTER_C, [RETURN_C]); });
@@ -1142,6 +1144,7 @@ it.each([
   if (run === true) {
     await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
   }
+  await prepare?.(workspace);
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();
   workspace.server.hold(READ_B);
