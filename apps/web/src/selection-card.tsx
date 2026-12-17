@@ -241,7 +241,7 @@ export function SelectionCard({ editor, source, tracked }: {
     {port === undefined || port.skills.length === 0 ? null
       : <div className="menu-group selection-card-skills" role="group" aria-labelledby="selection-card-skills">
       <div className="menu-heading" id="selection-card-skills">技能</div>
-      <div className="selection-card-skill-list">
+      <div className="selection-card-skill-list soft-edge">
         {port.skills.map((skill) => <button key={skill.reference.name} type="button" className="menu-row"
           data-selection-skill={skill.reference.name}
           onClick={() => toChat(() => port.addSkill(skill.reference))}>

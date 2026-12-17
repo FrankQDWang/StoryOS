@@ -1,5 +1,5 @@
 /* The card of selected text (docs/design/ui-standards.md, "Manuscript"). Only the list of Skills scrolls, so the card
-   stays in the window with many Skills. */
+   stays in the window with many Skills. The list has the common soft edge of scroll.css. */
 .selection-card { display: flex; flex-direction: column; overflow: hidden; }
 .selection-card > .menu-group { flex: none; }
 .selection-card > .selection-card-skills { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }

@@ -326,6 +326,7 @@ it.each([[1440, 860], [1000, 700]])("keeps the card in a window of %i × %i px w
     // The list has its own limit: four rows and a half, so that a cut row shows that more follow.
     expect({ inside: box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
       scrolls: list.scrollHeight > list.clientHeight, limit: list.clientHeight <= 135,
+      edge: list.classList.contains("soft-edge"),
       field: field().getBoundingClientRect().bottom <= box.bottom })
-      .toEqual({ inside: true, scrolls: true, limit: true, field: true });
+      .toEqual({ inside: true, scrolls: true, limit: true, edge: true, field: true });
   });
