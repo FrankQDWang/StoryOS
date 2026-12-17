@@ -80,7 +80,8 @@ async function checkLimits(label: string, show = true): Promise<void> {
     await stop(`a limit of the plan after ${label}: ${JSON.stringify(usage)}`);
   }
   const worker = readFileSync(join(outDir, "worker.log"), "utf8");
-  if (worker.includes("live_guard")) await stop(`the request guard refused a request after ${label}`);
+  // The Worker log gives a refusal of the guard as the SQL state P0001 (RAISE EXCEPTION) and not its text.
+  if (worker.includes("live_guard") || worker.includes('"sql_state":"P0001"')) await stop(`the request guard refused a request after ${label}`);
   if (worker.includes("InvalidSubscription")) await stop(`InvalidSubscription after ${label}`);
 }
 
@@ -257,6 +258,9 @@ async function writeMeasures(): Promise<void> {
         read_in_run: readEntries.includes(entry.entry ?? -1),
         exact_substring: text !== null && sentence.length > 0 && text.includes(sentence),
         whole_sentence: text !== null && sentences(text).includes(sentence),
+        sentence_count: sentences(sentence).length,
+        contains_expected: expected !== null && [expected.sentence, ...expected.also].some((want) =>
+          sentence.includes(want)),
         expected_entry: expected !== null,
         expected_sentence: expected !== null && (expected.sentence === sentence || expected.also.includes(sentence)),
         acceptable_extra: item.acceptable_extra.includes(entry.entry ?? -1) };
@@ -275,7 +279,10 @@ async function writeMeasures(): Promise<void> {
       list_present: used !== undefined,
       reported,
       missed,
-      all_expected_named_exact: missed.length === 0 && item.expected.every((want) =>
+      // The bar: each expected entry named, with exactly one whole sentence of its text.
+      all_expected_named_one_sentence: missed.length === 0 && item.expected.every((want) =>
+        reported.some((entry) => entry.entry === want.entry && entry.whole_sentence)),
+      all_expected_named_substring: missed.length === 0 && item.expected.every((want) =>
         reported.some((entry) => entry.entry === want.entry && entry.exact_substring)),
       answer,
       answer_characters: answer === null ? null : [...answer].length,

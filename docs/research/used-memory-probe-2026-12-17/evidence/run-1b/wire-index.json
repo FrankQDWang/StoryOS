@@ -1,0 +1,17 @@
+[
+  {
+    "model_attempt_id": "01a28426-7299-7840-ad24-5745cce4cb08",
+    "run_id": "01a28426-726b-7380-827c-4045a1bc7a36",
+    "file": "wire/N1b-M1.json"
+  },
+  {
+    "model_attempt_id": "01a28427-5db3-7d01-aac3-91021469b5cd",
+    "run_id": "01a28427-5d69-74c3-a046-1221303badd8",
+    "file": "wire/N2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a28427-68d8-7602-b3dc-b95ed0665577",
+    "run_id": "01a28427-68c5-72d2-a95b-6f033ea1bbb5",
+    "file": "wire/N3-M1.json"
+  }
+]

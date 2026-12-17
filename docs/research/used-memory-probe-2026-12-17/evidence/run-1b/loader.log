@@ -1,0 +1,30 @@
+2026-12-17T13:17:21.512Z command createProject
+2026-12-17T13:17:21.588Z project 01a28426-7101-7f32-95cf-4bb1648c2120
+2026-12-17T13:17:21.588Z command updateProjectAssistance
+2026-12-17T13:17:21.609Z command createVolume
+2026-12-17T13:17:21.626Z command createChapter
+2026-12-17T13:17:21.639Z command createEditorSession
+2026-12-17T13:17:21.650Z command applyAuthorEdit text
+2026-12-17T13:17:21.668Z command applyAuthorEdit paragraphs
+2026-12-17T13:17:21.784Z memory seeded: 9 entries
+2026-12-17T13:17:21.837Z check after the setup: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-17T13:17:21.895Z check after before Run N1b: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-17T13:17:21.896Z command createAgentRun N1b
+2026-12-17T13:17:21.916Z run N1b 01a28426-726b-7380-827c-4045a1bc7a36
+2026-12-17T13:17:21.924Z run N1b status queued at 28 ms
+2026-12-17T13:17:22.245Z run N1b status claimed at 349 ms
+2026-12-17T13:17:32.589Z run N1b status completed at 10693 ms
+2026-12-17T13:17:32.705Z check after Run N1b: {"requests":1,"request_max":7453,"other_runs":0,"failed":0}
+2026-12-17T13:17:32.786Z check after before Run N2: {"requests":1,"request_max":7453,"other_runs":0,"failed":0}
+2026-12-17T13:18:22.014Z command createAgentRun N2
+2026-12-17T13:18:22.100Z run N2 01a28427-5d69-74c3-a046-1221303badd8
+2026-12-17T13:18:22.107Z run N2 status queued at 90 ms
+2026-12-17T13:18:22.419Z run N2 status claimed at 402 ms
+2026-12-17T13:18:24.605Z run N2 status completed at 2588 ms
+2026-12-17T13:18:24.911Z check after Run N2: {"requests":2,"request_max":7453,"other_runs":0,"failed":0}
+2026-12-17T13:18:24.962Z check after before Run N3: {"requests":2,"request_max":7453,"other_runs":0,"failed":0}
+2026-12-17T13:18:24.962Z command createAgentRun N3
+2026-12-17T13:18:24.973Z run N3 01a28427-68c5-72d2-a95b-6f033ea1bbb5
+2026-12-17T13:18:24.976Z run N3 status queued at 14 ms
+2026-12-17T13:18:25.287Z run N3 status claimed at 325 ms
+2026-12-17T13:18:31.126Z STOP: the request guard refused a request after Run N3
