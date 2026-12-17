@@ -1,0 +1,276 @@
+{
+  "a_type_in_candidate_block": {
+    "at1s": {
+      "saveState": "needs_attention",
+      "saveText": "需要处理",
+      "failure": "Author Edit requires attention",
+      "unsettled": "1",
+      "shown": [
+        "One.",
+        "Two.",
+        "Three.x",
+        "Four."
+      ],
+      "stored": [
+        "One.",
+        "Two.",
+        "Three.",
+        "Four."
+      ],
+      "candidates": 0,
+      "struck": [],
+      "edits": [
+        {
+          "status": 200,
+          "request": {
+            "command_schema": "storyos.command.apply-author-edit.request.v2",
+            "client_contract_revision": "storyos.web-client.release-1.v3",
+            "security_policy_revision": "storyos.web-security-policy.release-1.v1",
+            "correlation_id": "01a2866a-00f0-7897-accd-269a0c690266",
+            "editor_session_id": "01a28669-f64d-7d41-85a9-56c178d26c85",
+            "chapter_id": "01a28669-f60c-70e1-8544-fcae65611d69",
+            "expected_authoritative_revision_id": "01a28669-fd5d-7dc0-bc92-d6eda4822704",
+            "expected_proposal_head_revision_ids": [],
+            "target_refs": [
+              "manuscript:01a28669-f60c-70e1-8544-fcae65611d69"
+            ],
+            "observed_ownership_partition": "authoritative",
+            "editor_contract_revision": "storyos.editor-contract.release-1.v3",
+            "undo_group_id": "01a28669-ffe7-7095-b809-b82a7b1caf8f",
+            "completed_intent_record_id": "01a28669-fff1-70e7-8de8-0dbf4013ee05",
+            "local_intent_sequence": "8",
+            "author_edit_units": [
+              {
+                "normalized_primitives": [
+                  {
+                    "kind": "replace_block_selection",
+                    "manuscript_block_id": "01a28669-f6ab-7ac7-9ae3-a6418cc59472",
+                    "from": 6,
+                    "to": 6,
+                    "text": "x"
+                  }
+                ],
+                "selection_snapshot": {
+                  "coordinate_profile": "storyos.editor.utf16-code-unit.v1",
+                  "from": 6,
+                  "to": 6
+                }
+              }
+            ]
+          },
+          "body": {
+            "schema_id": "storyos.command.apply-author-edit.response.v3",
+            "correlation_id": "01a2866a-00f0-7897-accd-269a0c690266",
+            "project_scope": {
+              "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+              "project_id": "01a28669-f493-7c20-95db-4cc734132352"
+            },
+            "command_id": "01a2866a-0104-7b53-ba63-9b24e2cc5aa4",
+            "author_command_admission_id": "01a2866a-0104-7b53-ba63-9b348647c75f",
+            "receipt": {
+              "receipt_id": "01a2866a-0104-7b53-ba63-9b4cb1c617fb",
+              "project_scope": {
+                "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+                "project_id": "01a28669-f493-7c20-95db-4cc734132352"
+              },
+              "command_kind": "applyAuthorEdit",
+              "command_digest": {
+                "algorithm": "sha256",
+                "profile": "storyos.command.applyAuthorEdit.jcs.v1",
+                "value_hex_lowercase": "99a8bb849b7ca2f7d34423ad023914a9c77fd03fffcf03eb1477c9db327615b4"
+              },
+              "idempotency_key": "01a2866a-00f0-702f-af3b-f90c690366cf",
+              "producer_cause": "author_command_admission",
+              "author_command_admission_id": "01a2866a-0104-7b53-ba63-9b348647c75f",
+              "expected_heads": [
+                "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+              ],
+              "prior_heads": [
+                "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+              ],
+              "resulting_heads": [
+                "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+              ],
+              "authoritative_revision_ids": [],
+              "proposal_revision_ids": [],
+              "authoritative_commit_ids": [],
+              "author_action_sequence": null,
+              "draft_artifact_refs": [],
+              "artifact_lifecycle_event_refs": [],
+              "condition_refs": [],
+              "result": "conflicted",
+              "created_at": "2026-12-17T23:50:23.754Z"
+            },
+            "effect": {
+              "kind": "conflicted",
+              "reason": "proposal_head_present",
+              "current_authoritative_revision_id": "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+            },
+            "completed_intent_record_id": "01a28669-fff1-70e7-8de8-0dbf4013ee05",
+            "local_intent_sequence": "8"
+          }
+        }
+      ]
+    },
+    "at6s": {
+      "saveState": "needs_attention",
+      "saveText": "需要处理",
+      "failure": "Author Edit requires attention",
+      "unsettled": "1",
+      "shown": [
+        "One.",
+        "Two.",
+        "Three.x",
+        "Four."
+      ],
+      "stored": [
+        "One.",
+        "Two.",
+        "Three.",
+        "Four."
+      ],
+      "candidates": 0,
+      "struck": [],
+      "edits": [
+        {
+          "status": 200,
+          "request": {
+            "command_schema": "storyos.command.apply-author-edit.request.v2",
+            "client_contract_revision": "storyos.web-client.release-1.v3",
+            "security_policy_revision": "storyos.web-security-policy.release-1.v1",
+            "correlation_id": "01a2866a-00f0-7897-accd-269a0c690266",
+            "editor_session_id": "01a28669-f64d-7d41-85a9-56c178d26c85",
+            "chapter_id": "01a28669-f60c-70e1-8544-fcae65611d69",
+            "expected_authoritative_revision_id": "01a28669-fd5d-7dc0-bc92-d6eda4822704",
+            "expected_proposal_head_revision_ids": [],
+            "target_refs": [
+              "manuscript:01a28669-f60c-70e1-8544-fcae65611d69"
+            ],
+            "observed_ownership_partition": "authoritative",
+            "editor_contract_revision": "storyos.editor-contract.release-1.v3",
+            "undo_group_id": "01a28669-ffe7-7095-b809-b82a7b1caf8f",
+            "completed_intent_record_id": "01a28669-fff1-70e7-8de8-0dbf4013ee05",
+            "local_intent_sequence": "8",
+            "author_edit_units": [
+              {
+                "normalized_primitives": [
+                  {
+                    "kind": "replace_block_selection",
+                    "manuscript_block_id": "01a28669-f6ab-7ac7-9ae3-a6418cc59472",
+                    "from": 6,
+                    "to": 6,
+                    "text": "x"
+                  }
+                ],
+                "selection_snapshot": {
+                  "coordinate_profile": "storyos.editor.utf16-code-unit.v1",
+                  "from": 6,
+                  "to": 6
+                }
+              }
+            ]
+          },
+          "body": {
+            "schema_id": "storyos.command.apply-author-edit.response.v3",
+            "correlation_id": "01a2866a-00f0-7897-accd-269a0c690266",
+            "project_scope": {
+              "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+              "project_id": "01a28669-f493-7c20-95db-4cc734132352"
+            },
+            "command_id": "01a2866a-0104-7b53-ba63-9b24e2cc5aa4",
+            "author_command_admission_id": "01a2866a-0104-7b53-ba63-9b348647c75f",
+            "receipt": {
+              "receipt_id": "01a2866a-0104-7b53-ba63-9b4cb1c617fb",
+              "project_scope": {
+                "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+                "project_id": "01a28669-f493-7c20-95db-4cc734132352"
+              },
+              "command_kind": "applyAuthorEdit",
+              "command_digest": {
+                "algorithm": "sha256",
+                "profile": "storyos.command.applyAuthorEdit.jcs.v1",
+                "value_hex_lowercase": "99a8bb849b7ca2f7d34423ad023914a9c77fd03fffcf03eb1477c9db327615b4"
+              },
+              "idempotency_key": "01a2866a-00f0-702f-af3b-f90c690366cf",
+              "producer_cause": "author_command_admission",
+              "author_command_admission_id": "01a2866a-0104-7b53-ba63-9b348647c75f",
+              "expected_heads": [
+                "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+              ],
+              "prior_heads": [
+                "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+              ],
+              "resulting_heads": [
+                "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+              ],
+              "authoritative_revision_ids": [],
+              "proposal_revision_ids": [],
+              "authoritative_commit_ids": [],
+              "author_action_sequence": null,
+              "draft_artifact_refs": [],
+              "artifact_lifecycle_event_refs": [],
+              "condition_refs": [],
+              "result": "conflicted",
+              "created_at": "2026-12-17T23:50:23.754Z"
+            },
+            "effect": {
+              "kind": "conflicted",
+              "reason": "proposal_head_present",
+              "current_authoritative_revision_id": "01a28669-fd5d-7dc0-bc92-d6eda4822704"
+            },
+            "completed_intent_record_id": "01a28669-fff1-70e7-8de8-0dbf4013ee05",
+            "local_intent_sequence": "8"
+          }
+        }
+      ]
+    }
+  },
+  "b_backspace_at_start_of_next_block": {
+    "at1s": {
+      "saveState": "saved",
+      "saveText": "",
+      "failure": "",
+      "unsettled": "0",
+      "shown": [
+        "One.",
+        "Two.",
+        "Three.",
+        "Four."
+      ],
+      "stored": [
+        "One.",
+        "Two.",
+        "Three.",
+        "Four."
+      ],
+      "candidates": 1,
+      "struck": [
+        "Three."
+      ],
+      "edits": []
+    },
+    "at6s": {
+      "saveState": "saved",
+      "saveText": "",
+      "failure": "",
+      "unsettled": "0",
+      "shown": [
+        "One.",
+        "Two.",
+        "Three.",
+        "Four."
+      ],
+      "stored": [
+        "One.",
+        "Two.",
+        "Three.",
+        "Four."
+      ],
+      "candidates": 1,
+      "struck": [
+        "Three."
+      ],
+      "edits": []
+    }
+  }
+}
