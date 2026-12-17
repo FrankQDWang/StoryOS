@@ -15,6 +15,7 @@ import {
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
 import { useChoiceMenu } from "./composer-choice.tsx";
 import "./assistant-composer.css";
@@ -44,11 +45,13 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
-export function AssistantComposer({ context, available, sending, current, run, skills, model, chosen, onEffort, onSend,
+export function AssistantComposer({ context, available, sending, opening = false, current, run, skills, model, chosen, onEffort, onSend,
   onHold, onRunControl, onStatus, onGuidanceRetained }: {
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
+  /** True while the panel opens a Conversation. `sending` is then also true, and the place does not open for it. */
+  opening?: boolean;
   current?: ConversationSelection | undefined;
   run?: GetAgentRunResponse | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
@@ -96,6 +99,17 @@ export function AssistantComposer({ context, available, sending, current, run, s
   const known = run !== undefined && run.run_id === current?.runId
     && run.conversation_id === current.conversationId;
   const active = known && !settledRun(run);
+  // True from a send of this composer until the read of its AgentRun. The place stays open for that send. A Run of a page
+  // load or of an opened Conversation opens the place only when its read shows that it works.
+  const [launched, setLaunched] = useState(false);
+  useEffect(() => {
+    if (known) setLaunched(false);
+  }, [known, current?.runId]);
+  const send: typeof onSend = (input) => {
+    const started = onSend(input);
+    if (started) setLaunched(true);
+    return started;
+  };
   const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
   // text. The send button does not show during the wait.
@@ -130,8 +144,8 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
   const control = hasText && canSend ? "send" : active && free ? "stop" : undefined;
   // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
-  const open = control !== undefined || sending || busy || pending !== undefined || waiting !== undefined || active
-    || (current?.runId !== undefined && !known);
+  const open = control !== undefined || (sending && !opening) || busy || pending !== undefined || waiting !== undefined || active
+    || (launched && !known);
   // The button that goes gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
@@ -214,6 +228,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   };
   /** A send with no admission: the taken message goes before the text of the input now, with one line break. */
   const giveBack = () => {
+    setLaunched(false);
     const back = taken.current;
     if (back === undefined) return;
     taken.current = undefined;
@@ -241,7 +256,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
     const input = resend.request.steer_agent_run_input;
     const references = { references: input.selection_references ?? [], labels: resend.labels ?? [],
       keys: resend.referenceKeys ?? [] };
-    if (onSend({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
+    if (send({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
       selected: undefined, onReturned: giveBack })) take(latestMessage.current, references, undefined);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
@@ -294,7 +309,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
     if (message.trim().length > 0) {
       const references = sentReferences(sentDraftEntries(draft.entries));
       const sent = skillsOf(picker.selected);
-      if (onSend({ message: message.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
+      if (send({ message: message.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
         onReturned: giveBack })) take(message, references, sent);
     }
   };
@@ -310,7 +325,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
     const selected = waiting.selected() && sameSelection(waiting.selection, current);
     if (context?.canSubmit !== true && canWait && selected) return;
     setWaiting(undefined);
-    if (context?.canSubmit === true && !active && selected && onSend({ message: waiting.text, onAdmitted: admitted,
+    if (context?.canSubmit === true && !active && selected && send({ message: waiting.text, onAdmitted: admitted,
       references: waiting.references, onRecorded: recorded, selected: waiting.skills, onReturned: giveBack,
       held: { chosen: waiting.chosen } })) return;
     waiting.release();
@@ -371,12 +386,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
         {choice.button}
         {/* The place grows and shrinks, so the model button moves. */}
         <div className="composer-actions" data-open={open}>
-          {control === "send" ? <button ref={keepFocus} className="send-button" type="submit" aria-label="发送"
-            title="发送"><SendSymbol /></button>
-            : control === "stop" && active && context !== undefined ? <button ref={keepFocus} className="stop-button"
-              type="button" aria-label="停止" title="停止" data-cancel-agent-run="" onClick={() => {
+          {control === "send" ? <SymbolButton ref={keepFocus} className="send-button" type="submit" name="发送">
+            <SendSymbol /></SymbolButton>
+            : control === "stop" && active && context !== undefined ? <SymbolButton ref={keepFocus}
+              className="stop-button" name="停止" data-cancel-agent-run="" onClick={() => {
                 if (free) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
-              }}><span className="stop-square" aria-hidden="true" /></button> : null}
+              }}><span className="stop-square" aria-hidden="true" /></SymbolButton> : null}
         </div>
       </div>
     </form>

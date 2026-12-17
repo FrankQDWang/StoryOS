@@ -173,7 +173,8 @@ it("keeps the ⋯ of a row while its menu is open, and shows its name at hover",
   await expect.poll(() => root.querySelector("[data-project-actions]")).not.toBeNull();
 
   expect({ inMenu: document.activeElement?.closest("[data-project-actions]") !== null,
-    shown: getComputedStyle(menu).opacity, name: menu.title }).toEqual({ inMenu: true, shown: "1", name: "项目菜单" });
+    shown: getComputedStyle(menu).opacity, name: menu.getAttribute("aria-label") }).toEqual({ inMenu: true, shown: "1",
+    name: "项目菜单" });
 });
 
 it("shows the title buttons and the create button as disabled while a Project opens", async () => {

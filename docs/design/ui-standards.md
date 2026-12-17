@@ -49,6 +49,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - A button of a card is 30 px high (34 px in the foot of the export card), radius 8, `--fill`, with no border. The cancel button has no fill.
 - A symbol button is 28 x 28 px, radius 8, with no border and no fill. The fill shows at hover and while its menu is open. Its name shows at hover and is its accessible name.
+- The name shows 350 ms after the pointer enters the button, 5 px below it and inside the window: 12 px `--surface` text on `--ink-soft`, radius 6. It does not show while the menu of the button is open. The send button, the stop square, and each ⋯ button show their name in the same way (`symbol-button.tsx`).
 - Symbols are lines of one weight in the text colour, from one module. An emoji or a letter is not a symbol. ⋯, ↗, ✓, ×, and the arrows of a Volume are symbols.
 - Keyboard focus always shows.
 

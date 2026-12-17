@@ -76,13 +76,13 @@ export async function verifyProductionProjectConversations(context: BrowserConte
     await settled(b.runId);
     const resultB = await page.locator("[data-assistant-current-run] .assistant-result").textContent();
 
-    // 2. The list has two entries, and B is the first.
+    // 2. The menu of 历史对话 has two entries, B is the first, and B has the check.
     await page.locator("[data-assistant-conversation-history]").click();
     const entries = page.locator("[data-assistant-conversation-entry]");
     await expect(entries).toHaveCount(2);
     assert.deepEqual(await entries.evaluateAll((buttons) => buttons.map((button) =>
-      [button.getAttribute("data-assistant-conversation-entry"), button.getAttribute("aria-current")])),
-    [[b.conversationId, "true"], [a.conversationId, null]]);
+      [button.getAttribute("data-assistant-conversation-entry"), button.getAttribute("aria-checked")])),
+    [[b.conversationId, "true"], [a.conversationId, "false"]]);
 
     // 3. The author opens A. The panel shows the message and the result of A, and not those of B.
     await page.locator(`[data-assistant-conversation-entry="${a.conversationId}"]`).click();

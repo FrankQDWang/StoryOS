@@ -12,6 +12,17 @@ export const SkillSymbol = () => <svg {...symbol} width="12" height="12">
   <path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor" />
 </svg>;
 
+/** The lines of a Selection Reference. */
+export const ReferenceSymbol = () => <svg {...symbol} width="12" height="12">
+  <path d="M3 4h10M3 8h10M3 12h6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+</svg>;
+
+export const ClockSymbol = () => <svg {...symbol} width="16" height="16">
+  <circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" strokeWidth="1.3" />
+  <path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;
+
 export const RemoveSymbol = () => <svg {...symbol} width="10" height="10">
   <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
 </svg>;
@@ -50,9 +61,10 @@ export const CharacterSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M3 13.3c.5-2.7 2.5-4 5-4s4.5 1.3 5 4" {...settingsLine} />
 </svg>;
 
-export const PanelSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
-  <rect x="3.5" y="4.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-  <path d="M8.5 4.5v11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+/** The panel of the writing assistant, at the right of the window. */
+export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
+  <rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+  <path d="M10 3v10" fill="none" stroke="currentColor" strokeWidth="1.3" />
 </svg>;
 
 export const SearchSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">

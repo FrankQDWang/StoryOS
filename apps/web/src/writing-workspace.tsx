@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ColumnDividers } from "./column-dividers.tsx";
-import { WritingAssistantPanel, type AssistantContext } from "./writing-assistant-panel.tsx";
+import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { PanelSymbol } from "./ui-symbols.tsx";
 
 /** The value of one parameter of the workspace address, for example `?conversation={conversation_id}`. */
@@ -22,8 +23,10 @@ export function WritingWorkspace({
   tree,
   editor,
   assistant,
-  onOpenedProposal, onNavigateProposal, holdAddressConversation = false,
+  onOpenedProposal, onNavigateProposal, holdAddressConversation = false, onConversationOpener,
 }: {
+  /** Gets the function that opens a Conversation in the panel with no page load, and `undefined` when it goes. */
+  onConversationOpener?: (open: ConversationOpener | undefined) => void;
   tree: ReactNode;
   editor: ReactNode;
   assistant?: AssistantContext;
@@ -58,20 +61,13 @@ export function WritingWorkspace({
         requestedConversationId={holdAddressConversation ? undefined : requestedConversation}
         onOpenedProposal={onOpenedProposal}
         onNavigateProposal={onNavigateProposal}
+        onOpener={onConversationOpener}
       />
-      <button
-        type="button"
-        className="assistant-toggle"
-        data-assistant-toggle=""
-        aria-controls="writing-assistant-panel"
-        aria-expanded={!collapsed}
-        aria-label={collapsed ? "展开写作助手" : "收起写作助手"}
-        onClick={() => {
-          setCollapsed((value) => !value);
-        }}
-      >
+      <SymbolButton className="symbol-button assistant-toggle" data-assistant-toggle=""
+        aria-controls="writing-assistant-panel" aria-expanded={!collapsed}
+        name={collapsed ? "展开写作助手" : "收起写作助手"} onClick={() => setCollapsed((value) => !value)}>
         <PanelSymbol />
-      </button>
+      </SymbolButton>
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { Menu, type MenuRow } from "./menu.tsx";
 import { projectPath } from "./project-address.tsx";
 import type { ProjectChange } from "./project-change.ts";
 import { useProjectRename } from "./project-rename.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
 import { DownSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
 const PROJECT_MENU_WIDTH = 232;
@@ -23,8 +24,8 @@ export function TreeTop({ title, search, plusSlot }: {
   return <>
     <div className="tree-top">
       {title}
-      <button type="button" className="symbol-button" data-search-toggle="" aria-label="搜索稿件" title="搜索稿件"
-        aria-expanded={searching} onClick={() => setSearching(!searching)}><SearchSymbol /></button>
+      <SymbolButton name="搜索稿件" data-search-toggle="" aria-expanded={searching}
+        onClick={() => setSearching(!searching)}><SearchSymbol /></SymbolButton>
       <span className="tree-top-plus" ref={plusSlot} />
     </div>
     {searching ? search : null}

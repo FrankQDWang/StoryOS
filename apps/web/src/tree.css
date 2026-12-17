@@ -90,7 +90,6 @@ li[data-chapter-id] { position: relative; }
 .tree-top :is([data-project-menu], .symbol-button):is(:hover, [aria-expanded="true"]) { background: var(--fill); }
 .project-heading form { flex: 1; min-width: 0; }
 .tree-top > [data-rename-error] { order: 1; flex-basis: 100%; margin: 0 0 8px; padding: 0 8px; font-size: var(--text-12); }
-.tree-top .symbol-button { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--muted); cursor: pointer; }
 .tree-top .symbol-button > svg { width: 15px; height: 15px; }
 .tree-panel button { color: inherit; }
 /* The arrival notice in the tree keeps the colour of the tree for its buttons, as before the split of the CSS. */

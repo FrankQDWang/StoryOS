@@ -1,5 +1,6 @@
 import { act, createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
@@ -11,6 +12,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
   SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { relativeTime } from "../../src/relative-time.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
@@ -49,8 +51,12 @@ type Setup = {
   requested?: string;
   /** The automatic save of the editor is in progress until `saved`. */
   saving?: boolean;
+  /** The list read answers after this promise. */
+  listHeld?: Promise<void>;
 };
 
+/** The relative time of `time` now, as the menu shows it. relative-time.test.ts gives each case of it. */
+const since = (time: string) => relativeTime(new Date(time), new Date());
 const entry = (conversationId: string, label: string, newest: string): ProjectConversationEntry => ({
   conversation_id: conversationId, label, first_run_created_at: "2026-11-16T09:00:00.000Z",
   newest_run_created_at: newest, newest_run_status: "completed" });
@@ -108,6 +114,7 @@ async function openPanel(setup: Setup) {
     if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources.runId,
       snapshots: [], gaps: [], unknown_calls: [] });
     if (name === "GET /conversations") {
+      await setup.listHeld;
       if (setup.list === "failed") return problem("project_store_unavailable", 503);
       return jsonResponse({ ...listFixture, conversations: Array.isArray(setup.list) ? setup.list : [],
         completeness: setup.truncated === true ? "truncated" : "complete",
@@ -203,17 +210,18 @@ async function openPanel(setup: Setup) {
       await panelHost.reload();
       await mount();
     },
+    /** The menu of 历史对话: each Conversation, the controls of the menu, and the rows that tell its state. */
     list: () => {
       const list = host.querySelector("[data-assistant-conversation-list]");
       return list === null ? null : {
-        entries: [...list.querySelectorAll("[data-assistant-conversation-entry]")].map((button) => [
-          button.querySelector(".assistant-conversation-label")?.textContent,
-          button.querySelector("time")?.getAttribute("datetime"), button.getAttribute("aria-current")]),
-        controls: list.querySelectorAll("button, input, a").length,
-        lines: [...list.querySelectorAll("p")].map((line) => line.textContent),
+        entries: [...list.querySelectorAll("[data-assistant-conversation-entry]")].map((row) => [
+          row.querySelector(".menu-label")?.textContent, row.querySelector("time")?.getAttribute("datetime"),
+          row.querySelector("time")?.textContent, row.getAttribute("aria-checked")]),
+        controls: list.querySelectorAll("button:enabled, input, a").length,
+        lines: [...list.querySelectorAll(".menu-row:disabled")].map((line) => line.textContent),
       };
     },
-    /** Each exchange as its author message, its result, its labels, and its notice lines. */
+    /** Each exchange as its notice lines, its labels, its author message, and its result, in the order of the page. */
     exchanges: () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")]
       .map((section) => [...section.querySelectorAll(".assistant-author-message, .assistant-result, "
         + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden]")]
@@ -252,17 +260,62 @@ it("lists the Project Conversations each time the list opens, and the list has n
 
   expect({ shown, closed, empty, failed, otherScope: panel.list(), requests: panel.requests,
     usable: !panel.historyButton().disabled && !document.querySelector("textarea")!.disabled }).toEqual({
-    shown: { entries: [["B first", "2026-11-16T10:15:00.000Z", "true"], ["A first", "2026-11-16T09:45:00.000Z", null]],
+    shown: { entries: [["B first", "2026-11-16T10:15:00.000Z", since("2026-11-16T10:15:00.000Z"), "true"],
+      ["A first", "2026-11-16T09:45:00.000Z", since("2026-11-16T09:45:00.000Z"), "false"]],
       controls: 2, lines: ["只显示最近的对话。"] },
     closed: null,
     empty: { entries: [], controls: 0, lines: ["还没有对话。"] },
-    failed: { list: { entries: [], controls: 0, lines: ["无法读取历史对话，请稍后再试。"] },
-      status: "无法读取历史对话，请稍后再试。" },
+    // The menu tells the failure, and the status line of the panel stays empty.
+    failed: { list: { entries: [], controls: 0, lines: ["无法读取历史对话，请稍后再试。"] }, status: null },
     otherScope: { entries: [], controls: 0, lines: ["无法读取历史对话，请稍后再试。"] },
     requests: ["GET /conversations", "GET /conversations", "GET /conversations", "GET /conversations"],
     // The panel stays usable after a failed read.
     usable: true,
   });
+});
+
+// The menu of 历史对话 (#2319): a slow read, a long list, a label with no text, a long label, and the keys.
+it("shows 正在读取… until the list answers, scrolls a list of 50, keeps the time of a cut label, and opens a"
+  + " Conversation with the keys", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  cleanup.push(async () => { styles.remove(); });
+  let answer = () => {};
+  const listHeld = new Promise<void>((resolve) => { answer = resolve; });
+  const others = Array.from({ length: 46 }, (_, index) => entry(id(`a${String(index).padStart(2, "0")}`),
+    `Other ${index}`, "2026-11-01T09:00:00.000Z"));
+  const LONG = "长".repeat(80);
+  const panel = await openPanel({ runs: earlier, stored: current, listHeld, list: [
+    entry(B, "B first", "2026-11-16T10:15:00.000Z"), entry(A, "A first", "2026-11-16T09:45:00.000Z"),
+    entry(id("f97"), "  \n ", "2026-11-15T09:45:00.000Z"), entry(id("f96"), LONG, "2026-11-15T09:40:00.000Z"),
+    ...others] });
+  const menu = () => document.querySelector<HTMLElement>("[data-assistant-conversation-list]");
+  panel.historyButton().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(menu).not.toBeNull();
+  const reading = panel.list();
+  answer();
+  await expect.poll(() => panel.list()?.entries.length).toBe(50);
+  const box = menu()!.getBoundingClientRect();
+  const row = (conversationId: string) => menu()!.querySelector(`[data-assistant-conversation-entry="${conversationId}"]`)!;
+  const label = row(id("f96")).querySelector<HTMLElement>(".menu-label")!;
+  const time = row(id("f96")).querySelector("time")!.getBoundingClientRect();
+  const shown = { heading: menu()!.querySelector(".menu-heading")?.textContent, width: Math.round(box.width),
+    low: box.height <= 420, scrolls: menu()!.scrollHeight > menu()!.clientHeight,
+    blank: row(id("f97")).querySelector(".menu-label")?.textContent, cut: label.scrollWidth > label.clientWidth,
+    time: time.width > 0 && time.right <= box.right };
+  const focused = document.activeElement?.getAttribute("data-assistant-conversation-entry");
+  await userEvent.keyboard("{ArrowDown}");
+  const next = document.activeElement?.getAttribute("data-assistant-conversation-entry");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(panel.exchanges).toEqual([["dialogue-style-guide", "A first", "Answer to A first"],
+    ["A second", "Answer to A second"]]);
+
+  expect({ reading, shown, focused, next, closed: menu(), back: document.activeElement === panel.historyButton(),
+    outside: panel.requests.filter((request) => request.startsWith("outside")) }).toEqual({
+    reading: { entries: [], controls: 0, lines: ["正在读取…"] },
+    shown: { heading: "历史对话", width: 300, low: true, scrolls: true, blank: "无标题对话", cut: true, time: true },
+    focused: B, next: A, closed: null, back: true, outside: [] });
 });
 
 it("opens an earlier Conversation with only its exchanges, the oldest first",
@@ -281,11 +334,11 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
 
     expect({ opened, requests, reloaded: panel.exchanges(), reloadRequests })
       .toEqual({
-        opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
+        opened: [["更早的消息没有显示。", "dialogue-style-guide", "A first", "Answer to A first"],
           ["A second", "Answer to A second"]],
         requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`,
           `GET /agent-runs/${id("f12")}/research-sources`],
-        reloaded: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
+        reloaded: [["更早的消息没有显示。", "dialogue-style-guide", "A first", "Answer to A first"],
           ["A second", "Answer to A second"]],
         // A reload reads the newest Run of the recorded Conversation, and not the Conversation again.
         reloadRequests: [...MOUNTED, `GET /agent-runs/${id("f12")}`],
@@ -303,7 +356,7 @@ it("opens a Conversation of 3 Runs with one Conversation read and one Run read, 
   await panel.open(A);
 
   expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
-    opened: [["A first", "$dialogue-style-guide", "Answer to A first"],
+    opened: [["dialogue-style-guide", "A first", "Answer to A first"],
       ["A second", "已记住：Harbor", "Answer to A second"], ["A third", "Answer to A third"]],
     // The current exchange reads its research sources, as today.
     requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`,
@@ -321,7 +374,7 @@ it("opens an earlier Conversation when the browser storage is full, and only the
   await panel.open(A);
 
   expect({ opened: panel.exchanges(), status: panel.status(), saves: full.mock.calls.length }).toEqual({
-    opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
+    opened: [["更早的消息没有显示。", "dialogue-style-guide", "A first", "Answer to A first"],
       ["A second", "Answer to A second"]],
     status: null,
     saves: 1,
@@ -339,7 +392,7 @@ it("continues the opened Conversation, and `新对话` then starts a new Convers
   expect({ conversations: panel.creates.map((request) => request.create_agent_run_input.conversation),
     continued, last: panel.exchanges().at(-1) }).toEqual({
     conversations: [{ kind: "existing", conversation_id: A }, { kind: "new" }],
-    continued: [["A first", "$dialogue-style-guide", "Answer to A first"], ["A second", "Answer to A second"],
+    continued: [["dialogue-style-guide", "A first", "Answer to A first"], ["A second", "Answer to A second"],
       ["A third", "Answer to A third"]],
     last: ["C first", "Answer to C first"],
   });

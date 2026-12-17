@@ -15,7 +15,7 @@ import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import { USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
-import { ProjectConversationList } from "./project-conversation-list.tsx";
+import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
@@ -29,6 +29,8 @@ import { clearDraftReferences, setRunReferences } from "./selection-reference-dr
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
 import type { ProjectReads } from "./project-reads.ts";
+import { SymbolButton } from "./symbol-button.tsx";
+import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
 
 const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
@@ -65,18 +67,32 @@ function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
-/** The labels of the references and of the Skills that went with one message. */
+/** The labels of the references and of the Skills that went with one message: a line symbol, else the spark. */
 function ReferenceLabels({ labels, skills }: {
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
 }) {
   return (labels?.length ?? 0) + (skills?.length ?? 0) === 0 ? null : <ul className="assistant-reference-labels">
-    {labels?.map((label, index) => <li key={index} data-sent-reference-label="">{label}</li>)}
-    {skills?.map((name) => <li key={`$${name}`} data-sent-skill-label="">${name}</li>)}
+    {labels?.map((label, index) => <li key={index} data-sent-reference-label="">
+      <ReferenceSymbol /><span>{label}</span></li>)}
+    {skills?.map((name) => <li key={`skill:${name}`} data-sent-skill-label="">
+      <SkillSymbol /><span>{name}</span></li>)}
   </ul>;
 }
 
-/** The author messages of an exchange: the request, then each steering input, with their labels. */
+/** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
+function AuthorMessage({ text, labels, skills }: {
+  text: string;
+  labels: readonly string[] | undefined;
+  skills?: readonly string[] | undefined;
+}) {
+  return <div className="assistant-author">
+    <ReferenceLabels labels={labels} skills={skills} />
+    <p className="assistant-author-message">{text}</p>
+  </div>;
+}
+
+/** The author messages of an exchange: the request, then each steering input. */
 function AuthorMessages({ message, labels, skills, run, guidance }: {
   message: string;
   labels: readonly string[] | undefined;
@@ -85,11 +101,10 @@ function AuthorMessages({ message, labels, skills, run, guidance }: {
   guidance: readonly GuidanceReferences[] | undefined;
 }) {
   return <>
-    <p className="assistant-author-message">{message}</p>
-    <ReferenceLabels labels={labels} skills={skills} />
+    <AuthorMessage text={message} labels={labels} skills={skills} />
     {run?.steering_inputs?.map((input) => <div key={input.steering_input_id} data-steering-input={input.steering_input_id}>
-      <p className="assistant-author-message">{input.author_message}</p>
-      <ReferenceLabels labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
+      <AuthorMessage text={input.author_message}
+        labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
     </div>)}
   </>;
 }
@@ -108,9 +123,14 @@ const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, selected: () => fa
 /** An assistance read of the panel: open, ended with no answer, or ended with the step that shows its answer. */
 type AssistanceRead = { answer: "open" | "none" | (() => void) };
 
+/** Opens a Conversation of the Project in the panel, as a choice in 历史对话 does, with no page load. */
+export type ConversationOpener = (conversationId: string) => void;
+
 export function WritingAssistantPanel({
-  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers,
+  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener,
 }: {
+  /** Gets the function that opens a Conversation in this panel, and `undefined` when the panel goes. */
+  onOpener?: ((open: ConversationOpener | undefined) => void) | undefined;
   /** The timers of the Retry-After wait of a Command Challenge rate limit. Tests inject their own clock. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** The Conversation that the workspace address names. The panel opens it one time, when it first gets it. */
@@ -134,6 +154,7 @@ export function WritingAssistantPanel({
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
+  const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
   const [conversationMore, setConversationMore] = useState(false);
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
@@ -196,13 +217,6 @@ export function WritingAssistantPanel({
       view.removeEventListener("scroll", placed);
     };
   }, []);
-  // The list of `历史对话` is at the top of the panel, so the panel goes to the top when the list opens.
-  useLayoutEffect(() => {
-    const view = conversationView.current;
-    if (!listOpen || view === null) return;
-    followNewest.current = false;
-    view.scrollTop = 0;
-  }, [listOpen]);
   // The panel shows the newest message before its first paint. A collapsed panel does not scroll, so it also shows
   // the newest message, or a steering input that came in, when it opens again.
   useLayoutEffect(() => {
@@ -292,6 +306,15 @@ export function WritingAssistantPanel({
         reference.references ?? []));
   }, [reference, terminal]);
 
+  const opener = useRef(onOpener);
+  opener.current = onOpener;
+  useEffect(() => {
+    if (requests === undefined) return;
+    const give = opener.current;
+    give?.((conversationId) => requests.select(conversationId));
+    return () => give?.(undefined);
+  }, [requests]);
+
   // The panel opens the Conversation of the address one time, when it first gets it.
   useEffect(() => {
     if (requestedConversationId !== undefined) requests?.openAddressed(requestedConversationId);
@@ -363,6 +386,9 @@ export function WritingAssistantPanel({
   // The text that the model writes while the Run works (ADR 0109).
   const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
   const busy = sending || opening !== undefined;
+  // A send, and a request record with open exits, lock 历史对话. The lock also closes its menu.
+  const historyLocked = context === undefined || exitsLocked || sending;
+  if (listOpen && historyLocked) setListOpen(false);
 
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
     onClick={() => submit({ message: USE_RESEARCH_MESSAGE, onAdmitted: () => {}, onRecorded: undefined,
@@ -380,20 +406,19 @@ export function WritingAssistantPanel({
       <div className="assistant-body" hidden={collapsed} data-conversation-more={conversationMore}>
         <header className="agent-header">
           <strong>写作助手</strong>
-          <button type="button" data-assistant-new-conversation=""
+          <SymbolButton name="新对话" data-assistant-new-conversation=""
             disabled={reference === undefined || exitsLocked || busy || reference.conversationChoice === "new"}
-            onClick={() => requests?.newConversation()}>新对话</button>
-          <button type="button" data-assistant-conversation-history="" aria-expanded={listOpen}
-            disabled={context === undefined || exitsLocked || sending}
-            onClick={() => setListOpen((open) => !open)}>历史对话</button>
+            onClick={() => requests?.newConversation()}><PlusSymbol /></SymbolButton>
+          <SymbolButton ref={historyControl} name="历史对话" data-assistant-conversation-history=""
+            aria-haspopup="menu" aria-expanded={listOpen} disabled={historyLocked}
+            onClick={() => setListOpen((open) => !open)}><ClockSymbol /></SymbolButton>
+          {listOpen && context !== undefined ? <ConversationHistoryMenu scope={context.scope}
+            baseUrl={context.baseUrl} fetchImpl={context.fetchImpl} control={historyControl}
+            currentConversationId={fresh ? undefined : opening?.conversationId ?? drawn?.conversationId}
+            onSelect={(conversationId) => requests?.select(conversationId)} onClose={() => setListOpen(false)} />
+            : null}
         </header>
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
-          {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
-            fetchImpl={context.fetchImpl}
-            currentConversationId={fresh ? undefined : opening?.conversationId ?? drawn?.conversationId}
-            disabled={exitsLocked || sending}
-            onSelect={(conversationId) => requests?.select(conversationId)} />
-            : null}
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
           ) : null}
@@ -474,7 +499,8 @@ export function WritingAssistantPanel({
             : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
-          context={context} available={availability === "available"} sending={busy} current={reference} run={run}
+          context={context} available={availability === "available"} sending={busy}
+          opening={opening !== undefined} current={reference} run={run}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;

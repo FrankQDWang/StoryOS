@@ -15,55 +15,23 @@
 
 .assistant-body[hidden] { display: none; }
 
+/* One row: the title, then 新对话 and 历史对话 at the right, before the place of the panel symbol. */
 .agent-header {
   display: flex;
   align-items: center;
-  padding: 0 52px 0 29px;
+  gap: 2px;
+  padding: 0 40px 0 29px;
   border-bottom: 1px solid var(--line);
   font-family: var(--font-serif);
 }
 
-.agent-header button {
-  margin-left: auto;
-  border: 0;
-  padding: 4px 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-12);
-}
+.agent-header .symbol-button:first-of-type { margin-left: auto; }
 
-.agent-header button:disabled { opacity: .45; }
+/* The menu of 历史对话: the label is cut, and the time stays at the right before the check. */
+[data-assistant-conversation-list] .menu-label { flex: 0 1 auto; }
+[data-assistant-conversation-list] .menu-row small { flex: none; margin-left: auto; padding-left: 16px; color: var(--faint); }
+[data-assistant-conversation-list] .menu-row > svg:last-child:not(:first-child) { margin-left: 0; }
 
-.agent-header button + button { margin-left: 4px; }
-
-.assistant-conversation-list {
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--line);
-  font: var(--text-13)/1.6 var(--font-ui);
-}
-
-.assistant-conversation-list ul { margin: 0; padding: 0; list-style: none; }
-
-.assistant-conversation-list button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
-  width: 100%;
-  border: 0;
-  padding: 6px 8px;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-}
-
-.assistant-conversation-list button[aria-current="true"] { background: var(--line); }
-
-.assistant-conversation-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.assistant-conversation-list time,
-.assistant-conversation-current { color: var(--muted); font-size: var(--text-12); }
-
-.assistant-conversation-list .assistant-status { padding: 6px 8px; }
 .assistant-conversation > [role="status"] { padding: 0 28px; }
 
 .assistant-status {
@@ -85,12 +53,18 @@
   color: var(--ink-soft);
 }
 
+/* A message of the author: its labels, then the bubble at the right, which is as wide as its text. */
+.assistant-author { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 22px; }
 .assistant-author-message {
-  margin: 0 0 34px;
-  padding: 15px 18px;
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 14px;
   border-radius: var(--radius-12);
   background: var(--fill);
+  line-height: 22px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .assistant-result { margin: 0; white-space: pre-wrap; }
@@ -186,26 +160,16 @@
 .proposal-location:hover .location-title { text-decoration: underline; text-underline-offset: 4px; }
 .location-reason { display: block; margin-top: 3px; color: var(--muted); font-size: var(--text-12); }
 
+/* The panel symbol, a symbol button of 28 px, in the middle of the rail of the collapsed panel. */
 .assistant-toggle {
   position: absolute;
   z-index: 2;
-  top: calc((var(--assistant-header-height) - var(--assistant-toggle-size)) / 2);
-  right: calc((var(--assistant-rail-width) - var(--assistant-toggle-size)) / 2);
-  width: var(--assistant-toggle-size);
-  height: var(--assistant-toggle-size);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-8);
-  background: transparent;
-  color: var(--muted);
-  display: inline-grid;
-  place-items: center;
-  cursor: pointer;
+  top: calc((var(--assistant-header-height) - 28px) / 2);
+  right: calc((var(--assistant-rail-width) - 28px) / 2);
 }
 
-.assistant-toggle:hover { background: var(--fill); }
-.assistant-toggle svg { width: 20px; height: 20px; }
-
 /* The references of a sent message (ADR 0062). */
-.assistant-reference-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
-.assistant-reference-labels li { overflow: hidden; max-width: 100%; padding: 1px 8px; border-radius: var(--radius-12); background: var(--fill); color: var(--muted); font-size: var(--text-12); text-overflow: ellipsis; white-space: nowrap; }
+.assistant-reference-labels { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; max-width: 85%; margin: 0 0 4px; padding: 0 2px 0 0; list-style: none; }
+.assistant-reference-labels li { display: flex; align-items: center; min-width: 0; max-width: 100%; height: 20px; color: var(--muted); font-size: var(--text-12); line-height: 20px; }
+.assistant-reference-labels li > svg { flex: none; margin-right: 5px; }
+.assistant-reference-labels li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
