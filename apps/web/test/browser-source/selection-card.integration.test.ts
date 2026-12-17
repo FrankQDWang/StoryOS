@@ -10,6 +10,7 @@ import {
   BLOCK_IDS, PROPOSAL, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
+import { CHAPTER, REVISION } from "./scenario.ts";
 
 // The card of selected text (docs/design/ui-standards.md, "Manuscript"). The composer is a test port here: the send
 // of the composer has its own tests (selection-card-send).
