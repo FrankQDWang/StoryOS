@@ -20,7 +20,7 @@ import {
   reloadProject,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
-import { openSearch } from "../support/open-search.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BODY_A = "Hello 中文";
@@ -81,26 +81,10 @@ it("runs the AI-disabled production journey without losing Chapter work", {
   await reloadProject(frame, projectId);
   expect(manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame)))).toBe(BODY_B);
 
-  await openSearch(appRoot(frame));
-  const searchInput = appRoot(frame).querySelector<HTMLInputElement>(
-    'input[name="manuscript-search-query"]',
-  );
-  const searchRadio = appRoot(frame).querySelector<HTMLInputElement>(
-    'input[name="manuscript-search-selection"][value="manuscript"]',
-  );
-  const searchForm = appRoot(frame).querySelector<HTMLFormElement>("form[data-manuscript-search-form]");
-  if (searchInput === null || searchRadio === null || searchForm === null) {
-    throw new Error("the manuscript search form is missing");
-  }
-  searchRadio.click();
-  searchInput.value = "Hello";
-  searchForm.requestSubmit();
-  await expect.poll(() => {
-    const node = appRoot(frame).querySelector("[data-search-outcome='ready']");
-    return node?.getAttribute("data-search-query") === "Hello"
-      ? node.querySelectorAll("[data-search-match]").length
-      : 0;
-  }, { timeout: 10_000 }).toBeGreaterThan(0);
+  const searchOutcome = await searchManuscriptFor(appRoot(frame), "Hello", 10_000);
+  expect({ outcome: searchOutcome.getAttribute("data-search-outcome"),
+    matches: searchOutcome.querySelectorAll("[data-search-match]").length > 0 })
+    .toEqual({ outcome: "ready", matches: true });
   await expect.poll(() =>
     appRoot(frame).querySelector("[data-statistics-outcome='ready']")?.getAttribute("data-statistics-lag")
   ).toBe("0");

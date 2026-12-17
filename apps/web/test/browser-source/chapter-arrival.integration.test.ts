@@ -13,7 +13,7 @@ import {
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
   RUN, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
-import { openSearch } from "../support/open-search.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 
 useArrivalWorkspace();
 
@@ -174,20 +174,14 @@ it.each([
   const workspace = await openWorkspace();
   if (source !== "a search result with no copy") await workspace.copy(CHAPTER_B);
   if (source !== "contents") {
-    await openSearch(workspace.root);
-    workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!
-      .click();
-    const query = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(query, "Beta");
-    query.dispatchEvent(new Event("input", { bubbles: true }));
-    query.form!.requestSubmit();
-    await expect.poll(() => workspace.root.querySelector("[data-search-match] button")).not.toBeNull();
+    await searchManuscriptFor(workspace.root, "Beta");
+    await expect.poll(() => workspace.root.querySelector("[data-search-match]")).not.toBeNull();
   }
   const before = workspace.server.requests.length;
   workspace.server.hold(READ_B);
 
   (source === "contents" ? workspace.button(CHAPTER_B)
-    : workspace.root.querySelector<HTMLButtonElement>("[data-search-match] button")!).click();
+    : workspace.root.querySelector<HTMLElement>("[data-search-match]")!).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
   await expect.poll(() => ({ ...workspace.shown(),
     editors: document.querySelectorAll('[contenteditable="true"]').length })).toEqual(during);

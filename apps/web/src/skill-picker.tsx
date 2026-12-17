@@ -9,7 +9,7 @@ const PICKER_ID = "skill-picker";
 const LIST_HEIGHT = 226;
 
 /** True when the key is part of an input-method composition. Safari gives the key that ends one the key code 229. */
-export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
+export const composing = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
 
 /**

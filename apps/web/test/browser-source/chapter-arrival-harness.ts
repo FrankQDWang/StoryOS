@@ -15,6 +15,7 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
+import { SEARCH_PAUSE_MS } from "../../src/manuscript-search.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
@@ -146,6 +147,8 @@ export function arrivalServer() {
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
+    // The query of each search, and the completeness of its answer.
+    searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
@@ -293,7 +296,10 @@ export function arrivalServer() {
       { status: 200, headers: { "content-type": "text/event-stream" } });
     }
     if (name === SEARCH && (JSON.parse(String(init?.body)) as { selection?: string }).selection === "manuscript") {
-      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
+      server.searchQueries.push((JSON.parse(String(init?.body)) as { query_text: string }).query_text);
+      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
+      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1",
+        completeness: server.searchCompleteness,
         items: server.search, lag: "0", projection_watermark: "1",
         source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });
     }
@@ -582,6 +588,9 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
     fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   const stays: Timer[] = [];
+  // After `holdPauses()`, the typing pause of the search ends only when the test calls `pause()`.
+  let pausesHeld = false;
+  const pauses: Timer[] = [];
   // The wait for the Retry-After of a Challenge rate limit, which the test ends.
   const waits: (() => void)[] = [];
   // After `stopIdle()`, an idle timer of the Author Edit batch runs only when the test calls `runIdle()`. Then the
@@ -612,7 +621,15 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       else if (timer > -1_000) stays[-timer - 1]!.cleared = true;
     },
   };
-  let view = mountStage1View(loaded.root, { ...loaded, writingTimers });
+  const searchTimers: Parameters<typeof mountStage1View>[1]["searchTimers"] = {
+    setTimeoutImpl: (callback, timeout) => pausesHeld && timeout === SEARCH_PAUSE_MS
+      ? -pauses.push({ callback, cleared: false, fired: false }) : globalThis.setTimeout(callback, timeout),
+    clearTimeoutImpl: (timer) => {
+      if (typeof timer !== "number" || timer >= 0) globalThis.clearTimeout(timer);
+      else pauses[-timer - 1]!.cleared = true;
+    },
+  };
+  let view = mountStage1View(loaded.root, { ...loaded, writingTimers, searchTimers });
   unmounts.push(() => view.unmount());
   let root = loaded.root;
   let lastLoad = loaded;
@@ -624,12 +641,17 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     lastLoad = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-    view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers });
+    view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers, searchTimers });
     root = lastLoad.root;
     await expect.poll(() => root.querySelector("[data-save-state]")).not.toBeNull();
   };
-  const button = (chapterId: string) =>
-    root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
+  /** The button of a Chapter in the tree. While the matches of a search hide the tree, the author cannot reach it. */
+  const button = (chapterId: string) => {
+    if (root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden) {
+      throw new Error("The matches of the search hide the tree");
+    }
+    return root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
+  };
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
   await expect.poll(() => manuscriptIsEditable(manuscriptEditor(root, window))).toBe(editable);
   const editor = () => manuscriptEditor(root, window);
@@ -717,7 +739,16 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     else button(chapterId).focus();
     await applyTrustedInput({ operation: "insert_text", text });
   };
+  /** Holds each later typing pause of the search. */
+  const holdPauses = () => { pausesHeld = true; };
+  /** Ends each typing pause that waits, and gives their number. */
+  const pause = () => {
+    const waiting = pauses.filter((timer) => !timer.cleared && !timer.fired);
+    for (const timer of waiting) { timer.fired = true; timer.callback(); }
+    return waiting.length;
+  };
   return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+    holdPauses, pause,
     saveState, failure, activity, footer,
     typeAtEnd, waits, stopIdle, runIdle, reload, page: () => root,
     /** The workspace of the Editor Session of the last load of the page. */
