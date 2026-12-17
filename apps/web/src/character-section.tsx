@@ -134,7 +134,7 @@ function CharacterFrame({ children }: { children?: ReactNode }) {
     <section className="settings-section character-section" aria-labelledby="character-heading"
       data-character-section="">
       <h2 id="character-heading">人物</h2>
-      <p data-character-source="">{SOURCE_SENTENCE}</p>
+      <p className="settings-hint" data-character-source="">{SOURCE_SENTENCE}</p>
       {children}
     </section>
   );

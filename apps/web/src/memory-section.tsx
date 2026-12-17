@@ -62,7 +62,7 @@ export function MemorySection({ scope, memory }: SettingsSectionProps) {
   return (
     <section className="settings-section memory-section" aria-labelledby="memory-heading" data-memory-section="">
       <h2 id="memory-heading">记忆</h2>
-      <p data-memory-source="">{SOURCE_SENTENCE}</p>
+      <p className="settings-hint" data-memory-source="">{SOURCE_SENTENCE}</p>
       {entries === undefined ? null : entries === "failed" ? <ReadFailed memory={memory} />
         : shown.length === 0 ? (
           <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>

@@ -907,9 +907,10 @@ it.each([
     text: "无法删除这条记忆，请稍后再试。", requests: DELETE_REQUESTS(deletedId) });
 });
 
-// The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. The click
-// of 确认删除 closes the question, and a later link waits for the delete. The text that is not saved then asks again.
-it("closes the leave question at the click of 确认删除, and holds the next link until the delete is applied", async () => {
+// The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. A link that
+// the author clicks after 确认删除 waits for the delete. The text that is not saved then asks. When the section of the
+// link does not show at that time, 留下 gives the focus to the selected item of the navigation.
+it("holds a link that the author clicks during a delete, then asks, and 留下 focuses the shown section", async () => {
   const reply = held();
   const server = fakeServer([listed(ENTRIES)], [reply.answer]);
   const navigated = await settingsPage(server.fetchImpl);
@@ -918,17 +919,18 @@ it("closes the leave question at the click of 确认删除, and holds the next l
   textarea.dispatchEvent(new Event("input", { bubbles: true }));
   await expect.poll(leavePrompt).toBe(true);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
-  await expect.poll(leaveQuestion).not.toBeNull();
   await confirmDelete(4);
   await deletesSent(server, 1);
-  const atClick = { question: leaveQuestion(), leave: document.querySelector("[data-settings-leave]") };
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
   const waiting = { navigated: [...navigated], question: leaveQuestion() };
+  document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
   reply.give(applied(ENTRIES[0]!.memory_entry_id));
   await expect.poll(() => server.answered.deletes).toBe(1);
   await expect.poll(leaveQuestion).not.toBeNull();
-  expect({ atClick, waiting, navigated, titles: titles(), requests: pageRequests(server) }).toEqual({
-    atClick: { question: null, leave: null }, waiting: { navigated: [], question: null }, navigated: [],
-    titles: ["林舟", "阿青", "旧事"], requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
+  document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+  await expect.poll(leaveQuestion).toBeNull();
+  expect({ waiting, navigated, titles: titles(), focused: document.activeElement?.getAttribute("data-settings-item"),
+    requests: pageRequests(server) }).toEqual({
+    waiting: { navigated: [], question: null }, navigated: [], titles: ["林舟", "阿青", "旧事"], focused: "instruction",
+    requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
 });
