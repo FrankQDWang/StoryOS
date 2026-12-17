@@ -69,9 +69,13 @@ it.each([
   { name: "a delete of the open Chapter", held: DELETE_C, saved: DELETE_C, counts: "1 卷 2 章",
     prepare: (server: Server) => { server.deleteChapter = true; server.moveTo(CHAPTER_C); },
     start: removeChapterC },
+  // The text of the last second: its save did not start before the click.
   { name: "a save of the editor", held: AUTHOR_EDITS, saved: AUTHOR_EDITS, counts: "1 卷 3 章",
     prepare: (server: Server) => { server.acceptEdits = true; },
-    start: (workspace: Workspace) => workspace.typeAtEnd("!") },
+    start: async (workspace: Workspace) => {
+      workspace.stopIdle();
+      await workspace.typeAtEnd("!");
+    } },
   // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.
   { name: "a switch with Arrival Input", held: SWITCH, saved: AUTHOR_EDITS, counts: "1 卷 3 章",
     prepare: (server: Server) => { server.acceptEdits = true; },
@@ -91,10 +95,10 @@ it.each([
   if (held === AUTHOR_EDITS) workspace.server.holdAnswer(held);
   else workspace.server.hold(held);
   await start(workspace);
-  await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
   click("[data-export-entry]");
   await expect.poll(counts).toBe(shown);
   expect(await startExport()).toEqual(WAITING);
+  await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
   workspace.server.release(held);
 
   await expect.poll(() => files!.count()).toBe(1);
