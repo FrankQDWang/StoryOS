@@ -21,8 +21,8 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | Group | Variable | Value | Use |
 | --- | --- | --- | --- |
 | Text | `--ink` | `#23221e` | Titles, manuscript text, selected item |
-| | `--ink-soft` | `#3f3d38` | Answers, Chapter names, menu rows, buttons |
-| | `--muted` | `#77756e` | Explanations, times, states, group headings |
+| | `--ink-soft` | `#3f3d38` | Answers, menu rows, buttons |
+| | `--muted` | `#77756e` | Explanations, times, states, group headings, Chapter names |
 | | `--faint` | `#aaa7a0` | Placeholder, disabled, completed, empty checkbox |
 | Line | `--line` | `#ece9e5` | Between columns and rows |
 | | `--line-strong` | `#dfdcd7` | Border of the composer, a field, or a card part |
@@ -31,12 +31,12 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | | `--fill` | `#f0eeea` | Hover, selected row, candidate, author message, field and button of a card |
 | | `--fill-strong` | `#e9e6e1` | Hover of a filled button |
 | Mark | `--mark` | `#f1e6c8` | Search match, landing mark |
-| | `--selection` | `#e6ddcf` | Selected text in the manuscript |
+| | `--selection` | `#e6ddcf` | Selected text in the manuscript, the pair of a change mark |
 | Accent | `--accent`, `--accent-hover` | `#c6623f`, `#b55635` | The send button and the main button of the export card, and nothing else |
 | Scrim | `--scrim` | `rgba(35, 34, 30, .2)` | Behind a card or a drawer |
 
 - **Radius:** 4 (checkbox, small mark), 6 (tree row, field in a row), 8 (button, menu row), 12 (menu, message bubble), 14 (composer), 16 (card), 50% (round mark). The state marks of 9 px keep their 2 px, and the stop square has 4.
-- **Text size:** 12 (explanation, time, state, group heading), 13 (interface), 14 (Chapter name, heading of a section), 17 (title of a card, name of a character), 20 (title of the home page). The manuscript has 16.5, its 小标题 has 18, and its Chapter title has `clamp(27px, 2.1vw, 32px)`. An earlier size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
+- **Text size:** 12 (explanation, time, state, group heading), 13 (interface, Chapter name), 14 (heading of a section), 17 (title of a card, name of a character), 20 (title of the home page). The manuscript has 16.5, its 小标题 has 18, and its Chapter title has `clamp(27px, 2.1vw, 32px)`. An earlier size goes to the nearest one of its use: 11 to 12, 15 to 14, 16 to 17.
 - **Font:** the interface uses the system font for Latin letters and digits, then PingFang SC. Titles and the manuscript use Noto Serif SC, then Songti SC.
 - **Shadow:** three, in `rgba(54, 51, 46, a)`. A menu and a card have no border: the first layer is the hairline.
   - `--shadow-low` (composer): `0 1px 2px` a .04, `0 3px 10px` a .05.

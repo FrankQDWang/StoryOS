@@ -12,7 +12,7 @@
 .project-row:has(form[data-rename]) > button[data-project-id] { display: none; }
 .project-row:has(form[data-rename]) > div { flex: 1; padding-left: 8px; }
 .project-row form[data-rename] { flex: 1; min-width: 0; }
-.project-row form[data-rename] input { width: 100%; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-4); background: var(--canvas); font: var(--text-14) var(--font-serif); }
+.project-row form[data-rename] input { width: 100%; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-14) var(--font-serif); }
 .project-row [data-project-menu] { opacity: 0; color: var(--muted); font-size: var(--text-17); }
 .project-row:hover [data-project-menu], .project-row [data-project-menu]:focus-visible { opacity: 1; }
 /* The archived Projects: a collapsed section under the list, each row with its restore control (ADR 0120). */
@@ -26,3 +26,6 @@
 .project-create button { padding: 8px 16px; border: 0; border-radius: var(--radius-6); background: var(--ink); color: var(--canvas); cursor: pointer; }
 /* While a Project opens or is created, the home page starts no other one (#1992), and its buttons look disabled. */
 .project-create button:disabled { background: var(--faint); cursor: default; }
+/* The page of a deleted Project. */
+[data-project-deleted] h1 { font: 500 var(--text-20) var(--font-serif); }
+[data-project-deleted] a { color: var(--ink-soft); }

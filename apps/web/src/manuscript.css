@@ -45,6 +45,11 @@
   margin: 0;
 }
 
+/* A 小标题 of the manuscript. */
+.manuscript-editor h1 { font-size: var(--text-manuscript-heading); }
+
+.manuscript-editor ::selection { background: var(--selection); }
+
 /* A first-line indent of two characters and a gap of half a line. */
 .manuscript-editor > p {
   margin-bottom: 1em;

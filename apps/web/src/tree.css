@@ -99,13 +99,13 @@
   border-top: 1px solid var(--line);
 }
 
-.chapter-creation-menu { position: fixed; z-index: 50; min-width: 144px; padding: 4px; background: var(--surface); border: 0; border-radius: var(--radius-6); box-shadow: var(--shadow-menu); font-size: var(--text-12); }
+.chapter-creation-menu { position: fixed; z-index: 50; min-width: 144px; padding: 4px; background: var(--surface); border: 0; border-radius: var(--radius-12); box-shadow: var(--shadow-menu); font-size: var(--text-12); }
 .chapter-creation-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .chapter-creation-menu button:hover { background: var(--fill); }
 .tree-heading [data-add-chapter] { margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; }
 [data-create-chapter-menu], [data-chapter-menu] { border: 0; background: transparent; cursor: pointer; }
 .inline-chapter-creation { padding: 3px 0 3px 22px; }
-.inline-chapter-creation input { box-sizing: border-box; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-4); font: inherit; background: transparent; }
+.inline-chapter-creation input { box-sizing: border-box; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); font: inherit; background: transparent; }
 .inline-chapter-creation [data-create-chapter-error] { font-size: var(--text-12); margin: 4px 0; }
 li[data-chapter-id] { position: relative; }
 
@@ -114,6 +114,8 @@ li[data-chapter-id] { position: relative; }
 .project-heading h1 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--text-13) var(--font-serif); }
 .project-heading form { flex: 1; min-width: 0; }
 .tree-panel button { color: inherit; }
+/* The arrival notice in the tree keeps the colour of the tree for its buttons, as before the split of the CSS. */
+.tree-panel .editor-recovery button { color: inherit; }
 [data-project-menu], [data-create-chapter-menu], [data-chapter-menu], [data-volume-expand] { border: 0; background: transparent; padding: 3px; cursor: pointer; }
 
 .volume-row { display: flex; align-items: center; min-height: 40px; padding: 0 11px 0 23px; }
@@ -126,7 +128,7 @@ li[data-chapter-id] { position: relative; }
 :is(.volume-row, li[data-chapter-id], .project-heading):hover :is([data-create-chapter-menu], [data-chapter-menu], [data-project-menu]), :is([data-create-chapter-menu], [data-chapter-menu], [data-project-menu]):focus-visible { opacity: 1; }
 .tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
 .tree-panel [data-rename-chapter] { padding-left: 54px; }
-.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-4); background: var(--canvas); font: var(--text-13) var(--font-serif); }
+.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-13) var(--font-serif); }
 .inline-volume-creation { padding: 6px 20px 6px 42px; }
 .tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: var(--text-12); }
 /* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
@@ -140,7 +142,7 @@ li[data-chapter-id] { position: relative; }
 .tree-panel [data-manuscript-search] { flex: none; padding: 0 22px 8px; }
 .manuscript-search-field { display: block; position: relative; }
 .manuscript-search-field svg { position: absolute; left: 8px; top: 6px; width: 15px; height: 15px; color: var(--muted); }
-.manuscript-search-field input { width: 100%; height: 28px; padding: 4px 9px 4px 30px; border: 1px solid var(--line-strong); background: var(--canvas); border-radius: var(--radius-4); }
+.manuscript-search-field input { width: 100%; height: 28px; padding: 4px 9px 4px 30px; border: 1px solid var(--line-strong); background: var(--canvas); border-radius: var(--radius-6); }
 [data-search-active="false"] :is(fieldset, button[type="submit"]) { display: none; }
 [data-manuscript-search] fieldset { display: flex; gap: 8px; border: 0; padding: 10px 0 0; margin: 0; }
 [data-manuscript-search] legend { display: none; }

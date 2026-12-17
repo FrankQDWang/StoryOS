@@ -29,7 +29,7 @@
 .memory-entry-origin { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; color: var(--muted); font-size: var(--text-13); }
 .memory-entry-origin a { color: var(--ink); }
 .memory-entry-origin > span { display: inline-flex; gap: 8px; }
-.settings-leave-confirm { position: fixed; z-index: 10; top: 96px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 18px; border: 0; border-radius: var(--radius-8); background: var(--surface); box-shadow: var(--shadow-menu); }
+.settings-leave-confirm { position: fixed; z-index: 10; top: 96px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 18px; border: 0; border-radius: var(--radius-16); background: var(--surface); box-shadow: var(--shadow-menu); }
 .settings-leave-confirm p { margin: 0; }
 .settings-leave-confirm button { padding: 4px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--surface); cursor: pointer; }
 .character-columns { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--surface); }

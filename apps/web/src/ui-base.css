@@ -39,7 +39,7 @@
   --text-chapter-title: clamp(27px, 2.1vw, 32px);
 
   /* The system font gives the Latin letters and the digits of the interface. */
-  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
   --font-serif: "Noto Serif SC", "Songti SC", serif;
 
   --shadow-low: 0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05);

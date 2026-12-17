@@ -1,6 +1,7 @@
 .composer-dock { position: relative; padding: 0 20px 14px; background: var(--assistant-panel); }
 .composer-dock::before { content: ""; position: absolute; right: 0; bottom: 100%; left: 0; height: 32px; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); pointer-events: none; }
 .composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
+.composer:focus-within { border-color: var(--faint); }
 .composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: var(--ink-soft); font-size: var(--text-13); line-height: 1.6; }
 .composer textarea::placeholder { color: var(--faint); }
 

@@ -1,6 +1,6 @@
 import { Editor } from "@tiptap/core";
 import { act, createElement } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -23,6 +23,15 @@ const RUN = "018f0000-0000-7001-8000-000000000f61";
 const EARLIER_RUN = "018f0000-0000-7001-8000-000000000f62";
 const DECISION = "018f0000-0000-7001-8000-000000000f63";
 const SUBRUN = "018f0000-0000-7001-8000-000000000f69";
+
+// The style file of the page, which also gives the base values of the answer rules.
+const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+beforeAll(async () => {
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+});
+afterAll(() => { styles.remove(); });
 
 let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
