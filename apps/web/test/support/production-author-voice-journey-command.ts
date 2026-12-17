@@ -30,11 +30,15 @@ const CANDIDATE = "Guard the narrator voice in this passage.";
 const EDITED = "Keep the second block voice in this passage now.";
 const DECORATIONS = ".proposal-change-mark, .proposal-change-tick, .proposal-change-pair";
 
+/** The row of each SkillPackage of the release package in the picker: the name and the Chinese name. */
+const PACKAGED_SKILLS = [["conflict-check", "核对前后矛盾"], ["local-revision", "局部去机器腔"],
+  ["scene-brief", "先对齐再动笔"]];
+
 /**
- * The name and the description of each SkillPackage of the directory, from the front matter of its `SKILL.md`. The
- * directory has exactly the packages of the tracked directory `skill-packages/` of the distribution.
+ * The name of each SkillPackage of the directory, from the front matter of its `SKILL.md`. The directory has exactly
+ * the packages of the tracked directory `skill-packages/` of the distribution.
  */
-async function packagedSkills(): Promise<string[][]> {
+async function packagedSkills(): Promise<string[]> {
   const names = (await readdir(SKILLS, { withFileTypes: true })).filter((entry) => entry.isDirectory())
     .map((entry) => entry.name).sort();
   const tracked = execFileSync("git", ["ls-files", "skill-packages"], { cwd: repositoryRoot, encoding: "utf8" })
@@ -42,12 +46,7 @@ async function packagedSkills(): Promise<string[][]> {
   assert.deepEqual(names, [...new Set(tracked)].sort());
   return Promise.all(names.map(async (name) => {
     const text = await readFile(join(SKILLS, name, "SKILL.md"), "utf8");
-    const field = (key: string) => new RegExp(`^${key}: (.+)$`, "mu").exec(text.split("---")[1] ?? "")?.[1];
-    // The row of the picker shows the text of the description before the first ：, else the name.
-    const skill = field("name") ?? "";
-    const description = field("description") ?? "";
-    const end = description.indexOf("：");
-    return [skill, end > 0 ? description.slice(0, end) : skill];
+    return new RegExp("^name: (.+)$", "mu").exec(text.split("---")[1] ?? "")?.[1] ?? "";
   }));
 }
 
@@ -131,14 +130,15 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     const blocks = (await chapter()).chapter.current_revision.blocks.map((block) => block.manuscript_block_id);
     const target = (index: number) => page.locator(`[data-manuscript-editor] p[data-id="${blocks[index]}"]`);
 
-    // 1. The picker lists each SkillPackage of the release package with the Chinese name of its SKILL.md.
+    // 1. The picker lists each SkillPackage of the release package with its Chinese name.
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const composer = page.locator('textarea[name="assistant-message"]');
     await composer.click();
     await page.keyboard.type("$");
     await expect.poll(() => page.locator("#skill-picker [data-skill-option]").evaluateAll((options) =>
       options.map((option) => [option.getAttribute("data-skill-option"),
-        option.querySelector(".menu-label")?.textContent]))).toEqual(await packagedSkills());
+        option.querySelector(".menu-label")?.textContent]))).toEqual(PACKAGED_SKILLS);
+    assert.deepEqual(await packagedSkills(), PACKAGED_SKILLS.map(([name]) => name));
     await page.keyboard.press("Backspace");
 
     // 2. A `local-revision` request on the two Blocks gives one Proposal with a candidate for each Block.

@@ -1,12 +1,15 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { CheckSymbol } from "./ui-symbols.tsx";
 import "./menu.css";
 
 /**
  * Where a menu opens. `x` is its left edge, or its right edge with `edge: "right"`. `y` is its top edge, or its
- * bottom edge with `side: "above"`. The menu moves into the window when the place is outside it.
+ * bottom edge with `side: "above"`. The menu moves into the window when the place is outside it. Its height is not
+ * more than the free space on its side, or than `maxHeight`.
  */
-export interface MenuPlace { x: number; y: number; width: number; edge: "left" | "right"; side: "above" | "below" }
+export interface MenuPlace {
+  x: number; y: number; width: number; edge: "left" | "right"; side: "above" | "below"; maxHeight?: number;
+}
 
 export interface MenuRow {
   key: string;
@@ -23,6 +26,9 @@ export interface MenuRow {
 
 export interface MenuGroup { heading?: string; rows: readonly MenuRow[] }
 
+/** A text field that keeps the focus and its keys. It owns the highlighted row, and the pointer moves it. */
+export interface MenuField { id: string; active: string; onActive: (key: string) => void }
+
 const WINDOW_EDGE = 8;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
 
@@ -30,10 +36,10 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 export const menuRowId = (menuId: string, key: string) => `${menuId}-${key}`;
 
 /**
- * The menu of docs/design/ui-standards.md ("Menu"). It takes the focus, Up and Down move it, Enter chooses, and Esc
- * closes. With `field`, a text field keeps the focus and its keys, and the menu shows `field.active` as the
- * highlighted row. A press or a focus outside the menu and `control` closes it. After a choice or Esc, the focus goes
- * back to `control`.
+ * The menu of docs/design/ui-standards.md ("Menu"). One row is highlighted: the pointer and the keys move it, it
+ * scrolls into the view, and it is the one Tab stop of the menu. Without `field`, the menu owns that row and the row
+ * has the focus: Up and Down move it, Enter chooses, and Esc closes. With `field`, the text field owns it. A press or a
+ * focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to `control`.
  */
 export function Menu({ label, groups, place, control, onClose, marker, field }: {
   label: string;
@@ -43,13 +49,26 @@ export function Menu({ label, groups, place, control, onClose, marker, field }: 
   control: RefObject<HTMLElement | null>;
   onClose: () => void;
   marker: `data-${string}`;
-  field?: { id: string; active: string };
+  field?: MenuField;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const placeRef = useRef(place);
   placeRef.current = place;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const keys = groups.flatMap((group) => group.rows.map((row) => row.key));
+  // The first highlighted row is the last selected row, which is the choice of the last group, else the first row.
+  const [own, setOwn] = useState(() => groups.flatMap((group) => group.rows)
+    .filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
+  const active = field?.active ?? (own !== undefined && keys.includes(own) ? own : keys[0]);
+  // The row that the pointer highlighted. The menu does not scroll for it.
+  const pointed = useRef<string>(undefined);
+
+  const highlight = (key: string, byPointer: boolean) => {
+    pointed.current = byPointer ? key : undefined;
+    if (field === undefined) setOwn(key);
+    else field.onActive(key);
+  };
 
   const apply = () => {
     const menu = box.current;
@@ -57,10 +76,13 @@ export function Menu({ label, groups, place, control, onClose, marker, field }: 
     const at = placeRef.current();
     const width = Math.min(at.width, innerWidth - 2 * WINDOW_EDGE);
     menu.style.width = `${width}px`;
-    menu.style.height = "";
-    const room = innerHeight - 2 * WINDOW_EDGE;
-    const height = Math.min(menu.offsetHeight, room);
-    if (menu.offsetHeight > room) menu.style.height = `${room}px`;
+    // The height of the content, read with no change of the height, so that the scroll stays.
+    const last = menu.lastElementChild instanceof HTMLElement ? menu.lastElementChild : null;
+    const content = last === null ? 0
+      : last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(menu).paddingBottom);
+    const room = at.side === "above" ? at.y - WINDOW_EDGE : innerHeight - WINDOW_EDGE - at.y;
+    const height = Math.max(0, Math.min(content, room, at.maxHeight ?? Infinity));
+    menu.style.height = `${height}px`;
     const left = at.edge === "left" ? at.x : at.x - width;
     const top = at.side === "below" ? at.y : at.y - height;
     menu.style.left = `${clamp(left, WINDOW_EDGE, innerWidth - WINDOW_EDGE - width)}px`;
@@ -68,13 +90,22 @@ export function Menu({ label, groups, place, control, onClose, marker, field }: 
   };
   useLayoutEffect(apply);
 
-  // A layout effect, so that a key that follows the open at once goes to the menu.
+  // A layout effect, so that a key that follows the open at once goes to the highlighted row.
   useLayoutEffect(() => {
-    if (field === undefined) {
-      // The last selected row, which is the choice of the last group, else the first row.
-      const rows = [...box.current?.querySelectorAll<HTMLElement>("[data-menu-row]") ?? []];
-      (rows.filter((row) => row.getAttribute("aria-checked") === "true").at(-1) ?? rows[0])?.focus();
+    const menu = box.current;
+    const row = [...menu?.querySelectorAll<HTMLElement>("[data-menu-row]") ?? []]
+      .find((element) => element.dataset.menuRow === active);
+    if (menu === null || row === undefined) return;
+    if (field === undefined) row.focus({ preventScroll: true });
+    if (pointed.current === active) return;
+    const pad = parseFloat(getComputedStyle(menu).paddingTop);
+    if (row.offsetTop - pad < menu.scrollTop) menu.scrollTop = row.offsetTop - pad;
+    else if (row.offsetTop + row.offsetHeight + pad > menu.scrollTop + menu.clientHeight) {
+      menu.scrollTop = row.offsetTop + row.offsetHeight + pad - menu.clientHeight;
     }
+  }, [active]);
+
+  useLayoutEffect(() => {
     const outside = (event: Event) => {
       const target = event.target instanceof Node ? event.target : null;
       if (!box.current?.contains(target) && !control.current?.contains(target)) closeRef.current();
@@ -87,41 +118,42 @@ export function Menu({ label, groups, place, control, onClose, marker, field }: 
       document.removeEventListener("focusin", outside, true);
       removeEventListener("resize", apply);
     };
-    // The menu takes the focus one time, when it opens.
   }, []);
 
   const back = () => {
     closeRef.current();
     control.current?.focus();
   };
-  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (field !== undefined) return;
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (field !== undefined || active === undefined) return;
     if (event.key === "Escape") {
       event.preventDefault();
       back();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-menu-row]")];
-      const at = rows.findIndex((row) => row === document.activeElement);
-      const down = event.key === "ArrowDown";
-      rows[at < 0 ? (down ? 0 : rows.length - 1) : (at + (down ? 1 : rows.length - 1)) % rows.length]?.focus();
+      const step = event.key === "ArrowDown" ? 1 : keys.length - 1;
+      highlight(keys[(keys.indexOf(active) + step) % keys.length]!, false);
     }
   };
 
   return <div ref={box} className="menu" role={field === undefined ? "menu" : "listbox"} aria-label={label}
-    id={field?.id} {...{ [marker]: "" }} onKeyDown={keys}>
+    id={field?.id} {...{ [marker]: "" }} onKeyDown={onKeyDown}
+    // A press in the menu keeps the focus where it is: on the highlighted row, or in the text field.
+    onMouseDown={(event) => event.preventDefault()}>
     {groups.map((group, index) => <div key={group.heading ?? index} className="menu-group" role="group"
       aria-label={group.heading}>
       {group.heading === undefined ? null : <div className="menu-heading" aria-hidden="true">{group.heading}</div>}
-      {group.rows.map((row) => <button key={row.key} type="button" className="menu-row" data-menu-row=""
+      {group.rows.map((row) => <button key={row.key} type="button" className="menu-row" data-menu-row={row.key}
         {...row.data}
+        data-active={row.key === active ? "" : undefined}
         id={field === undefined ? undefined : menuRowId(field.id, row.key)}
         role={field !== undefined ? "option" : row.checked === undefined ? "menuitem" : "menuitemradio"}
         aria-checked={field === undefined ? row.checked : undefined}
-        aria-selected={field === undefined ? undefined : row.key === field.active}
-        tabIndex={field === undefined ? undefined : -1}
-        // The text field keeps the focus while the author clicks a row.
-        onMouseDown={field === undefined ? undefined : (event) => event.preventDefault()}
+        aria-selected={field === undefined ? undefined : row.key === active}
+        tabIndex={field === undefined && row.key === active ? 0 : -1}
+        onPointerMove={() => {
+          if (row.key !== active) highlight(row.key, true);
+        }}
         onClick={() => {
           row.onChoose();
           if (field === undefined) back();

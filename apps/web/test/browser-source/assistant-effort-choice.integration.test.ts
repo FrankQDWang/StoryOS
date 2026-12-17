@@ -37,9 +37,10 @@ type Assistance = { model: ProjectAssistanceModel } | "failed" | "not available"
  * Opens the panel of 390 px on a fake Server, so that the composer is 350 px wide. `assistance` gives the answer of the
  * assistance read: its model, a failed read, or an assistance that is not available. The fake refuses a new Run with an
  * effort that its last model does not list, and each new Run with an assistance that is not available, as the Server
- * does. With `saving`, the automatic save of the editor is in progress until `saved`.
+ * does. With `saving`, the automatic save of the editor is in progress until `saved`. `skills` replaces the one Skill.
  */
-async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?: boolean } = {}) {
+async function openPanel(first: Assistance = { model: MODEL },
+  setup: { saving?: boolean; skills?: SkillCatalogEntry[] } = {}) {
   let assistance = first;
   let listed: readonly string[] = MODEL.reasoning_efforts;
   let saving = setup.saving === true;
@@ -57,7 +58,8 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
           assistance: { ...assistanceFixture.assistance, availability: "unavailable" } }
         : { ...assistanceFixture, project_scope: scope, model: assistance.model });
     }
-    if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [SKILL] });
+    if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope,
+      skills: setup.skills ?? [SKILL] });
     if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     if (route === `POST ${project}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
@@ -207,6 +209,19 @@ it("never shows the menu and the Skill list at the same time", async () => {
     .toEqual({ gap: 6, views: [[false, true], [true, false], [false, true]] });
 });
 
+it("shows at most six Skills and a half in the Skill list, above the composer", async () => {
+  const skills = Array.from({ length: 32 }, (_, index) => ({ ...SKILL,
+    reference: { ...SKILL.reference, name: `skill-${index}` } }));
+  const panel = await openPanel({ model: MODEL }, { skills });
+  await userEvent.type(panel.field(), "$");
+  await expect.poll(() => panel.view().skillList).toBe(true);
+  const list = panel.host.querySelector<HTMLElement>("[data-skill-picker]")!;
+
+  expect({ height: list.getBoundingClientRect().height, gap: panel.host.querySelector("form.composer")!
+    .getBoundingClientRect().top - list.getBoundingClientRect().bottom, scrolls: list.scrollHeight > list.clientHeight })
+    .toEqual({ height: 226, gap: 6, scrolls: true });
+});
+
 it("shows and sends the default effort of the read when the kept value is one that the read does not list", async () => {
   localStorage.setItem(KEPT, "max");
   const panel = await openPanel();
@@ -246,8 +261,8 @@ it("moves the focus to the selected effort when the menu opens, so that the keyb
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => panel.view().menu).toBe(true);
   const reopened = focused();
-  // The Tab key goes from the last value to the message field, which is outside the menu.
-  await userEvent.keyboard("{Tab}{Tab}{Tab}");
+  // The menu is one Tab stop, so the Tab key goes from the highlighted value to the message field, outside the menu.
+  await userEvent.keyboard("{Tab}");
   const left = { menu: panel.view().menu, focus: focused() };
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => panel.creates.length).toBe(1);

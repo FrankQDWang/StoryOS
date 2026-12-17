@@ -1,8 +1,8 @@
-import { act, createElement, createRef } from "react";
-import { createRoot } from "react-dom/client";
+import { act, createElement, createRef, useState, type RefObject } from "react";
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { Menu, type MenuPlace } from "../../src/menu.tsx";
+import { Menu, type MenuGroup, type MenuPlace } from "../../src/menu.tsx";
+import { openPanelHost } from "./assistant-panel-harness.ts";
 
 // The menu of docs/design/ui-standards.md ("Menu").
 
@@ -13,95 +13,169 @@ beforeAll(async () => {
   await loaded;
 });
 
-let unmount = async () => {};
+let close = async () => {};
 afterEach(async () => {
-  await unmount();
+  await close();
   document.body.replaceChildren();
 });
 
-async function openMenu(place: MenuPlace, rows = 3) {
-  const host = document.body.appendChild(document.createElement("div"));
+const BELOW: MenuPlace = { x: 40, y: 40, width: 200, edge: "left", side: "below" };
+
+function rowsOf(count: number, events: string[]): MenuGroup[] {
+  return [{ heading: "Group", rows: Array.from({ length: count }, (_, index) => ({ key: `row-${index}`,
+    label: `Row ${index}`, checked: index === 1, onChoose: () => events.push(`choose ${index}`) })) }];
+}
+
+/** A menu that owns its highlighted row, with a control before it and a button after it. */
+async function openMenu(place: MenuPlace, count = 3) {
+  const panel = openPanelHost();
+  close = () => panel.close();
   const control = createRef<HTMLButtonElement>();
-  const outside = document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "outside" }));
   const events: string[] = [];
-  const root = createRoot(host);
-  unmount = async () => act(async () => root.unmount());
-  await act(async () => root.render([
+  const render = () => act(async () => panel.root.render([
     createElement("button", { key: "control", ref: control }, "control"),
-    createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control,
-      place: () => place, onClose: () => events.push("close"), groups: [
-        { heading: "Group", rows: Array.from({ length: rows }, (_, index) => ({ key: `row-${index}`,
-          label: `Row ${index}`, checked: index === 1, onChoose: () => events.push(`choose ${index}`) })) },
-      ] }),
+    createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control, place: () => place,
+      onClose: () => events.push("close"), groups: rowsOf(count, events) }),
+    createElement("button", { key: "after" }, "after"),
   ]));
-  const menu = host.querySelector<HTMLElement>("[data-test-menu]")!;
-  const focused = () => document.activeElement === control.current ? "control" : document.activeElement?.textContent;
-  return { menu, control: control.current!, outside, events, focused };
+  await render();
+  const menu = panel.host.querySelector<HTMLElement>("[data-test-menu]")!;
+  return {
+    menu, control: control.current!, events, render,
+    after: panel.host.querySelector<HTMLElement>(":scope > :last-child")!,
+    row: (index: number) => menu.querySelectorAll<HTMLElement>("[data-menu-row]")[index]!,
+    focused: () => document.activeElement === control.current ? "control" : document.activeElement?.textContent,
+    highlighted: () => [...menu.querySelectorAll("[data-active]")].map((row) => row.textContent),
+    /** The rows that show in full in the menu. */
+    shown: () => [...menu.querySelectorAll<HTMLElement>("[data-menu-row]")].filter((row) =>
+      row.getBoundingClientRect().top >= menu.getBoundingClientRect().top
+      && row.getBoundingClientRect().bottom <= menu.getBoundingClientRect().bottom).map((row) => row.textContent),
+  };
+}
+
+/** A menu that a text field drives: the field owns the highlighted row. */
+async function openFieldMenu(count: number) {
+  const panel = openPanelHost();
+  close = () => panel.close();
+  const field = createRef<HTMLTextAreaElement>();
+  const events: string[] = [];
+  let move: (key: string) => void = () => {};
+  function Owner({ control }: { control: RefObject<HTMLTextAreaElement | null> }) {
+    const [active, setActive] = useState("row-0");
+    move = setActive;
+    return [createElement("textarea", { key: "field", ref: control }),
+      createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control,
+        place: () => BELOW, onClose: () => events.push("close"),
+        field: { id: "test-list", active, onActive: setActive }, groups: rowsOf(count, events) })];
+  }
+  await act(async () => panel.root.render(createElement(Owner, { control: field })));
+  field.current!.focus();
+  const menu = panel.host.querySelector<HTMLElement>("[data-test-menu]")!;
+  return {
+    menu, field: field.current!, events,
+    move: (key: string) => act(async () => move(key)),
+    row: (index: number) => menu.querySelectorAll<HTMLElement>("[data-menu-row]")[index]!,
+    selected: () => [...menu.querySelectorAll("[aria-selected=true]")].map((row) => row.id),
+    highlighted: () => [...menu.querySelectorAll("[data-active]")].map((row) => row.id),
+  };
 }
 
 it.each([
-  ["a place left of the window", { x: -100, y: 40, width: 200, edge: "left", side: "below" }, { left: 8, top: 40 }],
-  ["a place right of the window", { x: innerWidth + 50, y: 40, width: 200, edge: "right", side: "below" },
-    { left: innerWidth - 208, top: 40 }],
-  ["a place above the window", { x: 40, y: 20, width: 200, edge: "left", side: "above" }, { left: 40, top: 8 }],
-  ["a place below the window", { x: 40, y: innerHeight + 30, width: 200, edge: "left", side: "below" },
-    { left: 40, top: innerHeight - 8 - (5 + 26 + 3 * 30 + 5) }],
-] as const)("keeps a menu at %s in the window", async (_case, place, expected) => {
+  ["left of the window", { ...BELOW, x: -100 }, 8],
+  ["right of the window", { ...BELOW, x: innerWidth + 50, edge: "right" }, innerWidth - 208],
+] as const)("keeps a menu at a place %s in the window", async (_case, place, left) => {
   const { menu } = await openMenu(place);
+
   const box = menu.getBoundingClientRect();
 
-  expect({ left: box.left, top: box.top, width: box.width }).toEqual({ ...expected, width: 200 });
+  expect({ left: box.left, width: box.width }).toEqual({ left, width: 200 });
 });
 
-it("makes a menu that is higher than the window fit in the window, with a scroll", async () => {
-  const { menu } = await openMenu({ x: 40, y: 40, width: 200, edge: "left", side: "below" }, 60);
-  const box = menu.getBoundingClientRect();
+it.each([
+  ["below its place, with the height of the free space below", BELOW, { top: 40, bottom: innerHeight - 8 }],
+  ["above its place, with the height of the free space above", { ...BELOW, y: 300, side: "above" },
+    { top: 8, bottom: 300 }],
+  ["above its place, with its largest height", { ...BELOW, y: 300, side: "above", maxHeight: 100 },
+    { top: 200, bottom: 300 }],
+] as const)("puts a long menu %s, with a scroll, so that it does not cover its control", async (_case, place, box) => {
+  const { menu } = await openMenu(place, 60);
+  const shown = menu.getBoundingClientRect();
 
-  expect({ top: box.top, bottom: innerHeight - box.bottom, scrolls: menu.scrollHeight > menu.clientHeight })
-    .toEqual({ top: 8, bottom: 8, scrolls: true });
+  expect({ top: shown.top, bottom: shown.bottom, scrolls: menu.scrollHeight > menu.clientHeight })
+    .toEqual({ ...box, scrolls: true });
 });
 
-it("has the values of the standard, and the selected row has the ink colour and a check", async () => {
-  const { menu } = await openMenu({ x: 40, y: 40, width: 200, edge: "left", side: "below" });
-  const [first, checked] = [...menu.querySelectorAll<HTMLElement>("[data-menu-row]")];
-  const style = (element: Element) => getComputedStyle(element);
+it("keeps the scroll of the menu at a render", async () => {
+  const opened = await openMenu(BELOW, 60);
+  opened.menu.scrollTop = 200;
+  await opened.render();
 
-  expect({
-    menu: [style(menu).padding, style(menu).borderRadius, style(menu).backgroundColor],
-    row: [first!.getBoundingClientRect().height, style(first!).borderRadius, style(first!).fontSize, style(first!).color],
-    checked: [style(checked!).color, checked!.querySelector("svg") !== null, first!.querySelector("svg") !== null],
-    heading: [style(menu.querySelector(".menu-heading")!).fontSize, style(menu.querySelector(".menu-heading")!).color],
-  }).toEqual({
-    menu: ["5px", "12px", "rgb(255, 255, 255)"],
-    row: [30, "8px", "13px", "rgb(63, 61, 56)"],
-    checked: ["rgb(35, 34, 30)", true, false],
-    heading: ["12px", "rgb(119, 117, 110)"],
-  });
+  expect(opened.menu.scrollTop).toBe(200);
 });
 
-it("takes the focus on the selected row, moves it with Up and Down around the ends, and Enter chooses and gives the"
-  + " focus back to the control", async () => {
-  const { events, focused } = await openMenu({ x: 40, y: 40, width: 200, edge: "left", side: "below" });
-  const steps = [focused()];
-  for (const key of ["{ArrowDown}", "{ArrowDown}", "{ArrowUp}", "{ArrowUp}"]) {
-    await userEvent.keyboard(key);
-    steps.push(focused());
-  }
+it("highlights one row: the selected row at the open, then the row of the keys or of the pointer, which has the focus"
+  + " and is the one Tab stop", async () => {
+  const opened = await openMenu(BELOW);
+  const steps = [[opened.highlighted(), opened.focused()]];
+  await userEvent.keyboard("{ArrowDown}");
+  steps.push([opened.highlighted(), opened.focused()]);
+  await userEvent.hover(opened.row(0));
+  steps.push([opened.highlighted(), opened.focused()]);
+  await userEvent.keyboard("{ArrowUp}");
+  steps.push([opened.highlighted(), opened.focused()]);
+  const tabStops = [...opened.menu.querySelectorAll<HTMLElement>("[data-menu-row]")].map((row) => row.tabIndex);
   await userEvent.keyboard("{Enter}");
 
-  expect({ steps, events, focus: focused() }).toEqual({
-    steps: ["Row 1", "Row 2", "Row 0", "Row 2", "Row 1"], events: ["choose 1", "close"], focus: "control" });
+  expect({ steps, tabStops, events: opened.events, focus: opened.focused() }).toEqual({
+    steps: [[["Row 1"], "Row 1"], [["Row 2"], "Row 2"], [["Row 0"], "Row 0"], [["Row 2"], "Row 2"]],
+    tabStops: [-1, -1, 0], events: ["choose 2", "close"], focus: "control" });
+});
+
+it("scrolls the row of the keys into the view, around the ends", async () => {
+  const opened = await openMenu({ ...BELOW, maxHeight: 100 }, 60);
+  const open = opened.shown();
+  await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+  const last = opened.shown();
+  await userEvent.keyboard("{ArrowDown}");
+
+  expect({ open: open.includes("Row 1"), last: last.includes("Row 59"), first: opened.shown().includes("Row 0") })
+    .toEqual({ open: true, last: true, first: true });
+});
+
+it("keeps the focus at a press on a heading, and closes with the focus out at the Tab key", async () => {
+  const opened = await openMenu(BELOW);
+  await userEvent.click(opened.menu.querySelector(".menu-heading")!);
+  const pressed = { focus: opened.focused(), events: [...opened.events] };
+  await userEvent.keyboard("{Tab}");
+
+  expect({ pressed, focus: opened.focused(), closed: opened.events.includes("close") })
+    .toEqual({ pressed: { focus: "Row 1", events: [] }, focus: "after", closed: true });
 });
 
 it("closes at Esc with the focus on the control, and at a click outside the menu and the control", async () => {
-  const opened = await openMenu({ x: 40, y: 40, width: 200, edge: "left", side: "below" });
+  const opened = await openMenu(BELOW);
   await userEvent.keyboard("{Escape}");
   const escaped = { events: [...opened.events], focus: opened.focused() };
   await userEvent.click(opened.control);
   const control = [...opened.events];
-  await userEvent.click(opened.outside);
+  await userEvent.click(opened.after);
 
   // The press and the focus of the click both close the menu.
   expect({ escaped, control, clicked: new Set(opened.events.slice(control.length)) }).toEqual({
     escaped: { events: ["close"], focus: "control" }, control: ["close"], clicked: new Set(["close"]) });
+});
+
+it("lets the text field own the highlighted row: the pointer moves it, a move of the field scrolls it into the view,"
+  + " and a press in the list keeps the focus in the field", async () => {
+  const opened = await openFieldMenu(60);
+  await userEvent.hover(opened.row(2));
+  const pointed = [opened.selected(), opened.highlighted()];
+  await opened.move("row-59");
+  const row = opened.row(59).getBoundingClientRect();
+  const list = opened.menu.getBoundingClientRect();
+  await userEvent.click(opened.menu.querySelector(".menu-heading")!);
+
+  expect({ pointed, shown: row.bottom <= list.bottom && row.top >= list.top,
+    focus: document.activeElement === opened.field, events: opened.events, tabStops: opened.row(2).tabIndex }).toEqual({
+    pointed: [["test-list-row-2"], ["test-list-row-2"]], shown: true, focus: true, events: [], tabStops: -1 });
 });

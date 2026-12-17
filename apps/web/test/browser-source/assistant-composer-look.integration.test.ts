@@ -172,6 +172,21 @@ it("shows a dark filled send button when the composer can send and an outlined o
   }
 });
 
+it("shows the keyboard focus of the message field on the border of the composer, and no line on the field", async () => {
+  // This file links ui-base.css after the style sheet of the composer, so its focus outline comes later.
+  const composer = await renderComposer("no-run");
+  try {
+    await userEvent.type(composer.field, "Help.");
+    const field = getComputedStyle(composer.field);
+
+    expect({ visible: composer.field.matches(":focus-visible"), outline: field.outlineStyle,
+      border: getComputedStyle(composer.host.querySelector("form.composer")!).borderTopColor })
+      .toEqual({ visible: true, outline: "none", border: "rgb(170, 167, 160)" });
+  } finally {
+    await composer.close();
+  }
+});
+
 it("shows a pause symbol of two bars and the text button 停止 at its left while a Run works with an empty field", async () => {
   const composer = await renderComposer("run-works");
   try {

@@ -364,6 +364,30 @@ it("lists the Chinese name of each Skill, else its name, and filters the entries
   });
 });
 
+it("trims the Chinese name, and shows the name of the Skill when no text stays", async () => {
+  const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "  ：对白的写法。" },
+    { ...COMMS, description: " 备忘录 ：语气。" }] });
+  await panel.type("$");
+
+  expect(panel.view().picker?.options).toEqual([["dialogue-style-guide", "dialogue-style-guide"],
+    ["internal-comms", "备忘录"]]);
+});
+
+it("moves the active entry with the pointer, so that Enter selects the entry that the author sees", async () => {
+  const panel = await openPanel();
+  await panel.type("$");
+  // The panel of this file has no style sheet, so the list is low above the composer: the pointer event comes from
+  // the page.
+  await act(async () => document.querySelector("[data-skill-option=internal-comms]")!
+    .dispatchEvent(new PointerEvent("pointermove", { bubbles: true })));
+  const pointed = [panel.view().picker?.active, panel.view().activeDescendant];
+  await panel.enter();
+
+  expect({ pointed, chips: panel.view().chips, focused: panel.view().focused }).toEqual({
+    pointed: ["skill-picker-internal-comms", "skill-picker-internal-comms"],
+    chips: [["internal-comms", "移除技能"]], focused: true });
+});
+
 it("moves the active entry with the arrow keys, takes no key during a composition, and selects with Enter", async () => {
   const panel = await openPanel();
   await panel.type("Help $");

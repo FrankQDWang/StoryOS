@@ -42,7 +42,7 @@ export function filterSkills(skills: readonly SkillCatalogEntry[], query: string
 /** The name of a Skill for the author: its description before the first `：`, else its name. */
 export function skillTitle(skill: SkillCatalogEntry): string {
   const end = skill.description.indexOf("：");
-  return end > 0 ? skill.description.slice(0, end) : skill.reference.name;
+  return (end < 0 ? "" : skill.description.slice(0, end).trim()) || skill.reference.name;
 }
 
 /** True when `createAgentRun` refused because the deployment does not offer a selected Skill. */

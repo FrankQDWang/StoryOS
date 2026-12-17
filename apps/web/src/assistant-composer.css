@@ -3,6 +3,9 @@
 .composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
 .composer:focus-within { border-color: var(--faint); }
 .composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: var(--ink-soft); font-size: var(--text-13); line-height: 1.6; }
+/* The focus shows on the border of the composer. This rule is stronger than the focus outline of ui-base.css, so
+   the order of the style sheets does not matter. */
+.composer textarea:focus-visible { outline: 0; }
 .composer textarea::placeholder { color: var(--faint); }
 
 .composer-references { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 10px 10px 0; list-style: none; }

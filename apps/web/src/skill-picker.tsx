@@ -6,6 +6,7 @@ import { filterSkills, SKILL_SELECTION_LIMIT, skillTitle, skillTrigger } from ".
 import { SkillSymbol } from "./ui-symbols.tsx";
 
 const PICKER_ID = "skill-picker";
+const LIST_HEIGHT = 226;
 
 /** True when the key is part of an input-method composition. Safari gives the key that ends one the key code 229. */
 export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
@@ -26,7 +27,7 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
 }) {
   const [selected, setSelected] = useState<SkillPackageReference[]>([]);
   const [caret, setCaret] = useState<number>();
-  // The trigger whose list the author closed with Escape.
+  // The trigger whose list the author closed with Escape or with a press or a focus beside the list.
   const [dismissed, setDismissed] = useState<number>();
   const [activeIndex, setActiveIndex] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -86,13 +87,16 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
       "aria-activedescendant": entries.length === 0 ? undefined
         : menuRowId(PICKER_ID, entries[active]!.reference.name),
     },
-    // The list has the width of the composer, 6 px above it.
+    // The list has the width of the composer, 6 px above it. At most six rows and a half show, so a cut row shows
+    // that more rows follow.
     list: entries.length === 0 ? null : <Menu label="选择技能" marker="data-skill-picker" control={field}
       onClose={() => setDismissed(trigger?.start)}
-      field={{ id: PICKER_ID, active: entries[active]!.reference.name }}
+      field={{ id: PICKER_ID, active: entries[active]!.reference.name,
+        onActive: (name) => setActiveIndex(entries.findIndex((entry) => entry.reference.name === name)) }}
       place={() => {
         const box = composer.current?.getBoundingClientRect();
-        return { x: box?.left ?? 0, y: (box?.top ?? 0) - 6, width: box?.width ?? 0, edge: "left", side: "above" };
+        return { x: box?.left ?? 0, y: (box?.top ?? 0) - 6, width: box?.width ?? 0, edge: "left", side: "above",
+          maxHeight: LIST_HEIGHT };
       }}
       groups={[{ heading: "技能", rows: entries.map((entry) => ({ key: entry.reference.name,
         label: skillTitle(entry), symbol: <SkillSymbol />, data: { "data-skill-option": entry.reference.name },
