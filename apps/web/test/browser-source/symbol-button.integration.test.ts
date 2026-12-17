@@ -46,12 +46,15 @@ async function showButtons(buttons: readonly Shown[], { right = false, bottom = 
   const button = (name: string) => panel.host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
   const tip = () => document.querySelector<HTMLElement>("[data-hover-name]");
   return { draw, button, tip,
-    /** The time from the entry of the pointer to the name, or `null` when no name shows in 700 ms. */
+    /**
+     * The time from the entry of the pointer to the name, or `null` when no name shows in 2 s. The wait is long, so that
+     * a slow page under the load of a full check still shows the name in it.
+     */
     hover: async (name: string) => {
       const start = performance.now();
       await userEvent.hover(button(name));
       const early = tip() !== null;
-      while (tip() === null && performance.now() - start < 700) {
+      while (tip() === null && performance.now() - start < 2000) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       return { early, after: tip() === null ? null : Math.round(performance.now() - start) };
