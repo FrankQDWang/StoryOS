@@ -5,9 +5,12 @@ import readyExportFixture from "../../../../generated/golden-wire/storyos-public
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, SWITCH, openProposals, openWorkspace, useArrivalWorkspace,
-} from "./chapter-arrival-harness.ts";
-import { PROJECT, jsonResponse } from "./scenario.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
+import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
+  useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { BLOCK, CHAPTER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the save and the change of the tree that the click shows. The card is a
@@ -183,4 +186,54 @@ it("gives one sentence and 重试 and sends no command when the Arrival Input go
   await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
   expect({ notice: workspace.notice()?.text, during, unexpected: workspace.server.unexpected })
     .toEqual({ notice: "Beta?", during: [], unexpected: [] });
+});
+
+const ACCEPT = `POST ${P}/proposals/${PROPOSAL}/acceptances`;
+const PROPOSAL_REVISION = "018f0000-0000-7001-8000-000000000474";
+/** The one open suggestion of Chapter A: a replacement of its Block. */
+function suggest(server: Server) {
+  server.lists[CHAPTER] = PROPOSAL_REVISION;
+  const proposal = proposalFixture.proposal;
+  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(forProject({ ...proposalFixture,
+    proposal: { ...proposal, proposal_id: PROPOSAL, revision_id: PROPOSAL_REVISION, chapter_id: CHAPTER,
+      manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
+      source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
+        decision_id: "018f0000-0000-7001-8000-000000000473" },
+      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })));
+  // The Server applied nothing that the tab knows: the answer is a 503.
+  server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable",
+    message: "Unavailable." }, 503));
+}
+
+// A 接受 or 撤销 that works at the click is a part of the state that the click shows. With no known result, the
+// Server can have the earlier text.
+it.each([
+  { name: "an Accept with no known result", held: ACCEPT,
+    prepare: suggest,
+    start: async () => {
+      await expect.poll(() => document.querySelector("button[data-proposal-accept]")).not.toBeNull();
+      click("button[data-proposal-accept]");
+    } },
+  { name: "an Author Undo that fails", held: UNDO,
+    prepare: (server: Server) => { server.undo = true; },
+    start: async (workspace: Workspace) => {
+      focusManuscriptEnd(workspace.editor(), window);
+      await applyTrustedInput({ operation: "undo_latest_author_action" });
+    } },
+])("gives one sentence and 重试 and sends no command after $name", async ({ held, prepare, start }) => {
+  let during: number[] = [];
+  const workspace = await openWorkspace((server) => {
+    prepare(server);
+    during = exportRoutes(server, held);
+  });
+  files = captureDownloads(window);
+  workspace.server.hold(held);
+  await start(workspace);
+  await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
+  click("[data-export-entry]");
+  expect(await startExport()).toEqual(WAITING);
+  workspace.server.release(held);
+
+  await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
+  expect({ during, unexpected: workspace.server.unexpected }).toEqual({ during: [], unexpected: [] });
 });

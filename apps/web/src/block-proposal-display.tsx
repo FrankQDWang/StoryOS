@@ -50,7 +50,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  onAccepted, onDecisionStart, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
   ...editorProps
 }: ManuscriptEditorProps & {
   scope: ProjectScope;
@@ -70,8 +70,13 @@ export function BlockProposalDisplay({
    * accepted removal Operations (ADR 0116).
    */
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse, removed?: readonly string[]) => Promise<void>;
-  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
-  onDecisionEnd?: (() => void) | undefined;
+  /** Each start of a decision of this display. */
+  onDecisionStart?: (() => void) | undefined;
+  /**
+   * Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). `done` is false
+   * when an Accept or a Reject did not apply or has no known result.
+   */
+  onDecisionEnd?: ((done: boolean) => void) | undefined;
   /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
@@ -291,7 +296,10 @@ export function BlockProposalDisplay({
   const acceptedNotShown = (proposalId: string) => {
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
   };
+  const onDecisionStartRef = useRef(onDecisionStart);
+  onDecisionStartRef.current = onDecisionStart;
   const startDecision = (proposalId: string) => {
+    onDecisionStartRef.current?.();
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -305,8 +313,8 @@ export function BlockProposalDisplay({
   };
   const onDecisionEndRef = useRef(onDecisionEnd);
   onDecisionEndRef.current = onDecisionEnd;
-  const finishDecision = () => {
-    onDecisionEndRef.current?.();
+  const finishDecision = (done = true) => {
+    onDecisionEndRef.current?.(done);
     acceptingRef.current = false;
     setAccepting(undefined);
     setDecisionGeneration((value) => value + 1);
@@ -492,7 +500,7 @@ export function BlockProposalDisplay({
         && !refreshedAcceptance.current.has(proposal.proposal_id)) {
         refreshedAcceptance.current.add(proposal.proposal_id);
         // The applied Acceptance changed a Proposal of the Project, as the end of a decision does (ADR 0105).
-        onDecisionEndRef.current?.();
+        onDecisionEndRef.current?.(true);
         await onAccepted(true);
       }
       return result === "pending" || result === "applied" || result === "applied_not_shown"
@@ -752,7 +760,7 @@ export function BlockProposalDisplay({
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(applied);
       }
     })();
   };
@@ -851,7 +859,7 @@ export function BlockProposalDisplay({
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(applied);
       }
     })();
   };
@@ -900,6 +908,7 @@ export function BlockProposalDisplay({
     }
     const click = startDecision(target.proposalId);
     const opened = openWait(target.proposalId);
+    let resolved = false;
     void (async () => {
       try {
         if (editorProps.writing?.hasIncompleteInput()) {
@@ -926,6 +935,7 @@ export function BlockProposalDisplay({
             !== JSON.stringify(target.operationIds ?? [target.operationId])) {
           throw new Error("拒绝结果的身份不匹配。");
         }
+        resolved = response.effect.kind === "resolved";
         const message = { resolved: "已拒绝，正文保持不变。",
           conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
@@ -944,7 +954,7 @@ export function BlockProposalDisplay({
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(resolved);
       }
     })();
   };
@@ -954,6 +964,7 @@ export function BlockProposalDisplay({
     if (busy() || workspace === undefined) return;
     startDecision(proposalId);
     const opened = openWait(proposalId);
+    let resolved = false;
     void (async () => {
       try {
         const response = await retryPendingDisplayedRejection({
@@ -965,6 +976,7 @@ export function BlockProposalDisplay({
           || response.receipt.proposal_id !== proposalId) {
           throw new Error("Rejection result identity changed");
         }
+        resolved = response.effect.kind === "resolved";
         const message = { resolved: "已拒绝，正文保持不变。", conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
         setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
@@ -977,7 +989,7 @@ export function BlockProposalDisplay({
         setSettlementRefresh((value) => value + 1);
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(resolved);
       }
     })();
   };

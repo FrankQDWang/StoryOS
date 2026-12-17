@@ -534,6 +534,9 @@ function ProjectEditorView({
     for (const resolve of waits) resolve();
   };
   const endedRef = useRef(false);
+  // The end of the decision of a suggestion that works now, with its result.
+  const decisionRef = useRef<Promise<boolean> | undefined>(undefined);
+  const decisionEndRef = useRef<(done: boolean) => void>(() => {});
   // The count of the ends of Arrival Input that went to the notice and not to the save.
   const lostRef = useRef(0);
   useLayoutEffect(() => {
@@ -1274,6 +1277,12 @@ function ProjectEditorView({
   };
   const saved = async (): Promise<boolean | undefined> => {
     const lost = lostRef.current;
+    // Only a decision and an Undo that work at the call count (#2342).
+    let decided: boolean | undefined;
+    void Promise.all([decisionRef.current ?? true, writing?.undoEnded() ?? true]).then((ends) => {
+      decided = ends.every(Boolean);
+      wake();
+    });
     let flushed: boolean | undefined;
     void (async () => {
       // The input of a hand-over goes to the writing controller at the end of the hand-over.
@@ -1286,9 +1295,9 @@ function ProjectEditorView({
       }
       wake();
     })();
-    await until(() => flushed !== undefined && !structureInFlightRef.current);
+    await until(() => flushed !== undefined && decided !== undefined && !structureInFlightRef.current);
     if (lostRef.current !== lost) return false;
-    return endedRef.current ? undefined : flushed;
+    return endedRef.current ? undefined : flushed === true && decided === true;
   };
   const own: ProjectEditorHandle = {
     selectChapter, takesSelection, showPlace, saved,
@@ -1418,7 +1427,12 @@ function ProjectEditorView({
           || (pending !== null
             && pending.body === savedRevision.body
             && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
-        onDecisionEnd={copies.proposalsChanged}
+        onDecisionStart={() => { decisionRef.current = new Promise((resolve) => { decisionEndRef.current = resolve; }); }}
+        onDecisionEnd={(done) => {
+          copies.proposalsChanged();
+          decisionRef.current = undefined;
+          decisionEndRef.current(done);
+        }}
         challengeTimers={writingTimers}
         onAccepted={async (settled, accepted, removed) => {
           // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the

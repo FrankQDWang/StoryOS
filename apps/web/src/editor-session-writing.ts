@@ -73,6 +73,8 @@ export interface EditorSessionWritingController {
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
    */
   undo(): Promise<{ proposalId: string | undefined; currentChapterId?: string | undefined } | undefined>;
+  /** The end of the Undo that works at the call: true when it has a result. True at once when no Undo works. */
+  undoEnded(): Promise<boolean>;
   /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
    * `settled` also submits and needs no unsettled input.
@@ -224,6 +226,7 @@ export function createEditorSessionWritingController({
     undoing: false };
   // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
   let undoingOwner: (() => void) | undefined;
+  let undoEnd: Promise<boolean> | undefined;
   const endUndoing = (owner: () => void) => {
     if (undoingOwner !== owner) return;
     undoingOwner = undefined;
@@ -672,7 +675,7 @@ export function createEditorSessionWritingController({
       abandonUndo = abandon;
       undoingOwner = abandon;
       publish({ undoing: true });
-      return (async () => {
+      const run = (async () => {
         await flush();
         if (!isCurrent()) return undefined;
         let waited = false;
@@ -710,8 +713,13 @@ export function createEditorSessionWritingController({
       })().finally(() => {
         if (abandonUndo === abandon) abandonUndo = undefined;
         endUndoing(abandon);
+        if (undoEnd === ended) undoEnd = undefined;
       });
+      const ended = run.then((result) => result !== undefined);
+      undoEnd = ended;
+      return run;
     },
+    undoEnded: () => undoEnd ?? Promise.resolve(true),
     async runAfterQuiesce(condition, command) {
       if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
       const capturedBefore = captured;

@@ -246,7 +246,8 @@ export function arrivalServer() {
           proposal_id: PROPOSAL, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
             run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } }] });
     }
-    if (name === `GET ${P}/proposals/${PROPOSAL}` && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
+    if (name === `GET ${P}/proposals/${PROPOSAL}` && !server.routes.has(name)
+      && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}/manuscript/tree`) {
