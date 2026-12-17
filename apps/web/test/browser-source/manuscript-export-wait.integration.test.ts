@@ -212,7 +212,7 @@ it.each([
     start: (workspace: Workspace) => workspace.typeAtEnd("!") },
   // The Server applied the delete, and the tab does not know it. The tree shows Chapter C again until the read of the
   // tree that 重试 starts.
-  { name: "a delete of a Chapter has no known result", refused: DELETE_C, after: ["Chapter A", "Chapter B"],
+  { name: "a delete has no known result", refused: DELETE_C, after: ["Chapter A", "Chapter B"],
     prepare: (server: Server) => {
       server.routes.set(DELETE_C, () => {
         server.deleteElsewhere(CHAPTER_C);
