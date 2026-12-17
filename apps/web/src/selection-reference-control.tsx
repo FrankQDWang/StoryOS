@@ -15,9 +15,12 @@ export type EditorReferenceSource = {
   tree?: ChapterOrder | undefined;
 };
 
-/** The references of the editor selection with their labels. A selection with a part that has no label has none. */
-export function selectedEntries(editor: Editor, source: EditorReferenceSource): Omit<DraftReference, "key">[] {
-  const { from, to } = editor.state.selection;
+/**
+ * The references of the editor selection, or of `range`, with their labels. A selection with a part that has no label
+ * has none.
+ */
+export function selectedEntries(editor: Editor, source: EditorReferenceSource,
+  { from, to }: { from: number; to: number } = editor.state.selection): Omit<DraftReference, "key">[] {
   const blocks = readManuscriptParagraphs(editor.state.doc);
   if (blocks === undefined || source.tree === undefined) return [];
   const entries: Omit<DraftReference, "key">[] = [];

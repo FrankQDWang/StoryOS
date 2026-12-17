@@ -21,6 +21,8 @@ export interface MenuRow {
   label: string;
   /** A grey note after the label. When the row is too narrow, the note is cut and the label keeps its width. */
   note?: ReactNode;
+  /** The keys of the same action, at the right of the row. */
+  keys?: string;
   symbol?: ReactNode;
   /** True for the selected row of a choice, false for another row of a choice, undefined for an action. */
   checked?: boolean;
@@ -84,9 +86,10 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
  * Esc closes. With no such row, the menu box has the focus, and Esc closes. With `field`, the text field owns the row.
  * A press or a focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to
  * `control`, but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the
- * menu until its page load.
+ * menu until its page load. With `focusBack`, the focus goes there in place of `control`, for a control that takes no
+ * focus.
  */
-export function Menu({ label, groups: given, deletes, place, control, onClose, marker, field }: {
+export function Menu({ label, groups: given, deletes, place, control, onClose, marker, field, focusBack }: {
   label: string;
   groups: readonly MenuGroup[];
   deletes?: MenuRow | undefined;
@@ -96,6 +99,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
   onClose: () => void;
   marker: `data-${string}`;
   field?: MenuField;
+  focusBack?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const placeRef = useRef(place);
@@ -160,7 +164,8 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
 
   const back = () => {
     closeRef.current();
-    control.current?.focus();
+    if (focusBack === undefined) control.current?.focus();
+    else focusBack();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (field !== undefined) return;
@@ -208,6 +213,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
           {row.symbol}
           <span className="menu-label" title={row.label}>{row.label}</span>
           {row.note === undefined ? null : <small>{row.note}</small>}
+          {row.keys === undefined ? null : <kbd className="menu-keys">{row.keys}</kbd>}
           {row.checked === true ? <CheckSymbol /> : null}
         </>;
         return row.href === undefined

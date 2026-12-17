@@ -5,12 +5,14 @@ import { createRoot } from "react-dom/client";
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { captureManuscriptChange, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import {
   FIRST_APPEND_EDIT,
   SECOND_APPEND_EDIT,
   openJournalAppendTestWorkspace,
   withDigestBudget,
 } from "./local-edit-journal-append-fixture.ts";
+import { BLOCK } from "./scenario.ts";
 
 it("returns the valid append projection without a second Journal reconstruction", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -35,6 +37,33 @@ it("returns the valid append projection without a second Journal reconstruction"
     expect(await rebuildPendingProjection(test.workspace)).toEqual(projection);
   } finally {
     test.workspace.cryptoImpl = crypto;
+    await test.close();
+  }
+});
+
+it("rebuilds a unit of join, replace, and retype (删除段落 on the first Block) after a reload before the save", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const second = "018f0000-0000-7001-8000-0000000023f1";
+  const group = { inputOrigin: "deletion" as const, undoGroupId: "018f0000-0000-7001-8000-0000000023f2" };
+  const append = async (previous: ManuscriptParagraph[], next: ManuscriptParagraph[], createdAt: string) => {
+    const edit = captureManuscriptChange(previous, next)!;
+    return appendAuthorEdit(test.workspace, { ...edit, ...group, createdAt });
+  };
+  try {
+    const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
+    const split: ManuscriptParagraph[] = [{ ...base[0]!, text: "Ba" },
+      { manuscript_block_id: second, block_kind: "paragraph", text: "se" }];
+    const heading: ManuscriptParagraph[] = [{ ...split[0]!, block_kind: "heading" }, split[1]!];
+    const deleted: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "se" }];
+    await append(base, split, "2026-08-15T08:00:00.000Z");
+    await append(split, heading, "2026-08-15T08:00:00.001Z");
+    const unit = captureManuscriptChange(heading, deleted);
+    const projection = await append(heading, deleted, "2026-08-15T08:00:00.002Z");
+    const reopened = await test.reopen();
+    expect({ unit: unit?.kind === "contiguous_replacement" ? unit.primitives.map((primitive) => primitive.kind) : [],
+      appended: projection.blocks, rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({
+      unit: ["join_blocks", "replace_block_selection", "retype_block"], appended: deleted, rebuilt: deleted });
+  } finally {
     await test.close();
   }
 });
