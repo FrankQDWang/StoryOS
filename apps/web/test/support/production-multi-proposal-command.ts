@@ -267,6 +267,8 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       });
       const range = ranges[0];
       if (editor === undefined || range === undefined) throw new Error('The candidate is not in the editor');
+      // Only a selection after a key or a press of the author opens the card.
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
       editor.commands.setTextSelection(range);
       editor.view.focus();
     }, { proposalId, operationId: secondaryOutcome.operation_id });
@@ -326,6 +328,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
           && node.attrs.operationId === operationId) start = position + 1;
       });
       if (editor === undefined || start === undefined) throw new Error('The candidate is not in the editor');
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
       editor.commands.setTextSelection({ from: start + from, to: start + to });
       editor.view.focus();
     }, { proposalId, operationId: secondaryOutcome.operation_id, from, to });
@@ -395,6 +398,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
         if (node.attrs.id === blockId) from = position + 1;
       });
       if (editor === undefined || from === undefined) throw new Error('The new block is not in the editor');
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
       editor.commands.setTextSelection({ from, to: from + 'A second'.length });
       editor.view.focus();
     }, addedId);
