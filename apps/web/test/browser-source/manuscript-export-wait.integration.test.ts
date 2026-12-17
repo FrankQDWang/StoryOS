@@ -1,20 +1,20 @@
 import { afterEach, expect, it } from "vitest";
 
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
+import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { BLOCK, CHAPTER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
-import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
-// at the command, so the command goes after the save and the change of the tree that the click shows. The card is a
-// modal dialog, so during the wait the author can only close it.
+// at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
+// during the wait the author can only close it.
 useArrivalWorkspace();
 
 const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
@@ -27,23 +27,35 @@ afterEach(() => { files?.stop(); });
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
-/** Serves the export, and records for each export command the number of answers of `saved` before it. */
-function exportRoutes(server: Server, saved: string) {
-  const during: number[] = [];
+/** Serves the export. The file is the manuscript of the fake at the command, and `made` has each file. */
+function exportRoutes(server: Server) {
+  const made: string[] = [];
   server.routes.set(EXPORT, () => {
-    during.push(server.answered.filter((name) => name === saved).length);
+    made.push(server.manuscript());
     return jsonResponse(forProject(exportedFixture), 202);
   });
   server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`, () =>
-    jsonResponse(forProject(readyExportFixture)));
-  return during;
+    jsonResponse({ ...forProject(readyExportFixture), manuscript_utf8: made.at(-1) }));
+  return made;
 }
 
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
 const outcome = () => document.querySelector("[data-readable-export]")?.getAttribute("data-export-outcome");
 const card = () => ({ outcome: outcome(), button: document.querySelector("[data-export-start]")?.textContent,
   sentence: document.querySelector(".export-card [role=status]")?.textContent });
-const counts = () => document.querySelector(".export-choice small")?.textContent;
+/** The Chapters of the tree and the counts of the card. */
+const page = () => ({
+  chapters: [...document.querySelectorAll(".tree-panel li:is([data-new-chapter], [data-chapter-id]) [data-chapter-title]")]
+    .map((title) => title.textContent),
+  counts: document.querySelector(".export-choice small")?.textContent,
+});
+/** The Chapters and the counts of a file. */
+const fileView = (text: string) => {
+  const lines = text.split("\n");
+  const chapters = lines.filter((line) => line.startsWith("## ")).map((line) => line.slice(3));
+  return { chapters, counts: `${lines.filter((line) => line.startsWith("# ")).length} 卷 ${chapters.length} 章` };
+};
+const downloaded = async () => new TextDecoder().decode((await files!.downloads()).at(-1)!.bytes);
 
 async function removeChapterC() {
   await beginTreeAction(document, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
@@ -52,32 +64,53 @@ async function removeChapterC() {
   click(`[data-confirm-delete-chapter="${CHAPTER_C}"]`);
 }
 
-/** Clicks 导出 in the card, and gives the card when the wait for the state of the click shows. */
+/** Starts a create of Chapter D. Another change of the tree waits, so its row waits too. */
+async function createChapterD() {
+  click("[data-add-chapter]");
+  await expect.poll(() => document.querySelector('[data-chapter-placement="append"]')).not.toBeNull();
+  click('[data-chapter-placement="append"]');
+  await expect.poll(() => document.querySelector("form[data-create-chapter] input")).not.toBeNull();
+  const input = document.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+  input.value = "Chapter D";
+  input.form!.requestSubmit();
+  await expect.poll(() => document.querySelector("[data-new-chapter]")?.textContent).toBe("Chapter D");
+}
+
+/** Opens the card, clicks 导出, and gives the page at the click and the card when the wait shows. */
 async function startExport() {
+  click("[data-export-entry]");
   await expect.poll(() => document.querySelector("[data-export-start]")).not.toBeNull();
+  const shown = page();
   click("[data-export-start]");
   await expect.poll(outcome).toBe("waiting");
-  return card();
+  return { shown, card: card() };
 }
 const WAITING = { outcome: "waiting", button: "正在导出…", sentence: "" };
 
 it.each([
-  { name: "a delete of a Chapter", held: DELETE_C, saved: DELETE_C, counts: "1 卷 2 章",
+  { name: "a delete of a Chapter", held: DELETE_C, input: "Base", opened: "Chapter A",
     prepare: (server: Server) => { server.deleteChapter = true; },
     start: removeChapterC },
-  // The delete opens the editor part of the next Chapter, which then has the wait.
-  { name: "a delete of the open Chapter", held: DELETE_C, saved: DELETE_C, counts: "1 卷 2 章",
+  // The Server opens the previous Chapter, so the next editor part shows Chapter B.
+  { name: "a delete of the open Chapter", held: DELETE_C, input: "Beta", opened: "Chapter B",
     prepare: (server: Server) => { server.deleteChapter = true; server.moveTo(CHAPTER_C); },
     start: removeChapterC },
+  // The row of the create shows during the delete, and its command goes after the delete.
+  { name: "a create that waits behind a delete", held: DELETE_C, input: "Base", opened: "Chapter D",
+    prepare: (server: Server) => { server.deleteChapter = true; },
+    start: async () => {
+      await removeChapterC();
+      await createChapterD();
+    } },
   // The text of the last second: its save did not start before the click.
-  { name: "a save of the editor", held: AUTHOR_EDITS, saved: AUTHOR_EDITS, counts: "1 卷 3 章",
+  { name: "a save of the editor", held: AUTHOR_EDITS, input: "Base!", opened: "Chapter A",
     prepare: (server: Server) => { server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       workspace.stopIdle();
       await workspace.typeAtEnd("!");
     } },
   // The Arrival Input goes to the editor part of the Arriving Chapter, which saves it after the switch.
-  { name: "a switch with Arrival Input", held: SWITCH, saved: AUTHOR_EDITS, counts: "1 卷 3 章",
+  { name: "a switch with Arrival Input", held: SWITCH, input: "Beta?", opened: "Chapter B",
     prepare: (server: Server) => { server.acceptEdits = true; },
     start: async (workspace: Workspace) => {
       await workspace.copy(CHAPTER_B);
@@ -85,112 +118,128 @@ it.each([
       await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
       await workspace.typeAtEnd("?");
     } },
-])("sends the export after $name that the click shows", async ({ held, saved, counts: shown, prepare, start }) => {
-  let during: number[] = [];
+])("exports after $name the manuscript that the click shows", async ({ held, input, opened, prepare, start }) => {
+  let made: string[] = [];
   const workspace = await openWorkspace((server) => {
     prepare(server);
-    during = exportRoutes(server, saved);
+    made = exportRoutes(server);
   });
   files = captureDownloads(window);
   if (held === AUTHOR_EDITS) workspace.server.holdAnswer(held);
   else workspace.server.hold(held);
   await start(workspace);
-  click("[data-export-entry]");
-  await expect.poll(counts).toBe(shown);
-  expect(await startExport()).toEqual(WAITING);
+  const { shown, card: waiting } = await startExport();
+  expect(waiting).toEqual(WAITING);
   await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
   workspace.server.release(held);
 
   await expect.poll(() => files!.count()).toBe(1);
-  // The export command went after the last answer that the click waited for.
-  const answers = workspace.server.answered.filter((name) => name === saved).length;
-  expect({ during, answers, unexpected: workspace.server.unexpected })
-    .toEqual({ during: [answers], answers: 1, unexpected: [] });
+  const file = await downloaded();
+  await expect.poll(() => workspace.shown().title).toBe(opened);
+  expect({ file: fileView(file), input: file.includes(`\n${input}\n`), made: made.length,
+    unexpected: workspace.server.unexpected })
+    .toEqual({ file: shown, input: true, made: 1, unexpected: [] });
 });
 
+const ALL = ["Chapter A", "Chapter B", "Chapter C"];
 it.each([
-  { name: "a delete of a Chapter", refused: DELETE_C,
+  { name: "a delete of a Chapter fails", refused: DELETE_C, after: ALL,
     prepare: (server: Server) => { server.refuse.add(DELETE_C); },
     start: removeChapterC },
-  { name: "a save of the editor", refused: AUTHOR_EDITS,
+  // After a failed save, the editor shows 需要处理, so 重试 gives the sentence again.
+  { name: "a save of the editor fails", refused: AUTHOR_EDITS, after: undefined,
     prepare: (server: Server) => { server.refuse.add(AUTHOR_EDITS); },
     start: (workspace: Workspace) => workspace.typeAtEnd("!") },
-])("gives one sentence and 重试 and sends no command when $name fails, and 重试 waits again",
-  async ({ refused, prepare, start }) => {
-    let during: number[] = [];
+  // The Server applied the delete, and the tab does not know it. The tree shows Chapter C again until the read of the
+  // tree that 重试 starts.
+  { name: "a delete of a Chapter has no known result", refused: DELETE_C, after: ["Chapter A", "Chapter B"],
+    prepare: (server: Server) => {
+      server.routes.set(DELETE_C, () => {
+        server.deleteElsewhere(CHAPTER_C);
+        throw new TypeError("Failed to fetch");
+      });
+    },
+    start: removeChapterC },
+])("gives one sentence and 重试 and sends no command when $name, and 重试 waits again",
+  async ({ refused, after, prepare, start }) => {
+    let made: string[] = [];
     const workspace = await openWorkspace((server) => {
       prepare(server);
-      during = exportRoutes(server, refused);
+      made = exportRoutes(server);
     });
     files = captureDownloads(window);
     workspace.server.hold(refused);
     await start(workspace);
     await expect.poll(() => workspace.server.isHeld(refused)).toBe(true);
-    click("[data-export-entry]");
-    expect(await startExport()).toEqual(WAITING);
+    expect((await startExport()).card).toEqual(WAITING);
     workspace.server.release(refused);
     await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
-    expect(during).toEqual([]);
+    expect(made).toEqual([]);
 
-    // 重试 starts the waits again. The failed change of the tree no longer waits, so the export goes.
+    // 重试 starts the waits again.
     click("[data-export-start]");
-    if (refused === DELETE_C) {
-      await expect.poll(() => files!.count()).toBe(1);
-      expect(during).toEqual([workspace.server.answered.filter((name) => name === DELETE_C).length]);
-    } else {
+    if (after === undefined) {
       await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
-      expect(during).toEqual([]);
+      expect(made).toEqual([]);
+    } else {
+      await expect.poll(() => files!.count()).toBe(1);
+      expect({ file: fileView(await downloaded()), page: page().chapters })
+        .toEqual({ file: { chapters: after, counts: `1 卷 ${after.length} 章` }, page: after });
     }
     expect(workspace.server.unexpected).toEqual([]);
   });
 
 it("sends no command for a click of 导出 whose wait ended with a close of the card", async () => {
-  let during: number[] = [];
+  let made: string[] = [];
   const workspace = await openWorkspace((server) => {
     server.deleteChapter = true;
-    during = exportRoutes(server, DELETE_C);
+    made = exportRoutes(server);
   });
   files = captureDownloads(window);
   workspace.server.hold(DELETE_C);
   await removeChapterC();
   await expect.poll(() => workspace.server.isHeld(DELETE_C)).toBe(true);
-  click("[data-export-entry]");
-  expect(await startExport()).toEqual(WAITING);
+  expect((await startExport()).card).toEqual(WAITING);
   click(".export-cancel");
-  click("[data-export-entry]");
-  expect(await startExport()).toEqual(WAITING);
+  const { shown, card: waiting } = await startExport();
+  expect(waiting).toEqual(WAITING);
   workspace.server.release(DELETE_C);
 
   await expect.poll(() => files!.count()).toBe(1);
-  expect({ during, unexpected: workspace.server.unexpected }).toEqual({ during: [1], unexpected: [] });
+  expect({ file: fileView(await downloaded()), made: made.length, unexpected: workspace.server.unexpected })
+    .toEqual({ file: shown, made: 1, unexpected: [] });
 });
 
-// The failed read of the open suggestions of the Arriving Chapter sends the Arrival Input to the notice of input that is
-// not saved, so the manuscript of the Server does not have the text that the click showed.
-it("gives one sentence and 重试 and sends no command when the Arrival Input goes to the notice", async () => {
-  let during: number[] = [];
-  const workspace = await openWorkspace((server) => {
-    server.acceptEdits = true;
-    during = exportRoutes(server, AUTHOR_EDITS);
+it.each([
+  // The read of the open suggestions of the Arriving Chapter fails, so the Arrival Input goes to the notice.
+  { name: "the read of the open suggestions fails", refused: openProposals(CHAPTER_B),
+    held: [READ_B, openProposals(CHAPTER_B)] },
+  // The switch fails, so the arrival ends and the Arrival Input goes to the notice.
+  { name: "the switch fails", refused: SWITCH, held: [SWITCH] },
+])("gives one sentence and 重试 and sends no command when $name and the Arrival Input goes to the notice",
+  async ({ refused, held }) => {
+    let made: string[] = [];
+    const workspace = await openWorkspace((server) => {
+      server.acceptEdits = true;
+      made = exportRoutes(server);
+    });
+    files = captureDownloads(window);
+    await workspace.copy(CHAPTER_B);
+    for (const name of held) workspace.server.hold(name);
+    workspace.server.refuse.add(refused);
+    workspace.button(CHAPTER_B).click();
+    await expect.poll(() => workspace.server.isHeld(held[0]!)).toBe(true);
+    await workspace.typeAtEnd("?");
+    expect((await startExport()).card).toEqual(WAITING);
+    for (const name of held) {
+      await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
+      workspace.server.release(name);
+    }
+
+    await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
+    expect({ notice: workspace.notice()?.text, made, unexpected: workspace.server.unexpected })
+      .toEqual({ notice: "Beta?", made: [], unexpected: [] });
   });
-  files = captureDownloads(window);
-  await workspace.copy(CHAPTER_B);
-  workspace.server.hold(READ_B);
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
-  await workspace.typeAtEnd("?");
-  workspace.server.hold(openProposals(CHAPTER_B));
-  workspace.server.refuse.add(openProposals(CHAPTER_B));
-  click("[data-export-entry]");
-  expect(await startExport()).toEqual(WAITING);
-  workspace.server.release(READ_B);
-  await expect.poll(() => workspace.server.isHeld(openProposals(CHAPTER_B))).toBe(true);
-  workspace.server.release(openProposals(CHAPTER_B));
-
-  await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
-  expect({ notice: workspace.notice()?.text, during, unexpected: workspace.server.unexpected })
-    .toEqual({ notice: "Beta?", during: [], unexpected: [] });
-});
 
 const ACCEPT = `POST ${P}/proposals/${PROPOSAL}/acceptances`;
 const PROPOSAL_REVISION = "018f0000-0000-7001-8000-000000000474";
@@ -204,9 +253,10 @@ function suggest(server: Server) {
       source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
         decision_id: "018f0000-0000-7001-8000-000000000473" },
       operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })));
-  // The Server applied nothing that the tab knows: the answer is a 503.
-  server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable",
-    message: "Unavailable." }, 503));
+  // The store of the Server is unavailable (`crates/storyos-server/src/command_admission.rs`), so the tab does not know
+  // the result.
+  server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+    message: "The Project store is unavailable." }, 503));
 }
 
 // A 接受 or 撤销 that works at the click is a part of the state that the click shows. With no known result, the
@@ -225,19 +275,18 @@ it.each([
       await applyTrustedInput({ operation: "undo_latest_author_action" });
     } },
 ])("gives one sentence and 重试 and sends no command after $name", async ({ held, prepare, start }) => {
-  let during: number[] = [];
+  let made: string[] = [];
   const workspace = await openWorkspace((server) => {
     prepare(server);
-    during = exportRoutes(server, held);
+    made = exportRoutes(server);
   });
   files = captureDownloads(window);
   workspace.server.hold(held);
   await start(workspace);
   await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
-  click("[data-export-entry]");
-  expect(await startExport()).toEqual(WAITING);
+  expect((await startExport()).card).toEqual(WAITING);
   workspace.server.release(held);
 
   await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
-  expect({ during, unexpected: workspace.server.unexpected }).toEqual({ during: [], unexpected: [] });
+  expect({ made, unexpected: workspace.server.unexpected }).toEqual({ made: [], unexpected: [] });
 });

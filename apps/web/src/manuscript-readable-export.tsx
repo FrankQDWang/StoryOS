@@ -27,10 +27,10 @@ type ExportOutcome =
 
 type ReadyExportPage = Extract<GetHumanReadableManuscriptExportResponse, { status: "ready" }>;
 
-/** The name of the downloaded file: the Project title, with `_` for each character that a file name cannot have. */
-/** The card sentence when the save or the change of the tree that the click showed did not end on the Server. */
+/** The sentence of the card when work that the click showed did not reach the Server (#2342). */
 export const NOT_SAVED_SENTENCE = "稿件还没有保存好，这次没有导出。";
 
+/** The name of the downloaded file: the Project title, with `_` for each character that a file name cannot have. */
 export const exportFileName = (title: string) => `${title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "_")}.txt`;
 
 /**
@@ -56,8 +56,8 @@ export function ManuscriptExport({
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   /**
-   * Starts at the click the waits for the state that the click shows: true when the Server has it. The command goes only
-   * after true, because the Server fixes the exported version at the command (#2342).
+   * Waits for the state that the click shows: true when the Server has it. The command goes only after true, because
+   * the Server fixes the exported version at the command (#2342).
    */
   shownSaved?: () => Promise<boolean>;
 }) {
@@ -159,6 +159,10 @@ export function ManuscriptExport({
   const failed = outcome.kind === "failed" || outcome.kind === "outcome_unknown" || outcome.kind === "unavailable"
     || outcome.kind === "not_saved";
   const exportRef = outcome.kind === "in_progress" || outcome.kind === "ready" ? outcome : undefined;
+  const sentence = outcome.kind === "not_saved" ? NOT_SAVED_SENTENCE
+    : failed ? "这次没有导出成功。"
+    : outcome.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+    : null;
   return (
     <div data-readable-export="" data-export-outcome={outcome.kind} data-export-id={exportRef?.exportId}
       data-export-profile={exportRef?.exportProfile}>
@@ -170,7 +174,7 @@ export function ManuscriptExport({
         <WorkspaceCard title="导出稿件" className="export-card" opener={entry} onClose={closeCard} foot={(
           <>
             <p role="status" data-readable-export-error={outcome.kind === "historical" ? "" : undefined}>
-              {outcome.kind === "not_saved" ? NOT_SAVED_SENTENCE : failed ? "这次没有导出成功。" : outcome.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : null}
+              {sentence}
             </p>
             <button ref={cancel} type="button" className="export-cancel" onClick={closeCard}>取消</button>
             {outcome.kind === "historical" ? null : (

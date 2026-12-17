@@ -18,6 +18,7 @@ import type {
   PendingEditProjection,
 } from "./editor-types.ts";
 import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.ts";
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
@@ -61,9 +62,8 @@ export interface EditorSessionWritingController {
   /** Reads the Journal and installs the result if no input was captured and nothing was installed during the read. */
   refresh(): Promise<PendingEditProjection>;
   /**
-   * Sends the input that was captured before the call, and waits for its save. True when that input is saved. False
-   * when the save stopped, failed, needs the author, or has an unknown outcome. Input after the call does not make the
-   * wait longer.
+   * Sends the input that was captured before the call, and waits for its save. True when the shown save state is
+   * saved at the end. Input after the call does not make the wait longer.
    */
   flush(): Promise<boolean>;
   whenIdle(): Promise<void>;
@@ -73,8 +73,6 @@ export interface EditorSessionWritingController {
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
    */
   undo(): Promise<{ proposalId: string | undefined; currentChapterId?: string | undefined } | undefined>;
-  /** The end of the Undo that works at the call: true when it has a result. True at once when no Undo works. */
-  undoEnded(): Promise<boolean>;
   /**
    * Runs a structural command after the editor is quiet. `journaled` needs every captured input in the Journal.
    * `settled` also submits and needs no unsettled input.
@@ -156,6 +154,7 @@ export function createEditorSessionWritingController({
   submitGroup = submitOnePendingAuthorEdit,
   onFailure,
   onEarlierBase,
+  shownWork,
   now = Date.now,
   setTimeoutImpl = (callback, timeout) => globalThis.setTimeout(callback, timeout),
   clearTimeoutImpl = (timer) => globalThis.clearTimeout(timer),
@@ -171,6 +170,8 @@ export function createEditorSessionWritingController({
    * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
+  /** Gets each Author Undo as work of the page (#2342). */
+  shownWork?: Pick<ShownWork, "start"> | undefined;
   now?: () => number;
   setTimeoutImpl?: (callback: () => void, timeout: number) => TimerHandle;
   clearTimeoutImpl?: (timer: TimerHandle) => void;
@@ -226,7 +227,8 @@ export function createEditorSessionWritingController({
     undoing: false };
   // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
   let undoingOwner: (() => void) | undefined;
-  let undoEnd: Promise<boolean> | undefined;
+  // The end of the work of the Undo in progress.
+  let undoWork: ((end: WorkEnd) => void) | undefined;
   const endUndoing = (owner: () => void) => {
     if (undoingOwner !== owner) return;
     undoingOwner = undefined;
@@ -605,9 +607,11 @@ export function createEditorSessionWritingController({
       // The request, the Challenge wait, and its retry end first.
       while (waitEnded !== undefined && !stopped && !failed) await waitEnded;
       // A settled group can leave a later run. A still-unknown outcome settles no group, so the flush ends.
-      const saved = appendedTotal >= through && unsettledBefore() <= 0;
-      if (stopped || failed || attention || inputStopped || saved || state.settlements === settlementsBefore) {
-        return saved && !stopped && !failed && !attention;
+      if (stopped || failed || attention || inputStopped || appendedTotal >= through && unsettledBefore() <= 0
+        || state.settlements === settlementsBefore) {
+        // The close of the part ends its save state, so then only the Server answers count.
+        const done = appendedTotal >= through && unsettledBefore() <= 0;
+        return done && !failed && !inputStopped && (stopped || state.projection.save_state === "saved");
       }
     }
   };
@@ -666,7 +670,11 @@ export function createEditorSessionWritingController({
       let abandoned = false;
       const isCurrent = () => !abandoned && !stopped;
       const undoAdmission = createChallengeAdmissionWait({ setTimeoutImpl, clearTimeoutImpl });
+      const work = shownWork?.start();
+      undoWork = work;
+      // Input abandons the Undo, so its state no longer shows. The close of the editor part ends it first.
       const abandon = () => {
+        work?.("gone");
         abandoned = true;
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
@@ -675,7 +683,7 @@ export function createEditorSessionWritingController({
       abandonUndo = abandon;
       undoingOwner = abandon;
       publish({ undoing: true });
-      const run = (async () => {
+      return (async () => {
         await flush();
         if (!isCurrent()) return undefined;
         let waited = false;
@@ -710,16 +718,17 @@ export function createEditorSessionWritingController({
           if (isCurrent()) onFailure(error);
           return undefined;
         }
-      })().finally(() => {
+      })().then((result) => {
+        work?.(result === undefined ? "not_saved" : "saved");
+        return result;
+      }, (error: unknown) => {
+        work?.("not_saved");
+        throw error;
+      }).finally(() => {
         if (abandonUndo === abandon) abandonUndo = undefined;
         endUndoing(abandon);
-        if (undoEnd === ended) undoEnd = undefined;
       });
-      const ended = run.then((result) => result !== undefined);
-      undoEnd = ended;
-      return run;
     },
-    undoEnded: () => undoEnd ?? Promise.resolve(true),
     async runAfterQuiesce(condition, command) {
       if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };
       const capturedBefore = captured;
@@ -774,6 +783,7 @@ export function createEditorSessionWritingController({
     },
     close() {
       stopped = true;
+      undoWork?.("not_saved");
       abandonUndo?.();
       clearIdle();
       cancelWait();

@@ -9,6 +9,7 @@ import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-edito
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import type { HeldBlock } from "./accepted-at-click.ts";
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
@@ -50,7 +51,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted, onDecisionStart, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  onAccepted, onDecisionEnd, shownWork, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
   ...editorProps
 }: ManuscriptEditorProps & {
   scope: ProjectScope;
@@ -70,13 +71,10 @@ export function BlockProposalDisplay({
    * accepted removal Operations (ADR 0116).
    */
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse, removed?: readonly string[]) => Promise<void>;
-  /** Each start of a decision of this display. */
-  onDecisionStart?: (() => void) | undefined;
-  /**
-   * Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). `done` is false
-   * when an Accept or a Reject did not apply or has no known result.
-   */
-  onDecisionEnd?: ((done: boolean) => void) | undefined;
+  /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
+  onDecisionEnd?: (() => void) | undefined;
+  /** Gets each decision as work of the page from its click to its result (#2342). */
+  shownWork?: Pick<ShownWork, "start"> | undefined;
   /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
@@ -296,10 +294,14 @@ export function BlockProposalDisplay({
   const acceptedNotShown = (proposalId: string) => {
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
   };
-  const onDecisionStartRef = useRef(onDecisionStart);
-  onDecisionStartRef.current = onDecisionStart;
+  // The work of the decision that runs. The end of the display ends it, when no result came.
+  const decisionWork = useRef<((end: WorkEnd) => void) | undefined>(undefined);
+  const shownWorkRef = useRef(shownWork);
+  shownWorkRef.current = shownWork;
+  useEffect(() => () => { decisionWork.current?.("not_saved"); }, []);
   const startDecision = (proposalId: string) => {
-    onDecisionStartRef.current?.();
+    decisionWork.current?.("not_saved");
+    decisionWork.current = shownWorkRef.current?.start();
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -313,8 +315,11 @@ export function BlockProposalDisplay({
   };
   const onDecisionEndRef = useRef(onDecisionEnd);
   onDecisionEndRef.current = onDecisionEnd;
+  /** `done` is false when an Accept or a Reject did not apply, or has no known result. */
   const finishDecision = (done = true) => {
-    onDecisionEndRef.current?.(done);
+    decisionWork.current?.(done ? "saved" : "not_saved");
+    decisionWork.current = undefined;
+    onDecisionEndRef.current?.();
     acceptingRef.current = false;
     setAccepting(undefined);
     setDecisionGeneration((value) => value + 1);
@@ -500,7 +505,7 @@ export function BlockProposalDisplay({
         && !refreshedAcceptance.current.has(proposal.proposal_id)) {
         refreshedAcceptance.current.add(proposal.proposal_id);
         // The applied Acceptance changed a Proposal of the Project, as the end of a decision does (ADR 0105).
-        onDecisionEndRef.current?.(true);
+        onDecisionEndRef.current?.();
         await onAccepted(true);
       }
       return result === "pending" || result === "applied" || result === "applied_not_shown"
@@ -715,6 +720,8 @@ export function BlockProposalDisplay({
         }[response.effect.kind];
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(target.proposalId);
         applied = response.effect.kind === "applied";
+        // The Server has the text of an applied Acceptance before the reopen shows it.
+        if (applied) decisionWork.current?.("saved");
         if (!applied) endHeld(token, target.proposalId);
         if (response.effect.kind === "applied") {
           refreshedAcceptance.current.add(target.proposalId);
@@ -825,6 +832,8 @@ export function BlockProposalDisplay({
         }
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(proposalId);
         applied = response.effect.kind === "applied";
+        // The Server has the text of an applied Acceptance before the reopen shows it.
+        if (applied) decisionWork.current?.("saved");
         if (!applied) endHeld(token, proposalId);
         if (response.effect.kind === "applied") {
           refreshedAcceptance.current.add(proposalId);
