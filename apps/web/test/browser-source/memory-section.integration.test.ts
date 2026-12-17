@@ -436,7 +436,7 @@ it("reads again after a failed read, and the Project Instruction section stays u
   expect(server.paths.filter((path) => path === MEMORY).length).toBe(3);
 });
 
-// The section "人物" of the settings page (ADR 0101).
+// The section "人物" of the settings card (ADR 0101).
 const characters = () => document.querySelector<HTMLElement>("[data-character-section]");
 const names = () => [...document.querySelectorAll("[data-character-name]")].map((name) => name.textContent);
 const chosenName = () => document.querySelector('[data-character-name][aria-current="true"]')?.textContent;
@@ -615,7 +615,9 @@ it("keeps the delete control inside the file column with a long Chapter title at
 });
 
 // docs/design/ui-standards.md, "Settings card": 920 x 680 px, and less in a small window, so that 40 px stay free at each
-// window edge. The navigation stays, and only the section scrolls; in 人物, the list and the file scroll alone.
+// window edge. The navigation stays, and only the section scrolls; in 人物, the names and the file scroll alone, under a
+// search field that stays. "Scroll": 8 px stay free, a soft edge shows only while more follows, and a scroll at the
+// end does not move the page.
 it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", async () => {
   const [width, height] = [innerWidth, innerHeight];
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
@@ -639,7 +641,7 @@ it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", 
       return { card: [card.width, card.height], edges: [card.left, innerHeight - card.bottom],
         navigation: document.querySelector('[data-settings-item="characters"]')!.checkVisibility(),
         panel: getComputedStyle(document.querySelector('[data-settings-panel="characters"]')!).overflowY,
-        list: scrolls(".character-list"), file: scrolls(".character-file") };
+        list: scrolls("[data-character-names]"), file: scrolls(".character-file") };
     };
     await page.viewport(1440, 860);
     await expect.poll(measure).toEqual({ card: [920, 680], edges: [260, 90], navigation: true, panel: "hidden",
@@ -647,6 +649,17 @@ it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", 
     await page.viewport(1000, 600);
     await expect.poll(measure).toEqual({ card: [920, 520], edges: [40, 40], navigation: true, panel: "hidden",
       list: true, file: true });
+    const list = document.querySelector<HTMLElement>("[data-character-names]")!;
+    const search = document.querySelector<HTMLElement>("[data-character-search]")!;
+    const edge = (element: HTMLElement) => getComputedStyle(element, "::after").opacity;
+    const searchTop = search.getBoundingClientRect().top;
+    const start = { edge: edge(list), gap: list.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
+    list.scrollTop = list.scrollHeight;
+    await expect.poll(() => edge(list)).toBe("0");
+    const areas = ["[data-character-names]", ".character-file", '[data-settings-panel="characters"]']
+      .map((selector) => getComputedStyle(document.querySelector(selector)!).overscrollBehaviorY);
+    expect({ start, searchStays: search.getBoundingClientRect().top === searchTop, areas }).toEqual({
+      start: { edge: "1", gap: 8 }, searchStays: true, areas: ["contain", "contain", "contain"] });
     document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
     const field = () => document.querySelector("[data-project-instruction]")!.getBoundingClientRect().height;
     await expect.poll(field).toBeGreaterThanOrEqual(120);
@@ -670,7 +683,7 @@ it("shows 这里还没有人物以外的记忆。 and no group in the section �
     .toEqual([["这里还没有人物以外的记忆。"], 0]);
 });
 
-// The intent result of a character on the settings page (ADR 0101).
+// The intent result of a character on the settings card (ADR 0101).
 const INTENT = "他想在涨水前把船修好，再去问母亲那封信的事。";
 const QUESTIONS = ["母亲的信在谁手里？", "他知道阿青要走吗？"];
 const result = (fields: Partial<NonNullable<MemoryEntryInspect["intent"]>> = {}) => ({ text: INTENT,
@@ -969,6 +982,28 @@ it.each([
     requests: pageRequests(server) }).toEqual({ events: link ? ["close card", "show again"] : [], panel,
     visible: panel === section,
     text: "无法删除这条记忆，请稍后再试。", requests: DELETE_REQUESTS(deletedId) });
+});
+
+// A failed delete in 人物 shows the file of its character with its sentence, also after the author selected another
+// name and typed a search that hides the name.
+it("shows the file of a failed delete in 人物 after another name and a search hid it", async () => {
+  const reply = held();
+  const server = await openCharacters([character(6, "林舟"), character(7, "青石")], [reply.answer]);
+  document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
+  await expect.poll(fileEntries).toEqual(["7"]);
+  await confirmDeleteInFile(7);
+  await deletesSent(server, 1);
+  searchFor("林");
+  await expect.poll(names).toEqual(["林舟"]);
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  await expect.poll(fileEntries).toEqual(["6"]);
+  reply.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  const notice = () => document.querySelector("[data-character-file] [data-memory-delete-notice]");
+  await expect.poll(notice).not.toBeNull();
+  expect({ chosen: chosenName(), file: fileEntries(), names: names(), visible: notice()!.checkVisibility(),
+    text: notice()!.textContent }).toEqual({ chosen: "青石", file: ["7"], names: ["林舟", "青石"], visible: true,
+    text: "无法删除这条记忆，请稍后再试。" });
 });
 
 // The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. A source

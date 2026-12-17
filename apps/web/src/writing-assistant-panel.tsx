@@ -134,11 +134,17 @@ const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, selected: () => fa
 /** An assistance read of the panel: open, ended with no answer, or ended with the step that shows its answer. */
 type AssistanceRead = { answer: "open" | "none" | (() => void) };
 
+/** The result of an open of a place in the workspace: opened, or refused with the sentence for the author. */
+export type OpenResult = { opened: true } | { opened: false; sentence: string };
+
+/** The cross review of PR 2340 gave the words. */
+export const CONVERSATION_BUSY_SENTENCE = "现在不能打开这段对话，请等写作助手处理完当前消息。";
+
 /**
- * Opens a Conversation of the Project in the panel, as a choice in 历史对话 does, with no page load. False when the
- * panel refuses it now: during a send, and while the request record has open exits, as 历史对话 is locked then.
+ * Opens a Conversation of the Project in the panel, as a choice in 历史对话 does, with no page load. The panel refuses
+ * it during a send, and while the request record has open exits, as 历史对话 is locked then.
  */
-export type ConversationOpener = (conversationId: string) => boolean;
+export type ConversationOpener = (conversationId: string) => OpenResult;
 
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener,
@@ -325,9 +331,9 @@ export function WritingAssistantPanel({
     if (requests === undefined || onOpener === undefined) return;
     onOpener((conversationId) => {
       const { sending: sends, exitsLocked: locked } = requests.snapshot();
-      if (sends || locked) return false;
+      if (sends || locked) return { opened: false, sentence: CONVERSATION_BUSY_SENTENCE };
       requests.select(conversationId);
-      return true;
+      return { opened: true };
     });
     return () => onOpener(undefined);
   }, [requests, onOpener]);

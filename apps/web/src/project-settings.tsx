@@ -9,6 +9,7 @@ import { ProjectInstructionSection } from "./project-instruction-section.tsx";
 import { useHoverName } from "./symbol-button.tsx";
 import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol } from "./ui-symbols.tsx";
 import { WorkspaceCard } from "./workspace-card.tsx";
+import type { OpenResult } from "./writing-assistant-panel.tsx";
 
 export type SettingsSectionProps = {
   scope: ProjectScope;
@@ -64,10 +65,14 @@ export type SettingsSource = { kind: "chapter"; chapterId: string } | { kind: "c
 /** The control of a close: the card (the cross, Esc, a click beside the card, or a source link), or Back. */
 export type SettingsClose = "card" | "back";
 
-export type SettingsCardHandle = { requestClose: (via: SettingsClose) => void };
+export type SettingsCardHandle = {
+  requestClose: (via: SettingsClose) => void;
+  /** The address shows the card again (Forward): a question of Back ends as 留下, with no move of the history. */
+  returned: () => void;
+};
 
-// The panel refuses to open a Conversation while it sends, as 历史对话 does.
-export const SOURCE_REFUSED_SENTENCE = "写作助手正在处理一条消息，现在不能打开这段对话。";
+/** The commands of the card: none waits, one waits, or the last one failed and the card shows its section. */
+export type SettingsCommands = "idle" | "waiting" | "failed";
 
 /** The source of a link of the card, from its workspace address. */
 function sourceOf(href: string): SettingsSource | undefined {
@@ -87,10 +92,11 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * of the browser. While a save of the instruction or a delete of an entry waits, a source link keeps its target and
  * waits (ADR 0123): when each command is applied, the workspace opens the source, and when one fails, the card shows
  * the section of the failure with its sentence. A close in that time closes at the click: the owner keeps the card
- * mounted while `onWaits` says that a command waits, and a failure calls `onShowAgain`.
+ * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
+ * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
  */
 export function ProjectSettingsCard({
-  scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onWaits, onSource,
+  scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onSource,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -105,9 +111,9 @@ export function ProjectSettingsCard({
   onStay: (via: SettingsClose) => void;
   /** A command that waited after a close failed: the card shows again at its section. */
   onShowAgain: () => void;
-  onWaits: (waits: boolean) => void;
-  /** Opens the source in the workspace. False when the workspace refuses it now. */
-  onSource: (source: SettingsSource) => boolean;
+  onCommands: (state: SettingsCommands) => void;
+  /** Opens the source in the workspace and closes the card, or gives the sentence of a refusal. */
+  onSource: (source: SettingsSource) => OpenResult;
 }) {
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<Leaving>();
@@ -123,7 +129,10 @@ export function ProjectSettingsCard({
   const [section, setSection] = useState(SECTIONS[0]!.key);
   // 离开 drops the text that is not saved: the instruction section starts again with the saved text.
   const [instructionStart, setInstructionStart] = useState(0);
-  const [refused, setRefused] = useState(false);
+  // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
+  const [refused, setRefused] = useState<string>();
+  // True from 离开 before a source with a page load: the browser does not ask a second time.
+  const dropped = useRef(false);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
   const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean) => {
     setUnsaved((current) => {
@@ -135,7 +144,19 @@ export function ProjectSettingsCard({
   }])), []);
   const hasUnsaved = unsaved.size > 0;
   const commandWaits = saveWaits || memory.waiting;
-  useEffect(() => { onWaits(commandWaits); }, [commandWaits, onWaits]);
+  // The failures at the start of the commands that wait, so that their end gives "failed" or "idle".
+  const commandStart = useRef<{ saves: number; deletes: number }>(undefined);
+  useEffect(() => {
+    if (commandWaits) {
+      commandStart.current ??= { saves: saveFailures, deletes: memory.failed.length };
+      onCommands("waiting");
+      return;
+    }
+    const start = commandStart.current;
+    if (start === undefined) return;
+    commandStart.current = undefined;
+    onCommands(saveFailures > start.saves || memory.failed.length > start.deletes ? "failed" : "idle");
+  }, [commandWaits]);
   const onCommand = (state: "waiting" | "applied" | "failed") => {
     setSaveWaits(state === "waiting");
     if (state === "failed") setSaveFailures((count) => count + 1);
@@ -147,9 +168,12 @@ export function ProjectSettingsCard({
   const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, deletes: memory.failed.length });
   const discard = () => setInstructionStart((count) => count + 1);
   const open = (source: SettingsSource) => {
-    if (!onSource(source)) setRefused(true);
+    const result = onSource(source);
+    if (!result.opened) setRefused(result.sentence);
+    return result.opened;
   };
   const close = (via: SettingsClose) => {
+    setRefused(undefined);
     if (commandWaits) hold({ kind: "close" });
     onClose(via);
   };
@@ -161,8 +185,9 @@ export function ProjectSettingsCard({
     const failedAt = saveFailures > held.saves ? "instruction"
       : failedDelete === undefined ? undefined : deleteSections.current.get(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
-      setSection(failedAt);
-      if (held.target.kind === "close") onShowAgain();
+      // An open after the close ended the close: the author reads the section of their choice.
+      if (held.target.kind === "source" || !shown) setSection(failedAt);
+      if (held.target.kind === "close" && !shown) onShowAgain();
     } else if (held.target.kind === "source") {
       if (hasUnsaved) setLeaving(held.target);
       else open(held.target.source);
@@ -170,7 +195,9 @@ export function ProjectSettingsCard({
   }, [held, commandWaits, saveFailures, memory.failed, hasUnsaved]);
   useEffect(() => {
     if (!hasUnsaved) return;
+    dropped.current = false;
     const prompt = (event: BeforeUnloadEvent) => {
+      if (dropped.current) return;
       event.preventDefault();
       event.returnValue = "";
     };
@@ -186,7 +213,9 @@ export function ProjectSettingsCard({
     leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLeaving({ kind: "close", via });
   };
-  useImperativeHandle(handle, () => ({ requestClose }));
+  useImperativeHandle(handle, () => ({ requestClose, returned: () => {
+    if (leaving?.kind === "close" && leaving.via === "back") stay(false);
+  } }));
   // Each source link of a Memory entry goes through the confirm step (#1692).
   const follow = (event: MouseEvent<HTMLElement>) => {
     const link = (event.target as Element).closest<HTMLElement>("a[href]");
@@ -198,26 +227,37 @@ export function ProjectSettingsCard({
     if (source === undefined) return;
     event.preventDefault();
     leaveFrom.current = link;
-    setRefused(false);
+    setRefused(undefined);
     if (commandWaits) hold({ kind: "source", source });
     else if (hasUnsaved) setLeaving({ kind: "source", source }); else open(source);
   };
   // After 留下, the focus goes back to the control. When the section of the control does not show now, it goes to the
   // selected item of the navigation.
-  const stay = () => {
+  const stay = (move = true) => {
     if (leaveFrom.current?.checkVisibility() !== true) {
       leaveFrom.current = navigation.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
     }
     setLeaving(undefined);
-    if (leaving?.kind === "close") onStay(leaving.via);
+    if (move && leaving?.kind === "close") onStay(leaving.via);
   };
+  // The card or the workspace takes the focus, so the question gives it to no control. After a refusal of the source,
+  // the text stays and the focus goes back to the link.
   const leave = () => {
     if (leaving === undefined) return;
-    // The card or the workspace takes the focus, so the question gives it to no control.
-    leaveFrom.current = null;
     setLeaving(undefined);
-    discard();
-    if (leaving.kind === "close") close(leaving.via); else open(leaving.source);
+    if (leaving.kind === "close") {
+      leaveFrom.current = null;
+      discard();
+      close(leaving.via);
+      return;
+    }
+    dropped.current = true;
+    if (open(leaving.source)) {
+      leaveFrom.current = null;
+      discard();
+    } else {
+      dropped.current = false;
+    }
   };
   return <>
     <WorkspaceCard title="项目设置" className="settings-card" mark="data-project-settings" close="data-return-to-writing"
@@ -230,18 +270,19 @@ export function ProjectSettingsCard({
                 {/* The card gives the first focus to the selected item, and not to the cross. */}
                 <button type="button" aria-current={key === section ? "true" : undefined} data-settings-item={key}
                   {...(key === section ? { "data-card-focus": "" } : {})}
-                  onClick={() => { setSection(key); setRefused(false); }}><Symbol />{item}</button>
+                  onClick={() => { setSection(key); setRefused(undefined); }}><Symbol />{item}</button>
               </li>
             ))}
           </ul>
         </nav>
         <div className="settings-panels">
-          {refused ? <p role="alert" className="settings-refused" data-settings-source-refused="">
-            {SOURCE_REFUSED_SENTENCE}</p> : null}
+          {refused === undefined ? null : (
+            <p role="alert" className="settings-refused" data-settings-source-refused="">{refused}</p>
+          )}
           {/* Each section stays mounted, so that a text that is not saved stays when the author selects another item. */}
           {SECTIONS.map(({ key, Section }) => (
             <div key={key === "instruction" ? `${key}:${instructionStart}` : key} hidden={key !== section}
-              data-settings-panel={key}>
+              className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined} />
@@ -252,10 +293,10 @@ export function ProjectSettingsCard({
     </WorkspaceCard>
     {leaving === undefined || !shown ? null : (
       <WorkspaceCard title="项目指令有未保存的修改" className="question-card" question mark="data-settings-leave-confirm"
-        opener={leaveFrom} onClose={stay}
+        opener={leaveFrom} onClose={() => stay()}
         foot={<>
           <button type="button" className="card-cancel" data-settings-leave="" onClick={leave}>离开</button>
-          <button type="button" data-card-focus="" data-settings-stay="" onClick={stay}>留下</button>
+          <button type="button" data-card-focus="" data-settings-stay="" onClick={() => stay()}>留下</button>
         </>}>
         <p>确定离开吗？</p>
       </WorkspaceCard>

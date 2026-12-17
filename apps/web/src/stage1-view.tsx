@@ -81,6 +81,7 @@ import { ProjectTitle, TreeTop } from "./tree-top.tsx";
 import { useProjectRename } from "./project-rename.tsx";
 import { SaveStateText } from "./save-state-line.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
+import type { OpenResult } from "./writing-assistant-panel.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
@@ -119,6 +120,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
 interface ProjectEditorHandle {
   /** `contents` is true for a selection in the contents: the selected Chapter is on the screen at once (ADR 0105). */
   selectChapter: (chapterId: string, contents?: boolean) => Promise<boolean>;
+  /** False while a structure command, such as the delete of a Chapter, refuses a selection in the contents. */
+  takesSelection: () => boolean;
   /** Opens a new Chapter, when no other structure command prevents it. */
   openCreatedChapter: (chapterId: string) => void;
   removeChapter: (chapterId: string) => void;
@@ -188,6 +191,9 @@ function compositionEnded(typed: ArrivalInput): Promise<void> {
     });
   });
 }
+
+/** A source link of the settings card while a structure command works, as the delete of a Chapter. */
+const CHAPTER_BUSY_SENTENCE = "现在不能打开这个章节，请等当前的章节操作完成。";
 
 const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
@@ -287,11 +293,16 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
   // A source link of the settings card opens its Chapter as a click in the contents does, with the caret at its start.
+  // A Chapter that the tree does not have gives the sentence of the address, and a busy contents refuses the open.
   const { sources } = props.settingsControl;
   useEffect(() => {
-    const open = (chapterId: string) => {
+    const open = (chapterId: string): OpenResult => {
+      const known = tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === chapterId));
+      if (known !== true) return { opened: false, sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE };
+      if (editor.current?.takesSelection() !== true) return { opened: false, sentence: CHAPTER_BUSY_SENTENCE };
       if (status.selectedChapterId !== chapterId) caretStore.current = { chapterId, selection: CHAPTER_START };
-      void editor.current?.selectChapter(chapterId, true);
+      void editor.current.selectChapter(chapterId, true);
+      return { opened: true };
     };
     sources.current.chapter = open;
     return () => { if (sources.current.chapter === open) sources.current.chapter = undefined; };
@@ -308,8 +319,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       assistant={{
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree: shownTree,
-        canSubmit: status.canSubmit,
-        waitsForSave: status.waitsForSave,
+        // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
+        // AgentRun gets the saved instruction and Memory. After a failure, the message goes back to the input.
+        canSubmit: status.canSubmit && props.settingsControl.commands === "idle",
+        waitsForSave: status.waitsForSave || (status.canSubmit && props.settingsControl.commands === "waiting"),
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads,
       }}
       tree={(
@@ -342,16 +355,16 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
             />
           )}
           <div className="tree-footer">
-          <ProjectSettingsLink projectId={projectId} onOpen={props.settingsControl.open} />
-          <ManuscriptExport
-            projectId={projectId}
-            title={name.title}
-            counts={shownTree === undefined ? undefined : { volumes: shownTree.volumes.length,
-              chapters: shownTree.volumes.reduce((count, volume) => count + volume.chapters.length, 0) }}
-            baseUrl={baseUrl}
-            fetchImpl={fetchImpl}
-            cryptoImpl={cryptoImpl}
-          />
+            <ProjectSettingsLink projectId={projectId} onOpen={props.settingsControl.open} />
+            <ManuscriptExport
+              projectId={projectId}
+              title={name.title}
+              counts={shownTree === undefined ? undefined : { volumes: shownTree.volumes.length,
+                chapters: shownTree.volumes.reduce((count, volume) => count + volume.chapters.length, 0) }}
+              baseUrl={baseUrl}
+              fetchImpl={fetchImpl}
+              cryptoImpl={cryptoImpl}
+            />
           </div>
         </>
       )}
@@ -738,6 +751,10 @@ function ProjectEditorView({
   // The author edits the selected Chapter, so the selection sets the Current Chapter (ADR 0026). The result is true
   // when the command changed the Current Chapter and the workspace opens again at the Chapter. `place` is the match of
   // a search result: the editor of its Chapter selects it.
+  // True while a structure command or a switch works and does not wait for a rate limit.
+  const structureWorks = () => structureInFlightRef.current && switchWaitRef.current?.waiting !== true;
+  // A selection in the contents during that time replaces only the Arriving Chapter of a switch.
+  const takesSelection = () => !structureWorks() || newestRef.current !== undefined;
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
     placeChapterRef.current = place?.chapterId;
@@ -745,7 +762,7 @@ function ProjectEditorView({
     setPlace(place);
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
-    if (structureInFlightRef.current && earlier?.waiting !== true) {
+    if (structureWorks()) {
       // With no Arrival Input, a selection during a switch in the contents replaces the Arriving Chapter at once. The
       // switch then goes on to the newest selection (ADR 0105).
       // With Arrival Input, the selection waits until the switch ended. A search result is a selection as a click in
@@ -1208,7 +1225,7 @@ function ProjectEditorView({
     void selectChapter(clicked.chapterId, false, clicked);
   };
   const own: ProjectEditorHandle = {
-    selectChapter, showPlace,
+    selectChapter, takesSelection, showPlace,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
     navigateProposal: (destination) => {
@@ -1856,6 +1873,12 @@ function ProtectedReadyView({
   );
 }
 
+/** The base snapshot of the Editor Session of a state. */
+function baseOf(state: ControlledProjectState) {
+  return state.kind === "project-ready" && state.editor.kind === "editor-ready"
+    ? state.editor.session.base_snapshot.snapshot_id : undefined;
+}
+
 /** The Project, its title, and its revision of a state that opened a Project. */
 function projectName(state: ControlledProjectState) {
   return state.kind === "project-ready" || state.kind === "empty-project-ready"
@@ -1867,12 +1890,16 @@ function Stage1View({
   state, baseUrl, fetchImpl, cryptoImpl, writingTimers, setBootState, settingsShown = false,
 }: Stage1ViewProps & { setBootState: (kind: string) => void }) {
   const [current, setCurrent] = useState(state);
+  // A settled command changes the base of the open Editor Session in place, so the key of the editor part uses the
+  // base of the state when the view took it. Another render of the view does not start the editor part again.
+  const [takenBase, setTakenBase] = useState(() => baseOf(state));
   // The Project title and revision that the workspace holds: from the last taken state or a settled rename. Only a
   // rename changes the revision, by 1, so a state with a lower revision is earlier and keeps the held values (#1888).
   const held = useRef(projectName(state));
   const [heldName, setHeldName] = useState(held.current);
   const hold = (name: ReturnType<typeof projectName>) => { held.current = name; setHeldName(name); };
   const take = (next: ControlledProjectState) => {
+    setTakenBase(baseOf(next));
     const name = held.current;
     // Equal also keeps them: an open takes the title from the Project read and the revision from the list read.
     if ((next.kind === "project-ready" || next.kind === "empty-project-ready") && name !== undefined
@@ -1944,7 +1971,7 @@ function Stage1View({
   };
   useEffect(() => {
     const moved = () => {
-      if (globalThis.location.pathname === shownPath.current || settingsMoved()) return;
+      if (settingsMoved() || globalThis.location.pathname === shownPath.current) return;
       // A page that asks before it leaves, for an unsaved Arrival Input (ADR 0105), stays: the move goes back to the
       // entry of the shown page. The same `beforeunload` listeners decide, so the rule of the prompt is the only rule.
       const asking = new Event("beforeunload", { cancelable: true });
@@ -1977,9 +2004,7 @@ function Stage1View({
             ? current.project.project.open.current_chapter_id
             : current.project.project.project_id
         }:${
-          current.editor.kind === "editor-ready"
-            ? current.editor.session.base_snapshot.snapshot_id
-            : current.editor.kind
+          current.editor.kind === "editor-ready" ? takenBase : current.editor.kind
         }`}
         state={current}
         baseUrl={baseUrl}

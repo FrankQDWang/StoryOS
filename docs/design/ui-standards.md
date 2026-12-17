@@ -134,7 +134,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
-- A link to a source closes the card and opens the Chapter or the Conversation with no page load. The address `/projects/{id}/settings` opens the workspace with the card open.
+- A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence.
 
 ## Other pages

@@ -152,8 +152,10 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator("[data-project-instruction]").fill(INSTRUCTION);
     await page.locator("[data-project-instruction-save]").click();
     await expect(page.locator("[data-project-instruction-outcome]")).toHaveText("已保存。新的指令从下一次请求开始生效。");
+    // The cross closes at the click. The card stays mounted until each command of it has its answer.
     await page.locator("[data-return-to-writing]").click();
     await page.waitForURL(workspace);
+    await expect(page.locator("[data-project-settings]")).toHaveCount(0);
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const first = await message("开头这一句怎么样？");
     const firstRun = await inspectRun(server.baseUrl, setup, first.runId);
@@ -318,9 +320,11 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await pair.locator("[data-memory-delete]").click();
     await pair.locator("[data-memory-delete-confirm]").click();
     await expect(page.locator('[data-memory-group="relationship"]')).toHaveCount(0);
-    // The entry leaves at the click (ADR 0123). The link waits for the answer of the delete, and a navigation does not.
+    // The entry leaves at the click (ADR 0123), and the cross closes the card at the click. The card stays mounted
+    // until the answer of the delete, so the journey waits for its end before the next message.
     await page.locator("[data-return-to-writing]").click();
     await page.waitForURL(workspace);
+    await expect(page.locator("[data-project-settings]")).toHaveCount(0);
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await message(`再整理一下。\n${capture([scripted("relationship", "林舟与阿禾", 1)])}`);
     await value(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()

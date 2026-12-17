@@ -16,9 +16,10 @@
 .settings-nav button[aria-current="true"] { background: var(--fill); color: var(--ink); }
 .settings-nav button[aria-current="true"] svg { color: var(--ink); }
 .settings-panels { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.settings-panels > [data-settings-panel] { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* 8 px stay free between a scroll area and the edge of the card (docs/design/ui-standards.md, "Scroll"). */
+.settings-panels > [data-settings-panel] { flex: 1; min-height: 0; margin: 8px 0; overflow: auto; }
 .settings-refused { flex: none; margin: 0; padding: 10px 28px; border-bottom: 1px solid var(--line); color: var(--ink); }
-.settings-section { padding: 22px 28px 28px; }
+.settings-section { padding: 14px 28px 20px; }
 .settings-section h2 { margin: 0; color: var(--ink); font-size: var(--text-14); font-weight: 600; line-height: 22px; }
 .settings-hint { margin: 2px 0 0; color: var(--muted); }
 .settings-section button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); cursor: pointer; }
@@ -46,9 +47,10 @@
 [data-settings-panel="characters"]:has(.character-columns) { overflow: hidden; }
 .character-section:has(.character-columns) { display: flex; flex-direction: column; height: 100%; }
 .character-columns { flex: 1; display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: stretch; min-height: 0; margin-top: 18px; }
-.character-list { min-width: 0; padding-right: 16px; overflow: auto; border-right: 1px solid var(--line); }
-.character-list input { width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); }
-.character-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 10px 0 0; padding: 0; list-style: none; }
+/* The search field stays, and only the names scroll. */
+.character-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-right: 16px; border-right: 1px solid var(--line); }
+.character-list input { flex: none; width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); }
+.character-list ul { flex: 0 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; min-height: 0; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
 .settings-section .character-list button { display: block; width: 100%; height: 32px; padding: 0 12px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); text-align: left; white-space: nowrap; text-overflow: ellipsis; }
 .settings-section .character-list button:hover { background: var(--fill); }
 .settings-section .character-list button[aria-current="true"] { background: var(--fill); color: var(--ink); }

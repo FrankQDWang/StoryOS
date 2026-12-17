@@ -123,7 +123,7 @@ async function open(pathname: string, fetchImpl: typeof fetch) {
 }
 
 /** Renders the settings card with an owner that records each close and each source that the card gave. */
-async function settingsPage(fetchImpl: typeof fetch, refuse?: () => boolean) {
+async function settingsPage(fetchImpl: typeof fetch, refuse?: () => string | undefined) {
   for (const earlier of roots.splice(0)) earlier.unmount();
   const { root, events } = renderSettingsCard({ scope: SCOPE, fetchImpl, refuse });
   roots.push(root);
@@ -700,25 +700,57 @@ it("gives a source link of a Memory entry to the workspace, and asks first with 
   }
 });
 
-// The panel refuses to open a Conversation while it sends. The card stays and tells why, until the next choice.
-it("keeps the card and shows a sentence when the workspace refuses a source", async () => {
+// The workspace refuses a source that it cannot open now. The card, its text, and the focus stay, and the card tells
+// why until the next choice or a close.
+it("keeps the card, its text, and the focus, and shows the sentence when the workspace refuses a source", async () => {
   document.addEventListener("click", holdLinks);
   try {
-    let refuse = true;
-    const server = fakeServer([], [SOURCED]);
-    const events = await settingsPage(server.fetchImpl, () => refuse);
+    let refuse: string | undefined = "现在不能打开。";
+    const server = fakeServer([applied("2")], [SOURCED]);
+    const challenge = heldRequests(server.fetchImpl);
+    for (const earlier of roots.splice(0)) earlier.unmount();
+    const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: challenge.fetchImpl,
+      refuse: () => refuse });
+    roots.push(root);
+    await expect.poll(() => field()?.value).toBe("Old rule.");
     click('[data-settings-item="memory"]');
     await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
     click(SOURCE);
     const refused = () => document.querySelector("[data-settings-source-refused]")?.textContent;
-    await expect.poll(refused).toBe("写作助手正在处理一条消息，现在不能打开这段对话。");
-    const shown = { card: cardShown(), events: [...events] };
+    await expect.poll(refused).toBe("现在不能打开。");
+    const plain = { card: cardShown(), events: [...events] };
     click('[data-settings-item="memory"]');
     await expect.poll(refused).toBe(undefined);
-    refuse = false;
+    // With a text that is not saved, 离开 drops the text only after an open.
+    click('[data-settings-item="instruction"]');
+    type("Unsaved rule.");
+    await expect.poll(leavePrompt).toBe(true);
+    click('[data-settings-item="memory"]');
+    document.querySelector<HTMLElement>(SOURCE)!.focus();
+    click(SOURCE);
+    await expect.poll(confirmStep).not.toBe(undefined);
+    click("[data-settings-leave]");
+    await expect.poll(refused).toBe("现在不能打开。");
+    await expect.poll(() => document.activeElement?.matches(SOURCE)).toBe(true);
+    const unsaved = { card: cardShown(), value: field()?.value, leave: leavePrompt(), events: [...events] };
+    // A close removes the sentence, also from the card that stays mounted for its save.
+    click("[data-project-instruction-save]");
+    await expect.poll(challenge.held).toBe(1);
+    click("[data-return-to-writing]");
+    await expect.poll(cardShown).toBe(false);
+    openAgain();
+    await expect.poll(cardShown).toBe(true);
+    const reopened = { sentence: refused(), value: field()?.value };
+    challenge.release();
+    await answered();
+    refuse = undefined;
     click(SOURCE);
     await expect.poll(cardShown).toBe(false);
-    expect({ shown, events }).toEqual({ shown: { card: true, events: [] }, events: [CONVERSATION_SOURCE] });
+    expect({ plain, unsaved, reopened, events }).toEqual({
+      plain: { card: true, events: [] },
+      unsaved: { card: true, value: "Unsaved rule.", leave: true, events: [] },
+      reopened: { sentence: undefined, value: "Unsaved rule." },
+      events: ["close card", CONVERSATION_SOURCE] });
   } finally {
     document.removeEventListener("click", holdLinks);
   }

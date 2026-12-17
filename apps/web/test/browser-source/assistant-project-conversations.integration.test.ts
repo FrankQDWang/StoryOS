@@ -13,7 +13,9 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
   SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { relativeTime } from "../../src/relative-time.ts";
-import { WritingAssistantPanel, type ConversationOpener } from "../../src/writing-assistant-panel.tsx";
+import {
+  CONVERSATION_BUSY_SENTENCE, WritingAssistantPanel, type ConversationOpener, type OpenResult,
+} from "../../src/writing-assistant-panel.tsx";
 import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
@@ -229,10 +231,10 @@ async function openPanel(setup: Setup) {
     },
     /** Opens a Conversation with the function that the workspace gave. */
     openWith: async (open: ConversationOpener | undefined, conversationId: string) => {
-      let started = false;
-      await act(async () => { started = open!(conversationId); });
+      let result: OpenResult | undefined;
+      await act(async () => { result = open!(conversationId); });
       await settle();
-      return started;
+      return result;
     },
     text: () => host.querySelector("textarea")!.value,
     /** Sends the newest Run of the open Run Watch, as it is now, as one event. */
@@ -412,11 +414,11 @@ it("opens a Conversation with the function of the workspace, from a collapsed pa
   expect({ collapsed, opened, missing, sending, given: given.map((item) => typeof item),
     replaced: replaced.map((item) => typeof item) }).toEqual({
     collapsed: true,
-    opened: { first: true, shown: true, expanded: "true", exchanges: [["dialogue-style-guide", "A first", "Answer to A first"],
+    opened: { first: { opened: true }, shown: true, expanded: "true", exchanges: [["dialogue-style-guide", "A first", "Answer to A first"],
       ["A second", "Answer to A second"]], text: "Draft.",
       requests: [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`, `GET /agent-runs/${id("f12")}/research-sources`] },
     missing: "无法打开这段对话，请稍后再试。",
-    sending: { started: false, ...before, requests: [] },
+    sending: { started: { opened: false, sentence: CONVERSATION_BUSY_SENTENCE }, ...before, requests: [] },
     // The earlier function gets `undefined` when the new one gets the opener.
     given: ["function", "undefined"], replaced: ["function"] });
 });

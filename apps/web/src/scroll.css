@@ -1,0 +1,6 @@
+/* The common part "Soft edge" (docs/design/ui-standards.md, "Scroll"). A list or a text that scrolls gets a soft edge
+   of 4 px at its end, only while more text follows, on `--surface`. The edge is in the scroll area, so the scrollbar
+   stays clear, and a scroll at its end does not move the page. A browser with no scroll timeline shows no edge. */
+.soft-edge { overscroll-behavior: contain; scroll-timeline: --soft-edge block; }
+.soft-edge::after { content: ""; position: sticky; bottom: 0; display: block; height: 4px; margin-top: -4px; background: linear-gradient(to bottom, transparent, var(--surface)); opacity: 0; pointer-events: none; animation: soft-edge-more linear both; animation-timeline: --soft-edge; }
+@keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }
