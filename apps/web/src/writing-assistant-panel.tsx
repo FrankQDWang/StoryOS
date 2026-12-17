@@ -135,6 +135,7 @@ export function WritingAssistantPanel({
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const conversationView = useRef<HTMLDivElement>(null);
+  const [conversationMore, setConversationMore] = useState(false);
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
   // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
   const followNewest = useRef(true);
@@ -173,13 +174,25 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const placed = () => { followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2; };
-    const follow = () => { if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight; };
+    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
+    // The edge above the composer shows while more of the conversation follows below the view.
+    const more = () => setConversationMore(!atBottom());
+    const placed = () => {
+      followNewest.current = atBottom();
+      more();
+    };
+    const follow = () => {
+      if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+      more();
+    };
     const changed = new MutationObserver(follow);
+    const resized = new ResizeObserver(more);
     view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
+    resized.observe(view);
     return () => {
       changed.disconnect();
+      resized.disconnect();
       view.removeEventListener("scroll", placed);
     };
   }, []);
@@ -364,7 +377,7 @@ export function WritingAssistantPanel({
       data-assistant-run-id={opening === undefined ? reference?.runId ?? "" : ""}
       data-assistant-request-id={reference?.correlationId ?? ""}
       aria-label={collapsed ? "写作助手已收起" : "写作助手对话"}>
-      <div className="assistant-body" hidden={collapsed}>
+      <div className="assistant-body" hidden={collapsed} data-conversation-more={conversationMore}>
         <header className="agent-header">
           <strong>写作助手</strong>
           <button type="button" data-assistant-new-conversation=""

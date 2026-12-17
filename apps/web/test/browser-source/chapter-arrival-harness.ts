@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
@@ -386,6 +387,12 @@ export function arrivalServer() {
         effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
+    // The fake applies a cancellation of the Run.
+    if (server.run !== undefined && name === `POST ${P}/agent-runs/${server.run.run_id}/cancel`) {
+      server.run = { ...server.run, status: "cancelled" };
+      return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope },
+        effect: { ...cancelFixture.effect, run_id: server.run.run_id } });
+    }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/watch`) {
       return server.watch.answer(init);
     }

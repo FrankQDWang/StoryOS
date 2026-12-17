@@ -354,13 +354,13 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     // The panel shows the answer of the Run read of the open, so it opens the Run Watch with no second Run read.
     const inProgress = { runStatus: panel.runStatus(), history: panel.historyButton().disabled,
       cancel: document.querySelector("[data-cancel-agent-run]") !== null,
-      send: document.querySelector(".send-button")?.getAttribute("aria-label"),
+      send: document.querySelector(".send-button") !== null,
       reads: panel.requests.filter((request) => request.startsWith(`GET /agent-runs/${claimed.runId}`)) };
     claimed.status = "completed";
     await panel.refresh();
 
     expect({ inProgress, settled: panel.exchanges().at(-1), history: panel.historyButton().disabled }).toEqual({
-      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: "暂停",
+      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: false,
         reads: [`GET /agent-runs/${claimed.runId}`, `GET /agent-runs/${claimed.runId}/watch`] },
       settled: ["A in progress", "Answer to A in progress"],
       history: false,

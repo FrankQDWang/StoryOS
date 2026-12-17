@@ -306,7 +306,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       : host.querySelector("#writing-assistant-panel")!.getAttribute("data-assistant-run-id"),
     status: () => host.querySelector("[role=status]")?.textContent ?? null,
     lines: () => [...host.querySelectorAll(".assistant-status")].map((line) => line.textContent),
-    controls: () => ({ send: !button("button.send-button").disabled,
+    // The send button shows only when the author can send.
+    controls: () => ({ send: host.querySelector("button.send-button") !== null,
       newConversation: !button("[data-assistant-new-conversation]").disabled,
       history: !button("[data-assistant-conversation-history]").disabled }),
   };

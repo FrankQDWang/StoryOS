@@ -314,6 +314,38 @@ it("shows the newest exchange after a load of the page, also when its result arr
     .toEqual({ loaded: { overflows: true, bottom: true }, grew: true, bottom: true, result: true });
 });
 
+// The edge above the composer shows only while more of the conversation follows below the view (#2318).
+it("shows the soft edge above the composer only while more of the conversation follows, also after new text, and keeps"
+  + " 20 px free at the right of each part", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  cleanup.push(async () => { styles.remove(); });
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [CURRENT_READ] });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
+  const dock = panel.view().closest(".assistant-body")!.querySelector(".composer-dock")!;
+  const edge = () => {
+    const look = getComputedStyle(dock, "::before");
+    return { height: look.height, right: look.right, shown: look.opacity === "1" };
+  };
+  const bottom = edge();
+  await panel.scroll(0);
+  await expect.poll(() => edge().shown).toBe(true);
+  // The result arrives below the view, so more text still follows.
+  panel.release(CURRENT_READ);
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+  const arrived = { top: panel.view().scrollTop, edge: edge() };
+  await panel.scroll(panel.view().scrollHeight - panel.view().clientHeight);
+  await expect.poll(() => edge().shown).toBe(false);
+  const right = panel.view().getBoundingClientRect().right;
+  const parts = [...panel.view().querySelectorAll("*")]
+    .filter((part) => part.children.length === 0 && (part.textContent ?? "").trim().length > 0)
+    .map((part) => right - part.getBoundingClientRect().right);
+
+  expect({ free: getComputedStyle(dock).paddingTop, bottom, arrived, atBottom: panel.atBottom(),
+    leastFree: Math.min(...parts) >= 20 }).toEqual({ free: "8px", bottom: { height: "4px", right: "20px", shown: false },
+    arrived: { top: 0, edge: { height: "4px", right: "20px", shown: true } }, atBottom: true, leastFree: true });
+});
+
 it("shows the newest result when the collapsed panel opens again after the result arrived", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [CURRENT_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
