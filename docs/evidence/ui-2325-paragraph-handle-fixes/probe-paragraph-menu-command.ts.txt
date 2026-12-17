@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect } from "playwright/test";
+import type { BrowserContext, Page } from "playwright";
+import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, updateProjectAssistance }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { CreateAgentRunResponse, UpdateProjectAssistanceRequest }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { SECURITY_POLICY_REVISION, uuidV7 as id } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
+import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-integration.ts";
+
+const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
+const EDITABLE = '[data-manuscript-editor][contenteditable="true"]';
+const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
+const TEXTS = ["One.", "Two.", "Three.", "Four."];
+
+/** PROBE: what the Server does with a move of a Block with a candidate, and a delete of the Block after it. */
+export async function verifyProductionParagraphMenu(context: BrowserContext, origin: string) {
+  const results: Record<string, unknown> = {};
+  for (const [block, action] of [[2, "up"], [3, "delete"]] as const) {
+    results[action] = await probe(context, origin, block, action).catch((error: Error) => ({ error: error.message }));
+    await writeFile(join(repositoryRoot, "target/paragraph-menu-probe.json"), JSON.stringify(results, null, 2));
+  }
+}
+
+async function probe(context: BrowserContext, origin: string, block: number, action: string) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.goto(origin);
+  const projectId = await openEmptyProjectPage(page, origin, `Paragraph menu ${id()}`);
+  const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
+  const request: UpdateProjectAssistanceRequest = { command_schema: "storyos.command.update-project-assistance.request.v1",
+    update_project_assistance_input: { availability: "available", expected_assistance_revision: "0",
+      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
+  const key = id();
+  const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
+    route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
+    canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
+  await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+  await page.locator("[data-add-chapter]").click();
+  await page.locator("[data-create-volume-action]").click();
+  await page.locator('input[name="volume-title"]').fill("Volume");
+  await page.locator('input[name="volume-title"]').press("Enter");
+  let admitted: CreateAgentRunResponse | undefined;
+  await page.route((url) => url.pathname.endsWith("/agent-runs"), async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    admitted = await response.json() as CreateAgentRunResponse;
+    await route.fulfill({ response });
+  });
+  const edits: unknown[] = [];
+  page.on("response", async (response) => {
+    if (response.request().method() === "POST" && response.url().endsWith("/author-edits")) {
+      edits.push({ status: response.status(), request: response.request().postDataJSON(),
+        body: await response.json().catch(() => null) });
+    }
+  });
+  await page.locator("[data-add-chapter]").click();
+  await page.locator('[data-chapter-placement="append"]').click();
+  await page.locator('input[name="chapter-title"]').fill("Chapter A");
+  await page.locator('input[name="chapter-title"]').press("Enter");
+  const chapterId = await page.locator("li[data-chapter-id]").filter({ hasText: "Chapter A" })
+    .getAttribute("data-chapter-id");
+  assert.ok(chapterId);
+  const chapterBlocks = async () => (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks
+    .map((item) => item.text);
+  await page.locator(EDITABLE).click();
+  for (const [index, text] of TEXTS.entries()) {
+    if (index > 0) await page.keyboard.press("Enter");
+    await page.keyboard.insertText(text);
+  }
+  await expect.poll(chapterBlocks).toEqual(TEXTS);
+  await page.locator(SAVED).waitFor();
+  const third = (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks[2]!.manuscript_block_id;
+  await page.locator('[data-assistant-availability="available"]').waitFor();
+  await page.locator('[name="assistant-message"]').fill(`Remove paragraph 3 SCRIPT:remove_block ${third}`);
+  await page.locator(".composer button.send-button").click();
+  const run = () => admitted as CreateAgentRunResponse | undefined;
+  await expect.poll(() => run()?.effect.kind).toBe("admitted");
+  const effect = run()?.effect;
+  assert.ok(effect?.kind === "admitted");
+  const runId = effect.run_id;
+  for (let attempt = 0; attempt < 8 && (await getAgentRun({ ...options, runId })).status !== "completed"; attempt++) {
+    await runStoryOSWorker({ repositoryRoot, workerBinary: join(repositoryRoot, "target/release-package/storyos-worker"),
+      args: ["--once"] });
+  }
+  await expect(page.locator(".block-proposal-removal")).toHaveCount(1);
+  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
+    WHERE project_id='${projectId}'::uuid`);
+  edits.length = 0;
+  await page.locator("[data-manuscript-editor] > p").nth(block).hover();
+  await page.locator("[data-paragraph-handle]").click();
+  const rows = await page.locator("[data-paragraph-menu] [data-paragraph-action]").allTextContents();
+  await page.locator(`[data-paragraph-menu] [data-paragraph-action="${action}"]`).click();
+  await page.waitForTimeout(4_000);
+  const result = { rows, saveState: await page.locator("[data-save-state]").first().getAttribute("data-save-state"),
+    line: await page.locator(".editor-status").first().textContent(), stored: await chapterBlocks(),
+    shown: await page.locator("[data-manuscript-editor] > p").allTextContents(),
+    candidates: await page.locator(".block-proposal-removal").count(), edits: [...edits] };
+  await page.close();
+  return result;
+}
