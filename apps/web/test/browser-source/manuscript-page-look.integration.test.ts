@@ -244,6 +244,8 @@ it("puts a drop below the last block at the end of that block, and replaces no s
 /** Selects the text of the second paragraph from `from` to `to`, as a keyboard selection does, and gives the card. */
 async function selectSecond(editor: HTMLElement, from: number, to: number) {
   editor.focus({ preventScroll: true });
+  // Only a selection after a key or a press of the author opens the card.
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   const text = editor.querySelectorAll(":scope > p")[1]!.firstChild as Text;
   document.getSelection()!.setBaseAndExtent(text, from, text, to);
   await expect.poll(() => document.querySelector("[data-selection-card]")?.tagName).toBe("DIV");

@@ -113,6 +113,8 @@ async function withWorkspace(answer: Answer, body: (root: HTMLElement) => Promis
 function selectFirstParagraph(root: HTMLElement, from: number, to: number) {
   const editor = manuscriptEditor(root, window);
   editor.focus();
+  // Only a selection after a key or a press of the author opens the card.
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   const text = editor.querySelector("p")!.firstChild!;
   document.getSelection()!.setBaseAndExtent(text, from, text, to);
 }

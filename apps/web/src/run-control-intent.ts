@@ -41,7 +41,8 @@ export function readRunControl(scope: ProjectScope): RunControlIntent | undefine
         return intent.request.command_schema === RELEASE_1_OPERATIONS.steerAgentRun.requestSchema
           && intent.request.steer_agent_run_input.conversation_id === intent.conversationId
           && typeof intent.request.steer_agent_run_input.author_message.text === "string"
-          && (intent.resend === undefined || intent.resend === true) ? intent : undefined;
+          && (intent.resend === undefined || intent.resend === true)
+          && (intent.card === undefined || intent.card === true) ? intent : undefined;
     }
   } catch {
     return undefined;

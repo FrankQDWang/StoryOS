@@ -8,7 +8,8 @@ import type { BlockProposalProjection } from "../../src/block-proposal-decoratio
 import { publishComposerPort, takeKeptCardTexts, type ComposerPort } from "../../src/composer-port.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
-import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
+import type { ChapterTextReference } from "../../src/selection-reference.ts";
+import { addDraftReferences, draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
 
@@ -112,9 +113,10 @@ const field = () => card()!.querySelector<HTMLInputElement>('input[name="selecti
 const textOf = (editor: HTMLElement, index: number, selector = ":scope > :is(p, h1)") =>
   editor.querySelectorAll(selector)[index]!.firstChild as Text;
 
-/** Selects from `from` in the block `start` to `to` in the block `end`, as a keyboard selection does. */
+/** Selects from `from` in the block `start` to `to` in the block `end`, after a key of the author in the editor. */
 async function select(editor: HTMLElement, start: Text, from: number, end: Text, to: number) {
   editor.focus({ preventScroll: true });
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   document.getSelection()!.setBaseAndExtent(start, from, end, to);
   await frames(2);
   await expect.poll(() => card()?.tagName).toBe("DIV");
@@ -330,3 +332,148 @@ it.each([[1440, 860], [1000, 700]])("keeps the card in a window of %i × %i px w
       field: field().getBoundingClientRect().bottom <= box.bottom })
       .toEqual({ inside: true, scrolls: true, limit: true, edge: true, field: true });
   });
+
+/** Fills the draft of the composer with references to another Chapter text. */
+function fillDraft() {
+  addDraftReferences(SCOPE, Array.from({ length: 8 }, (_, index) => {
+    const reference: ChapterTextReference = { kind: "chapter_text", chapter_id: CHAPTER,
+      base_authoritative_revision_id: REVISION, coordinate_profile: "storyos.editor.utf16-code-unit.v1",
+      start: { manuscript_block_id: BLOCK_IDS[2]!, offset: index }, end: { manuscript_block_id: BLOCK_IDS[2]!,
+        offset: index + 1 } };
+    return { reference, label: { chapter: "第一章", part: { kind: "paragraphs", first: 3, last: 3 } }, moved: false };
+  }), new Set());
+}
+
+it("shows no card for a selection that the program makes, and a card after a key of the author", async () => {
+  composerPort();
+  const { editor } = await showEditor(blocks(LINE));
+  // A search match: the editor takes the focus and the program selects the text.
+  editor.focus();
+  document.getSelection()!.setBaseAndExtent(textOf(editor, 0), 0, textOf(editor, 0), 6);
+  await frames(5);
+  const programmed = card();
+  await select(editor, textOf(editor, 0), 2, textOf(editor, 0), 6);
+  expect({ programmed, authored: rows().count }).toEqual({ programmed: null, authored: "4 字" });
+});
+
+it("keeps the card closed after 添加到对话, also at a scroll or a new size of the window", async () => {
+  composerPort();
+  const { editor, panel } = await showEditor(blocks(LINE, LINE.repeat(40)));
+  await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 4);
+  await userEvent.click(card()!.querySelector("[data-add-selection-reference]")!);
+  panel.scrollTop = 10;
+  panel.dispatchEvent(new Event("scroll"));
+  dispatchEvent(new Event("resize"));
+  await frames(3);
+  expect({ card: card(), references: draftEntries(SCOPE).length }).toEqual({ card: null, references: 1 });
+});
+
+it("offers no Skill and no 添加到对话 while the draft of the composer cannot hold the references", async () => {
+  composerPort();
+  fillDraft();
+  const { editor } = await showEditor(blocks(LINE));
+  await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 4);
+  expect(rows()).toEqual({ kinds: ["正文*", "小标题"], count: "4 字", add: false, skills: 0, field: true });
+});
+
+it("keeps the whole card in the window over a selection as high as the window", async () => {
+  await page.viewport(1000, 700);
+  composerPort();
+  const { editor } = await showEditor(blocks(LINE.repeat(60)), { height: "700px" });
+  const text = textOf(editor, 0);
+  await select(editor, text, 0, text, text.length);
+  const box = card()!.getBoundingClientRect();
+  expect({ inside: box.top >= 0 && box.bottom <= innerHeight, whole: card()!.scrollHeight <= card()!.clientHeight + 1,
+    tall: box.height > 200 }).toEqual({ inside: true, whole: true, tall: true });
+});
+
+it("places the card again at a scroll of the editor and a new window height, not at a scroll of the Skills", async () => {
+  await page.viewport(1000, 700);
+  composerPort({ skills: skillsOf(20) });
+  const { editor, panel } = await showEditor(blocks(LINE.repeat(3), LINE), { height: "100vh" });
+  await select(editor, textOf(editor, 1), 0, textOf(editor, 1), 4);
+  const list = card()!.querySelector<HTMLElement>(".selection-card-skill-list")!;
+  // The first answer of the observer of the editor size comes after the first frames.
+  await frames(3);
+  const reads = vi.spyOn(panel, "getBoundingClientRect");
+  list.scrollTop = 60;
+  list.dispatchEvent(new Event("scroll"));
+  await frames(3);
+  const listScroll = { reads: reads.mock.calls.length, scrollTop: list.scrollTop };
+  await page.viewport(1000, 420);
+  await frames(3);
+  const box = card()!.getBoundingClientRect();
+  expect({ listScroll, inside: box.top >= 0 && box.bottom <= innerHeight })
+    .toEqual({ listScroll: { reads: 0, scrollTop: 60 }, inside: true });
+});
+
+it("hides the card while its selection is out of view, and keeps its text", async () => {
+  composerPort();
+  const { editor, panel } = await showEditor(blocks(LINE, LINE.repeat(60)));
+  await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 4);
+  await userEvent.click(field());
+  await userEvent.keyboard("改短");
+  panel.scrollTop = panel.scrollHeight;
+  panel.dispatchEvent(new Event("scroll"));
+  await expect.poll(() => card()?.hidden).toBe(true);
+  const away = { kept: takeKeptCardTexts(SCOPE), references: draftEntries(SCOPE).length };
+  panel.scrollTop = 0;
+  panel.dispatchEvent(new Event("scroll"));
+  await expect.poll(() => card()?.hidden).toBe(false);
+  // The next update keeps the card too.
+  dispatchEvent(new Event("resize"));
+  await frames(3);
+  expect({ away, text: field().value, hidden: card()!.hidden })
+    .toEqual({ away: { kept: [], references: 0 }, text: "改短", hidden: false });
+});
+
+it("goes from the selection into the card at Tab, before the controls of an open candidate", async () => {
+  composerPort();
+  const { editor } = await showEditor(blocks("渡口的雾。", "船还没来。"),
+    { proposals: [candidateOf(BLOCK_IDS[0]!, "渡口的雾散了。")] });
+  await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 2);
+  await userEvent.tab();
+  const tabbed = card()?.contains(document.activeElement) === true ? document.activeElement!.textContent : undefined;
+  await userEvent.tab({ shift: true });
+  expect({ tabbed, back: document.activeElement === editor, card: card() !== null })
+    .toEqual({ tabbed: "添加到对话", back: true, card: true });
+});
+
+it("keeps the card at Esc during an input-method composition in the field", async () => {
+  composerPort();
+  const { editor } = await showEditor(blocks(LINE));
+  await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 4);
+  await userEvent.click(field());
+  field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+  await frames(2);
+  const composed = card() !== null;
+  await userEvent.keyboard("{Escape}");
+  expect({ composed, after: card() }).toEqual({ composed: true, after: null });
+});
+
+it("has the look of the standard: symbol buttons, rows, the field, and its words", async () => {
+  composerPort();
+  const { editor } = await showEditor(blocks(LINE));
+  await select(editor, textOf(editor, 0), 0, textOf(editor, 0), 4);
+  await userEvent.click(field());
+  await userEvent.keyboard("改");
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.style.cssText = "color: var(--faint); background: var(--surface)";
+  const { color: faint, backgroundColor: surface } = getComputedStyle(probe);
+  probe.remove();
+  const size = (selector: string) => {
+    const box = card()!.querySelector(selector)!.getBoundingClientRect();
+    return `${box.width}x${box.height}`;
+  };
+  const start = (row: Element) => row.querySelector(".menu-label")!.getBoundingClientRect().left;
+  const box = getComputedStyle(card()!.querySelector(".selection-card-field")!);
+  expect({
+    kind: size('[data-selection-kind="paragraph"]'), send: size("[data-selection-card-send]"),
+    labels: new Set([card()!.querySelector("[data-add-selection-reference]")!,
+      ...card()!.querySelectorAll("[data-selection-skill]")].map(start)).size,
+    placeholder: field().placeholder, label: field().getAttribute("aria-label"),
+    placeholderColor: getComputedStyle(field(), "::placeholder").color,
+    focus: { border: box.borderTopColor, ground: box.backgroundColor },
+  }).toEqual({ kind: "28x28", send: "28x28", labels: 1, placeholder: "让助手怎么改这段…", label: "让助手怎么改这段",
+    placeholderColor: faint, focus: { border: faint, ground: surface } });
+});

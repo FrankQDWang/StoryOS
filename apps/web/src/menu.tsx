@@ -12,6 +12,8 @@ import "./menu.css";
 export interface MenuPlace {
   x: number; y: number; width: number; edge: "left" | "right"; side: "above" | "below"; maxHeight?: number;
   flip?: number;
+  /** When the free space is less than this height, the box stays in the window over its place, with its whole height. */
+  minHeight?: number;
 }
 
 export interface MenuRow {
@@ -64,7 +66,10 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
     side = other;
     y = at.flip;
   }
-  const height = Math.max(0, Math.min(content, roomOf(side, y), at.maxHeight ?? Infinity));
+  let height = Math.max(0, Math.min(content, roomOf(side, y), at.maxHeight ?? Infinity));
+  if (at.minHeight !== undefined && height < Math.min(at.minHeight, content)) {
+    height = Math.min(content, innerHeight - 2 * WINDOW_EDGE, at.maxHeight ?? Infinity);
+  }
   menu.style.height = `${height}px`;
   const left = at.edge === "left" ? at.x : at.x - width;
   const top = side === "below" ? y : y - height;

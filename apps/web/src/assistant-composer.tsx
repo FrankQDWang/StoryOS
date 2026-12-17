@@ -336,7 +336,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const keys = addSentReferences(context.scope, entries, tracked);
     if (keys === undefined) return false;
     const references = { references: entries.map((entry) => entry.reference),
-      labels: draftLabels(entries.map((entry) => ({ ...entry, key: "" }))), keys };
+      labels: draftLabels(entries), keys };
     const started = submit({ text, references, card: true });
     if (started) onReveal?.();
     else clearDraftReferences(context.scope, keys);

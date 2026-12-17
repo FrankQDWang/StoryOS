@@ -242,7 +242,7 @@ export function relabelDraftReferences(scope: ProjectScope, tree: ChapterOrder):
   if (entries.some((entry, index) => entry !== draft.entries[index])) write(scope, { ...draft, entries });
 }
 
-export function draftLabels(entries: readonly DraftReference[]): string[] {
+export function draftLabels(entries: readonly Pick<DraftReference, "label">[]): string[] {
   return entries.map((entry) => formatReferenceLabel(entry.label));
 }
 

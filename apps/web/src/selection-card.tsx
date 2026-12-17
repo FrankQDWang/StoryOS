@@ -20,6 +20,8 @@ const CARD_GAP = 8;
 /** The space between the card and the side edges of the manuscript panel. */
 const PANEL_EDGE = 24;
 const HIGHLIGHT = "selection-card";
+/** The rows of the list of Skills that the card keeps when the window has little room. */
+const SKILL_ROWS_KEPT = 60;
 
 /** The selection that a card shows, with the place of its first and last line. */
 type Shown = {
@@ -32,6 +34,8 @@ type Shown = {
   top: number;
   bottom: number;
   left: number;
+  /** False while no selected line is in the view of the manuscript: the card does not show, and its text stays. */
+  inView: boolean;
 };
 
 /** The selection of the editor that a card can show, or `undefined`. */
@@ -46,8 +50,10 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
     && editor.isEditable && canRetypeBlock(editor.state.doc, block.attrs.id as string) ? block.type.name : undefined;
   const start = editor.view.coordsAtPos(from, 1);
   const end = editor.view.coordsAtPos(to, -1);
+  const view = editor.view.dom.closest(".editor-panel")?.getBoundingClientRect();
+  const inView = end.bottom > Math.max(0, view?.top ?? 0) && start.top < Math.min(innerHeight, view?.bottom ?? innerHeight);
   return { from, to, entries, kind, count: chapterCharacterCount([editor.state.doc.textBetween(from, to, "\n")]),
-    top: start.top, bottom: end.bottom, left: end.left };
+    top: start.top, bottom: end.bottom, left: end.left, inView };
 }
 
 /** Marks the selected text while the focus is in the card, because the editor then shows no selection. */
@@ -86,8 +92,14 @@ export function SelectionCard({ editor, source, tracked }: {
   latest.current = { text, shown, port, source };
   // True from a press in the editor to its end: the card does not show during a drag.
   const pressed = useRef(false);
-  // The selection whose card the author closed with Esc or sent. It shows no card again.
+  // The selection whose card the author closed with Esc, sent, or added to the Conversation. It shows no card again.
   const dismissed = useRef<string>(undefined);
+  // True after a key or a press of the author in the editor, until the editor loses the focus. Only such a selection
+  // opens a card: a selection that the program makes (a search match) does not.
+  const authored = useRef(false);
+  // True when the field lost the focus because the selection left the view, until the focus goes to a place again.
+  const hiddenFocus = useRef(false);
+
 
   /** Closes the card. Text in its field goes into the composer with its references, so no text is lost. */
   const close = () => {
@@ -97,6 +109,7 @@ export function SelectionCard({ editor, source, tracked }: {
       keepCardText(at.scope, kept);
     }
     latest.current = { ...latest.current, text: "", shown: undefined };
+    hiddenFocus.current = false;
     setText("");
     setShown(undefined);
     markSelection(editor, undefined);
@@ -104,10 +117,16 @@ export function SelectionCard({ editor, source, tracked }: {
   const inCard = (target: EventTarget | null) => target instanceof Node && card.current?.contains(target) === true;
 
   useEffect(() => {
+    const dom = editor.view.dom;
     const update = () => {
       if (pressed.current) return;
       const next = readSelection(editor, source);
-      const focused = editor.isFocused || inCard(document.activeElement);
+      const active = document.activeElement;
+      // A card whose selection left the view loses the focus of its field, and it keeps its text.
+      const nowhere = active === null || active === document.body;
+      if (!nowhere) hiddenFocus.current = false;
+      else if (latest.current.shown?.inView === false) hiddenFocus.current = true;
+      const focused = editor.isFocused || inCard(active) || hiddenFocus.current;
       if (next === undefined || !focused || dismissed.current === `${next.from}:${next.to}`) {
         if (next === undefined || dismissed.current !== `${next.from}:${next.to}`) dismissed.current = undefined;
         if (latest.current.shown !== undefined) close();
@@ -115,8 +134,10 @@ export function SelectionCard({ editor, source, tracked }: {
       }
       dismissed.current = undefined;
       const was = latest.current.shown;
-      // A new selection of the author ends the card of the earlier one. A change of the document moves the same card.
-      if (was !== undefined && editor.isFocused && (was.from !== next.from || was.to !== next.to)) close();
+      // A new selection ends the card of the earlier one. A change of the document moves the same card.
+      const other = was === undefined || (editor.isFocused && (was.from !== next.from || was.to !== next.to));
+      if (other && was !== undefined) close();
+      if (other && !authored.current) return;
       latest.current = { ...latest.current, shown: next };
       setShown(next);
       markSelection(editor, inCard(document.activeElement) ? next : undefined);
@@ -129,28 +150,46 @@ export function SelectionCard({ editor, source, tracked }: {
     const release = () => {
       if (!pressed.current) return;
       pressed.current = false;
+      authored.current = true;
       update();
     };
     const blur = ({ event }: { event: globalThis.FocusEvent }) => {
       // A focus that goes into the card, or a window that loses its focus, keeps the card.
-      if (inCard(event.relatedTarget) || !document.hasFocus()) return;
+      if (!document.hasFocus()) return;
+      authored.current = false;
+      if (inCard(event.relatedTarget)) return;
       close();
     };
-    const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || latest.current.shown === undefined) return;
-      dismissed.current = `${latest.current.shown.from}:${latest.current.shown.to}`;
-      close();
+    const keyed = () => { authored.current = true; };
+    const keys = (event: globalThis.KeyboardEvent) => {
+      const at = latest.current.shown;
+      if (at === undefined || event.target !== dom) return;
+      if (event.key === "Escape") {
+        dismissed.current = `${at.from}:${at.to}`;
+        close();
+      } else if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && at.inView) {
+        // Tab goes into the card before the controls of a candidate in the editor.
+        const first = card.current?.querySelector<HTMLElement>("button, input");
+        if (first == null) return;
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    // Only a scroll that moves the editor, and a new size of the window, place the card again.
+    const scrolled = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(dom)) update();
     };
     editor.on("selectionUpdate", update);
     editor.on("update", update);
     editor.on("focus", update);
     editor.on("blur", blur);
-    const dom = editor.view.dom;
     dom.addEventListener("pointerdown", press);
-    dom.addEventListener("keydown", escape);
+    dom.addEventListener("keydown", keyed, true);
+    dom.addEventListener("keydown", keys);
     addEventListener("pointerup", release, true);
     addEventListener("pointercancel", release, true);
-    addEventListener("scroll", update, true);
+    addEventListener("scroll", scrolled, true);
+    addEventListener("resize", update);
     // A new width of the editor wraps the selected lines again.
     const resize = new ResizeObserver(update);
     resize.observe(dom);
@@ -163,10 +202,12 @@ export function SelectionCard({ editor, source, tracked }: {
       editor.off("focus", update);
       editor.off("blur", blur);
       dom.removeEventListener("pointerdown", press);
-      dom.removeEventListener("keydown", escape);
+      dom.removeEventListener("keydown", keyed, true);
+      dom.removeEventListener("keydown", keys);
       removeEventListener("pointerup", release, true);
       removeEventListener("pointercancel", release, true);
-      removeEventListener("scroll", update, true);
+      removeEventListener("scroll", scrolled, true);
+      removeEventListener("resize", update);
     };
   }, [editor, source.chapterId, source.revisionId, source.saved, source.tree]);
   // A Chapter switch, a Project switch, or another end of the editor ends the card too.
@@ -174,14 +215,17 @@ export function SelectionCard({ editor, source, tracked }: {
 
   useLayoutEffect(() => {
     const box = card.current;
-    if (box === null || shown === undefined) return;
+    if (box === null || shown === undefined || !shown.inView) return;
     const panel = editor.view.dom.closest(".editor-panel")?.getBoundingClientRect();
     const x = panel === undefined ? shown.left
       : Math.max(panel.left + PANEL_EDGE, Math.min(shown.left, panel.right - PANEL_EDGE - CARD_WIDTH));
     // The card has the height of its content before the place limits it.
     box.style.height = "";
+    // With less room than the card with two rows of Skills on the two sides, the card stays over the selection.
+    const list = box.querySelector<HTMLElement>(".selection-card-skill-list");
+    const minHeight = box.offsetHeight - (list === null ? 0 : Math.max(0, list.offsetHeight - SKILL_ROWS_KEPT));
     placeInWindow(box, { x, y: shown.bottom + CARD_GAP, flip: shown.top - CARD_GAP, width: CARD_WIDTH, edge: "left",
-      side: "below" });
+      side: "below", minHeight });
   });
 
   if (shown === undefined) return null;
@@ -202,6 +246,7 @@ export function SelectionCard({ editor, source, tracked }: {
     retypeCurrentBlock(editor.view);
   };
   const toChat = (andThen?: () => void) => {
+    dismissed.current = `${shown.from}:${shown.to}`;
     addDraftReferences(source.scope, shown.entries, tracked);
     if (andThen === undefined) port?.reveal();
     else andThen();
@@ -209,11 +254,18 @@ export function SelectionCard({ editor, source, tracked }: {
   };
   const leave = (event: FocusEvent<HTMLDivElement>) => {
     if (inCard(event.relatedTarget) || !document.hasFocus()) return;
+    if (latest.current.shown?.inView === false) return;
     markSelection(editor, undefined);
     if (event.relatedTarget !== editor.view.dom) close();
   };
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape") return;
+    // Shift+Tab from the first control goes back to the selection, before the controls of a candidate.
+    if (event.key === "Tab" && event.shiftKey && event.target === card.current?.querySelector("button, input")) {
+      event.preventDefault();
+      editor.view.focus();
+      return;
+    }
+    if (event.key !== "Escape" || composing(event)) return;
     event.preventDefault();
     dismissed.current = `${shown.from}:${shown.to}`;
     close();
@@ -221,7 +273,8 @@ export function SelectionCard({ editor, source, tracked }: {
   };
 
   return <div ref={card} className="menu selection-card" role="dialog" aria-label="选中文字" data-selection-card=""
-    onKeyDown={keys} onBlur={leave} onFocus={() => markSelection(editor, shown)}
+    hidden={!shown.inView} onKeyDown={keys} onBlur={leave}
+    onFocus={() => markSelection(editor, shown)}
     // A press on the card keeps the focus and the selection in the editor. Only the field takes the focus.
     onMouseDown={(event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}>
     <div className="menu-group selection-card-kinds">
@@ -238,7 +291,7 @@ export function SelectionCard({ editor, source, tracked }: {
         <ConversationSymbol /><span className="menu-label">添加到对话</span>
       </button>
     </div>}
-    {port === undefined || port.skills.length === 0 ? null
+    {port === undefined || port.skills.length === 0 || !draftCanHold(draft, references) ? null
       : <div className="menu-group selection-card-skills" role="group" aria-labelledby="selection-card-skills">
       <div className="menu-heading" id="selection-card-skills">技能</div>
       <div className="selection-card-skill-list soft-edge">

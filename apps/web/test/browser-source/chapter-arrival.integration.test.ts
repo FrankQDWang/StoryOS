@@ -800,9 +800,11 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   // The Editor Session has an Author Action to undo. The undo key while the hand-over waits sends no request.
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await applyTrustedInput({ operation: "insert_text", text: "!" });
-  const select = () => {
+  const select = (end = 2) => {
     const text = workspace.editor().querySelector("p")!.firstChild!;
-    getSelection()!.setBaseAndExtent(text, 0, text, 2);
+    // Only a selection after a key or a press of the author opens the card.
+    workspace.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    getSelection()!.setBaseAndExtent(text, 0, text, end);
     document.dispatchEvent(new Event("selectionchange"));
   };
   const reference = () => workspace.root.querySelector("[data-add-selection-reference]")?.tagName;
@@ -813,8 +815,8 @@ it("runs no Author Undo, adds no Selection Reference, and sends no message to th
   workspace.server.release(openProposals(CHAPTER_B));
   await expect.poll(workspace.runIdle).toBe(true);
   await expect.poll(workspace.saveState).toBe("saved");
-  // After the hand-over, the same selection gives the control of a Selection Reference.
-  select();
+  // After the hand-over, a new selection of the author gives the control of a Selection Reference.
+  select(3);
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), send: send(),
     reference: reference() })).toEqual({ ...READY, body: "Beta?!", save: "saved", send: true, reference: "BUTTON" });
@@ -3190,6 +3192,7 @@ it("sends the Selection References of a send that waits for the save, and shows 
   const { workspace } = await sendDuringSave((server) => { server.acceptEdits = true; }, async (opened) => {
     const text = opened.editor().querySelector("p")!.firstChild!;
     focusManuscriptEnd(opened.editor(), window);
+    opened.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
     getSelection()!.setBaseAndExtent(text, 0, text, 2);
     document.dispatchEvent(new Event("selectionchange"));
     await expect.poll(() => opened.root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");

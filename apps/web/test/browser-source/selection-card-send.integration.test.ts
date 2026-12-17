@@ -9,6 +9,7 @@ import sourcesFixture from "../../../../generated/golden-wire/storyos-public-rel
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import { composerPortOf, keepCardText } from "../../src/composer-port.ts";
+import { readRunControl, runControlKey } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import {
   addDraftReferences, clearDraftReferences, draftEntries, type DraftReference,
@@ -67,11 +68,12 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
     if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
     if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (request.endsWith("/research-sources")) return jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] });
+    const run = [RUN, NEXT_RUN].find((id) => request === `GET ${PREFIX}/agent-runs/${id}/research-sources`);
+    if (run !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: run, snapshots: [],
+      gaps: [], unknown_calls: [] });
     if (request === `GET ${PREFIX}/agent-runs/${RUN}`) return jsonResponse({ ...agentRunFixture, project_scope: scope,
       run_id: RUN, status: settled ? "completed" : "claimed", decision: { kind: "absent" } });
-    if (request.endsWith("/watch")) return watch.answer(init);
+    if ([RUN, NEXT_RUN].some((id) => request === `GET ${PREFIX}/agent-runs/${id}/watch`)) return watch.answer(init);
     if (request === `GET ${PREFIX}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture,
       project_scope: scope, run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
     if (request === `GET ${PREFIX}/activity`) {
@@ -88,10 +90,12 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
     commands.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
     if (path.endsWith("/steering-inputs")) {
       await steerHeld;
-      if (steer === "refused") return jsonResponse({ code: "project_command_refused" }, 403);
+      // The answers of the Server (steer_agent_run.rs): a refusal before the admission, or a receipt of the outcome.
+      if (steer === "refused") return jsonResponse({ code: "steering_reference_limit" }, 413);
       if (steer === "conflicted") settled = true;
       return jsonResponse({ ...steerFixture, project_scope: scope,
-        receipt: { ...steerFixture.receipt, project_scope: scope },
+        receipt: { ...steerFixture.receipt, project_scope: scope,
+          result: steer === "conflicted" ? "conflicted" : steerFixture.receipt.result },
         effect: steer === "conflicted" ? { kind: "conflicted", reason: "terminal_run" }
           : { ...steerFixture.effect, run_id: RUN } });
     }
@@ -200,10 +204,17 @@ it("sends a conflicted steering input of the card as the next Run, also after an
     await panel.send(CARD);
     // The author edits the draft of the composer before the reply.
     await panel.type(`${DRAFT}!`);
+    // The stored steering input records that it came from the card, and a stored value of another shape is not read.
+    const stored = sessionStorage.getItem(runControlKey(scope))!;
+    const recorded = readRunControl(scope);
+    sessionStorage.setItem(runControlKey(scope), JSON.stringify({ ...JSON.parse(stored), card: "yes" }));
+    const other = readRunControl(scope);
+    sessionStorage.setItem(runControlKey(scope), stored);
     reply();
     await panel.settle();
-    expect({ sent: panel.sent().map((item) => [item.route, item.text]), composer: panel.field().value }).toEqual({
-      sent: [["steering-inputs", CARD], ["agent-runs", CARD]], composer: `${DRAFT}!` });
+    expect({ card: recorded?.kind === "guidance" ? recorded.card : undefined, other,
+      sent: panel.sent().map((item) => [item.route, item.text]), composer: panel.field().value }).toEqual({
+      card: true, other: undefined, sent: [["steering-inputs", CARD], ["agent-runs", CARD]], composer: `${DRAFT}!` });
   } finally {
     await panel.close();
   }
