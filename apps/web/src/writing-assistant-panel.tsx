@@ -28,6 +28,7 @@ import { mergeReferences } from "./selection-reference.ts";
 import { clearDraftReferences, setRunReferences } from "./selection-reference-draft.ts";
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
+import { skillTitle } from "./skill-selection.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
@@ -67,41 +68,51 @@ function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
-/** The labels of the references and of the Skills that went with one message: a line symbol, else the spark. */
-function ReferenceLabels({ labels, skills }: {
+/**
+ * The labels of the references and of the Skills that went with one message: a line symbol, else the spark. A Skill has
+ * the name of the Skill list, from the Skills that the panel read, else its package name.
+ */
+function ReferenceLabels({ labels, skills, catalog }: {
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
+  catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
+  const title = (name: string) => {
+    const skill = catalog?.find((entry) => entry.reference.name === name);
+    return skill === undefined ? name : skillTitle(skill);
+  };
   return (labels?.length ?? 0) + (skills?.length ?? 0) === 0 ? null : <ul className="assistant-reference-labels">
     {labels?.map((label, index) => <li key={index} data-sent-reference-label="">
       <ReferenceSymbol /><span>{label}</span></li>)}
     {skills?.map((name) => <li key={`skill:${name}`} data-sent-skill-label="">
-      <SkillSymbol /><span>{name}</span></li>)}
+      <span role="img" aria-label="技能"><SkillSymbol /></span><span>{title(name)}</span></li>)}
   </ul>;
 }
 
 /** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
-function AuthorMessage({ text, labels, skills }: {
+function AuthorMessage({ text, labels, skills, catalog }: {
   text: string;
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
+  catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
   return <div className="assistant-author">
-    <ReferenceLabels labels={labels} skills={skills} />
+    <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
     <p className="assistant-author-message">{text}</p>
   </div>;
 }
 
 /** The author messages of an exchange: the request, then each steering input. */
-function AuthorMessages({ message, labels, skills, run, guidance }: {
+function AuthorMessages({ message, labels, skills, catalog, run, guidance }: {
   message: string;
   labels: readonly string[] | undefined;
   skills: readonly string[] | undefined;
+  catalog: readonly SkillCatalogEntry[] | undefined;
   run: ShownRun | undefined;
   guidance: readonly GuidanceReferences[] | undefined;
 }) {
   return <>
-    <AuthorMessage text={message} labels={labels} skills={skills} />
+    <AuthorMessage text={message} labels={labels} skills={skills} catalog={catalog} />
     {run?.steering_inputs?.map((input) => <div key={input.steering_input_id} data-steering-input={input.steering_input_id}>
       <AuthorMessage text={input.author_message}
         labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
@@ -154,6 +165,7 @@ export function WritingAssistantPanel({
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
+  const [started, setStarted] = useState(false);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
   const [conversationMore, setConversationMore] = useState(false);
@@ -306,14 +318,11 @@ export function WritingAssistantPanel({
         reference.references ?? []));
   }, [reference, terminal]);
 
-  const opener = useRef(onOpener);
-  opener.current = onOpener;
   useEffect(() => {
-    if (requests === undefined) return;
-    const give = opener.current;
-    give?.((conversationId) => requests.select(conversationId));
-    return () => give?.(undefined);
-  }, [requests]);
+    if (requests === undefined || onOpener === undefined) return;
+    onOpener((conversationId) => requests.select(conversationId));
+    return () => onOpener(undefined);
+  }, [requests, onOpener]);
 
   // The panel opens the Conversation of the address one time, when it first gets it.
   useEffect(() => {
@@ -349,10 +358,17 @@ export function WritingAssistantPanel({
       return false;
     }
     if (context === undefined || requests === undefined) return false;
-    const started = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
-      available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen });
-    if (started) setRefused(false);
-    return started;
+    const sent = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
+      available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen,
+      onReturned: () => {
+        setStarted(false);
+        send.onReturned();
+      } });
+    if (sent) {
+      setRefused(false);
+      setStarted(true);
+    }
+    return sent;
   };
   const hold = (held: Omit<HeldSend, "chapterId">) => context?.chapterId === undefined || requests === undefined
     ? undefined : requests.hold({ ...held, chapterId: context.chapterId });
@@ -386,6 +402,10 @@ export function WritingAssistantPanel({
   // The text that the model writes while the Run works (ADR 0109).
   const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
   const busy = sending || opening !== undefined;
+  // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
+  // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
+  const read = run !== undefined && run.run_id === reference?.runId && run.conversation_id === reference.conversationId;
+  if (started && (opening !== undefined || fresh || (!sending && read))) setStarted(false);
   // A send, and a request record with open exits, lock 历史对话. The lock also closes its menu.
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
@@ -426,7 +446,7 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" key={exchange.requestId} data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
-                skills={exchange.skillNames} run={exchange.run} guidance={exchange.guidance} />
+                skills={exchange.skillNames} catalog={skills} run={exchange.run} guidance={exchange.guidance} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
                 : <SubrunList run={exchange.run} context={context} />}
@@ -453,7 +473,7 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
-                skills={current.skillNames} run={currentRun} guidance={current.guidance} />
+                skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
@@ -500,7 +520,7 @@ export function WritingAssistantPanel({
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
-          opening={opening !== undefined} current={reference} run={run}
+          starting={sending || started} current={reference} run={run}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;

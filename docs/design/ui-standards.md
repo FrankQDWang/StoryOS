@@ -49,7 +49,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - A button of a card is 30 px high (34 px in the foot of the export card), radius 8, `--fill`, with no border. The cancel button has no fill.
 - A symbol button is 28 x 28 px, radius 8, with no border and no fill. The fill shows at hover and while its menu is open. Its name shows at hover and is its accessible name.
-- The name shows 350 ms after the pointer enters the button, 5 px below it and inside the window: 12 px `--surface` text on `--ink-soft`, radius 6. It does not show while the menu of the button is open. The send button, the stop square, and each ⋯ button show their name in the same way (`symbol-button.tsx`).
+- The name shows 350 ms after the pointer enters the button, 5 px below it, or 5 px above it when the window has no room below, and inside the window: 12 px `--surface` text on `--ink-soft`, radius 6. It shows only while the button is enabled, under the pointer, and has no open menu. A scroll and Esc remove it. In a modal card, it is in the card. The send button, the stop square, the remove buttons of the chips, 项目设置, and each ⋯ button show their name in the same way (`symbol-button.tsx`).
 - Symbols are lines of one weight in the text colour, from one module. An emoji or a letter is not a symbol. ⋯, ↗, ✓, ×, and the arrows of a Volume are symbols.
 - Keyboard focus always shows.
 
@@ -57,6 +57,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 - A menu has `--surface`, radius 12, padding 5, and `--shadow-menu`. A row is 30 px high, radius 8, 13 px text in `--ink-soft`. The highlighted row (hover or keyboard) has `--fill`. The selected row has `--ink` and a check at the right, and no fill.
 - A group heading has 12 px `--muted` text. A hairline separates groups. A row that deletes is alone in the last group.
+- A sentence about the rows, for example the state of a read, is a status line after the rows of its group in `--muted`, and not a row.
 - A menu opens beside its control, and the control stays marked while it is open. The page does not let a menu leave the window.
 - Up, Down, Enter, and Esc work. A click beside the menu closes it. The focus goes back to the control.
 

@@ -45,13 +45,13 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
-export function AssistantComposer({ context, available, sending, opening = false, current, run, skills, model, chosen, onEffort, onSend,
-  onHold, onRunControl, onStatus, onGuidanceRetained }: {
+export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
+  onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained }: {
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
-  /** True while the panel opens a Conversation. `sending` is then also true, and the place does not open for it. */
-  opening?: boolean;
+  /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
+  starting?: boolean;
   current?: ConversationSelection | undefined;
   run?: GetAgentRunResponse | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
@@ -99,17 +99,6 @@ export function AssistantComposer({ context, available, sending, opening = false
   const known = run !== undefined && run.run_id === current?.runId
     && run.conversation_id === current.conversationId;
   const active = known && !settledRun(run);
-  // True from a send of this composer until the read of its AgentRun. The place stays open for that send. A Run of a page
-  // load or of an opened Conversation opens the place only when its read shows that it works.
-  const [launched, setLaunched] = useState(false);
-  useEffect(() => {
-    if (known) setLaunched(false);
-  }, [known, current?.runId]);
-  const send: typeof onSend = (input) => {
-    const started = onSend(input);
-    if (started) setLaunched(true);
-    return started;
-  };
   const hasText = message.trim().length > 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
   // text. The send button does not show during the wait.
@@ -144,8 +133,8 @@ export function AssistantComposer({ context, available, sending, opening = false
   // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
   const control = hasText && canSend ? "send" : active && free ? "stop" : undefined;
   // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
-  const open = control !== undefined || (sending && !opening) || busy || pending !== undefined || waiting !== undefined || active
-    || (launched && !known);
+  // A Run of a page load or of an opened Conversation opens it only when its read shows that it works.
+  const open = control !== undefined || starting || busy || pending !== undefined || waiting !== undefined || active;
   // The button that goes gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
@@ -228,7 +217,6 @@ export function AssistantComposer({ context, available, sending, opening = false
   };
   /** A send with no admission: the taken message goes before the text of the input now, with one line break. */
   const giveBack = () => {
-    setLaunched(false);
     const back = taken.current;
     if (back === undefined) return;
     taken.current = undefined;
@@ -256,7 +244,7 @@ export function AssistantComposer({ context, available, sending, opening = false
     const input = resend.request.steer_agent_run_input;
     const references = { references: input.selection_references ?? [], labels: resend.labels ?? [],
       keys: resend.referenceKeys ?? [] };
-    if (send({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
+    if (onSend({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
       selected: undefined, onReturned: giveBack })) take(latestMessage.current, references, undefined);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
@@ -309,7 +297,7 @@ export function AssistantComposer({ context, available, sending, opening = false
     if (message.trim().length > 0) {
       const references = sentReferences(sentDraftEntries(draft.entries));
       const sent = skillsOf(picker.selected);
-      if (send({ message: message.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
+      if (onSend({ message: message.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
         onReturned: giveBack })) take(message, references, sent);
     }
   };
@@ -325,7 +313,7 @@ export function AssistantComposer({ context, available, sending, opening = false
     const selected = waiting.selected() && sameSelection(waiting.selection, current);
     if (context?.canSubmit !== true && canWait && selected) return;
     setWaiting(undefined);
-    if (context?.canSubmit === true && !active && selected && send({ message: waiting.text, onAdmitted: admitted,
+    if (context?.canSubmit === true && !active && selected && onSend({ message: waiting.text, onAdmitted: admitted,
       references: waiting.references, onRecorded: recorded, selected: waiting.skills, onReturned: giveBack,
       held: { chosen: waiting.chosen } })) return;
     waiting.release();
@@ -348,14 +336,14 @@ export function AssistantComposer({ context, available, sending, opening = false
             ? <>{entry.label.chapter}（小标题「<span className="reference-heading">{entry.label.part.text}</span>」
               {entry.label.candidate === true ? "的修改建议" : ""}）</>
             : draftLabels([entry])[0]}</span>
-          <button type="button" aria-label="移除引用" data-remove-selection-reference=""
-            onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></button>
+          <SymbolButton className="" name="移除引用" data-remove-selection-reference=""
+            onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></SymbolButton>
         </li>)}
         {picker.selected.map((skill) => <li key={`$${skill.name}`} data-skill-chip={skill.name}>
           <SkillSymbol />
           <span className="reference-label">{skill.name}</span>
-          <button type="button" aria-label="移除技能" data-remove-skill=""
-            onClick={() => picker.remove(skill.name)}><RemoveSymbol /></button>
+          <SymbolButton className="" name="移除技能" data-remove-skill=""
+            onClick={() => picker.remove(skill.name)}><RemoveSymbol /></SymbolButton>
         </li>)}
       </ul>}
       <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}

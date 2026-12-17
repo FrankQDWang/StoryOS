@@ -29,7 +29,7 @@
 
 /* The menu of 历史对话: the label is cut, and the time stays at the right before the check. */
 [data-assistant-conversation-list] .menu-label { flex: 0 1 auto; }
-[data-assistant-conversation-list] .menu-row small { flex: none; margin-left: auto; padding-left: 16px; color: var(--faint); }
+[data-assistant-conversation-list] .menu-row small { flex: none; margin-left: auto; padding-left: 16px; }
 [data-assistant-conversation-list] .menu-row > svg:last-child:not(:first-child) { margin-left: 0; }
 
 .assistant-conversation > [role="status"] { padding: 0 28px; }
