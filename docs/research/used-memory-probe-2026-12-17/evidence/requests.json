@@ -1,0 +1,1112 @@
+[
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:03:49.054279+00:00",
+    "model_attempt_id": "01a2841a-0b3c-7db0-ba80-41428636b196",
+    "wire": "wire/S1-M1.json",
+    "response_reference": "resp_0217975126291906420ba9b0bebf6d6033410d340e51ea8b73a61",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7446,
+      "output_tokens": 51
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:03:52.014703+00:00",
+    "model_attempt_id": "01a2841a-16cb-7891-8ec6-6f6aead10b15",
+    "wire": "wire/S1-M2.json",
+    "response_reference": "resp_0217975126321344ff0c3ae9e972a868be9faccff0a9f7a4148cd",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7756,
+      "output_tokens": 347
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:04:49.16057+00:00",
+    "model_attempt_id": "01a2841a-f606-7011-8e3c-4c41cb30a344",
+    "wire": "wire/S2-M1.json",
+    "response_reference": "resp_021797512689281c7234336d829e79c76714303772fc8cb76476f",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7442,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:04:51.333644+00:00",
+    "model_attempt_id": "01a2841a-fe81-7e81-b251-2423e4bc77fa",
+    "wire": "wire/S2-M2.json",
+    "response_reference": "resp_02179751269145809c28358e7a818661e50b86d76d14d094acb94",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7616,
+      "output_tokens": 161
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:04:57.402741+00:00",
+    "model_attempt_id": "01a2841b-1639-7f03-9fdb-41ba709f489a",
+    "wire": "wire/S3-M1.json",
+    "response_reference": "resp_0217975126975210713cdd6230ad0ef00920492f84516bf87d87f",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7445,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:04:59.895482+00:00",
+    "model_attempt_id": "01a2841b-1ff2-7c83-8da9-780042c2f679",
+    "wire": "wire/S3-M2.json",
+    "response_reference": "resp_02179751270002289a0489497141f93eb1822ea593f6146805c9e",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7630,
+      "output_tokens": 127
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:04.443557+00:00",
+    "model_attempt_id": "01a2841b-31ba-7e71-aba1-4406304ff989",
+    "wire": "wire/S4-M1.json",
+    "response_reference": "resp_021797512704559c2301b21c798aa6d1db2b2742d636dc8cd2a27",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7450,
+      "output_tokens": 50
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:07.22577+00:00",
+    "model_attempt_id": "01a2841b-3c96-7a53-8aa3-76c2a38c7cc9",
+    "wire": "wire/S4-M2.json",
+    "response_reference": "resp_021797512707346b065852214903df2045e9d37be502e8bd2d5da",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7779,
+      "output_tokens": 206
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:14.629568+00:00",
+    "model_attempt_id": "01a2841b-5984-7123-9c6c-fe5387695959",
+    "wire": "wire/S5-M1.json",
+    "response_reference": "resp_021797512714749a4e9834ccb74a98073c5861790173f94491569",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7442,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:17.138899+00:00",
+    "model_attempt_id": "01a2841b-634f-7a62-9303-bdb58f1a19d8",
+    "wire": "wire/S5-M2.json",
+    "response_reference": "resp_021797512717257c608d9356934edb4372dee7c8702e468b828e3",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7613,
+      "output_tokens": 120
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:20.953921+00:00",
+    "model_attempt_id": "01a2841b-7239-7321-a8af-10b028788e0b",
+    "wire": "wire/S6-M1.json",
+    "response_reference": "resp_021797512721078ded15b18ef00df4e0e77cba3fd8c07b2c8c1be",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7443,
+      "output_tokens": 52
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:23.161646+00:00",
+    "model_attempt_id": "01a2841b-7ad2-7822-ab9e-20244f85d251",
+    "wire": "wire/S6-M2.json",
+    "response_reference": "resp_021797512723302fc79d2ecd6ceba662a7952369a1c9665bc6e59",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7740,
+      "output_tokens": 147
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:29.820639+00:00",
+    "model_attempt_id": "01a2841b-94d5-7861-a222-11baa0de3930",
+    "wire": "wire/S6-M3.json",
+    "response_reference": "resp_021797512729943391b6305792216f50545eeccd5df0a2c2a09ea",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8030,
+      "output_tokens": 381
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:42.947304+00:00",
+    "model_attempt_id": "01a2841b-c822-71d3-97a3-4b7a68ea820a",
+    "wire": "wire/T1-M1.json",
+    "response_reference": "resp_021797512743062b0da9397d5dde97d2efee638067b547ce062aa",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7467,
+      "output_tokens": 72
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:05:45.838835+00:00",
+    "model_attempt_id": "01a2841b-d36c-7a93-bdd7-35f4ccf194d1",
+    "wire": "wire/T1-M2.json",
+    "response_reference": "resp_02179751274595774bdcded150397f7c4fc8aedcb65933b4b4a48",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7922,
+      "output_tokens": 831
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:06:13.544491+00:00",
+    "model_attempt_id": "01a2841c-3fa7-7970-83bf-f277d5bd2f97",
+    "wire": "wire/T2-M1.json",
+    "response_reference": "resp_021797512773661ae0e8265226b7c4367139fb445e9f98761b239",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7451,
+      "output_tokens": 50
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:06:16.160783+00:00",
+    "model_attempt_id": "01a2841c-49dc-7fb0-96f7-26b7db527838",
+    "wire": "wire/T2-M2.json",
+    "response_reference": "resp_021797512776283b21fcc5b974675a0540e9789aee028518e64cf",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7801,
+      "output_tokens": 317
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:06:25.4886+00:00",
+    "model_attempt_id": "01a2841c-6e4f-7ef1-bc2c-705fdeb43390",
+    "wire": "wire/T3-M1.json",
+    "response_reference": "resp_02179751278560455d4e9e2526b5e40e1d86b39117254999c00ff",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7457,
+      "output_tokens": 50
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:06:27.328093+00:00",
+    "model_attempt_id": "01a2841c-757a-7d22-b9c4-9094bdaecff9",
+    "wire": "wire/T3-M2.json",
+    "response_reference": "resp_0217975127874502874337256b4ac103e28634b37a8d810a754b4",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7791,
+      "output_tokens": 628
+    }
+  },
+  {
+    "folder": "run-1",
+    "at": "2026-12-17T13:06:44.550719+00:00",
+    "model_attempt_id": "01a2841c-b8c5-7183-a19e-25429c5f92cb",
+    "wire": "wire/N1-M1.json",
+    "response_reference": "resp_02179751280467036c9f7178c1be0cbe06a3da7e7627df17616ac",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7448,
+      "output_tokens": 52
+    }
+  },
+  {
+    "folder": "run-1b",
+    "at": "2026-12-17T13:17:21.946383+00:00",
+    "model_attempt_id": "01a28426-7299-7840-ad24-5745cce4cb08",
+    "wire": "wire/N1b-M1.json",
+    "response_reference": "resp_021797513442061c2b25686f780e1c264bf1c7b1e435c8fdbab09",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7453,
+      "output_tokens": 295
+    }
+  },
+  {
+    "folder": "run-1b",
+    "at": "2026-12-17T13:18:22.134902+00:00",
+    "model_attempt_id": "01a28427-5db3-7d01-aac3-91021469b5cd",
+    "wire": "wire/N2-M1.json",
+    "response_reference": "resp_021797513502239052c0d615cdda14f12af47385e1d439c4c9252",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7449,
+      "output_tokens": 64
+    }
+  },
+  {
+    "folder": "run-1b",
+    "at": "2026-12-17T13:18:24.986366+00:00",
+    "model_attempt_id": "01a28427-68d8-7602-b3dc-b95ed0665577",
+    "wire": "wire/N3-M1.json",
+    "response_reference": "resp_021797513505077b484278984b49ccab102c53b80c7b9091e7279",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7452,
+      "output_tokens": 98
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:19:33.734675+00:00",
+    "model_attempt_id": "01a28428-7563-7043-8c0b-317250424aef",
+    "wire": "wire/N3b-M1.json",
+    "response_reference": "resp_02179751357384694e693bf0a1818dad1d5625d8f0d0e373a4ca3",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7453,
+      "output_tokens": 160
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:20:33.975395+00:00",
+    "model_attempt_id": "01a28429-60b1-7832-b19b-57cba12593c0",
+    "wire": "wire/E1-M1.json",
+    "response_reference": "resp_02179751363408094e693bf0a1818dad1d5625d8f0d0e37713334",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7445,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:20:36.565171+00:00",
+    "model_attempt_id": "01a28429-6acf-7833-8ac6-840b93b42198",
+    "wire": "wire/E1-M2.json",
+    "response_reference": "resp_021797513636656f9ead4448922f8f0cebf0ae02d9ef39c2ac183",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7617,
+      "output_tokens": 232
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:20:44.144762+00:00",
+    "model_attempt_id": "01a28429-8869-7820-97bb-07b5b64f452c",
+    "wire": "wire/E1-M3.json",
+    "response_reference": "resp_021797513644240ae6318468bf21c205ef1b6073bcf128e7b7ba4",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7974,
+      "output_tokens": 858
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:03.082818+00:00",
+    "model_attempt_id": "01a28429-d263-7640-9489-8f4dd70fd9e7",
+    "wire": "wire/E1-M4.json",
+    "response_reference": "resp_02179751366317710484d67cd33f4e1f9931df8db843d461fcb9f",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 9388,
+      "output_tokens": 162
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:08.919859+00:00",
+    "model_attempt_id": "01a28429-e934-78e1-881d-789863dc6451",
+    "wire": "wire/E2-M1.json",
+    "response_reference": "resp_021797513669013d2882b50be4a392436256a117f5b4fa2344f01",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7301,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:11.585487+00:00",
+    "model_attempt_id": "01a28429-f39b-7a72-8e9e-6d215e2d6924",
+    "wire": "wire/E2-M2.json",
+    "response_reference": "resp_021797513671679f00ab3c91cce5b216816087670abe71cd841d5",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7472,
+      "output_tokens": 206
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:17.080614+00:00",
+    "model_attempt_id": "01a2842a-0911-7663-ae47-7332fe6d11a1",
+    "wire": "wire/E2-M3.json",
+    "response_reference": "resp_02179751367717535bcc8cdb529b29ea5f17673d1ce5b024f69c7",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8915,
+      "output_tokens": 250
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:25.572232+00:00",
+    "model_attempt_id": "01a2842a-2a40-77d1-8928-bec6978934dc",
+    "wire": "wire/E3-M1.json",
+    "response_reference": "resp_0217975136856700987ee7c79c50dc179e6f5a62c163ef5d1cc65",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7221,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:29.701097+00:00",
+    "model_attempt_id": "01a2842a-3a5e-77c1-8dd5-a11eaf9eea4e",
+    "wire": "wire/E3-M2.json",
+    "response_reference": "resp_0217975136898018695c7f8d713921893bdf6b1ac549be5ce24cf",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7408,
+      "output_tokens": 35
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:31.663455+00:00",
+    "model_attempt_id": "01a2842a-4209-7022-a7cb-155ce418d19a",
+    "wire": "wire/E3-M3.json",
+    "response_reference": "resp_0217975136917655787a83ac3c0a16f7060cd62855fd0a0b398ed",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7569,
+      "output_tokens": 718
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:50.541313+00:00",
+    "model_attempt_id": "01a2842a-8bc7-7402-8427-7e9f6b52e62e",
+    "wire": "wire/E3-M4.json",
+    "response_reference": "resp_021797513710637790c5780ed0240bc5520ff6f74f801a0651ba3",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8968,
+      "output_tokens": 315
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:21:58.742085+00:00",
+    "model_attempt_id": "01a2842a-abd2-72b2-a107-9cfded9b577f",
+    "wire": "wire/E4-M1.json",
+    "response_reference": "resp_021797513718833c2301b21c798aa6d1db2b2742d636dc89c676b",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7136,
+      "output_tokens": 72
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:22:01.280669+00:00",
+    "model_attempt_id": "01a2842a-b5b9-7b31-934c-eb193e53bc47",
+    "wire": "wire/E4-M2.json",
+    "response_reference": "resp_021797513721376b27a51f1ad44a7648b456a3dca6bc7a278ad06",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7626,
+      "output_tokens": 953
+    }
+  },
+  {
+    "folder": "run-1c",
+    "at": "2026-12-17T13:22:31.711791+00:00",
+    "model_attempt_id": "01a2842b-2c99-77d0-bb2a-d4c61c338eba",
+    "wire": "wire/E4-M3.json",
+    "response_reference": "resp_0217975137518159bd0f6579b8e1a28f0fa849945d23a8641fb5a",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 9121,
+      "output_tokens": 257
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:25:48.543005+00:00",
+    "model_attempt_id": "01a2842e-2d7d-75b1-a65c-399bb4fb7c4c",
+    "wire": "wire/S1-M1.json",
+    "response_reference": "resp_021797513948652ed07e8c371aa06ef23240e1fdbb0756922fdbd",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7483,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:25:51.588549+00:00",
+    "model_attempt_id": "01a2842e-3960-7dc1-b2a9-ff094b17d26c",
+    "wire": "wire/S1-M2.json",
+    "response_reference": "resp_021797513951686785ecf06896207a89490e4f6c990b007b70614",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7674,
+      "output_tokens": 532
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:26:48.682715+00:00",
+    "model_attempt_id": "01a2842f-186a-7641-8fcb-c6c801303b1c",
+    "wire": "wire/S2-M1.json",
+    "response_reference": "resp_0217975140087838ecf3344a0fe655636b5568f2b7cb16748b517",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7479,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:26:51.188179+00:00",
+    "model_attempt_id": "01a2842f-2231-73b0-9aed-ed3af0448a37",
+    "wire": "wire/S2-M2.json",
+    "response_reference": "resp_02179751401128820dcde96c33d687c23806ad41d82ca373170f4",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7655,
+      "output_tokens": 131
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:26:56.709603+00:00",
+    "model_attempt_id": "01a2842f-37c6-7c51-a22a-64972fd5d45e",
+    "wire": "wire/S3-M1.json",
+    "response_reference": "resp_021797514016803c53d9a47ba265d3b497384fba5f3e8fed29bc2",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7482,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:26:59.260307+00:00",
+    "model_attempt_id": "01a2842f-41b9-73f1-b113-afce09c6428b",
+    "wire": "wire/S3-M2.json",
+    "response_reference": "resp_021797514019353b484278984b49ccab102c53b80c7b909cc2185",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7666,
+      "output_tokens": 133
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:03.797515+00:00",
+    "model_attempt_id": "01a2842f-5376-71e0-8301-a9969115cc48",
+    "wire": "wire/S4-M1.json",
+    "response_reference": "resp_021797514023890aff09cf7b5714dd9c720d0eaa1420ccb9f04e8",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7487,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:06.110367+00:00",
+    "model_attempt_id": "01a2842f-5c7b-7d53-8d42-79ceb55116ae",
+    "wire": "wire/S4-M2.json",
+    "response_reference": "resp_021797514026208391b6305792216f50545eeccd5df0a2c9f9b3b",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7676,
+      "output_tokens": 121
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:10.502087+00:00",
+    "model_attempt_id": "01a2842f-6da7-73e2-8541-94d5c8ea7881",
+    "wire": "wire/S5-M1.json",
+    "response_reference": "resp_021797514030591aff09cf7b5714dd9c720d0eaa1420ccb4f0ff1",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7479,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:12.289823+00:00",
+    "model_attempt_id": "01a2842f-749f-7b42-83f8-bae42b4b8016",
+    "wire": "wire/S5-M2.json",
+    "response_reference": "resp_02179751403238835bcc8cdb529b29ea5f17673d1ce5b0235ba72",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7649,
+      "output_tokens": 140
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:17.54088+00:00",
+    "model_attempt_id": "01a2842f-8925-77a1-a8c5-f4fd1d998924",
+    "wire": "wire/S6-M1.json",
+    "response_reference": "resp_021797514037634014068356f17e9165d8c1063ce78244af08960",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7480,
+      "output_tokens": 94
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:20.734321+00:00",
+    "model_attempt_id": "01a2842f-959c-76e2-8912-824be33e5e35",
+    "wire": "wire/S6-M2.json",
+    "response_reference": "resp_0217975140408337f124b4aeb0c3c8939f95384dd2211b266e948",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8115,
+      "output_tokens": 577
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:40.891505+00:00",
+    "model_attempt_id": "01a2842f-e45c-7de0-9727-6c3314aa317a",
+    "wire": "wire/T1-M1.json",
+    "response_reference": "resp_021797514060984c4987add51b6b99fb771453230df6fc137250b",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7504,
+      "output_tokens": 74
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:43.833904+00:00",
+    "model_attempt_id": "01a2842f-efd9-79d2-b7a5-d3bff0f4dd73",
+    "wire": "wire/T1-M2.json",
+    "response_reference": "resp_021797514063926c89caaa662fa74e2de66eb6b6ef67214857dcf",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7947,
+      "output_tokens": 232
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:27:52.838976+00:00",
+    "model_attempt_id": "01a28430-1305-7cb0-a134-eeb8d849e113",
+    "wire": "wire/T1-M3.json",
+    "response_reference": "resp_021797514072930b12e224af966c8c73adaf076dc8c699a946371",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8219,
+      "output_tokens": 380
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:00.720641+00:00",
+    "model_attempt_id": "01a28430-31d1-7ec2-9677-5d0648e96c86",
+    "wire": "wire/T2-M1.json",
+    "response_reference": "resp_021797514080814d75d058792e71376413b2a0c53424707a5d2c8",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7488,
+      "output_tokens": 96
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:03.47609+00:00",
+    "model_attempt_id": "01a28430-3c92-7db0-85be-8021376ac285",
+    "wire": "wire/T2-M2.json",
+    "response_reference": "resp_0217975140835747f29a989afbc646bab445076b5b342ba7e5ae3",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8350,
+      "output_tokens": 311
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:12.866344+00:00",
+    "model_attempt_id": "01a28430-6142-7ab1-b039-c0d31d6ef449",
+    "wire": "wire/T3-M1.json",
+    "response_reference": "resp_021797514092967bceb0a25b1bfb8c7b2b2aaa5615e4b589dc392",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7494,
+      "output_tokens": 94
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:15.696462+00:00",
+    "model_attempt_id": "01a28430-6c4d-71c2-97ea-d78dbb20f307",
+    "wire": "wire/T3-M2.json",
+    "response_reference": "resp_02179751409579209c28358e7a818661e50b86d76d14d095843ed",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8135,
+      "output_tokens": 606
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:38.261633+00:00",
+    "model_attempt_id": "01a28430-c472-7482-be03-aca76f4edcc1",
+    "wire": "wire/T3-M3.json",
+    "response_reference": "resp_0217975141183639bd0f6579b8e1a28f0fa849945d23a86e8c938",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8396,
+      "output_tokens": 317
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:44.597554+00:00",
+    "model_attempt_id": "01a28430-dd35-7a43-8780-6a5cf40ef66b",
+    "wire": "wire/N1b-M1.json",
+    "response_reference": "resp_021797514124695a40b659991dd85038549e7b6d3641c89cfc541",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7489,
+      "output_tokens": 393
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:28:57.857324+00:00",
+    "model_attempt_id": "01a28431-1101-7ee0-8008-039d535df675",
+    "wire": "wire/N2-M1.json",
+    "response_reference": "resp_0217975141379553ab3a42991af4a1d080a7c73a4774677f1e127",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7485,
+      "output_tokens": 67
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:01.32939+00:00",
+    "model_attempt_id": "01a28431-1e91-7882-8aba-271951af46be",
+    "wire": "wire/N3b-M1.json",
+    "response_reference": "resp_0217975141414298ecf3344a0fe655636b5568f2b7cb167f34150",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7488,
+      "output_tokens": 111
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:05.703816+00:00",
+    "model_attempt_id": "01a28431-2fa7-7332-b40a-303129a351a2",
+    "wire": "wire/E1-M1.json",
+    "response_reference": "resp_021797514145800ca8093e2f6a6f15d69f87a88ef9074ee80cefa",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7480,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:08.258273+00:00",
+    "model_attempt_id": "01a28431-399e-7133-a91d-f551ebd5d48f",
+    "wire": "wire/E1-M2.json",
+    "response_reference": "resp_021797514148356790c5780ed0240bc5520ff6f74f801a080ec58",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7651,
+      "output_tokens": 303
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:15.062901+00:00",
+    "model_attempt_id": "01a28431-5433-78c3-a9d5-793b409c6653",
+    "wire": "wire/E1-M3.json",
+    "response_reference": "resp_021797514155162ca8093e2f6a6f15d69f87a88ef9074ee10d4fb",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 9267,
+      "output_tokens": 143
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:19.986419+00:00",
+    "model_attempt_id": "01a28431-6772-7ce3-b631-38463bb25ae6",
+    "wire": "wire/E2-M1.json",
+    "response_reference": "resp_021797514160109a4e9834ccb74a98073c5861790173f947efa6f",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7336,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:23.394734+00:00",
+    "model_attempt_id": "01a28431-74b3-7210-b17c-1c0908d710e4",
+    "wire": "wire/E2-M2.json",
+    "response_reference": "resp_021797514163494bceb0a25b1bfb8c7b2b2aaa5615e4b585a5a66",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7512,
+      "output_tokens": 198
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:28.197897+00:00",
+    "model_attempt_id": "01a28431-8782-78d3-9115-e6a882424edc",
+    "wire": "wire/E2-M3.json",
+    "response_reference": "resp_0217975141683066420ba9b0bebf6d6033410d340e51ea889444a",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8946,
+      "output_tokens": 164
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:33.606703+00:00",
+    "model_attempt_id": "01a28431-9ca6-7c52-9519-0ae76977f27c",
+    "wire": "wire/E3-M1.json",
+    "response_reference": "resp_02179751417369989a0489497141f93eb1822ea593f614667978b",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7256,
+      "output_tokens": 50
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:36.342107+00:00",
+    "model_attempt_id": "01a28431-a752-75a3-9b8d-9d768f32c534",
+    "wire": "wire/E3-M2.json",
+    "response_reference": "resp_021797514176442a5d5342d6115dda9ea825ba15dc9e4ed63393a",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7583,
+      "output_tokens": 249
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:43.377177+00:00",
+    "model_attempt_id": "01a28431-c2cd-7fe3-97dc-b1ea077a038a",
+    "wire": "wire/E3-M3.json",
+    "response_reference": "resp_0217975141835129eb2673e0542383e75bfa09d837b2f8cb0a421",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 8984,
+      "output_tokens": 238
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:50.169017+00:00",
+    "model_attempt_id": "01a28431-dd58-7021-8b0c-c691f6a6daf0",
+    "wire": "wire/E4-M1.json",
+    "response_reference": "resp_0217975141902632231ed35e8dc787f87cda6d2a858ee8e7ae95c",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7171,
+      "output_tokens": 28
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:52.378731+00:00",
+    "model_attempt_id": "01a28431-e5f6-7051-9e97-4e2cf869e0b5",
+    "wire": "wire/E4-M2.json",
+    "response_reference": "resp_021797514192477cabb32cc2b1ab4e6c21fe3786b46709c78dcb3",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7360,
+      "output_tokens": 56
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:29:54.460562+00:00",
+    "model_attempt_id": "01a28431-ee17-79b3-96d3-949f52ea76cb",
+    "wire": "wire/E4-M3.json",
+    "response_reference": "resp_021797514194556ae0e8265226b7c4367139fb445e9f9872b71a3",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7661,
+      "output_tokens": 339
+    }
+  },
+  {
+    "folder": "run-2",
+    "at": "2026-12-17T13:30:05.682333+00:00",
+    "model_attempt_id": "01a28432-19ed-77d3-8dfc-6f6f4bbdfaf6",
+    "wire": "wire/E4-M4.json",
+    "response_reference": "resp_021797514205779391b6305792216f50545eeccd5df0a2cb829d1",
+    "state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v20",
+    "registration_revision": "018f0000-0000-7001-8000-00000000fa35",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 9090,
+      "output_tokens": 268
+    }
+  }
+]
