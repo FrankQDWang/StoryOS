@@ -160,8 +160,10 @@ type AssistanceRead = { answer: "open" | "none" | (() => void) };
 export type ConversationOpener = (conversationId: string) => void;
 
 export function WritingAssistantPanel({
-  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener,
+  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener, onReveal,
 }: {
+  /** Opens the collapsed panel. */
+  onReveal?: (() => void) | undefined;
   /** Gets the function that opens a Conversation in this panel, and `undefined` when the panel goes. */
   onOpener?: ((open: ConversationOpener | undefined) => void) | undefined;
   /** The timers of the Retry-After wait of a Command Challenge rate limit. Tests inject their own clock. */
@@ -589,6 +591,7 @@ export function WritingAssistantPanel({
             keepEffort(context.scope, value);
           }}
           onSend={submit} onHold={hold} onRunControl={() => requests?.runControl() ?? NO_RUN_CONTROL}
+          onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
             // reply or after it. The status line of the reply comes after it, so the panel shows it at that change.

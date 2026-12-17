@@ -137,6 +137,28 @@ export function addDraftReferences(scope: ProjectScope, added: readonly Omit<Dra
   return keys;
 }
 
+/** True when the draft holds each of `added` already, or can hold the ones that it does not hold. */
+export function draftCanHold(draft: Draft, added: readonly SelectionReference[]): boolean {
+  const entries = draft.entries.map((entry) => entry.reference);
+  return mergeReferences(entries, added).length === entries.length || draftCanAdd(draft, added);
+}
+
+/**
+ * Adds the references of a message that goes to the Server, and gives the keys of the ones that were not in the draft.
+ * Gives `undefined`, and adds nothing, when the draft cannot hold them.
+ */
+export function addSentReferences(scope: ProjectScope, added: readonly Omit<DraftReference, "key">[],
+  tracked: Set<string>): string[] | undefined {
+  if (!draftCanHold(read(scope), added.map((entry) => entry.reference))) return undefined;
+  return addDraftReferences(scope, added, tracked) ?? [];
+}
+
+/** Adds each reference that the draft can still hold, in order. */
+export function addFittingReferences(scope: ProjectScope, added: readonly Omit<DraftReference, "key">[],
+  tracked: Set<string>): void {
+  for (const entry of added) addDraftReferences(scope, [entry], tracked);
+}
+
 // The candidates that a click on Accept, Reject, or Withdraw took away while its answer waits (ADR 0123), for each
 // draft: `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate
 // stays in the draft, and `awayTexts` keeps its text, with its Operation, for the return of the candidate.

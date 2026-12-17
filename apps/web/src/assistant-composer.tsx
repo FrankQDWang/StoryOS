@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -10,9 +10,11 @@ import { clearResendRunControl, clearRunControl, freezeRunControl, readRunContro
 import { historicalAcknowledgementUnavailable, HISTORICAL_ACKNOWLEDGEMENT_MESSAGE }
   from "./historical-acknowledgement.ts";
 import {
-  clearDraftReferences, draftLabels, pasteReferences, REFERENCE_CLIPBOARD_TYPE, removeDraftReference,
-  sentDraftEntries, useReferenceDraft, type DraftReference,
+  addSentReferences, clearDraftReferences, draftLabels, pasteReferences, REFERENCE_CLIPBOARD_TYPE,
+  removeDraftReference, sentDraftEntries, useReferenceDraft, type DraftReference,
 } from "./selection-reference-draft.ts";
+import { publishComposerPort, takeKeptCardTexts, useKeptCardTexts, type ComposerPort } from "./composer-port.ts";
+import { SKILL_SELECTION_LIMIT } from "./skill-selection.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
 import { shownSkillName } from "./skill-selection.ts";
@@ -46,8 +48,14 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
+/**
+ * The text and the references of a send: of the composer, or of the card of selected text (`card`). A send of the card
+ * does not change the draft of the composer, and only the `keys` that it added to the draft are its own.
+ */
+type SendSource = { text: string; references: SentReferences; card: boolean };
+
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained }: {
+  onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
@@ -78,6 +86,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   onStatus: (status: string) => void;
   /** Keeps the labels and the references of a retained steering input for the history. */
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
+  /** Opens the collapsed panel, for an action of the card of selected text that has its result here. */
+  onReveal?: (() => void) | undefined;
 }) {
   const draft = useReferenceDraft(context?.scope);
   const [message, setMessage] = useState("");
@@ -113,8 +123,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
   // save or goes to the Server, so a failure gives back only the Skills of that message. The menu and the Skill list
   // have one place above the composer, so the list shows no entry while the menu is open.
-  const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: context !== undefined && !active && !choice.open
-    && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
+  const takesSkill = context !== undefined && !active && (current === undefined || known) && !sending
+    && waiting === undefined;
+  const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: takesSkill && !choice.open,
+    onMessage: (text) => {
     setMessage(text);
     edited.current = true;
     // While a send has the message, its resend record stays until the store of its request record (`recorded`).
@@ -125,11 +137,12 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const canWait = context?.waitsForSave === true && !active;
   // A new Run, and a steering input with a Selection Reference, need the saved text. A stop, and a steering input with no
   // reference, do not wait for the save: their requests have no Chapter and no revision.
-  const canSend = active
+  const canSendWith = (references: number) => active
     ? free && context.chapterId !== undefined && waiting === undefined
-      && (context.canSubmit || (context.waitsForSave === true && draftReferences.length === 0))
+      && (context.canSubmit || (context.waitsForSave === true && references === 0))
     : free && (context.canSubmit || canWait) && context.chapterId !== undefined && (current === undefined || known)
       && waiting === undefined;
+  const canSend = canSendWith(draftReferences.length);
   // The control in the place of the send button (docs/design/ui-standards.md, "Composer"): the arrow when the field has
   // text and the author can send, else the stop square while an AgentRun works or is paused, else nothing.
   const control = hasText && canSend ? "send" : active && free ? "stop" : undefined;
@@ -154,7 +167,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     try {
       const response = await submitRunControl(context, intent);
       // The message waits for the next AgentRun, also through a reload, until the panel records its request.
-      if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !edited.current) {
+      if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
         saveRunControl({ ...intent, resend: true });
       } else clearRunControl(intent);
       if (!alive.current) return;
@@ -162,7 +175,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
       if (response.effect.kind === "retained" && intent.kind === "guidance" && control.selected()) {
         // The draft goes only while it is the submitted text. A text that the author typed after the command stays.
         const submitted = intent.request.steer_agent_run_input.author_message.text;
-        if (latestMessage.current.trim() === submitted) {
+        if (intent.card === true) {
+          clearDraftReferences(intent.scope, intent.referenceKeys ?? []);
+          setHiddenKeys([]);
+        } else if (latestMessage.current.trim() === submitted) {
           setMessage("");
           clearDraftReferences(intent.scope, intent.referenceKeys ?? []);
         }
@@ -172,12 +188,13 @@ export function AssistantComposer({ context, available, sending, starting = fals
       try {
         await control.refresh();
       } catch {
+        if (response.effect.kind === "conflicted") cardBack(intent);
         say(response.effect.kind === "conflicted" && intent.kind === "guidance"
           ? "消息未发送，任务状态暂不可读取。请稍后重新发送。" : "操作已确认，任务状态暂不可读取。请稍后检查。");
         return;
       }
       if (!alive.current || !control.selected()) return;
-      if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !edited.current) {
+      if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
         setResend(intent);
         say("");
         return;
@@ -187,6 +204,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         : intent.kind === "cancel" ? "任务已取消。" : "要求已收到，将用于当前任务。");
     } catch (error) {
       if (!alive.current) return;
+      cardBack(intent);
       if (historicalAcknowledgementUnavailable(error)) {
         say(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
       } else if (error instanceof StoryOSProtocolError && error.code === "command_http_error"
@@ -203,11 +221,20 @@ export function AssistantComposer({ context, available, sending, starting = fals
   };
 
   const recorded = () => { if (context !== undefined) clearResendRunControl(context.scope); };
+  /** True when an edit of the author took over the message of a guidance. The message of a card is not in the field. */
+  const overtaken = (intent: RunControlIntent) => intent.kind === "guidance" && intent.card !== true && edited.current;
+  /** A guidance of the card that does not go: its text goes before the text of the field, and its references show. */
+  const cardBack = (intent: RunControlIntent) => {
+    if (intent.kind !== "guidance" || intent.card !== true) return;
+    const text = intent.request.steer_agent_run_input.author_message.text;
+    setMessage((now) => now.length === 0 ? text : `${text}\n${now}`);
+    setHiddenKeys([]);
+  };
 
   // At its start, a send takes the message, its reference chips, and its Skill chips from the composer (ADR 0123).
-  const take = (draftText: string, references: SentReferences, sent: SentSkills | undefined) => {
+  const take = (draftText: string, references: SentReferences, sent: SentSkills | undefined, card = false) => {
     taken.current = { draft: draftText, skills: sent?.references ?? [] };
-    setMessage("");
+    if (!card) setMessage("");
     setHiddenKeys(references.keys);
     if (sent !== undefined) picker.take(sent.references);
   };
@@ -238,15 +265,18 @@ export function AssistantComposer({ context, available, sending, starting = fals
   useEffect(() => {
     if (resend === undefined || !known || active) return;
     setResend(undefined);
-    if (edited.current) {
+    if (overtaken(resend)) {
       onStatus("任务已结束，这次操作未执行。");
       return;
     }
     const input = resend.request.steer_agent_run_input;
     const references = { references: input.selection_references ?? [], labels: resend.labels ?? [],
       keys: resend.referenceKeys ?? [] };
+    const card = resend.card === true;
     if (onSend({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
-      selected: undefined, onReturned: giveBack })) take(latestMessage.current, references, undefined);
+      selected: undefined, onReturned: giveBack })) {
+      take(card ? input.author_message.text : latestMessage.current, references, undefined, card);
+    } else cardBack(resend);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
@@ -270,38 +300,84 @@ export function AssistantComposer({ context, available, sending, starting = fals
     }
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
-  // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message.
-  const submit = () => {
-    if (!canSend || !hasText) return;
-    if (active && context !== undefined) {
-      void submitControl(freezeRunControl(context, run, { kind: "guidance", text: message.trim(),
-        ...sentReferences(draftReferences) }));
-      return;
+  // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message. A send
+  // of the card has no Skills. Gives true when the send started.
+  const submit = ({ text, references, card }: SendSource = { text: message, references: sentReferences(draftReferences),
+    card: false }): boolean => {
+    if (!canSendWith(references.references.length) || text.trim().length === 0 || context === undefined) return false;
+    if (active) {
+      if (card) setHiddenKeys(references.keys);
+      void submitControl(freezeRunControl(context, run, { kind: "guidance", text: text.trim(), ...references, card }));
+      return true;
     }
-    if (context?.canSubmit !== true) {
+    const sent = card ? undefined : skillsOf(picker.selected);
+    if (!context.canSubmit) {
       // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
-      // send.
-      if (message.trim().length === 0) return;
-      const references = sentReferences(sentDraftEntries(draft.entries));
-      const sent = skillsOf(picker.selected);
-      // An open or `新对话` that removes the shown exchange ends the wait, and the message goes back at that moment.
-      const release = onHold({ message: message.trim(), references, selected: sent, onReturned: () => {
+      // send. An open or `新对话` that removes the shown exchange ends the wait, and the message goes back at that moment.
+      const release = onHold({ message: text.trim(), references, selected: sent, onReturned: () => {
         setWaiting(undefined);
         giveBack();
       } });
-      if (release === undefined) return;
-      setWaiting({ text: message.trim(), references, skills: sent, chosen, selection: current,
+      if (release === undefined) return false;
+      setWaiting({ text: text.trim(), references, skills: sent, chosen, selection: current,
         selected: onRunControl().selected, release });
-      take(message, references, sent);
-      return;
+      take(text, references, sent, card);
+      return true;
     }
-    if (message.trim().length > 0) {
-      const references = sentReferences(sentDraftEntries(draft.entries));
-      const sent = skillsOf(picker.selected);
-      if (onSend({ message: message.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
-        onReturned: giveBack })) take(message, references, sent);
-    }
+    if (!onSend({ message: text.trim(), onAdmitted: admitted, references, onRecorded: recorded, selected: sent,
+      onReturned: giveBack })) return false;
+    take(text, references, sent, card);
+    return true;
   };
+
+  // The card of selected text (docs/design/ui-standards.md, "Manuscript") sends and adds Skills by this composer.
+  const cardSend: ComposerPort["send"] = (text, entries, tracked) => {
+    if (context === undefined) return false;
+    const keys = addSentReferences(context.scope, entries, tracked);
+    if (keys === undefined) return false;
+    const references = { references: entries.map((entry) => entry.reference),
+      labels: draftLabels(entries.map((entry) => ({ ...entry, key: "" }))), keys };
+    const started = submit({ text, references, card: true });
+    if (started) onReveal?.();
+    else clearDraftReferences(context.scope, keys);
+    return started;
+  };
+  const latestPort = useRef({ cardSend, add: picker.add, onReveal });
+  latestPort.current = { cardSend, add: picker.add, onReveal };
+  const focusField = useRef(false);
+  const offered = !takesSkill || skills === undefined || picker.selected.length >= SKILL_SELECTION_LIMIT ? []
+    : skills.filter((skill) => !picker.selected.some((selected) => selected.name === skill.reference.name));
+  const cardCanSend = canSendWith(1);
+  const offeredKey = offered.map((skill) => skill.reference.name).join("\n");
+  const scope = context?.scope;
+  useLayoutEffect(() => {
+    if (scope === undefined) return;
+    publishComposerPort(scope, { canSend: cardCanSend, skills: offered,
+      send: (...input) => latestPort.current.cardSend(...input),
+      addSkill: (skill) => {
+        latestPort.current.add(skill);
+        focusField.current = true;
+        latestPort.current.onReveal?.();
+      },
+      reveal: () => latestPort.current.onReveal?.() });
+    return () => publishComposerPort(scope, undefined);
+  }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey]);
+  // The field takes the focus after a Skill of the card, when the panel shows it.
+  useLayoutEffect(() => {
+    const field = composerBox.current?.querySelector("textarea");
+    if (!focusField.current || field == null || field.getClientRects().length === 0) return;
+    focusField.current = false;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+  // The text of a card that closed goes after the draft, with one line break.
+  const keptTexts = useKeptCardTexts(context?.scope);
+  useEffect(() => {
+    if (context === undefined || keptTexts === 0) return;
+    const texts = takeKeptCardTexts(context.scope);
+    setMessage((now) => [now, ...texts].filter((text) => text.length > 0).join("\n"));
+    onReveal?.();
+  }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
 
   // At the end of the save, the waiting message goes with the new context. When the save ends in a problem, another
   // reason blocks a send, or the author selected another Conversation, the wait ends with no send, and the message

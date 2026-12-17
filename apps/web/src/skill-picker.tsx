@@ -60,6 +60,9 @@ export function useSkillPicker({ skills, message, allowed, onMessage, composer }
     /** Puts back the Skills of a message that the Server did not admit (ADR 0123). */
     restore: (skills: readonly SkillPackageReference[]) => setSelected([...skills]),
     remove: (name: string) => setSelected(selected.filter((skill) => skill.name !== name)),
+    /** Adds a Skill that the card of selected text chose, when the message does not select it and has room. */
+    add: (skill: SkillPackageReference) => setSelected((now) => now.length >= SKILL_SELECTION_LIMIT
+      || now.some((item) => item.name === skill.name) ? now : [...now, skill]),
     /** Call it from the change handler of the text field. */
     edited: (text: string, at: number) => {
       setCaret(at);

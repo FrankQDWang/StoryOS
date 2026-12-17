@@ -46,6 +46,33 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 export const menuRowId = (menuId: string, key: string) => `${menuId}-${key}`;
 
 /**
+ * Puts a box at `at` in the window, with the rule of a menu: the width of `at`, the height of its content up to the free
+ * space and `maxHeight`, the other side when it has more room, and the window edge.
+ */
+export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
+  const width = Math.min(at.width, innerWidth - 2 * WINDOW_EDGE);
+  menu.style.width = `${width}px`;
+  // The height of the content, read with no change of the height, so that the scroll stays.
+  const last = menu.lastElementChild instanceof HTMLElement ? menu.lastElementChild : null;
+  const content = last === null ? 0
+    : last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(menu).paddingBottom);
+  const roomOf = (side: MenuPlace["side"], y: number) => side === "above" ? y - WINDOW_EDGE
+    : innerHeight - WINDOW_EDGE - y;
+  let { side, y } = at;
+  const other = side === "above" ? "below" : "above";
+  if (at.flip !== undefined && content > roomOf(side, y) && roomOf(other, at.flip) > roomOf(side, y)) {
+    side = other;
+    y = at.flip;
+  }
+  const height = Math.max(0, Math.min(content, roomOf(side, y), at.maxHeight ?? Infinity));
+  menu.style.height = `${height}px`;
+  const left = at.edge === "left" ? at.x : at.x - width;
+  const top = side === "below" ? y : y - height;
+  menu.style.left = `${clamp(left, WINDOW_EDGE, innerWidth - WINDOW_EDGE - width)}px`;
+  menu.style.top = `${clamp(top, WINDOW_EDGE, innerHeight - WINDOW_EDGE - height)}px`;
+}
+
+/**
  * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. One row that is
  * not disabled is highlighted: the pointer and the keys move it, it scrolls into the view, and it is the one Tab stop of
  * the menu. Without `field`, the menu owns that row and the row has the focus: Up and Down move it, Enter chooses, and
@@ -88,29 +115,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
   };
 
   const apply = () => {
-    const menu = box.current;
-    if (menu === null) return;
-    const at = placeRef.current();
-    const width = Math.min(at.width, innerWidth - 2 * WINDOW_EDGE);
-    menu.style.width = `${width}px`;
-    // The height of the content, read with no change of the height, so that the scroll stays.
-    const last = menu.lastElementChild instanceof HTMLElement ? menu.lastElementChild : null;
-    const content = last === null ? 0
-      : last.offsetTop + last.offsetHeight + parseFloat(getComputedStyle(menu).paddingBottom);
-    const roomOf = (side: MenuPlace["side"], y: number) => side === "above" ? y - WINDOW_EDGE
-      : innerHeight - WINDOW_EDGE - y;
-    let { side, y } = at;
-    const other = side === "above" ? "below" : "above";
-    if (at.flip !== undefined && content > roomOf(side, y) && roomOf(other, at.flip) > roomOf(side, y)) {
-      side = other;
-      y = at.flip;
-    }
-    const height = Math.max(0, Math.min(content, roomOf(side, y), at.maxHeight ?? Infinity));
-    menu.style.height = `${height}px`;
-    const left = at.edge === "left" ? at.x : at.x - width;
-    const top = side === "below" ? y : y - height;
-    menu.style.left = `${clamp(left, WINDOW_EDGE, innerWidth - WINDOW_EDGE - width)}px`;
-    menu.style.top = `${clamp(top, WINDOW_EDGE, innerHeight - WINDOW_EDGE - height)}px`;
+    if (box.current !== null) placeInWindow(box.current, placeRef.current());
   };
   useLayoutEffect(apply);
 

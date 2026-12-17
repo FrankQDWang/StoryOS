@@ -241,46 +241,47 @@ it("puts a drop below the last block at the end of that block, and replaces no s
   await expect.poll(shown).toEqual(["第一段。", "第二段。雨"]);
 });
 
-/** Selects the text of the second paragraph from `from` to `to`, as a mouse selection does, and gives the bubble. */
+/** Selects the text of the second paragraph from `from` to `to`, as a keyboard selection does, and gives the card. */
 async function selectSecond(editor: HTMLElement, from: number, to: number) {
   editor.focus({ preventScroll: true });
   const text = editor.querySelectorAll(":scope > p")[1]!.firstChild as Text;
   document.getSelection()!.setBaseAndExtent(text, from, text, to);
-  await expect.poll(() => document.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
+  await expect.poll(() => document.querySelector("[data-selection-card]")?.tagName).toBe("DIV");
   return text;
 }
 
-const bubble = () => document.querySelector("[data-add-selection-reference]")!.getBoundingClientRect();
+const card = () => document.querySelector("[data-selection-card]")!.getBoundingClientRect();
 
-it("shows the bubble above the first selected line, with no overlap of a selected line or the next line", async () => {
+it("shows the card below the last selected line, with no overlap of a selected line", async () => {
   const { editor } = await showEditor(paragraphs(LINE, LINE.repeat(4), LINE));
   const text = await selectSecond(editor, 2, LINE.length * 2);
   const selected = lineBoxes(text, 2, LINE.length * 2);
-  const last = selected.at(-1)!;
-  const next = new DOMRect(text.parentElement!.getBoundingClientRect().left, last.bottom,
-    text.parentElement!.getBoundingClientRect().width, last.height);
-  await expect.poll(() => [...selected, next].some((line) => overlaps(bubble(), line))).toBe(false);
-  expect(bubble().bottom).toBeLessThanOrEqual(selected[0]!.top);
+  await expect.poll(() => selected.some((line) => overlaps(card(), line))).toBe(false);
+  expect(card().top).toBeGreaterThanOrEqual(selected.at(-1)!.bottom);
+  expect(card().width).toBe(272);
 });
 
-it("shows the bubble below the last selected line when the top of the panel has no room for it", async () => {
-  const { editor, panel } = await showEditor(paragraphs(LINE.repeat(8), LINE.repeat(4), LINE.repeat(8)));
+it("shows the card above the first selected line when the window has no room below it", async () => {
+  const { editor, panel } = await showEditor(paragraphs(LINE.repeat(40), LINE.repeat(2), LINE.repeat(40)));
+  mounted!.page.style.height = `${innerHeight}px`;
   const text = editor.querySelectorAll(":scope > p")[1]!.firstChild as Text;
-  const [firstLine] = lineBoxes(text, 0, 1);
-  panel.scrollTop += firstLine!.top - panel.getBoundingClientRect().top;
+  const [line] = lineBoxes(text, 0, 1);
+  panel.scrollTop += line!.bottom - (innerHeight - 60);
   await selectSecond(editor, 0, LINE.length);
   const selected = lineBoxes(text, 0, LINE.length);
-  await expect.poll(() => bubble().top).toBeGreaterThanOrEqual(selected.at(-1)!.bottom);
-  expect(selected.some((line) => overlaps(bubble(), line))).toBe(false);
+  expect(selected.at(-1)!.bottom).toBeGreaterThan(innerHeight - 100);
+  await expect.poll(() => card().bottom).toBeLessThanOrEqual(selected[0]!.top);
+  expect({ covers: selected.some((box) => overlaps(card(), box)), inWindow: card().top >= 0 })
+    .toEqual({ covers: false, inWindow: true });
 });
 
-it("moves the bubble with the selected lines when the width of the editor changes", async () => {
+it("moves the card with the selected lines when the width of the editor changes", async () => {
   const { editor } = await showEditor(paragraphs(LINE.repeat(2), LINE.repeat(4), LINE));
   const text = await selectSecond(editor, 2, LINE.length * 2);
-  const before = bubble().top;
+  const before = card().top;
   editor.style.width = "420px";
   const selected = () => lineBoxes(text, 2, LINE.length * 2);
-  await expect.poll(() => bubble().top).not.toBe(before);
-  expect({ covers: selected().some((line) => overlaps(bubble(), line)),
-    above: bubble().bottom <= selected()[0]!.top }).toEqual({ covers: false, above: true });
+  await expect.poll(() => card().top).not.toBe(before);
+  expect({ covers: selected().some((line) => overlaps(card(), line)),
+    below: card().top >= selected().at(-1)!.bottom }).toEqual({ covers: false, below: true });
 });

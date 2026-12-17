@@ -44,6 +44,7 @@ export function WritingWorkspace({
   const [requestedConversation] = useState(() => addressParameter("conversation"));
   const [panelOpener, setPanelOpener] = useState<ConversationOpener>();
   const takeOpener = useCallback((open: ConversationOpener | undefined) => setPanelOpener(() => open), []);
+  const reveal = useCallback(() => setCollapsed(false), []);
   useEffect(() => {
     if (onConversationOpener === undefined || panelOpener === undefined) return;
     onConversationOpener((conversationId) => {
@@ -75,6 +76,7 @@ export function WritingWorkspace({
         onOpenedProposal={onOpenedProposal}
         onNavigateProposal={onNavigateProposal}
         onOpener={takeOpener}
+        onReveal={reveal}
       />
       <SymbolButton className="symbol-button assistant-toggle" data-assistant-toggle=""
         aria-controls="writing-assistant-panel" aria-expanded={!collapsed}

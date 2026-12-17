@@ -34,7 +34,8 @@ import {
 import type { BlockCaret } from "./accepted-removal-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
-import { AddReferenceControl, type EditorReferenceSource } from "./selection-reference-control.tsx";
+import type { EditorReferenceSource } from "./selection-reference-control.tsx";
+import { SelectionCard } from "./selection-card.tsx";
 import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
 } from "./selection-reference-draft.ts";
@@ -54,6 +55,11 @@ export interface ManuscriptEditorProps {
    * When the Block no longer has the text at the place, the editor only moves the Block into view.
    */
   focusPlace?: ManuscriptPlace | undefined;
+  /**
+   * False for the view of an arrival: it goes to the place with no landing mark, and the editor that takes its place
+   * shows the mark.
+   */
+  marksLanding?: boolean | undefined;
   /** Receives each place after the editor went to it, so that an editor that starts again does not go to it again. */
   onPlaceShown?: ((place: ManuscriptPlace) => void) | undefined;
   blocks: readonly ManuscriptParagraph[];
@@ -130,7 +136,7 @@ export function ManuscriptEditor({
   heldBlocks = [],
   editable,
   writing,
-  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown,
+  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown, marksLanding = true,
   onAcceptProposal,
   onRejectProposal,
   onWithdrawProposal,
@@ -442,8 +448,10 @@ export function ManuscriptEditor({
     editor.state.doc.forEach((node, offset) => {
       if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
       // The Block of the place gets the landing mark, also when its text changed.
-      if (landedRef.current !== focusPlace) showLandingMark(editor.view, offset);
-      landedRef.current = focusPlace;
+      if (marksLanding && landedRef.current !== focusPlace) {
+        showLandingMark(editor.view, offset);
+        landedRef.current = focusPlace;
+      }
       if (!editable || node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
         // An earlier selection does not stay, so the editor selects nothing.
         const { state } = editor;
@@ -610,6 +618,6 @@ export function ManuscriptEditor({
     <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
     {referenceSource === undefined ? null
-      : <AddReferenceControl editor={editor} source={referenceSource} tracked={trackedReferencesRef.current} />}
+      : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current} />}
   </>;
 }

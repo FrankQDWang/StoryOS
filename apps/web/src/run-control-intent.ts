@@ -13,7 +13,9 @@ export type RunControlIntent = Target & (
   | { kind: "cancel"; request: CancelAgentRunRequest }
   | { kind: "guidance"; request: SteerAgentRunRequest; labels?: string[]; referenceKeys?: string[];
     /** The Server found the Run settled, so the message waits to go as the next AgentRun. */
-    resend?: true }
+    resend?: true;
+    /** The message came from the card of selected text, so the draft of the composer is another text. */
+    card?: true }
 );
 
 export function runControlKey(scope: ProjectScope) {
@@ -65,7 +67,8 @@ export function clearResendRunControl(scope: ProjectScope) {
 
 export function freezeRunControl(context: AssistantContext, run: GetAgentRunResponse,
   action: { kind: "pause" } | { kind: "cancel" }
-    | { kind: "guidance"; text: string; references: SelectionReference[]; labels: string[]; keys: string[] },
+    | { kind: "guidance"; text: string; references: SelectionReference[]; labels: string[]; keys: string[];
+      card?: boolean },
 ): RunControlIntent {
   const target = { scope: context.scope, runId: run.run_id, conversationId: run.conversation_id,
     idempotencyKey: uuidV7(context.cryptoImpl) };
@@ -83,6 +86,7 @@ export function freezeRunControl(context: AssistantContext, run: GetAgentRunResp
         cancel_agent_run_input: binding } };
     case "guidance":
       return { ...target, kind: "guidance", labels: action.labels, referenceKeys: action.keys,
+        ...action.card === true ? { card: true as const } : {},
         request: { command_schema: RELEASE_1_OPERATIONS.steerAgentRun.requestSchema,
           steer_agent_run_input: { ...binding, conversation_id: run.conversation_id,
             author_message: { text: action.text },
