@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
+import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -10,8 +11,8 @@ import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
-  useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { acceptanceAnswer } from "./decision-answer-fixture.ts";
+  VOLUME, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
@@ -23,6 +24,7 @@ const FIXTURE_PROJECT = exportedFixture.project_scope.project_id;
 const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(FIXTURE_PROJECT, PROJECT)) as T;
 const EXPORT = `POST ${P}/manuscript/exports`;
 const DELETE_C = `DELETE ${P}/chapters/${CHAPTER_C}`;
+const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
 
 let files: ReturnType<typeof captureDownloads> | undefined;
 afterEach(() => { files?.stop(); });
@@ -142,8 +144,9 @@ it.each([
   { name: "a delete of the open Chapter", held: DELETE_C, input: "Beta", opened: "Chapter B",
     prepare: (server: Server) => { server.deleteChapter = true; server.moveTo(CHAPTER_C); },
     start: removeChapterC },
-  // The row of the create shows during the delete, and its command goes after the delete.
-  { name: "a create that waits behind a delete", held: DELETE_C, input: "Base", opened: "Chapter D",
+  // The row of the create shows during the delete, and its command goes after the delete. The export waits for the
+  // answer of the create too.
+  { name: "a create that waits behind a delete", held: DELETE_C, input: "Base", opened: "Chapter D", answer: CREATE,
     prepare: (server: Server) => { server.deleteChapter = true; },
     start: async () => {
       await removeChapterC();
@@ -178,7 +181,7 @@ it.each([
       await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
       await workspace.typeAtEnd("?");
     } },
-])("exports after $name the manuscript that the click shows", async ({ held, input, opened, prepare, start }) => {
+])("exports after $name the manuscript that the click shows", async ({ held, input, opened, answer, prepare, start }) => {
   let made: string[] = [];
   const workspace = await openWorkspace((server) => {
     prepare(server);
@@ -187,11 +190,17 @@ it.each([
   files = captureDownloads(window);
   if (held === AUTHOR_EDITS) workspace.server.holdAnswer(held);
   else workspace.server.hold(held);
+  if (answer !== undefined) workspace.server.holdAnswer(answer);
   await start(workspace);
   const { shown, card: waiting } = await startExport();
   expect(waiting).toEqual(WAITING);
   await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
   workspace.server.release(held);
+  if (answer !== undefined) {
+    await expect.poll(() => workspace.server.isHeld(answer)).toBe(true);
+    expect(made).toEqual([]);
+    workspace.server.release(answer);
+  }
 
   await expect.poll(() => files!.count()).toBe(1);
   const file = await downloaded();
@@ -335,4 +344,53 @@ it.each([
   click("[data-export-start]");
   await expect.poll(() => seen).toEqual(["waiting", "not_saved"]);
   expect({ save: workspace.saveState(), made }).toEqual({ save: "needs_attention", made: [] });
+});
+
+const REJECT = `POST ${P}/proposals/${PROPOSAL}/rejections`;
+// A 拒绝 that the Server refuses, or a 撤销 that is not available, changes nothing of the text. The click showed another
+// state, so the sentence shows one time, and 重试 then exports the text of the Server.
+it.each([
+  { name: "a refused Reject", held: REJECT,
+    prepare: (server: Server) => {
+      suggest(server);
+      const scope = { partition: { project_scope: { owner_user_id: OWNER, project_id: PROJECT } },
+        session: { base_snapshot: { chapter_id: CHAPTER } } } as unknown as EditorReadyState;
+      server.routes.set(REJECT, async (init) => jsonResponse(await rejectionAnswer(String(init?.body),
+        new Headers(init?.headers).get("idempotency-key") ?? "", scope, PROPOSAL,
+        { kind: "refused", reason: "not_eligible" })));
+    },
+    start: async () => {
+      await expect.poll(() => document.querySelector("button[data-proposal-reject]")).not.toBeNull();
+      click("button[data-proposal-reject]");
+    } },
+  { name: "an unavailable Author Undo", held: UNDO,
+    prepare: (server: Server) => {
+      server.undo = true;
+      server.undoAnswer = { ...forProject(undoFixture), effect: { kind: "unavailable", reason: "no_undoable_action" } };
+    },
+    start: async (workspace: Workspace) => {
+      focusManuscriptEnd(workspace.editor(), window);
+      await applyTrustedInput({ operation: "undo_latest_author_action" });
+    } },
+])("gives one sentence after $name, and 重试 exports", async ({ held, prepare, start }) => {
+  let made: string[] = [];
+  const workspace = await openWorkspace((server) => {
+    prepare(server);
+    made = exportRoutes(server);
+  });
+  files = captureDownloads(window);
+  workspace.server.hold(held);
+  await start(workspace);
+  await expect.poll(() => workspace.server.isHeld(held)).toBe(true);
+  expect((await startExport()).card).toEqual(WAITING);
+  workspace.server.release(held);
+  await expect.poll(card).toEqual({ outcome: "not_saved", button: "重试", sentence: NOT_SAVED_SENTENCE });
+  expect(made).toEqual([]);
+
+  const shown = page();
+  click("[data-export-start]");
+  await expect.poll(() => files!.count()).toBe(1);
+  const file = await downloaded();
+  expect({ file: fileView(file), base: file.includes("\nBase\n"), unexpected: workspace.server.unexpected })
+    .toEqual({ file: shown, base: true, unexpected: [] });
 });
