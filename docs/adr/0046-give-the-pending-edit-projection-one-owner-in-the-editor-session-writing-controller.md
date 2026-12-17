@@ -1,7 +1,0 @@
-# Give the Pending Edit Projection One Owner in the Editor Session Writing Controller
-
-Three defects had one cause: more than one module installed the Pending Edit Projection, and an older read wrote the editor content over newer author input. One Editor Session writing controller, outside React, is the only owner that installs a projection and changes the editor text from it, it starts an Author Undo only after the queued Author Edits flush, and it does not install a read that started before the newest captured input. When the Journal refuses an append until an earlier group settles, or after an edit needs attention, the controller keeps later input in memory and in the editor, because a lock of the input lost keystrokes in a Proposal candidate.
-
-## Consequences
-
-- A reload loses the input that the controller keeps in memory, as a crash does.
