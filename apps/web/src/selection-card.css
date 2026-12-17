@@ -1,0 +1,25 @@
+/* The card of selected text (docs/design/ui-standards.md, "Manuscript"). Only the list of Skills scrolls, so the card
+   stays in the window with many Skills. The list has the common soft edge of scroll.css. */
+.selection-card { display: flex; flex-direction: column; overflow: hidden; }
+.selection-card[hidden] { display: none; }
+.selection-card > .menu-group { flex: none; }
+.selection-card > .selection-card-skills { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
+.selection-card-skill-list { min-height: 0; max-height: 135px; overflow-y: auto; }
+.selection-card .menu-row:is(:hover, :focus-visible) { background: var(--fill); }
+/* One width for the symbols of the rows, so that the labels start at one line. */
+.selection-card .menu-row > svg { width: 15px; }
+.selection-card-kinds { display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 3px; }
+.selection-card-kinds .symbol-button[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
+.selection-card-count { margin-left: auto; padding-right: 7px; color: var(--muted); font-size: var(--text-12); }
+.selection-card-field { display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 34px; margin: 2px; padding: 0 3px 0 9px; border: 1px solid transparent; border-radius: var(--radius-8); background: var(--fill); }
+/* The focus look of the field of 项目指令. */
+.selection-card-field:focus-within { border-color: var(--faint); background: var(--surface); }
+.selection-card-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+.selection-card-field input::placeholder { color: var(--faint); }
+/* The border of the box shows the focus, as in the composer. */
+.selection-card-field input:focus-visible { outline: 0; }
+.selection-card-field .send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--surface); cursor: pointer; }
+.selection-card-field .send-button:hover { background: var(--accent-hover); }
+.selection-card-field .send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
+/* The selected text while the focus is in the card. */
+::highlight(selection-card) { background-color: var(--selection); }

@@ -25,6 +25,8 @@ async function selectText(page: Page, start: [number, number], end: [number, num
       return [node, offset] as const;
     };
     (editor as HTMLElement).focus();
+    // Only a selection after a key or a press of the author opens the card.
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
     document.getSelection()!.setBaseAndExtent(...point(from), ...point(to));
   }, [start, end] as const);
 }

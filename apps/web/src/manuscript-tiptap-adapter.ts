@@ -250,7 +250,21 @@ function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   return true;
 }
 
-function retypeCurrentBlock(view: EditorView): boolean {
+/**
+ * True when the author may change the kind of the Block: no open candidate of a Proposal targets it, because a new kind
+ * of its target can make the candidate stale. The card of selected text and the paragraph menu use this rule. The key
+ * ⌘⌥1 does not.
+ */
+export function canRetypeBlock(doc: ProseMirrorNode, blockId: string): boolean {
+  let candidate = false;
+  doc.forEach((node) => {
+    if (node.type.name === "blockProposal" && node.attrs.blockId === blockId) candidate = true;
+  });
+  return !candidate;
+}
+
+/** The present edit of the kind of the current Block (⌘⌥1): a paragraph becomes a small heading, and back. */
+export function retypeCurrentBlock(view: EditorView): boolean {
   const selection = pageSelection(view);
   if (selection === undefined || !isBlockNode(selection.$from.parent.type.name)) return true;
   const { $from } = selection;

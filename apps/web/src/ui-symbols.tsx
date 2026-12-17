@@ -106,3 +106,20 @@ export const FoldSymbol = () => <svg {...symbol} width="11" height="11">
   <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
     strokeLinejoin="round" />
 </svg>;
+
+/** 正文: the kind of a paragraph. */
+export const BodyTextSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M3.5 4V3h9v1M8 3v10M6.2 13h3.6" fill="none" stroke="currentColor" strokeWidth="1.3"
+    strokeLinecap="round" strokeLinejoin="round" />
+</svg>;
+
+/** 小标题: the kind of a small heading. */
+export const HeadingSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M4 3v10M12 3v10M4 8h8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+</svg>;
+
+/** 添加到对话: a speech bubble. */
+export const ConversationSymbol = () => <svg {...symbol} width="15" height="15">
+  <path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3z" fill="none" stroke="currentColor" strokeWidth="1.3"
+    strokeLinejoin="round" />
+</svg>;
