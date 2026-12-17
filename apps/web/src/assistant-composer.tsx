@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -95,8 +95,6 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const [unsent, setUnsent] = useState(false);
   const alive = useRef(true);
   const recovered = useRef(false);
-  // A stop or a steering input of an earlier page load that has no answer. It goes one time, when its request can go.
-  const [retry, setRetry] = useState<RunControlIntent>();
   // An edit of the author after a guidance takes over its message, so a conflicted reply does not resend it.
   const edited = useRef(false);
   const known = run !== undefined && run.run_id === current?.runId
@@ -143,7 +141,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
   }, []);
 
-  const submitControl = async (intent: RunControlIntent) => {
+  /** `recovered`: the control of an earlier page load, which the author did not press on this page. */
+  const submitControl = async (intent: RunControlIntent, recovered = false) => {
     if (context === undefined) return;
     const control = onRunControl();
     // A result of the run control shows only in the Conversation selection where it started.
@@ -180,7 +179,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
       }
       if (!alive.current || !control.selected()) return;
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !edited.current) {
-        setResend(intent);
+        if (recovered) setUnsent(true);
+        else setResend(intent);
         say("");
         return;
       }
@@ -190,6 +190,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
     } catch (error) {
       if (!alive.current) return;
       if (historicalAcknowledgementUnavailable(error)) {
+        // The Server cannot confirm it, and the protocol never tries it again.
+        clearRunControl(intent);
+        setPending(undefined);
         say(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
       } else if (error instanceof StoryOSProtocolError && error.code === "command_http_error"
         && error.status !== undefined && error.status >= 400 && error.status < 500) {
@@ -236,23 +239,20 @@ export function AssistantComposer({ context, available, sending, starting = fals
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
-  /**
-   * A message that starts a new Run during the automatic save waits for the save (`waiting`). `draftText` is the text
-   * of the input that the wait takes.
-   */
+  /** The one wait: a message that starts a new Run during the save waits for it, with `draftText` of the input. */
   const hold = (text: string, draftText: string, references: SentReferences, sent: SentSkills | undefined) => {
     // An open or `新对话` that removes the shown exchange ends the wait, and the message goes back at that moment.
     const release = onHold({ message: text, references, selected: sent, onReturned: () => {
       setWaiting(undefined);
       giveBack();
     } });
-    if (release === undefined) return;
+    if (release === undefined) return false;
     setWaiting({ text, references, skills: sent, chosen, selection: current, selected: onRunControl().selected,
       release });
     take(draftText, references, sent);
+    return true;
   };
-  // A later render sends it, because the send of this render still sees the Run as active. During the save, it waits
-  // for the save as a new message does.
+  // A later render sends it, because this render still sees the Run as active. During the save it waits (`hold`).
   useEffect(() => {
     if (resend === undefined || !known || active) return;
     setResend(undefined);
@@ -263,12 +263,12 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const input = resend.request.steer_agent_run_input;
     const references = { references: input.selection_references ?? [], labels: resend.labels ?? [],
       keys: resend.referenceKeys ?? [] };
-    if (context?.canSubmit !== true && canWait) {
-      hold(input.author_message.text, latestMessage.current, references, undefined);
-      return;
-    }
-    if (onSend({ message: input.author_message.text, onAdmitted: admitted, references, onRecorded: recorded,
-      selected: undefined, onReturned: giveBack })) take(latestMessage.current, references, undefined);
+    const now = context?.canSubmit === true || !canWait;
+    const went = now ? onSend({ message: input.author_message.text, onAdmitted: admitted, references,
+      onRecorded: recorded, selected: undefined, onReturned: giveBack })
+      : hold(input.author_message.text, latestMessage.current, references, undefined);
+    if (!went) onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
+    else if (now) take(latestMessage.current, references, undefined);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
@@ -287,19 +287,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
     } else if (retained !== undefined) {
       setPending(retained);
       if (retained.kind === "guidance") setMessage(retained.request.steer_agent_run_input.author_message.text);
-      setRetry(retained);
+      // The request is frozen with its references, so it needs no save.
+      void submitControl(retained, true);
     }
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
-  // The one try of this page load. A steering input with a Selection Reference needs the saved text, and a stop or a
-  // steering input with no reference does not (`canSend`).
-  useEffect(() => {
-    if (retry === undefined || context === undefined || !available) return;
-    const needsSave = retry.kind === "guidance"
-      && (retry.request.steer_agent_run_input.selection_references?.length ?? 0) > 0;
-    if (needsSave && !context.canSubmit) return;
-    setRetry(undefined);
-    void submitControl(retry);
-  }, [retry, context?.canSubmit, available]);
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message.
   const submit = () => {
@@ -343,6 +334,18 @@ export function AssistantComposer({ context, available, sending, starting = fals
   }, [waiting, context?.canSubmit, canWait, active, current]);
 
   const shownEntries = draft.entries.filter((entry) => !hiddenKeys.includes(entry.key));
+  const chipKeys = [...shownEntries.map((entry) => entry.key), ...picker.selected.map((skill) => `$${skill.name}`)];
+  // A new chip comes into view in the scrolling list. A removed chip moves nothing.
+  const chips = useRef<HTMLUListElement>(null);
+  const shownKeys = useRef<readonly string[]>(chipKeys);
+  useLayoutEffect(() => {
+    const added = chipKeys.map((key) => !shownKeys.current.includes(key)).lastIndexOf(true);
+    shownKeys.current = chipKeys;
+    const chip = chips.current?.children[added];
+    if (chips.current === null || chip === undefined) return;
+    const [list, box] = [chips.current.getBoundingClientRect(), chip.getBoundingClientRect()];
+    chips.current.scrollTop += Math.max(0, box.bottom - list.bottom) - Math.max(0, list.top - box.top);
+  }, [chipKeys.join(" ")]);
   return <div className="composer-dock">
     {picker.list}
     {choice.menu}
@@ -351,7 +354,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       submit();
     }}>
       {(shownEntries.length === 0 && picker.selected.length === 0) || context === undefined ? null
-        : <ul className="composer-references soft-edge">
+        : <ul ref={chips} className="composer-references soft-edge">
         {shownEntries.map((entry) => <li key={entry.key} data-selection-reference-label={draftLabels([entry])[0]}>
           {/* The text of a heading can be long, so only that part has an ellipsis. */}
           <span className="reference-label">{entry.label.part.kind === "heading"

@@ -318,11 +318,11 @@ export const storyOSBrowserCommands = {
         return { kind: "trusted_input_applied" } as const;
       }
       if (request.operation === "pointer_down") {
-        // The test frame can be scaled, so Playwright puts the pointer on the element: 3 px inside its left edge, at
-        // the middle of its height, which is on the element and not on a symbol in it.
+        // The position is in page pixels, as the box of Playwright is: on the element, and not on a symbol in it.
         const element = (await context.frame()).locator(request.selector).first();
-        const height = await element.evaluate((target) => target.getBoundingClientRect().height);
-        await element.hover({ position: { x: 3, y: height / 2 } });
+        const box = await element.boundingBox();
+        if (box === null) throw new Error(`no box for ${request.selector}`);
+        await element.hover({ position: { x: Math.min(3, box.width / 2), y: box.height / 2 } });
         await context.page.mouse.down();
         return { kind: "trusted_input_applied" } as const;
       }

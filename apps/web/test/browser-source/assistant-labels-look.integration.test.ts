@@ -83,14 +83,13 @@ function sentLabel(label: Element) {
 }
 
 it("gives the two kinds of sent labels the same symbol, space, and height, also with a long label", async () => {
-  const host = await openPanel({ labels: [LONG], skills: ["skill-1"] });
-  const reference = sentLabel(host.querySelector("[data-sent-reference-label]")!);
-  const skillLabel = sentLabel(host.querySelector("[data-sent-skill-label]")!);
-  expect({ reference, skill: skillLabel, same: JSON.stringify(reference) === JSON.stringify(skillLabel) })
-    .toEqual({ reference: skillLabel, skill: skillLabel, same: true });
-  // The symbol keeps its size in a label that has no room.
-  expect(reference.symbol).toEqual(skillLabel.symbol);
-  expect(skillLabel.space).toBeGreaterThan(0);
+  // The long Skill name is not in the catalog, so the label shows the name.
+  const host = await openPanel({ labels: [LONG], skills: [`long-${"skill-name-".repeat(8)}end`] });
+  const [reference, skillLabel] = ["[data-sent-reference-label]", "[data-sent-skill-label]"]
+    .map((selector) => sentLabel(host.querySelector(selector)!));
+  // The symbols keep their size in labels that have no room.
+  expect({ reference, skill: skillLabel }).toEqual({ reference: { symbol: [12, 12], space: 5, height: 20 },
+    skill: { symbol: [12, 12], space: 5, height: 20 } });
 });
 
 const reference = (index: number): ChapterTextReference => ({ kind: "chapter_text", chapter_id: CHAPTER,
@@ -108,6 +107,10 @@ it("keeps the send control and the conversation visible with the most labels in 
     await expect.poll(() => document.querySelector("[data-skill-option]") !== null).toBe(true);
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => host.querySelectorAll("[data-skill-chip]").length).toBe(count);
+    // The new chip comes into view in the scrolling list.
+    const list = host.querySelector(".composer-references")!.getBoundingClientRect();
+    const chip = host.querySelectorAll("[data-skill-chip]")[count - 1]!.getBoundingClientRect();
+    expect([chip.top >= list.top, chip.bottom <= list.bottom]).toEqual([true, true]);
   }
   await userEvent.type(field, "再短一些");
   await expect.poll(() => host.querySelector(".send-button") !== null).toBe(true);

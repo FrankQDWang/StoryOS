@@ -10,12 +10,14 @@ import sourcesFixture from "../../../../generated/golden-wire/storyos-public-rel
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
 import { freezeRunControl, saveRunControl } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { historicalProblem } from "./historical-acknowledgement-fixture.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -40,6 +42,7 @@ const SAVE_STATES: Record<Save, { canSubmit: boolean; waitsForSave: boolean }> =
   // Before the first status of the editor, and after a failed save.
   "not ready": { canSubmit: false, waitsForSave: false },
 };
+const UNSENT = "上次的消息未发送，已放回输入框。请检查后重新发送。";
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -48,11 +51,14 @@ afterEach(async () => {
   clearDraftReferences(scope, draftEntries(scope).map((entry) => entry.key));
 });
 
+/** What the Server replies to a steering input: `conflicted` tells that the Run ended. */
+type Steer = "retained" | "conflicted" | "historical";
+
 /**
- * The panel on the claimed Run `RUN`, with the automatic save in `save`. A steering input gets `steer` from the Server:
- * `conflicted` tells that the Run ended. The fake serves only the routes of these steps and records each other request.
+ * The panel on the claimed Run `RUN`, with the automatic save in `save`. A steering input gets `steer`, and with `held`
+ * the reply waits for `reply()`. The fake serves only the routes of these steps and records each other request.
  */
-async function openPanel(save: Save, { steer = "retained" }: { steer?: "retained" | "conflicted" } = {}) {
+async function openPanel(save: Save, { steer = "retained", held = false }: { steer?: Steer; held?: boolean } = {}) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000023402", idempotencyKey: "018f0000-0000-7001-8000-000000023403",
     snapshotId: "018f0000-0000-7001-8000-000000023404", runId: RUN, conversationId: CONVERSATION });
@@ -60,6 +66,8 @@ async function openPanel(save: Save, { steer = "retained" }: { steer?: "retained
   const commands: Array<{ route: string; body: Record<string, unknown> }> = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
+  let reply = () => {};
+  const replied = new Promise<void>((resolve) => { reply = resolve; });
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path}`;
@@ -97,10 +105,14 @@ async function openPanel(save: Save, { steer = "retained" }: { steer?: "retained
         project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUN } });
     }
     if (route === "steering-inputs") {
+      if (held) await replied;
+      if (steer === "historical") return historicalProblem("The reply of this command is not kept.");
       if (steer === "conflicted") status = "completed";
-      return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
-        effect: steer === "conflicted" ? { kind: "conflicted", reason: "terminal_run" }
-          : { ...steerFixture.effect, run_id: RUN } });
+      // The Server gives the receipt result of the effect.
+      return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt,
+        project_scope: scope, result: steer === "conflicted" ? "conflicted" : steerFixture.receipt.result },
+      effect: steer === "conflicted" ? { kind: "conflicted", reason: "terminal_run" }
+        : { ...steerFixture.effect, run_id: RUN } });
     }
     return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: CONVERSATION,
       effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
@@ -108,25 +120,23 @@ async function openPanel(save: Save, { steer = "retained" }: { steer?: "retained
   const panel = openPanelHost();
   const { host } = panel;
   closers.push(async () => {
+    reply();
     await panel.close();
     expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   });
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   /** Shows the panel with the save in `state`, as the workspace does at each change of its save. */
   const render = async (state: Save) => {
     await act(async () => {
       panel.root.render(createElement(WritingAssistantPanel, { collapsed: false, context: { scope, chapterId: CHAPTER,
         ...SAVE_STATES[state], baseUrl: location.origin, fetchImpl, cryptoImpl: crypto } }));
     });
-    await settle();
+    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
   await render(save);
   const control = () => host.querySelector<HTMLButtonElement>(".composer-actions button");
+  const routes = () => commands.map((command) => command.route);
   return {
-    host, render, settle, control,
-    routes: () => commands.map((command) => command.route),
+    host, render, control, routes, reply,
     sent: () => commands.filter((command) => command.route === "agent-runs").map((command) =>
       (command.body.create_agent_run_input as { author_message: { text: string } }).author_message.text),
     field: () => host.querySelector("textarea")!.value,
@@ -139,6 +149,16 @@ async function openPanel(save: Save, { steer = "retained" }: { steer?: "retained
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, text);
         textarea.dispatchEvent(new Event("input", { bubbles: true }));
       });
+    },
+    /**
+     * Presses the control that shows, and waits until its request is the last one of the record. A request of an
+     * earlier step goes before it, so the record then shows each request of the test.
+     */
+    press: async (route: string) => {
+      const before = routes().length;
+      await act(async () => control()!.click());
+      await expect.poll(() => routes().slice(before)).toEqual([route]);
+      return routes();
     },
   };
 }
@@ -156,16 +176,21 @@ it.each([
     await panel.type(MESSAGE);
     // A steering input with a Selection Reference needs the saved text, so during the save the square shows.
     await expect.poll(panel.shown).toBe(first);
-    if (device === "Space") {
-      panel.control()!.focus();
-      await applyTrustedInput({ operation: "space_down" });
-    } else await applyTrustedInput({ operation: "pointer_down", selector: ".composer-actions button" });
-    await panel.render(after);
-    const changed = panel.shown();
-    await applyTrustedInput({ operation: device === "Space" ? "space_up" : "pointer_up" });
-    await panel.settle();
-    expect({ changed, routes: panel.routes(), field: panel.field() })
-      .toEqual({ changed: first === "停止" ? "发送" : "停止", routes: [], field: MESSAGE });
+    let changed: string | null = null;
+    if (device === "Space") panel.control()!.focus();
+    await applyTrustedInput(device === "Space" ? { operation: "space_down" }
+      : { operation: "pointer_down", selector: ".composer-actions button" });
+    try {
+      await panel.render(after);
+      changed = panel.shown();
+    } finally {
+      await applyTrustedInput({ operation: device === "Space" ? "space_up" : "pointer_up" });
+    }
+    const field = panel.field();
+    // A press of the control that shows now is the first request of the test.
+    const routes = await panel.press(first === "停止" ? "steering-inputs" : "cancel");
+    expect({ changed, field, routes }).toEqual({ changed: first === "停止" ? "发送" : "停止", field: MESSAGE,
+      routes: [first === "停止" ? "steering-inputs" : "cancel"] });
   });
 
 it("sends a steering input whose Run ended during the save as the next Run after the save", async () => {
@@ -175,14 +200,11 @@ it("sends a steering input whose Run ended during the save as the next Run after
   // A steering input with no Selection Reference goes during the save.
   await expect.poll(panel.shown).toBe("发送");
   await act(async () => panel.control()!.click());
-  await expect.poll(panel.routes).toEqual(["steering-inputs"]);
   // The Run ended, so the message waits for the save to start the next Run.
-  await expect.poll(() => [panel.field(), panel.shown()]).toEqual(["", null]);
-  const waiting = panel.routes();
+  await expect.poll(() => [panel.routes(), panel.field(), panel.shown()]).toEqual([["steering-inputs"], "", null]);
   await panel.render("saved");
   await expect.poll(panel.sent).toEqual([MESSAGE]);
-  expect({ waiting, routes: panel.routes() }).toEqual({ waiting: ["steering-inputs"],
-    routes: ["steering-inputs", "agent-runs"] });
+  expect(panel.routes()).toEqual(["steering-inputs", "agent-runs"]);
 });
 
 it("puts a steering input whose Run ended during the save back into the input when the save fails", async () => {
@@ -194,7 +216,24 @@ it("puts a steering input whose Run ended during the save back into the input wh
   await expect.poll(() => [panel.routes(), panel.field()]).toEqual([["steering-inputs"], ""]);
   await panel.render("not ready");
   await expect.poll(panel.field).toBe(MESSAGE);
-  expect(panel.routes()).toEqual(["steering-inputs"]);
+  // The author sends it after the next save.
+  await panel.render("saved");
+  expect(await panel.press("agent-runs")).toEqual(["steering-inputs", "agent-runs"]);
+});
+
+it("keeps a steering input whose Run ended in the input with a sentence when it can neither go nor wait", async () => {
+  const panel = await openPanel("saving", { steer: "conflicted", held: true });
+  await expect.poll(panel.shown).toBe("停止");
+  await panel.type(MESSAGE);
+  await expect.poll(panel.shown).toBe("发送");
+  await act(async () => panel.control()!.click());
+  await expect.poll(panel.routes).toEqual(["steering-inputs"]);
+  // The save fails before the reply.
+  await panel.render("not ready");
+  panel.reply();
+  await expect.poll(() => [panel.field(), panel.status()]).toEqual([MESSAGE, UNSENT]);
+  await panel.render("saved");
+  expect(await panel.press("agent-runs")).toEqual(["steering-inputs", "agent-runs"]);
 });
 
 /** Stores a stop or a steering input of `RUN` whose answer did not arrive before the page load. */
@@ -207,28 +246,56 @@ function retain(kind: "cancel" | "guidance", references: readonly ChapterTextRef
     references: [...references], labels: references.map(() => "第 1 章 渡口（第 1 段）"), keys: [] }));
 }
 
+// The request of a retained control is frozen with its references and its key, so it needs no save.
 it.each([
-  ["a stop", "cancel", "任务已取消。"],
-  ["a steering input with no Selection Reference", "guidance", "要求已收到，将用于当前任务。"],
-] as const)("tries %s of an earlier page at once after the load, one time, also before the workspace is ready",
-  async (_, kind, answer) => {
-    retain(kind);
-    const panel = await openPanel("not ready");
+  ["a stop", "not ready", "cancel", [], "任务已取消。"],
+  ["a steering input with no Selection Reference", "not ready", "guidance", [], "要求已收到，将用于当前任务。"],
+  ["a steering input with a Selection Reference", "not ready", "guidance", [reference], "要求已收到，将用于当前任务。"],
+  ["a steering input with a Selection Reference", "saving", "guidance", [reference], "要求已收到，将用于当前任务。"],
+] as const)("tries %s of an earlier page at once after the load, one time, while the page is %s",
+  async (_, save, kind, references, answer) => {
+    retain(kind, references);
+    const panel = await openPanel(save);
     await expect.poll(panel.status).toBe(answer);
     await panel.render("saving");
     await panel.render("saved");
-    expect(panel.routes()).toEqual([kind === "cancel" ? "cancel" : "steering-inputs"]);
+    if (kind === "cancel") {
+      // The Run is cancelled, so the next message is a new Run.
+      await panel.type("下一条。");
+      expect(await panel.press("agent-runs")).toEqual(["cancel", "agent-runs"]);
+    } else {
+      // The controls come back after the answer.
+      expect(await panel.press("cancel")).toEqual(["steering-inputs", "cancel"]);
+    }
   });
 
-it("tries a steering input with a Selection Reference of an earlier page when the save ends, one time", async () => {
+it("keeps an edit of the author while a retained steering input waits for its reply", async () => {
   retain("guidance", [reference]);
-  const panel = await openPanel("saving");
-  const during = panel.routes();
+  const panel = await openPanel("not ready", { steer: "conflicted", held: true });
+  await expect.poll(panel.routes).toEqual(["steering-inputs"]);
+  await panel.type(`${MESSAGE}保留人名。`);
+  panel.reply();
+  await expect.poll(panel.status).toBe("任务已结束，这次操作未执行。");
   await panel.render("saved");
-  await expect.poll(panel.status).toBe("要求已收到，将用于当前任务。");
-  await panel.render("saving");
-  await panel.render("saved");
-  // The controls come back after the answer.
-  expect({ during, routes: panel.routes(), shown: panel.shown() })
-    .toEqual({ during: [], routes: ["steering-inputs"], shown: "停止" });
+  expect({ field: panel.field(), routes: await panel.press("agent-runs") })
+    .toEqual({ field: `${MESSAGE}保留人名。`, routes: ["steering-inputs", "agent-runs"] });
 });
+
+it("sends a retained steering input whose Run ended only at a press of the author", async () => {
+  retain("guidance", [reference]);
+  const panel = await openPanel("saved", { steer: "conflicted" });
+  await expect.poll(() => [panel.field(), panel.status()]).toEqual([MESSAGE, UNSENT]);
+  expect(panel.routes()).toEqual(["steering-inputs"]);
+  expect(await panel.press("agent-runs")).toEqual(["steering-inputs", "agent-runs"]);
+});
+
+it("forgets a retained steering input whose reply the Server cannot give again, and gives back the controls",
+  async () => {
+    retain("guidance");
+    const panel = await openPanel("saved", { steer: "historical" });
+    await expect.poll(panel.status).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
+    const stored = sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`);
+    await panel.type("");
+    expect({ stored, routes: await panel.press("cancel") }).toEqual({ stored: null,
+      routes: ["steering-inputs", "cancel"] });
+  });
