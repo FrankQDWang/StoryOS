@@ -48,7 +48,7 @@ import {
 import type { ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
-import { ManuscriptSearchPanel, type SearchPlace } from "./manuscript-search.tsx";
+import { type SearchPlace, useManuscriptSearch } from "./manuscript-search.tsx";
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptExport } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
@@ -88,6 +88,8 @@ interface Stage1ViewProps {
   cryptoImpl: Crypto;
   /** The timers of the Editor Session writing controller. The default is the global timers. */
   writingTimers?: ChallengeAdmissionTimers | undefined;
+  /** The timer of the typing pause of the manuscript search. The default is the global timers. */
+  searchTimers?: ChallengeAdmissionTimers | undefined;
 }
 
 
@@ -247,6 +249,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
+  const search = useManuscriptSearch({ projectId, baseUrl, fetchImpl,
+    chapterTitles: new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) =>
+      [chapter.chapter_id, chapter.title]))),
+    currentChapterId: status.selectedChapterId, onSelectMatch: (place) => editor.current?.showPlace(place),
+    timers: props.searchTimers });
 
   // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
   const opens = useRef({ count: 0, of: new WeakMap<object, number>() });
@@ -299,16 +306,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         <>
           <TreeTop plusSlot={setPlusSlot}
             title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl} />}
-            search={<ManuscriptSearchPanel
-              chapterTitles={new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.chapter_id, chapter.title])))}
-              onSelectMatch={(place) => editor.current?.showPlace(place)}
-              projectId={projectId}
-              baseUrl={baseUrl}
-              fetchImpl={fetchImpl}
-            />} />
+            search={search} />
+          {search.matches}
           {shownTree === undefined ? null : (
             <ManuscriptTree
               plusSlot={plusSlot}
+              hidden={search.showsMatches}
               projectId={projectId}
               tree={shownTree}
               changes={changes}
@@ -1500,6 +1503,9 @@ function EmptyProjectReadyView({
 }) {
   useTabTitle(workspaceTabTitle(name.title, undefined));
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
+  // A Project with no Chapter has no match, and the search says so.
+  const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
+    chapterTitles: new Map(), currentChapterId: undefined });
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
@@ -1524,14 +1530,15 @@ function EmptyProjectReadyView({
           <TreeTop plusSlot={setPlusSlot}
             title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
               fetchImpl={fetchImpl} />}
-            search={<ManuscriptSearchPanel projectId={project.project.project_id} baseUrl={baseUrl}
-              fetchImpl={fetchImpl} chapterTitles={new Map()} />} />
+            search={search} />
+          {search.matches}
           {(volumeRemoval ?? addressNotice) === undefined ? null : (
             <p role="alert">{volumeRemoval ?? addressNotice}</p>
           )}
           <ArrivalNoticeSlot notice={unsavedNotice} />
           <ManuscriptTree
             plusSlot={plusSlot}
+            hidden={search.showsMatches}
             projectId={project.project.project_id}
             tree={changes.shown}
             changes={changes}
@@ -1844,7 +1851,7 @@ function projectName(state: ControlledProjectState) {
 }
 
 function Stage1View({
-  state, baseUrl, fetchImpl, cryptoImpl, writingTimers, setBootState,
+  state, baseUrl, fetchImpl, cryptoImpl, writingTimers, searchTimers, setBootState,
 }: Stage1ViewProps & { setBootState: (kind: string) => void }) {
   const [current, setCurrent] = useState(state);
   // The Project title and revision that the workspace holds: from the last taken state or a settled rename. Only a
@@ -1964,6 +1971,7 @@ function Stage1View({
         proposalNotice={proposalNotice}
         proposalLocatorStore={proposalLocatorStore.current}
         writingTimers={writingTimers}
+        searchTimers={searchTimers}
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
         onReopened={take}
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
