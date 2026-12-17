@@ -1,4 +1,3 @@
-/* The writing assistant panel. The composer and the answer text have their own files. */
 .workspace.agent-is-collapsed .agent-panel { width: var(--assistant-rail-width); }
 
 .agent-panel {

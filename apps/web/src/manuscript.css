@@ -1,4 +1,3 @@
-/* The manuscript: the editor, the candidates of a Proposal, and the recovery panels. */
 .editor-panel { display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
 
 .editor-panel h2,

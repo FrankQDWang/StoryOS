@@ -6,6 +6,7 @@ import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
+import { SettingsSymbol } from "./ui-symbols.tsx";
 
 export type SettingsSectionProps = {
   scope: ProjectScope;
@@ -37,12 +38,7 @@ export function ProjectSettingsLink({ projectId }: { projectId: string }) {
   return (
     <a className="project-settings-link" href={projectSettingsPath(projectId)} aria-label="项目设置"
       data-project-settings-link="">
-      <svg viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"
-          fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        <circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
+      <SettingsSymbol />
     </a>
   );
 }

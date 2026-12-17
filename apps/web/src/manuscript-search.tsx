@@ -9,6 +9,7 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
+import { SearchSymbol } from "./ui-symbols.tsx";
 
 /** The place of a search match in the manuscript. */
 export interface SearchPlace extends ManuscriptPlace {
@@ -109,7 +110,7 @@ export function ManuscriptSearchPanel({
         }}
       >
         <label className="manuscript-search-field">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" /><path d="m12 12 5 5" stroke="currentColor" /></svg>
+          <SearchSymbol />
           <input
             aria-label="搜索稿件" placeholder="搜索稿件"
             name="manuscript-search-query"

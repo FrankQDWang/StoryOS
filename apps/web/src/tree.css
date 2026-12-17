@@ -1,4 +1,3 @@
-/* The manuscript tree: the Project title, the Volumes and the Chapters, the search, and the bottom row. */
 .tree-panel {
   display: flex;
   flex-direction: column;
