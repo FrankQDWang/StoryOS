@@ -1,0 +1,4 @@
+/* A part of a held Block that the accepted text replaces. */
+.manuscript-editor .held-block-hidden {
+  display: none;
+}

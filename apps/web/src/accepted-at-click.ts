@@ -1,8 +1,10 @@
+/// <reference types="vite/client" />
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { candidateParts } from "./selection-reference-draft.ts";
+import "./accepted-at-click.css";
 
 /**
  * A Block of an Acceptance from the click until the install of the new state (ADR 0123): the page shows the Blocks of
