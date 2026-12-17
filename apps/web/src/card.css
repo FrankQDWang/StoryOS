@@ -1,10 +1,9 @@
 /* A card over the workspace (docs/design/ui-standards.md, "Card over the workspace"). The dialog fills the window, so
-   that a click beside the card reaches the dialog itself. The card does not take the text values of the place of its
-   control. */
+   that a click beside the card reaches the dialog itself. */
 .workspace-card-layer { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; }
 .workspace-card-layer[open] { display: grid; place-items: center; }
 .workspace-card-layer::backdrop { background: var(--scrim); animation: workspace-card-fade .14s ease-out; }
-.workspace-card { display: flex; flex-direction: column; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); padding: 24px; border-radius: var(--radius-16); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink-soft); font-size: var(--text-13); font-weight: 400; line-height: 20px; text-align: left; animation: workspace-card-rise .16s ease-out; }
+.workspace-card { display: flex; flex-direction: column; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); padding: 24px; border-radius: var(--radius-16); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink-soft); line-height: 20px; animation: workspace-card-rise .16s ease-out; }
 .workspace-card h2 { flex: none; margin: 0; color: var(--ink); font-family: var(--font-serif); font-size: var(--text-17); font-weight: 600; line-height: 24px; }
 .workspace-card-content { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .workspace-card-foot { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 24px; }

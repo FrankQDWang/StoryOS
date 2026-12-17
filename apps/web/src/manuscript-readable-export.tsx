@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import {
   getHumanReadableManuscriptExport,
   type GetHumanReadableManuscriptExportResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { requestOwnedHumanReadableExport } from "./export-human-readable.ts";
+import { forgetHumanReadableExport, requestOwnedHumanReadableExport } from "./export-human-readable.ts";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
@@ -29,13 +30,13 @@ export const exportFileName = (title: string) => `${title.replace(/[/\\:*?"<>|\p
 
 /**
  * 导出稿件 and its card (docs/design/ui-standards.md, "Export card"). One click of 导出 exports the whole manuscript,
- * downloads it, and closes the card. A close of the card before the end stops the export of the page.
+ * downloads it, and closes the card. A close of the card ends the intent: the export of the page stops, and the next
+ * 导出 is a new command. 重试 in the open card keeps the idempotency key rules of the command.
  */
 export function ManuscriptExport({
   projectId,
   title,
-  volumes,
-  chapters,
+  counts,
   baseUrl,
   fetchImpl,
   cryptoImpl,
@@ -43,8 +44,8 @@ export function ManuscriptExport({
   projectId: string;
   /** The Project title, which names the file. */
   title: string;
-  volumes: number;
-  chapters: number;
+  /** The counts of the shown tree, or nothing before the tree is known. */
+  counts: { volumes: number; chapters: number } | undefined;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -54,10 +55,12 @@ export function ManuscriptExport({
   // Each open, close, and export starts a new generation. Only the export of the current generation changes the page.
   const generation = useRef(0);
   const entry = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => () => {
     generation.current += 1;
-  }, []);
+    forgetHumanReadableExport(projectId);
+  }, [projectId]);
 
   function openCard(): void {
     generation.current += 1;
@@ -67,11 +70,13 @@ export function ManuscriptExport({
 
   function closeCard(): void {
     generation.current += 1;
+    forgetHumanReadableExport(projectId);
     setOutcome({ kind: "idle" });
     setOpen(false);
   }
 
   async function requestExport(): Promise<void> {
+    if (busy) return;
     const current = generation.current + 1;
     generation.current = current;
     // 正在导出… shows at the click (ADR 0123).
@@ -97,7 +102,13 @@ export function ManuscriptExport({
       setOpen(false);
     } catch (error) {
       if (generation.current !== current) return;
-      setOutcome(historicalAcknowledgementUnavailable(error) ? { kind: "historical" } : { kind: "unavailable" });
+      if (!historicalAcknowledgementUnavailable(error)) {
+        setOutcome({ kind: "unavailable" });
+        return;
+      }
+      // 导出 goes away with no 重试, so the focus goes to 取消 and stays in the card.
+      flushSync(() => setOutcome({ kind: "historical" }));
+      cancel.current?.focus();
     }
   }
 
@@ -142,10 +153,11 @@ export function ManuscriptExport({
             <p role="status" data-readable-export-error={outcome.kind === "historical" ? "" : undefined}>
               {failed ? "这次没有导出成功。" : outcome.kind === "historical" ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : null}
             </p>
-            <button type="button" className="export-cancel" onClick={closeCard}>取消</button>
+            <button ref={cancel} type="button" className="export-cancel" onClick={closeCard}>取消</button>
             {outcome.kind === "historical" ? null : (
+              // The button keeps the focus during the export, so it is not disabled.
               <button type="button" className="export-button" data-card-focus="" data-export-start=""
-                disabled={busy} onClick={() => void requestExport()}>
+                aria-disabled={busy} onClick={() => void requestExport()}>
                 {busy ? "正在导出…" : failed ? "重试" : "导出"}
               </button>
             )}
@@ -156,7 +168,7 @@ export function ManuscriptExport({
             <input type="radio" name="export-range" checked readOnly />
             <span className="export-choice-mark" />
             <span className="export-choice-name">全部稿件</span>
-            <small>{volumes} 卷 {chapters} 章</small>
+            {counts === undefined ? null : <small>{counts.volumes} 卷 {counts.chapters} 章</small>}
           </label>
         </WorkspaceCard>
       ) : null}

@@ -321,8 +321,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           <ManuscriptExport
             projectId={projectId}
             title={name.title}
-            volumes={shownTree?.volumes.length ?? 0}
-            chapters={shownTree?.volumes.reduce((count, volume) => count + volume.chapters.length, 0) ?? 0}
+            counts={shownTree === undefined ? undefined : { volumes: shownTree.volumes.length,
+              chapters: shownTree.volumes.reduce((count, volume) => count + volume.chapters.length, 0) }}
             baseUrl={baseUrl}
             fetchImpl={fetchImpl}
             cryptoImpl={cryptoImpl}

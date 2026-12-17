@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 
 /**
- * A card over the workspace (docs/design/ui-standards.md, "Card over the workspace"). It is a modal dialog while it is
- * mounted: the workspace below stays mounted, the focus stays in the card, and Esc or a click beside the card calls
- * `onClose`. At the end the focus goes back to `opener`. Only `children` scroll. The first element with
- * `data-card-focus` gets the focus at the start.
+ * A card over the workspace (docs/design/ui-standards.md, "Card over the workspace"). It is a modal dialog in
+ * `document.body` while it is mounted: the workspace below stays mounted, the focus stays in the card, and each Esc or
+ * click beside the card calls `onClose`. Only the owner closes the card, by its unmount. At the end the focus goes back
+ * to `opener`. Only `children` scroll. The first element with `data-card-focus` gets the focus at the start.
  */
 export function WorkspaceCard({ title, className, opener, onClose, children, foot }: {
   title: string;
@@ -17,8 +18,10 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
   foot: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // Whether the press of the pointer started beside the card. A press that starts in the card and ends beside it
+  // does not close the card.
+  const pressBeside = useRef(false);
   const titleId = useId();
-  // The page owns the open state, so Esc asks the owner and does not close the dialog itself.
   const cancel = useEffectEvent((event: Event) => {
     event.preventDefault();
     onClose();
@@ -27,26 +30,43 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
   useEffect(() => {
     const element = dialog.current;
     if (element === null) return;
-    element.showModal();
-    element.querySelector<HTMLElement>("[data-card-focus]")?.focus();
-    const listener = (event: Event) => cancel(event);
-    element.addEventListener("cancel", listener);
+    let mounted = true;
+    const show = () => {
+      element.showModal();
+      element.querySelector<HTMLElement>("[data-card-focus]")?.focus();
+    };
+    show();
+    const onCancel = (event: Event) => cancel(event);
+    // After a second Esc with no other input, the browser closes the dialog after its cancel event. The cancel event
+    // gave the Esc to the owner, so the card shows again until the owner closes it.
+    const onBrowserClose = () => {
+      if (mounted) show();
+    };
+    element.addEventListener("cancel", onCancel);
+    element.addEventListener("close", onBrowserClose);
     return () => {
-      element.removeEventListener("cancel", listener);
+      mounted = false;
+      element.removeEventListener("cancel", onCancel);
+      element.removeEventListener("close", onBrowserClose);
       element.close();
       opener.current?.focus();
     };
   }, [opener]);
 
-  return (
+  return createPortal(
     <dialog ref={dialog} className="workspace-card-layer" aria-labelledby={titleId}
-      // The dialog fills the window, so a click beside the card reaches the dialog itself.
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      // The dialog fills the window, so a press beside the card reaches the dialog itself.
+      onPointerDown={(event) => { pressBeside.current = event.target === event.currentTarget; }}
+      onClick={(event) => {
+        if (pressBeside.current && event.target === event.currentTarget) onClose();
+        pressBeside.current = false;
+      }}>
       <div className={`workspace-card ${className}`}>
         <h2 id={titleId}>{title}</h2>
         <div className="workspace-card-content">{children}</div>
         <div className="workspace-card-foot">{foot}</div>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

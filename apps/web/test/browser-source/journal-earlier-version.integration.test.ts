@@ -210,8 +210,9 @@ it.each([3, 4] as const)("shows the Server text read-only for a version %i Journ
       try {
         await expect.poll(() => loaded.root.querySelector("[data-export-entry]") !== null).toBe(true);
         loaded.root.querySelector<HTMLButtonElement>("[data-export-entry]")?.click();
-        await expect.poll(() => loaded.root.querySelector("[data-export-start]") !== null).toBe(true);
-        loaded.root.querySelector<HTMLButtonElement>("[data-export-start]")?.click();
+        // The card is in document.body, outside the application root.
+        await expect.poll(() => document.querySelector("[data-export-start]") !== null).toBe(true);
+        document.querySelector<HTMLButtonElement>("[data-export-start]")?.click();
         await expect.poll(downloads.count).toBe(1);
         expect((await downloads.downloads()).map(({ bytes }) => new TextDecoder().decode(bytes))).toEqual([EXPORT_TEXT]);
       } finally {

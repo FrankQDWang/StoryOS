@@ -19,17 +19,19 @@ export async function exportThroughCard(frame: HTMLIFrameElement): Promise<{
   const realm = applicationWindow(frame);
   const root = appRoot(frame);
   const panel = () => root.querySelector("[data-readable-export]");
+  // The card is in the body of the page, outside the application root.
+  const page = frame.contentDocument!;
   const downloads = captureDownloads(realm);
   try {
     root.querySelector<HTMLButtonElement>("[data-export-entry]")?.click();
-    await expect.poll(() => root.querySelector("[data-export-start]") !== null).toBe(true);
-    root.querySelector<HTMLButtonElement>("[data-export-start]")?.click();
+    await expect.poll(() => page.querySelector("[data-export-start]") !== null).toBe(true);
+    page.querySelector<HTMLButtonElement>("[data-export-start]")?.click();
     await expect.poll(() => panel()?.getAttribute("data-export-outcome")).toBe("in_progress");
     const exportId = panel()?.getAttribute("data-export-id") ?? "";
     expect(exportId).toBeTruthy();
     await settleWorkerOnce();
     await expect.poll(() => panel()?.getAttribute("data-export-outcome"), { timeout: 15_000 }).toBe("ready");
-    expect({ exportId: panel()?.getAttribute("data-export-id"), card: root.querySelector("dialog[open]"),
+    expect({ exportId: panel()?.getAttribute("data-export-id"), card: page.querySelector("dialog[open]"),
       downloads: downloads.count() }).toEqual({ exportId, card: null, downloads: 1 });
     const [file] = await downloads.downloads();
     const projectId = realm.location.pathname.split("/")[2] ?? "";
