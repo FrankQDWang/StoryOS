@@ -252,9 +252,6 @@
 .manuscript-editor .block-proposal button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: var(--muted); cursor: pointer; font: var(--text-12) var(--font-ui); }
 .manuscript-editor .block-proposal button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: var(--ink); }
 
-/* The control that adds a Selection Reference to the next message (ADR 0062). */
-.add-selection-reference { position: fixed; z-index: 20; margin: 0; padding: 3px 10px; border: 0; border-radius: var(--radius-12); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink-soft); font-size: var(--text-12); }
-
 /* The short lines of the paragraphs stay at the right edge while the manuscript scrolls. */
 .paragraph-rail {
   order: -1;

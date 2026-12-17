@@ -113,6 +113,8 @@ async function withWorkspace(answer: Answer, body: (root: HTMLElement) => Promis
 function selectFirstParagraph(root: HTMLElement, from: number, to: number) {
   const editor = manuscriptEditor(root, window);
   editor.focus();
+  // Only a selection after a key or a press of the author opens the card.
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   const text = editor.querySelector("p")!.firstChild!;
   document.getSelection()!.setBaseAndExtent(text, from, text, to);
 }
@@ -171,5 +173,21 @@ it("gives an added reference the Chapter number of the outline after a Chapter i
     input.form!.requestSubmit();
     await expect.poll(() => root.querySelector(`button[data-chapter-id="${PROLOGUE}"]`)?.tagName).toBe("BUTTON");
     await expect.poll(() => composerLabels(root)).toEqual(["第 2 章 Chapter A（第 1 段）"]);
+  });
+});
+
+it("opens the collapsed assistant panel when the card of selected text adds its reference", async () => {
+  await withWorkspace(async (path) => path === `/api/v1/projects/${PROJECT}/manuscript/tree`
+    ? jsonResponse(manuscriptTree("3", [{ volume_id: VOLUME_A, title: "Volume A", order: "1", chapters: [chapterA] }]))
+    : undefined, async (root) => {
+    await expect.poll(() => root.querySelector(`button[data-chapter-id="${CHAPTER}"]`)?.tagName).toBe("BUTTON");
+    const toggle = root.querySelector<HTMLButtonElement>("[data-assistant-toggle]")!;
+    toggle.click();
+    await expect.poll(() => toggle.getAttribute("aria-expanded")).toBe("false");
+    selectFirstParagraph(root, 0, 2);
+    await expect.poll(() => root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
+    root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
+    await expect.poll(() => ({ open: toggle.getAttribute("aria-expanded"), labels: composerLabels(root) }))
+      .toEqual({ open: "true", labels: ["第 1 章 Chapter A（第 1 段）"] });
   });
 });

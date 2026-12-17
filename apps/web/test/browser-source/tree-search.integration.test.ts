@@ -320,7 +320,7 @@ it("gives the landing mark to the Block of a match in a read-only workspace, whi
   expect({ text: getSelection()!.toString(), editable: workspace.shown().editable }).toEqual({ text: "", editable: false });
 });
 
-it("shows the landing mark one time for each view of a place while the Chapter of the match opens slowly",
+it("shows the landing mark one time, in the editor that takes the place of the arrival, while the Chapter opens slowly",
   async () => {
     const workspace = await openWorkspace((server) => {
       server.search = [searchMatch(CHAPTER_B, BLOCK, 3, 4)];
@@ -352,17 +352,18 @@ it("shows the landing mark one time for each view of a place while the Chapter o
     workspace.holdPauses();
     await search(workspace, "a");
     await userEvent.keyboard("{Enter}");
-    await expect.poll(() => ({ editable: workspace.shown().editable, landed: landed(workspace) }))
-      .toEqual({ editable: false, landed: 0 });
+    // The view of the arrival goes to the place with no mark.
+    await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+    await frames(10);
+    const arriving = { editable: workspace.shown().editable, landed: landed(workspace), starts: starts.length };
     workspace.server.release(READ_B);
     await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable }))
       .toEqual({ title: "Chapter B", editable: true });
+    await expect.poll(() => starts.length).toBe(1);
     await frames(10);
     watch.disconnect();
 
-    // A view shows the mark one time. A new editor view of the same place shows it again.
-    expect(new Set(starts.map(([view]) => view)).size).toBe(starts.length);
-    expect(starts.length).toBeGreaterThan(0);
+    expect({ arriving, starts }).toEqual({ arriving: { editable: false, landed: -1, starts: 0 }, starts: [[0, true]] });
   });
 
 it("keeps the title row mounted during a search: a rename form with an empty title comes back, and ⌘⇧F works"
