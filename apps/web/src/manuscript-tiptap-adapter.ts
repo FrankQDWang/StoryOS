@@ -11,6 +11,7 @@ import type { EditorView } from "@tiptap/pm/view";
 
 import type { InputOrigin } from "./editor-types.ts";
 import { blockProposalDecoration, capturedCandidateEdit } from "./block-proposal-decoration.ts";
+import { landingMark } from "./landing-mark.ts";
 import {
   captureManuscriptChange,
   type CapturedManuscriptEdit,
@@ -282,6 +283,7 @@ export function storyosManuscriptExtensions(
     Heading.extend({ whitespace: "pre" }).configure({ levels: [1] }),
     Text,
     blockProposalDecoration,
+    landingMark,
     UniqueID.configure({
       attributeName: "id",
       types: ["paragraph", "heading"],

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
+import { ColumnDividers } from "./column-dividers.tsx";
 import { WritingAssistantPanel, type AssistantContext } from "./writing-assistant-panel.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
@@ -32,6 +33,8 @@ export function WritingWorkspace({
   holdAddressConversation?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  // A state, so that the dividers measure the workspace before the first paint.
+  const [workspace, setWorkspace] = useState<HTMLElement | null>(null);
   const [requestedConversation] = useState(() => addressParameter("conversation"));
   // The panel opens the Conversation of the address one time. A reload then shows the Conversation that the panel
   // records, and not the Conversation of the address again.
@@ -41,9 +44,11 @@ export function WritingWorkspace({
   }, [holdAddressConversation]);
   return (
     <section
+      ref={setWorkspace}
       className={collapsed ? "workspace agent-is-collapsed" : "workspace"}
       data-writing-workspace=""
     >
+      <ColumnDividers workspace={workspace} collapsed={collapsed} />
       <aside className="tree-panel">{tree}</aside>
       <section className="editor-panel">{editor}</section>
       <WritingAssistantPanel

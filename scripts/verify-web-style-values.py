@@ -13,7 +13,7 @@ import sys
 
 BASE_FILE = "ui-base.css"
 LAYOUT_PROPERTIES = {"--assistant-header-height", "--assistant-rail-width", "--assistant-toggle-size",
-                     "--assistant-panel-width"}
+                     "--assistant-panel-width", "--tree-width"}
 INLINE_NAMES = {"left", "top", "right", "bottom", "width", "height", "transform", "visibility"} | LAYOUT_PROPERTIES
 ACCENT_SELECTOR = re.compile(r".*\.(?:send-button|export-button)(?::{1,2}[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*")
 
