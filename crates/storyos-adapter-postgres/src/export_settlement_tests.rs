@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use storyos_application::{
     ArchiveExportWorkStore, ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport,
     CompleteReadableExport, ExportHumanReadableManuscriptInput, ExportOperationReader,
-    ExportProjectArchiveInput, ProjectCommandEnvelope, ProjectScope, ReadableExportWorkStore,
-    VerifiedExportArchive,
+    ExportProjectArchiveInput, ProjectCommandEnvelope, ProjectScope, ReadableExportExtent,
+    ReadableExportWorkStore, VerifiedExportArchive,
 };
 use storyos_contracts::CommandKind;
 use uuid::Uuid;
@@ -72,7 +72,10 @@ async fn admit(
                 scope,
                 suffix,
                 &READABLE,
-                ExportHumanReadableManuscriptInput { export_id },
+                ExportHumanReadableManuscriptInput {
+                    export_id,
+                    extent: ReadableExportExtent::EachChapter,
+                },
             )
             .await;
             let admitted = store

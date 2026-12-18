@@ -1,6 +1,6 @@
 use storyos_application::{
     CanonicalSnapshot, ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
-    get_human_readable_manuscript_export,
+    ReadableExportExtent, RefusableCommandError, get_human_readable_manuscript_export,
 };
 use storyos_core::READABLE_EXPORT_PROFILE;
 
@@ -37,9 +37,22 @@ pub(super) async fn export_human_readable_manuscript(
         &[],
         request,
         &EXPORT_HUMAN_READABLE_MANUSCRIPT,
-        |_body: &contracts::ExportHumanReadableManuscriptRequest| {
+        |body: &contracts::ExportHumanReadableManuscriptRequest| {
+            let input = &body.export_human_readable_manuscript_input;
+            // The correlation identity precedes the Chapter identities in the problem order.
+            valid_uuid(&input.correlation_id)?;
+            let extent = match &input.chapter_ids {
+                None => ReadableExportExtent::EachChapter,
+                Some(chapter_ids) => {
+                    for chapter_id in chapter_ids {
+                        valid_uuid(chapter_id)?;
+                    }
+                    ReadableExportExtent::SelectedChapters(chapter_ids.clone())
+                }
+            };
             Ok(ExportHumanReadableManuscriptInput {
                 export_id: Uuid::now_v7().to_string(),
+                extent,
             })
         },
     )
@@ -48,7 +61,16 @@ pub(super) async fn export_human_readable_manuscript(
         .store
         .export_human_readable_manuscript(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| EXPORT_HUMAN_READABLE_MANUSCRIPT.problem(error))?;
+        .map_err(|error| match error {
+            RefusableCommandError::RefusedBeforeAdmission(_) => problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "export_selection_changed",
+                "The selected Chapters are not the live Chapters of the Project.",
+            ),
+            RefusableCommandError::Command(error) => {
+                EXPORT_HUMAN_READABLE_MANUSCRIPT.problem(error)
+            }
+        })?;
     let scope = &admitted.envelope.project_scope;
     let export_id = admission.work.export_id;
     Ok((

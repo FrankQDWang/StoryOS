@@ -6,9 +6,10 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AdmittedProjectCommand, ArchiveExportOperation, ArchiveExportRefusal, ArchiveExportWorkStore,
     ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport, CompleteReadableExport,
-    ExportHumanReadableManuscriptInput, ExportProjectArchiveInput,
-    PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectCommandEnvelope,
-    ProjectCommandError, ReadableExportOperation, ReadableExportWorkStore, RefusableCommandError,
+    ExportHumanReadableManuscriptError, ExportHumanReadableManuscriptInput,
+    ExportProjectArchiveInput, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE,
+    ProjectCommandEnvelope, ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
+    ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError,
 };
 use storyos_core::ProjectArchiveBuildRefusal;
 use uuid::Uuid;
@@ -74,7 +75,7 @@ macro_rules! claim {
 
 impl ExportInput for ExportHumanReadableManuscriptInput {
     type Work = ReadableExportOperation;
-    type Error = ProjectCommandError;
+    type Error = ExportHumanReadableManuscriptError;
     const ROUTE: Route = Route {
         kind: CommandKind::ExportHumanReadableManuscript,
         method: storyos_contracts::EXPORT_HUMAN_READABLE_MANUSCRIPT_METHOD,
@@ -84,7 +85,10 @@ impl ExportInput for ExportHumanReadableManuscriptInput {
     const OPERATIONS: &'static str = "human_readable_manuscript_export_operations";
 
     fn new(export_id: String) -> Self {
-        Self { export_id }
+        Self {
+            export_id,
+            extent: ReadableExportExtent::EachChapter,
+        }
     }
 
     fn export_id(&self) -> &str {
@@ -571,6 +575,35 @@ async fn an_archive_build_refusal_writes_no_row_and_the_archive_pins_its_own_adm
         ([0, 0, 0, 0, 1], Some("pending none".to_owned()))
     );
     assert_eq!(pinned, 2);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_selection_refusal_writes_no_row_and_keeps_the_challenge_unused() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut call = export_call::<ExportHumanReadableManuscriptInput>(&store, /*base*/ 0xe6c0).await;
+    call.input.extent = ReadableExportExtent::SelectedChapters(vec![Uuid::now_v7().to_string()]);
+    let refused = call.input.admit(&store, &call.envelope).await;
+    let refused_rows = admitted_rows(&admin, &call).await;
+    call.input.extent = ReadableExportExtent::EachChapter;
+    let admitted = export(&store, &call).await.unwrap();
+    settle(&store, &call, &admitted).await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(RefusableCommandError::RefusedBeforeAdmission(
+                ReadableExportSelectionChanged
+            ))
+        ),
+        "a Chapter that the live tree does not have must refuse before the Admission: {refused:?}"
+    );
+    let ([admissions, operations, sources, receipts, _, unused], fence) = refused_rows;
+    assert_eq!(
+        ([admissions, operations, sources, receipts, unused], fence),
+        ([0, 0, 0, 0, 1], Some("pending none".to_owned()))
+    );
 }
 
 /// The admit step of a readable export on a warm connection: the Challenge transaction, the

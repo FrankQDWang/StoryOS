@@ -43,6 +43,10 @@ pub const EXPORT_HUMAN_READABLE_MANUSCRIPT_METHOD: &str =
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ExportHumanReadableManuscriptInput {
+    /// The Chapters to export. With no value, the export has each Chapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chapter_ids: Option<Vec<String>>,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,

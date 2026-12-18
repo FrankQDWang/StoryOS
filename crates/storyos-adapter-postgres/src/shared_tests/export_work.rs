@@ -4,7 +4,7 @@ use crate::PostgresProjectReader;
 use storyos_application::{
     AuthorCommandAdmissionIds, EditorClientBinding, ExportHumanReadableManuscriptInput,
     ExportProjectArchiveInput, IssueProjectCommandChallenge, ProjectCommandChallengeBinding,
-    ProjectCommandEnvelope, ProjectScope, issue_project_command_challenge,
+    ProjectCommandEnvelope, ProjectScope, ReadableExportExtent, issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
 
@@ -167,7 +167,13 @@ pub(crate) fn readable_export_command(
             receipt_id: fresh_id(),
         },
     };
-    (envelope, ExportHumanReadableManuscriptInput { export_id })
+    (
+        envelope,
+        ExportHumanReadableManuscriptInput {
+            export_id,
+            extent: ReadableExportExtent::EachChapter,
+        },
+    )
 }
 
 pub(crate) fn command_digest(profile: &str, canonical_command_bytes: &[u8]) -> String {

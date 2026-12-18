@@ -5,8 +5,8 @@ import { test } from "vitest";
 
 import { getHumanReadableManuscriptExport, getProject,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { TestServer, USER_A, UUID_V7, addVolume, assertForeignRefused, createProject, id, problemOf, serverForFile,
-  settleOnce, waitFor,
+import { TestServer, USER_A, UUID_V7, addVolume, assertForeignRefused, createProject, deleteChapterInput, id, problemOf,
+  serverForFile, settleOnce, waitFor,
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject } from "../support/http-harness.ts";
 
@@ -15,16 +15,17 @@ const server = serverForFile();
 const EMPTY_MANUSCRIPT = "\n";
 const EMPTY_MANUSCRIPT_SHA256 = createHash("sha256").update(EMPTY_MANUSCRIPT).digest("hex");
 
-function exportInput(project: TestProject): CommandInput<"exportHumanReadableManuscript"> {
+function exportInput(project: TestProject, chapterIds?: string[]): CommandInput<"exportHumanReadableManuscript"> {
   return { request: {
     command_schema: "storyos.command.export-human-readable-manuscript.request.v1",
-    export_human_readable_manuscript_input: project.binding(),
+    export_human_readable_manuscript_input: { ...chapterIds === undefined ? {} : { chapter_ids: chapterIds },
+      ...project.binding() },
   } };
 }
 
 /** Admits one export and returns its exact retry and a reader of its operation. */
-async function admitted(project: TestProject) {
-  const sent = await project.send("exportHumanReadableManuscript", exportInput(project));
+async function admitted(project: TestProject, input = exportInput(project)) {
+  const sent = await project.send("exportHumanReadableManuscript", input);
   if (sent.response.effect.kind !== "admitted") throw new Error("Human-readable export must admit");
   const exportId = sent.response.effect.export_id;
   const read = (fetchImpl = project.fetchImpl) => getHumanReadableManuscriptExport({ baseUrl: project.baseUrl,
@@ -104,5 +105,36 @@ test("the in-process Worker settles an admitted human-readable export to ready",
     assert.equal((await read()).status, "ready");
   } finally {
     await worker.stop();
+  }
+});
+
+test("exportHumanReadableManuscript writes only the selected Chapters in tree order", async () => {
+  const project = await createProject(server, { title: "Selection Novel" });
+  const { chapterIds: [first, second] } = await addVolume(project, ["Chapter A", "Chapter B"]);
+  const { chapterIds: [third] } = await addVolume(project, ["Chapter C"]);
+  const manuscript = async (chapterIds?: string[]) => {
+    const { sent, read } = await admitted(project, exportInput(project, chapterIds));
+    const page = await settled(read);
+    if (page.status !== "ready") throw new Error("the export must settle to ready");
+    return { sent, manuscript: page.manuscript_utf8 };
+  };
+  const selected = await manuscript([third!, first!]);
+  assert.equal(selected.manuscript, "# Volume A\n\n## Chapter A\n\n\n\n# Volume A\n\n## Chapter C\n\n\n");
+  assert.equal((await manuscript([second!, third!, first!])).manuscript, (await manuscript()).manuscript);
+
+  assert.deepEqual(await selected.sent.command.send(), { response: selected.sent.response, body: selected.sent.body });
+  const changed = await problemOf(selected.sent.command.send({ request: exportInput(project, [first!]).request }));
+  assert.deepEqual({ status: changed.status, code: changed.code }, { status: 409, code: "idempotency_binding_conflict" });
+});
+
+test("exportHumanReadableManuscript refuses a selection that is not a set of live Chapters of the Project", async () => {
+  const project = await createProject(server, { title: "Refused Selection Novel" });
+  const { chapterIds: [first, removed] } = await addVolume(project, ["Chapter A", "Chapter B"]);
+  await project.send("deleteChapter", deleteChapterInput(project, removed!, await project.treeRevision()));
+  const other = await addVolume(await createProject(server, { title: "Other Novel" }), ["Chapter X"]);
+  for (const chapterIds of [[], [first!, first!], [removed!], [id("ae98")], [other.chapterIds[0]!]]) {
+    const { status, code } = await problemOf(project.send("exportHumanReadableManuscript",
+      exportInput(project, chapterIds)));
+    assert.deepEqual({ status, code }, { status: 422, code: "export_selection_changed" }, JSON.stringify(chapterIds));
   }
 });

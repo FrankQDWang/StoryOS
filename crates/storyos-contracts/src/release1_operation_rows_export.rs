@@ -362,7 +362,10 @@ const EXPORT_PROJECT_ARCHIVE_RESPONSE: &[Patch] = &[
 const EXPORT_HUMAN_READABLE_MANUSCRIPT_REQUEST: &[Patch] = &[
     Patch(
         UUID,
-        &["/$defs/ExportHumanReadableManuscriptInput/properties/correlation_id"],
+        &[
+            "/$defs/ExportHumanReadableManuscriptInput/properties/chapter_ids/items",
+            "/$defs/ExportHumanReadableManuscriptInput/properties/correlation_id",
+        ],
     ),
     Patch(SCHEMA_ID, &["/properties/command_schema"]),
 ];
