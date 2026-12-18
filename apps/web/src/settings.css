@@ -61,6 +61,10 @@
 .memory-section:has(.memory-columns) { display: flex; flex-direction: column; height: 100%; }
 .character-columns.memory-columns { grid-template-columns: 208px minmax(0, 1fr); }
 .memory-list ul { flex: 1 1 auto; margin-top: 0; padding-bottom: 20px; }
+/* The foot of a list after 删除 (ADR 0133): 已删除。 or 已删除 N 条。 with 撤销, or 已恢复。 */
+.settings-section .memory-foot { display: flex; flex: none; align-items: center; gap: 8px; min-height: 30px; margin: 0 0 16px; padding: 10px 0 0 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.settings-section .memory-foot span { flex: 1; min-width: 0; }
+.settings-section .memory-foot button { display: inline-block; flex: none; width: auto; height: 28px; background: var(--fill); color: var(--ink); text-align: center; }
 .settings-section .memory-list-group { margin: 0; padding: 14px 12px 4px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .settings-section .memory-list-group:first-child { padding-top: 0; }
 .memory-file h3 { font-family: var(--font-serif); font-weight: 600; line-height: 30px; }

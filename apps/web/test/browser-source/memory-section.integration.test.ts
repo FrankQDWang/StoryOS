@@ -340,13 +340,13 @@ const focusedRow = () => {
   return at?.getAttribute("data-memory-item") ?? at?.getAttribute("data-character-name")
     ?? (at?.hasAttribute("data-memory-undo") === true ? "撤销" : at?.tagName);
 };
-/** The number of landing marks of the entry with the id of `number`. */
-const marks = (number: number) => document.querySelector(`[data-memory-entry-id="${idOf(number)}"]`)
-  ?.getAttribute("data-landing-round") ?? null;
+/** The number of landing marks of the row of the entry `number` in 记忆, or of the name `name` in 人物. */
+const marks = (number: number | string) => document.querySelector(typeof number === "number"
+  ? `[data-memory-item="${number}"]` : `[data-character-name="${number}"]`)?.getAttribute("data-landing-round") ?? null;
 
 // ADR 0133: 删除 asks nothing. The entry leaves the list, the next entry shows, and the foot has 撤销. Each 撤销 takes
 // back the last held delete. Nothing goes to the Server before a close or a change of the section.
-it("holds a delete at 删除 with no question, and each 撤销 takes back the last one with the landing mark", async () => {
+it("holds a delete at 删除 with no question, and each 撤销 takes back the last one with the landing mark on its row", async () => {
   const server = fakeServer([listed(ENTRIES)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
@@ -1770,7 +1770,7 @@ it("holds a delete in 人物 with its foot and 撤销, and a change from 记忆 
   await expect.poll(() => [names(), chosenName(), focusedRow(), foot(people)])
     .toEqual([["青石"], "青石", "青石", "已删除 2 条。撤销"]);
   pressUndo(people);
-  await expect.poll(() => [names(), chosenName(), fileEntries(), focusedRow(), foot(people), marks(5)])
+  await expect.poll(() => [names(), chosenName(), fileEntries(), focusedRow(), foot(people), marks("林舟")])
     .toEqual([["林舟", "青石"], "林舟", ["5"], "林舟", "已删除。撤销", "1"]);
   await showSection("memory");
   await settled();

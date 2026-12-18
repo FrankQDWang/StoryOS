@@ -49,7 +49,7 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
     if (entry === undefined) return;
     setChosen({ name: entry.title });
     if (!entry.title.includes(search.trim())) setSearch("");
-    focusRow(entry.memory_entry_id);
+    focusRow(true);
   };
   const foot = <DeleteFoot memory={memory} section="characters" onUndo={undo} />;
   // A delete that ended with no change shows the file of its character with its sentence, also when the author

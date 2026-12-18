@@ -87,22 +87,22 @@ export function DeleteFoot({ memory, section, onUndo }: {
 }
 
 /**
- * The focus after 删除 and 撤销: the selected row of the list `list` in `section`, else 撤销 when the list is empty. The
- * entry `mark`, which 撤销 took back, gets the landing mark.
+ * The focus after 删除 and 撤销: the selected row of the list `list` in `section`, else 撤销 when the list is empty.
+ * After 撤销, the row of the entry that came back comes into view with the landing mark (the sample of the memory page).
  */
 export function useRowFocus(section: { current: HTMLElement | null }, list: string) {
-  const [focus, setFocus] = useState<{ round: number; mark?: string | undefined }>({ round: 0 });
+  const [focus, setFocus] = useState({ round: 0, mark: false });
   useEffect(() => {
     if (focus.round === 0) return;
     const place = section.current;
-    const row = place?.querySelector<HTMLElement>(`${list} [aria-current="true"]`)
-      ?? place?.querySelector<HTMLElement>("[data-memory-undo]");
-    row?.focus();
-    const entry = focus.mark === undefined ? null
-      : place?.querySelector<HTMLElement>(`[data-memory-entry-id="${focus.mark}"]`);
-    if (entry !== null && entry !== undefined) showLandingMarkOn(entry);
+    const row = place?.querySelector<HTMLElement>(`${list} [aria-current="true"]`);
+    (row ?? place?.querySelector<HTMLElement>("[data-memory-undo]"))?.focus({ preventScroll: focus.mark });
+    if (focus.mark && row !== null && row !== undefined) {
+      row.scrollIntoView({ block: "center" });
+      showLandingMarkOn(row);
+    }
   }, [focus]);
-  return (mark?: string) => setFocus((now) => ({ round: now.round + 1, mark }));
+  return (mark = false) => setFocus((now) => ({ round: now.round + 1, mark }));
 }
 
 /** The sentence of a failed read and the control that reads again. */
@@ -264,7 +264,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     const entry = memory.undo();
     if (entry === undefined) return;
     setChosen({ id: entry.memory_entry_id });
-    focusRow(entry.memory_entry_id);
+    focusRow(true);
   };
   const foot = <DeleteFoot memory={memory} section="memory" onUndo={undo} />;
   const columns = editing !== undefined || selected !== undefined;
