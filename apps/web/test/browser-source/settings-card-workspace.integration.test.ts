@@ -402,6 +402,41 @@ async function deleteAndClose(numbers = ["1"]) {
   await expect.poll(cardShown).toBe(false);
 }
 
+// The invariant of #2362 at each close of the host: the one function that hides the card sends one request for each
+// held entry, and none before. The cross is in the tests below, and a source in their own tests.
+it.each([
+  { name: "Esc", go: () => userEvent.keyboard("{Escape}") },
+  { name: "a press beside the card", go: async () => {
+    const layer = document.querySelector("[data-project-settings]")!.closest("dialog")!;
+    layer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    layer.click();
+  } },
+  { name: "Back", go: async () => { history.back(); } },
+])("sends one request for each held delete at $name, and none before", async ({ go }) => {
+  const ids = [conversationSource.memory_entry_id, second.memory_entry_id];
+  let removes: ReturnType<typeof holdDelete>[] = [];
+  const workspace = await openWorkspace((server) => {
+    settingsRoutes(server, [conversationSource, second]);
+    removes = ids.map((id) => holdDelete(server, id));
+  });
+  await openCard("memory");
+  for (const number of ["1", "2"]) {
+    await expect.poll(() => document.querySelector(`[data-memory-entry="${number}"] [data-memory-delete]`)).not.toBeNull();
+    click(`[data-memory-entry="${number}"] [data-memory-delete]`);
+  }
+  await expect.poll(() => document.querySelector("[data-memory-foot]")?.textContent).toBe("已删除 2 条。撤销");
+  const deletes = () => workspace.server.requests.filter((name) => name.startsWith(`DELETE ${P}/memory-entries/`));
+  const before = deletes().length;
+  await go();
+  await expect.poll(cardShown).toBe(false);
+  await expect.poll(() => new Set(deletes())).toEqual(new Set(ids.map((id) => `DELETE ${P}/memory-entries/${id}`)));
+  for (const [at, remove] of removes.entries()) remove.give(deleteApplied(ids[at]!));
+  await expect.poll(() => ids.every((id) => workspace.server.answered.includes(`DELETE ${P}/memory-entries/${id}`)))
+    .toBe(true);
+  expect({ before, deletes: deletes().length, unexpected: workspace.server.unexpected })
+    .toEqual({ before: 0, deletes: 2, unexpected: [] });
+});
+
 // The invariant of #2362 at the composer: a held delete is no command that waits, the close sends it, and a message
 // that starts a Run goes after its answer. A failure of the delete gives the message back, and the card shows again.
 it.each([

@@ -18,11 +18,14 @@ const OTHER_ENTRY = "018f0000-0000-7001-8000-000000000818";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const P = `/api/v1/projects/${PROJECT}`;
 
+// A failure drops the load, and the card shows again at the section of the failure. A new open of the card before the
+// end drops the load too.
 it.each([
-  { name: "applied", applied: true },
-  { name: "failed", applied: false },
-])("holds the page load of a source link while the delete that its hide sent waits, and the delete is $name",
-  async ({ applied }) => {
+  { name: "the delete applies", applied: true, reopen: false },
+  { name: "the delete fails", applied: false, reopen: false },
+  { name: "a new open of the card comes before the end", applied: true, reopen: true },
+])("holds the page load of a source link while the delete that its hide sent waits, until $name",
+  async ({ applied, reopen }) => {
     const requests: string[] = [];
     const unexpected: string[] = [];
     const hold = { give: (_: MemoryCommandReply | Response) => {} };
@@ -38,7 +41,7 @@ it.each([
       }
       if (path === P && method === "GET") {
         return jsonResponse({ schema_id: "storyos.query.project.response.v1",
-          correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: SCOPE,
+          correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: SCOPE, revision: "1",
           paragraph_first_line: "indented", project: { project_id: PROJECT, title: "Listed Novel", open: { kind: "empty" } } });
       }
       if (path === `${P}/manuscript/tree`) {
@@ -102,14 +105,23 @@ it.each([
       document.querySelector<HTMLElement>('[data-memory-entry="2"] a[data-memory-entry-origin]')!.click();
       await expect.poll(() => requests.includes(`DELETE ${P}/memory-entries/${ENTRY}`)).toBe(true);
       const waiting = { card: cardShown(), loads: [...loads] };
+      if (reopen) {
+        document.querySelector<HTMLElement>("[data-project-settings-link]")!.click();
+        await expect.poll(cardShown).toBe(true);
+      }
       hold.give(applied ? memoryCommandAnswer("deleteMemoryEntry", { kind: "authoritative_applied",
         memory_entry_id: ENTRY, version: "2", memory_revision: "9", project_activity_position: "7" },
       { scope: SCOPE, title: "Listed Novel" }) : jsonResponse({ schema_id: "storyos.problem.v1",
         code: "project_store_unavailable", message: "The Project store is unavailable." }, 503));
-      if (applied) await expect.poll(() => loads).toEqual([`/projects/${PROJECT}?chapter=${CHAPTER}`]);
-      else await expect.poll(cardShown).toBe(true);
-      expect({ waiting, loads, card: cardShown(), unexpected }).toEqual({ waiting: { card: false, loads: [] },
-        loads: applied ? [`/projects/${PROJECT}?chapter=${CHAPTER}`] : [], card: !applied, unexpected: [] });
+      const goes = applied && !reopen;
+      if (goes) await expect.poll(() => loads).toEqual([`/projects/${PROJECT}?chapter=${CHAPTER}`]);
+      else if (!applied) await expect.poll(cardShown).toBe(true);
+      // A page load that does not come has no condition to wait for: the test waits 100 ms.
+      else await new Promise((resolve) => setTimeout(resolve, 100));
+      const section = document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
+      expect({ waiting, loads, card: cardShown(), section, unexpected }).toEqual({ waiting: { card: false, loads: [] },
+        loads: goes ? [`/projects/${PROJECT}?chapter=${CHAPTER}`] : [], card: !goes,
+        section: goes ? undefined : "memory", unexpected: [] });
     } finally {
       navigation.removeEventListener("navigate", stop as EventListener);
       document.body.replaceChildren();

@@ -1686,7 +1686,20 @@ async function openAgain() {
 // sends nothing more. The deletes run together, so the order of their arrival at the Server is not a promise. The
 // composer and a Project switch are in the workspace tests.
 it.each([
-  { name: "a close of the card", events: ["close card"], go: closeCard },
+  { name: "the cross", events: ["close card"], go: closeCard },
+  { name: "Esc", events: ["close card"], go: () => userEvent.keyboard("{Escape}") },
+  { name: "a press beside the card", events: ["close card"], go: () => {
+    const layer = document.querySelector("[data-project-settings]")!.closest("dialog")!;
+    layer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    layer.click();
+  } },
+  { name: "Back", events: ["close back"], go: () => shownCard!.close("back") },
+  { name: "离开 of the question of a close", events: ["close card"], go: async () => {
+    await change(2, "林舟和阿青", "同乡。");
+    closeCard();
+    await expect.poll(leaveQuestion).not.toBeNull();
+    document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  } },
   { name: "a source link", events: [`chapter ${CHAPTER}`], go: () => {
     document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
   } },
@@ -1699,7 +1712,7 @@ it.each([
   await choose(3);
   await nothingMore();
   const before = [...server.sent];
-  go();
+  await go();
   await expect.poll(() => [new Set(deletedNumbers()), server.answered.deletes]).toEqual([new Set([1, 4]), 2]);
   await expect.poll(() => events).toEqual(wanted);
   await openAgain();
