@@ -23,6 +23,7 @@ import {
   CHAPTER, OWNER, closeTrackedDatabases, createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse,
   trackDatabase,
 } from "./scenario.ts";
+import { historyEntries } from "../support/history-entries.ts";
 
 // The settings card of a Project and its Project Instruction section (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000a2001";
@@ -372,10 +373,10 @@ it("opens the card over the workspace from the gear control, and Back and Forwar
     const editorText = document.querySelector(".editor-panel .ProseMirror")!.textContent;
     composer().focus();
     await applyTrustedInput({ operation: "insert_text", text: "Draft." });
-    const entries = history.length;
+    const entries = historyEntries();
     gear().click();
     await expect.poll(cardShown).toBe(true);
-    const opened = { path: location.pathname, entries: history.length - entries,
+    const opened = { path: location.pathname, entries: entries(),
       title: document.querySelector("[data-project-settings] h2")?.textContent,
       focused: document.activeElement?.getAttribute("data-settings-item") };
     await expect.poll(() => field()?.value).toBe("Old rule.");
@@ -407,11 +408,11 @@ it("opens the workspace with the card at the settings address, and the close rep
   const workspace = `/projects/${server.scope.project_id}`;
   await inWorkspace(server, `${workspace}/settings`, async (loaded) => {
     await expect.poll(cardShown).toBe(true);
-    const entries = history.length;
+    const entries = historyEntries();
     const state = loaded.root.dataset.bootState;
     click("[data-return-to-writing]");
     await expect.poll(() => [cardShown(), location.pathname]).toEqual([false, workspace]);
-    expect({ state, entries: history.length - entries, focused: document.activeElement === gear(),
+    expect({ state, entries: entries(), focused: document.activeElement === gear(),
       unexpected: server.unexpected }).toEqual({ state: "project-ready", entries: 0, focused: true, unexpected: [] });
   });
 });

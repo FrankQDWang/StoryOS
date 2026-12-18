@@ -14,6 +14,7 @@ import {
 import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-answer.ts";
 import { cardShown } from "./settings-card-host.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { historyEntries } from "../support/history-entries.ts";
 
 // The settings card over the workspace of the Chapter switch tests (docs/design/ui-standards.md, "Settings card").
 useArrivalWorkspace();
@@ -673,13 +674,13 @@ it.each([
   { name: "an entry with no mark", state: null, moves: false },
 ])("closes the card that a load of $name showed", async ({ state, moves }) => {
   history.pushState(state, "", SETTINGS);
-  const length = history.length;
+  const entries = historyEntries();
   await openWorkspace((server) => { settingsRoutes(server, []); }, { path: SETTINGS });
   await expect.poll(() => field()?.value).toBe("Old rule.");
   if (moves) await move(() => { click("[data-return-to-writing]"); });
   else click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
-  expect([location.pathname, history.state, history.length]).toEqual([WORKSPACE, null, length]);
+  expect([location.pathname, history.state, entries()]).toEqual([WORKSPACE, null, 0]);
   if (!moves) return;
   await move(() => { history.forward(); });
   await expect.poll(cardShown).toBe(true);

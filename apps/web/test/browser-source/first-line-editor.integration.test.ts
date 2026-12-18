@@ -7,6 +7,7 @@ import type { FirstLine, ManuscriptBlock } from "../../../../generated/typescrip
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
+import { CHAPTER_STORED_MAX_BYTES, chapterBound, type EditLimit } from "../../src/author-edit-limit.ts";
 import { createArrivalInput, type HeldEdit } from "../../src/arrival-input.ts";
 import { useShownChapterCharacterCount } from "../../src/chapter-character-count.ts";
 import { publishComposerPort } from "../../src/composer-port.ts";
@@ -172,6 +173,76 @@ it.each([
   expect({ edits, shown: indents(editor) }).toEqual({ edits: expected, shown });
 });
 
+/** 删除段落 in the menu of the first Block. */
+async function deleteFirst(editor: HTMLElement) {
+  const box = shownBlocks(editor)[0]!.getBoundingClientRect();
+  shownBlocks(editor)[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
+    clientY: box.top + 6 }));
+  await frames(2);
+  document.querySelector<HTMLButtonElement>("[data-paragraph-handle]")!.click();
+  await expect.poll(() => menu()).not.toBeNull();
+  menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="delete"]')!.click();
+  await frames(2);
+}
+
+// ADR 0136: above the bound of the page, a change of a first line is refused, so a Chapter there becomes smaller with
+// the edits that change one: Backspace at the start of an indented paragraph after a Block joins it at once, and
+// 删除段落 of the first Block gives it the look of the next one, as below the bound. Backspace at the start of the first
+// paragraph cannot join, so it gives the refusal with its sentence. Below the bound, Backspace makes the paragraph flush
+// first (#2395). The Chapter is one that the store holds: its stored form is 1,048,521 bytes, or 1,048,566 with the
+// first lines of the delete. The bound of the page is 1,048,810 bytes, and it stays above 1,048,576 after the join
+// (1,048,680) and after the delete (1,048,674), so the rule of the pairs takes each of the two edits.
+it.each([
+  { size: "above", backspace: [{ origin: "typing", kinds: ["join_blocks"], firstLines: Array(7).fill(undefined) }],
+    first: { edits: [], limits: ["chapter"] } },
+  { size: "below", backspace: [{ origin: "set_first_line", kinds: ["set_first_line"],
+    firstLines: [undefined, "flush", ...Array(6).fill(undefined)] }],
+  first: { edits: [{ origin: "set_first_line", kinds: ["set_first_line"],
+    firstLines: ["flush", ...Array(7).fill(undefined)] }], limits: [] } },
+])("in a Chapter $size the bound, joins at Backspace and removes the first paragraph at 删除段落", async ({ size,
+  backspace, first }) => {
+  const block = (index: number, text: string): ManuscriptParagraph => ({
+    manuscript_block_id: BLOCK_IDS[index] ?? `018f0000-0000-7001-8000-000000239${index.toString(16).padStart(3, "0")}`,
+    block_kind: "paragraph", text });
+  const chapter = [block(0, "甲。"), block(1, size === "above" ? "a".repeat(CHAPTER_STORED_MAX_BYTES - 940) : "乙。"),
+    ...[2, 3, 4, 5, 6, 7].map((index) => block(index, ""))];
+  const deleted = [{ origin: "join_blocks", kinds: ["join_blocks", "replace_block_selection", "set_first_line"],
+    firstLines: ["indented", ...Array(6).fill(undefined)] }];
+  const results: Record<string, unknown> = { bound: chapterBound(chapter) > CHAPTER_STORED_MAX_BYTES };
+  const steps = [
+    { step: "backspace", shown: chapter, act: async (editor: HTMLElement) => {
+      await caretAt(editor, 1, 0);
+      await userEvent.keyboard("{Backspace}");
+      await frames(2);
+    } },
+    // The first Block is flush and the next one indented: the first Block takes the look of the next one.
+    { step: "deleted", shown: [{ ...chapter[0]!, first_line: "flush" as const },
+      { ...chapter[1]!, first_line: "indented" as const }, ...chapter.slice(2)],
+      act: deleteFirst },
+    { step: "first", shown: chapter, act: async (editor: HTMLElement) => {
+      await caretAt(editor, 0, 0);
+      await userEvent.keyboard("{Backspace}");
+      await frames(2);
+    } },
+  ];
+  for (const { step, shown, act } of steps) {
+    const limits: (EditLimit | undefined)[] = [];
+    const { editor } = await showEditor(shown, { onEditLimit: (limit) => { limits.push(limit); } });
+    const edits: unknown[] = [];
+    tiptapOf(editor).on("transaction", ({ transaction }) => {
+      const edit = capturedManuscriptEditFromTransaction(transaction);
+      if (edit === undefined) return;
+      edits.push({ origin: originFromTransaction(transaction, { from: 0, to: 0, text: "x" }),
+        kinds: editPrimitives(edit).map((primitive) => primitive.kind),
+        firstLines: edit.resultingBlocks.map((each) => each.first_line) });
+    });
+    await act(editor);
+    results[step] = step === "first" ? { edits, limits } : edits;
+    await unmountEditor();
+  }
+  expect(results).toEqual({ bound: size === "above", backspace, deleted, first });
+});
+
 it("gives a new paragraph of Enter no first line, and the first paragraph that takes the place of the next one its look",
   async () => {
     const shown = withFirstLines(blocks("甲乙。", "丙。", "丁。"), ["flush", "flush"]);
@@ -183,19 +254,9 @@ it("gives a new paragraph of Enter no first line, and the first paragraph that t
     const entered = indents(editor);
     const added = tiptapOf(editor).state.doc.child(1).attrs.id as string;
     // 删除段落 on the first Block: the first Block takes the place, the kind, and the look of the next one.
-    const deleteFirst = async () => {
-      const box = shownBlocks(editor)[0]!.getBoundingClientRect();
-      shownBlocks(editor)[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
-        clientY: box.top + 6 }));
-      await frames(2);
-      document.querySelector<HTMLButtonElement>("[data-paragraph-handle]")!.click();
-      await expect.poll(() => menu()).not.toBeNull();
-      menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="delete"]')!.click();
-      await frames(2);
-    };
-    await deleteFirst();
+    await deleteFirst(editor);
     const deleted = indents(editor);
-    await deleteFirst();
+    await deleteFirst(editor);
     expect({ entered, deleted, edits, last: indents(editor) }).toEqual({
       entered: ["p:flush", "p:indented", "p:flush", "p:indented"],
       deleted: ["p:indented", "p:flush", "p:indented"],

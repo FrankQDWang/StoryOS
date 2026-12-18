@@ -77,6 +77,9 @@ verify_web_migration_guards() {
     apps/web/test/browser-exact-dist \
     apps/web/test/support/production-host-command.ts
 
+  guard_source "A test reads the joint history of the page, which stops at 50 entries; use test/support/history-entries.ts:" \
+    -n '(^|[^.\w]|\b(window|globalThis)\.)history\.length' apps/web/test
+
   guard_source "A prohibited TypeScript escape remains:" -n \
     '\bany\b|@ts-(ignore|nocheck)|declare module|\bas unknown as\b|\bas [A-Za-z0-9_.$<>\[\] |]+ as\b' \
     apps/web --glob '*.ts' --glob '*.tsx' --glob '!dist/**' --glob '!node_modules/**'

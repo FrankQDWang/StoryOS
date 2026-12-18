@@ -10,6 +10,7 @@ import type { ProposalFocus } from "../../src/proposal-navigation.ts";
 import { ManuscriptEditor, ParagraphFirstLine } from "../../src/manuscript-editor.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
+import type { EditLimit } from "../../src/author-edit-limit.ts";
 
 // The editor in the editor panel of a workspace, with the reference source of a saved Chapter. The card of selected
 // text and the handle of a paragraph use it.
@@ -50,7 +51,8 @@ export function candidateOf(blockId: string, text: string): BlockProposalProject
 
 /** Shows the editor in the editor panel of a workspace, with the title and the status line. */
 export async function showEditor(shown: ManuscriptParagraph[], options: { editable?: boolean;
-  proposals?: BlockProposalProjection[]; height?: string; paragraphFirstLine?: FirstLine } = {}) {
+  proposals?: BlockProposalProjection[]; height?: string; paragraphFirstLine?: FirstLine;
+  onEditLimit?: (limit: EditLimit | undefined) => void; } = {}) {
   const workspace = document.createElement("section");
   workspace.className = "workspace";
   workspace.style.height = options.height ?? "600px";
@@ -79,7 +81,7 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
           blocks: change.blocks ?? shown, editable: change.editable ?? options.editable ?? true, proposals,
           openCandidates: change.openCandidates
             ?? proposals.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })),
-          arrival: change.arrival, focusProposal: change.focusProposal,
+          arrival: change.arrival, focusProposal: change.focusProposal, onEditLimit: options.onEditLimit,
           referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
             revisionId: REVISION, saved: true,
             tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },

@@ -143,7 +143,9 @@ export function arrivalServer() {
     activity: [] as ProjectActivityEvent[], assistance: false, undo: false, undoAnswer: undefined as unknown,
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
-    answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
+    answered: [] as string[], acceptEdits: false,
+    // The idempotency key of each Command Challenge that the fake issued.
+    challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
     editRefusal: undefined as string | undefined, undoEdits: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
@@ -173,12 +175,16 @@ export function arrivalServer() {
     moveTo(chapterId: string) { current = chapterId; },
     currentChapter: () => current,
     /**
-     * The readable manuscript of the state now, as `render_readable_manuscript` of
-     * `crates/storyos-core/src/readable_export.rs` makes it: each Chapter, or only `chapterIds`.
+     * The readable manuscript of the state now in the profile v2, as `render_readable_manuscript` and
+     * `readable_chapter_body` of `crates/storyos-core/src/readable_export.rs` make it: each Chapter, or only
+     * `chapterIds`. A paragraph that is not empty starts with two U+3000 when its first line, or the default of the
+     * Project, is indented.
      */
     manuscript: (chapterIds?: readonly string[]) => `# ${server.volumeTitle}${Object.entries(texts)
       .filter(([id]) => chapterIds?.includes(id) ?? true)
-      .map(([, text]) => `\n\n## ${text.title}\n\n${text.body}`).join("")}\n`,
+      .map(([, text]) => `\n\n## ${text.title}\n\n${(text.blocks ?? [{ text: text.body, first_line: text.firstLine }])
+        .map((block) => block.text !== "" && (block.first_line ?? server.firstLine) === "indented"
+          ? `\u3000\u3000${block.text}` : block.text).join("\n")}`).join("")}\n`,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
@@ -303,6 +309,7 @@ export function arrivalServer() {
         editDigest = requireDigestValue(request.canonical_command_digest, "command digest");
       }
       if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
+      if (typeof request.idempotency_key === "string") server.challengeKeys.add(request.idempotency_key);
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }

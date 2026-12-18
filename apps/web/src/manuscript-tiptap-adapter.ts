@@ -29,7 +29,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
-import { candidateEditLimit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
+import { candidateEditLimit, chapterEditLimit, chapterTakes, type EditLimit } from "./author-edit-limit.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
 const STORYOS_ORIGIN = "storyos.origin";
@@ -560,6 +560,13 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   // No edit when the paragraph shows this first line already: the key then does what it did before.
   const edit = blockEdit(view.state, wanted, block.position, block.selection);
   if (edit === undefined) return false;
+  // Above the bound of the page, a change of a first line is refused (`chapterTakes`, ADR 0136). Backspace after a
+  // Block then joins, so the Chapter becomes smaller. At the first Block, the refusal shows its sentence.
+  if (wanted === "flush" && manuscriptIndex(view.state.doc, view.state.doc.resolve(block.position).index(0)) > 0) {
+    const before = readManuscriptParagraphs(view.state.doc);
+    const after = readManuscriptParagraphs(edit.transaction.doc);
+    if (before !== undefined && after !== undefined && !chapterTakes(before, after)) return false;
+  }
   if (edit.refused.length > 0) showRefusal(view, edit.refused, refuse);
   else view.dispatch(edit.transaction);
   return true;

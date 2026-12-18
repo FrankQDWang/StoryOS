@@ -112,22 +112,35 @@ const utf8Bytes = (text: string) => encoder.encode(text).byteLength;
 const storedAsText = (blocks: readonly ManuscriptParagraph[]) => blocks.length === 1
   && (blocks[0]!.block_kind ?? "paragraph") === "paragraph" && blocks[0]!.first_line === undefined;
 
+/** The kind and the first line of a Block, which alone give the stored bytes of its fields. */
+const look = (block: ManuscriptParagraph) => `${block.block_kind ?? "paragraph"} ${block.first_line ?? ""}`;
+
+/** True when each look of `after` is a look of `before`, each one counted for each Block that has it. */
+function looksArePart(before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): boolean {
+  const left = new Map<string, number>();
+  for (const block of before) left.set(look(block), (left.get(look(block)) ?? 0) + 1);
+  for (const block of after) {
+    const count = left.get(look(block)) ?? 0;
+    if (count === 0) return false;
+    left.set(look(block), count - 1);
+  }
+  return true;
+}
+
 /**
  * True when the page takes a change of the Chapter from `before` to `after`: the bound of `after` is in the store, or
  * the change cannot make the stored form larger, so that a Chapter above the limit can become smaller step by step.
- * Such a change adds no Block and no byte of the texts as JSON writes them, and changes no kind and no first line of a
- * Block. When the Core stores `after` as its text, the UTF-8 bytes of the text do not grow either. A smaller bound
- * alone does not pass: the room of a Block in the bound is larger than in the store, so an edit that removes Blocks and
- * adds text can make the bound smaller and the stored form larger.
+ * Such a change adds no Block and no byte of the texts as JSON writes them, and the kind-and-first-line pairs of
+ * `after` are a part of the pairs of `before`, with no regard to the identity of a Block. When the Core stores `after`
+ * as its text, the UTF-8 bytes of the text do not grow either. A smaller bound alone does not pass: the room of a Block
+ * in the bound is larger than in the store, so an edit that removes Blocks and adds text can make the bound smaller and
+ * the stored form larger.
  */
 export function chapterTakes(before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): boolean {
   if (chapterBound(after, quickJsonBytes) <= CHAPTER_STORED_MAX_BYTES
     || chapterBound(after) <= CHAPTER_STORED_MAX_BYTES) return true;
-  const fields = new Map(before.map((block) => [block.manuscript_block_id,
-    `${block.block_kind ?? "paragraph"} ${block.first_line ?? ""}`]));
   return after.length <= before.length && textBytes(after, jsonBytes) <= textBytes(before, jsonBytes)
-    && after.every((block) => fields.get(block.manuscript_block_id)
-      === `${block.block_kind ?? "paragraph"} ${block.first_line ?? ""}`)
+    && looksArePart(before, after)
     && (!storedAsText(after) || textBytes(after, utf8Bytes) <= textBytes(before, utf8Bytes));
 }
 

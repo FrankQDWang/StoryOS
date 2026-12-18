@@ -40,7 +40,7 @@ const CARD_EDGE = 24;
 const LIST_ROOM = 282;
 
 /** The sentence of the card when the Server refused the selection (#2363). */
-export const SELECTION_CHANGED_SENTENCE = "选中的章节有变化，请重新选择。";
+const SELECTION_CHANGED_SENTENCE = "选中的章节有变化，请重新选择。";
 
 /** The name of the downloaded file: the Project title, with `_` for each character that a file name cannot have. */
 export const exportFileName = (title: string) => `${title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "_")}.txt`;

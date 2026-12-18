@@ -36,7 +36,7 @@ export function BodyTextSection({ firstLine, onCommand }: SettingsSectionProps) 
     else if (!waits && before.waits) onCommand?.(failure === undefined ? "applied" : "failed");
   }, [waits, failure]);
   return (
-    <section className="settings-section" aria-labelledby="body-text-heading" data-body-text-section="">
+    <section className="settings-section" aria-labelledby="body-text-heading">
       <h2 id="body-text-heading">正文</h2>
       <div className="settings-row">
         <div>

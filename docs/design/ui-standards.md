@@ -2,7 +2,7 @@
 
 This file owns the look and the behaviour of each surface of the Protected Web Client. A new surface uses the values and the common parts below. A value or a part that is not here needs a decision of the author, and the same change adds it here.
 
-The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-standards-samples-2026-12-17` keeps it in `docs/design/ui-standards-samples/`: open `sample.html` in a browser and click it. This text wins over the sample when they differ. The sample also has parts that this text does not have yet: the selection of an export, the first line of a paragraph, the edit of a Memory entry, the memory page, 重新生成, and a branch of a conversation. The specification that delivers such a part adds its rules here. The picture below is the approved tone and the approved form of a Proposal; the rules of this file replace its other details.
+The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-standards-samples-2026-12-17` keeps it in `docs/design/ui-standards-samples/`: open `sample.html` in a browser and click it. This text wins over the sample when they differ. The sample also has parts that this text does not have yet: 重新生成 and a branch of a conversation. The specification that delivers such a part adds its rules here. The picture below is the approved tone and the approved form of a Proposal; the rules of this file replace its other details.
 
 ![Approved StoryOS three-column writing workspace](storyos-three-column-writing-workspace.png)
 

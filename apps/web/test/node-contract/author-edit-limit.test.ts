@@ -186,6 +186,15 @@ test.each([
     after: [block(id(21), `ab${over()[1]!.text}${"a".repeat(200)}`)], limit: "chapter" },
   { name: "a join with no new text", before: over(), after: [block(id(20), `${over()[0]!.text}${over()[1]!.text}`)],
     limit: undefined },
+  // #2395: 删除段落 of the first Block gives it the look of the next Block. The pairs after the edit are a part of the
+  // pairs before it, with no regard to the identity of a Block.
+  { name: "a delete of a first small heading before a paragraph", before: [{ ...over()[0]!, block_kind: "heading" as const },
+    over()[1]!], after: [block(id(20), over()[1]!.text)], limit: undefined },
+  { name: "a delete of a first flush paragraph before an indented one",
+    before: [{ ...over()[0]!, first_line: "flush" as const }, { ...over()[1]!, first_line: "indented" as const }],
+    after: [{ ...block(id(20), over()[1]!.text), first_line: "indented" as const }], limit: undefined },
+  { name: "a retype of a paragraph to a small heading", before: over(),
+    after: [{ ...over()[0]!, block_kind: "heading" as const }, over()[1]!], limit: "chapter" },
 ])("an edit above the limit with $name gives the limit $limit", ({ before, after, limit }) => {
   assert.deepEqual([chapterBound(before) > CHAPTER_STORED_MAX_BYTES, chapterEditLimit(0, before, resulting(after))],
     [true, limit]);

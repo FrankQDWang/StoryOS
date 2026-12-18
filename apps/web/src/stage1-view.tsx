@@ -71,7 +71,7 @@ import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
-import { type ProjectChange, useProjectChanges } from "./project-change.ts";
+import { type ProjectChange, type ProjectTarget, useProjectChanges } from "./project-change.ts";
 import { confirmProjectDeleted, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
 import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import { isProjectDeleted, onProjectDeleted } from "./project-deleted.ts";
@@ -306,9 +306,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
-  // first line (#2366), then the save of the input of the editor part that is present at that time (#2342).
-  const shownSaved = async () => await shownWork.ended() && await name.firstLineSaved()
-    && await (editor.current?.saved() ?? true);
+  // first line (#2366), then the save of the input of the editor part that is present at that time (#2342). The
+  // changes of the default first line are the ones at the click: a change that fails during the wait for a work
+  // leaves the list, and its end must still stop the export.
+  const shownSaved = async () => {
+    const firstLine = name.firstLineSaved();
+    return await shownWork.ended() && await firstLine && await (editor.current?.saved() ?? true);
+  };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
@@ -1837,10 +1841,23 @@ function ProtectedReadyView({
     setDeleting(item);
   };
   const refreshLibrary = () => { readLibrary(() => {}); };
+  // The read that the queue of the Project commands asks for after a conflict or an unknown result: a list read that
+  // starts now. The page shows its list, and the queue takes the Project of the list (#2395).
+  const readListedProject = async (projectId: string): Promise<ProjectTarget> => {
+    const read = ++lastRead.current;
+    const response = await listProjects({ baseUrl, fetchImpl });
+    if (read >= shownRead.current) {
+      shownRead.current = read;
+      setLibrary(response.projects);
+    }
+    const item = response.projects.find((each) => each.project_scope.project_id === projectId);
+    if (item === undefined) throw new Error("The Project is not in the list.");
+    return { projectId, title: item.title, revision: item.revision, archived: item.archived };
+  };
   // An applied answer goes into the shown list when its revision is higher than the revision of the row. A list read
   // follows it, and each list read that started before it shows nothing. A no-effect answer has nothing for the list,
   // which has the title and the revision of one read.
-  const changes = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
+  const changes = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, read: readListedProject, onAnswer: (answer) => {
     if (answer.kind === "authoritative_applied") {
       shownRead.current = lastRead.current + 1;
       const { title, revision, archived } = answer;
@@ -1848,7 +1865,10 @@ function ProtectedReadyView({
         || BigInt(item.revision) >= BigInt(revision) ? item
         : { ...item, title, revision, ...(archived === undefined ? {} : { archived }) }) ?? now);
     }
-    if (answer.command !== "rename" || answer.kind === "authoritative_applied") refreshLibrary();
+    // After a conflict, the queue reads the list itself (#2395).
+    if (answer.kind === "authoritative_applied" || (answer.command !== "rename" && answer.kind !== "conflicted")) {
+      refreshLibrary();
+    }
   } });
   const shown = library?.map((item) => ({ item, change: changes.of({ projectId: item.project_scope.project_id,
     title: item.title, revision: item.revision, archived: item.archived }) }));
@@ -1947,11 +1967,12 @@ function Stage1View({
     setCurrent(next);
   };
   // The rename and the change of the default first line of the open Project wait for each other, and stay through each
-  // change of the view during their wait (ADR 0123). The owner takes each answer that is not a conflict.
+  // change of the view during their wait (ADR 0123). The owner takes each answer that is not a conflict, and the read
+  // that the queue asks for after a conflict or an unknown result.
   const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, current: (projectId) => {
     const now = fields.now();
     return now?.projectId === projectId ? now : undefined;
-  }, onAnswer: (answer) => {
+  }, read: fields.readNow, onAnswer: (answer) => {
     const now = fields.now();
     if (answer.kind === "conflicted" || now?.projectId !== answer.projectId) return;
     fields.answered({ projectId: answer.projectId, title: answer.title, revision: answer.revision,

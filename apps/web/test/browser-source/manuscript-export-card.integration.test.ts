@@ -618,6 +618,9 @@ it("ends the last attempt at a change of the choice or of the selection, and tak
       volumeCheck("卷一")!.click();
       // The Volume in the middle state keeps its dash.
       volumeCheck("卷二")!.click();
+      // A press of a fold symbol opens and closes no Volume.
+      fold("卷一")!.click();
+      fold("卷二")!.click();
       range("all").click();
       await act(async () => {});
       const during = { card: shown.card(), list: listOf(), selected: range("selected").checked };

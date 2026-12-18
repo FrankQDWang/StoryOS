@@ -14,7 +14,7 @@ The author chooses for the book if a paragraph starts indented or flush, and cha
 ## Consequences
 
 - A Block with no value has no `first_line` key in the stored payload and on the wire, so each payload of before this decision keeps its bytes and its digest. The wire value can be absent, but it cannot be null.
-- A lone paragraph with a value is stored in the versioned payload form, because a lone paragraph with no value is stored as its raw text.
+- A lone paragraph with a value is stored in the versioned payload form, because a lone paragraph with no value is stored as its raw text. A lone paragraph whose text is itself a versioned payload is also stored in the versioned form, so that a read cannot take that text as a payload (`stored_chapter_payload`, #2389).
 - A small heading has no first line. The primitive refuses a small heading and an unknown Block with `invalid_selection`, and an open candidate on the Block gives `proposal_head_present`, as for `retype_block`. The same value gives `content_unchanged`.
 - An edit of the text and a move keep the value. A split keeps it on the first part, and the new Block has none. A join keeps the value of the Block that stays. A change to a small heading removes it, and a change back gives none.
 - An Acceptance keeps the value of the Block that it changes, and each new Block of its candidate has none. A Reversal changes only the text of Blocks that stay, so they keep their value. Author Undo copies the earlier payload, so it gives the earlier value back, and the first-line edit is one Undo step.
