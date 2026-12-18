@@ -4,7 +4,6 @@
       "additionalProperties": false,
       "properties": {
         "chapter_ids": {
-          "description": "The Chapters to export. With no value, the export has each Chapter.",
           "items": {
             "format": "uuid",
             "type": "string"
