@@ -7,6 +7,7 @@ import type { FirstLine, ManuscriptBlock } from "../../../../generated/typescrip
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
+import { CHAPTER_STORED_MAX_BYTES, chapterBound } from "../../src/author-edit-limit.ts";
 import { createArrivalInput, type HeldEdit } from "../../src/arrival-input.ts";
 import { useShownChapterCharacterCount } from "../../src/chapter-character-count.ts";
 import { publishComposerPort } from "../../src/composer-port.ts";
@@ -172,6 +173,59 @@ it.each([
   expect({ edits, shown: indents(editor) }).toEqual({ edits: expected, shown });
 });
 
+/** 删除段落 in the menu of the first Block. */
+async function deleteFirst(editor: HTMLElement) {
+  const box = shownBlocks(editor)[0]!.getBoundingClientRect();
+  shownBlocks(editor)[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
+    clientY: box.top + 6 }));
+  await frames(2);
+  document.querySelector<HTMLButtonElement>("[data-paragraph-handle]")!.click();
+  await expect.poll(() => menu()).not.toBeNull();
+  menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="delete"]')!.click();
+  await frames(2);
+}
+
+// ADR 0136: above the bound of the page, a change of a first line is refused, so a Chapter there becomes smaller with
+// the two edits that change one: Backspace at the start of an indented paragraph joins it at once, and 删除段落 of the
+// first Block keeps the first line of the first Block. Below the bound, Backspace makes the paragraph flush first, and
+// 删除段落 gives the first Block the look of the next one (#2395).
+it.each([
+  { size: "above", backspace: [{ origin: "typing", kinds: ["join_blocks"], firstLines: [undefined] }],
+    deleted: [{ origin: "join_blocks", kinds: ["join_blocks", "replace_block_selection"], firstLines: ["flush"] }] },
+  { size: "below", backspace: [{ origin: "set_first_line", kinds: ["set_first_line"], firstLines: [undefined, "flush"] }],
+    deleted: [{ origin: "join_blocks", kinds: ["join_blocks", "replace_block_selection", "set_first_line"],
+      firstLines: ["indented"] }] },
+])("in a Chapter $size the bound, joins at Backspace and removes the first paragraph at 删除段落", async ({ size,
+  backspace, deleted }) => {
+  const block = (index: number, text: string): ManuscriptParagraph => ({ manuscript_block_id: BLOCK_IDS[index]!,
+    block_kind: "paragraph", text });
+  const head = block(0, "甲。");
+  const long = block(1, size === "above" ? "a".repeat(CHAPTER_STORED_MAX_BYTES) : "乙。");
+  const results: { backspace: unknown[]; deleted: unknown[]; bound: boolean[] } = { backspace: [], deleted: [],
+    bound: [] };
+  for (const step of ["backspace", "deleted"] as const) {
+    const shown = [step === "deleted" ? { ...head, first_line: "flush" as const } : head, long];
+    const { editor } = await showEditor(shown);
+    const edits: unknown[] = [];
+    tiptapOf(editor).on("transaction", ({ transaction }) => {
+      const edit = capturedManuscriptEditFromTransaction(transaction);
+      if (edit === undefined) return;
+      edits.push({ origin: originFromTransaction(transaction, { from: 0, to: 0, text: "x" }),
+        kinds: editPrimitives(edit).map((primitive) => primitive.kind),
+        firstLines: edit.resultingBlocks.map((block) => block.first_line) });
+      results.bound.push(chapterBound(edit.resultingBlocks) < chapterBound(shown));
+    });
+    if (step === "backspace") {
+      await caretAt(editor, 1, 0);
+      await userEvent.keyboard("{Backspace}");
+      await frames(2);
+    } else await deleteFirst(editor);
+    results[step] = edits;
+    await unmountEditor();
+  }
+  expect(results).toEqual({ backspace, deleted, bound: [size === "above", true] });
+});
+
 it("gives a new paragraph of Enter no first line, and the first paragraph that takes the place of the next one its look",
   async () => {
     const shown = withFirstLines(blocks("甲乙。", "丙。", "丁。"), ["flush", "flush"]);
@@ -183,19 +237,9 @@ it("gives a new paragraph of Enter no first line, and the first paragraph that t
     const entered = indents(editor);
     const added = tiptapOf(editor).state.doc.child(1).attrs.id as string;
     // 删除段落 on the first Block: the first Block takes the place, the kind, and the look of the next one.
-    const deleteFirst = async () => {
-      const box = shownBlocks(editor)[0]!.getBoundingClientRect();
-      shownBlocks(editor)[0]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: box.left + 20,
-        clientY: box.top + 6 }));
-      await frames(2);
-      document.querySelector<HTMLButtonElement>("[data-paragraph-handle]")!.click();
-      await expect.poll(() => menu()).not.toBeNull();
-      menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="delete"]')!.click();
-      await frames(2);
-    };
-    await deleteFirst();
+    await deleteFirst(editor);
     const deleted = indents(editor);
-    await deleteFirst();
+    await deleteFirst(editor);
     expect({ entered, deleted, edits, last: indents(editor) }).toEqual({
       entered: ["p:flush", "p:indented", "p:flush", "p:indented"],
       deleted: ["p:indented", "p:flush", "p:indented"],

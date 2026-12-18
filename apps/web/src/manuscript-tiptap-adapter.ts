@@ -29,7 +29,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
-import { candidateEditLimit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
+import { candidateEditLimit, chapterEditLimit, chapterTakes, type EditLimit } from "./author-edit-limit.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
 const STORYOS_ORIGIN = "storyos.origin";
@@ -323,8 +323,15 @@ export function blockEdit(state: EditorState, kind: BlockEditKind, position: num
       // When only the first Block has a value of its own, it takes the value that the second Block showed, because the
       // Server has no clear.
       const own: unknown = next.type === node.type ? node.attrs.firstLine : null;
-      transaction.setNodeMarkup(position, next.type, { ...next.attrs, id: node.attrs.id,
-        ...next.attrs.firstLine == null && own != null ? { firstLine: shownFirstLine(state, next) } : {} });
+      const look = { ...next.attrs, id: node.attrs.id,
+        ...next.attrs.firstLine == null && own != null ? { firstLine: shownFirstLine(state, next) } : {} };
+      // Above the bound of the page, a change of a kind or of a first line is refused (`chapterTakes`, ADR 0136). The
+      // first Block then keeps its own kind and first line, so the paragraph goes and the Chapter becomes smaller.
+      const looked = readManuscriptParagraphs(state.tr.delete(position + 1, end + 1)
+        .setNodeMarkup(position, next.type, look).doc);
+      if (looked === undefined || chapterTakes(blocks, looked)) {
+        transaction.setNodeMarkup(position, next.type, look);
+      }
     } else return undefined;
     const caret = index < blocks.length - 1 || blocks.length === 1 ? manuscriptPosition(transaction.doc, index, 0)
       : manuscriptPosition(transaction.doc, index - 1, Infinity);
@@ -560,6 +567,11 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   // No edit when the paragraph shows this first line already: the key then does what it did before.
   const edit = blockEdit(view.state, wanted, block.position, block.selection);
   if (edit === undefined) return false;
+  // Above the bound of the page, a change of a first line is refused (`chapterTakes`, ADR 0136). Backspace then joins,
+  // so the Chapter becomes smaller.
+  const before = readManuscriptParagraphs(view.state.doc);
+  const after = readManuscriptParagraphs(edit.transaction.doc);
+  if (wanted === "flush" && before !== undefined && after !== undefined && !chapterTakes(before, after)) return false;
   if (edit.refused.length > 0) showRefusal(view, edit.refused, refuse);
   else view.dispatch(edit.transaction);
   return true;
