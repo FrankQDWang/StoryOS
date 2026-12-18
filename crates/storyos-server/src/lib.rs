@@ -1007,6 +1007,10 @@ fn contract_chapter_revision(
                     }
                 },
                 text: block.text,
+                first_line: block.first_line.map(|first_line| match first_line {
+                    storyos_application::FirstLine::Indented => contracts::FirstLine::Indented,
+                    storyos_application::FirstLine::Flush => contracts::FirstLine::Flush,
+                }),
             })
             .collect(),
     }

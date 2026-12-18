@@ -1,6 +1,7 @@
 use crate::statement_cache::GenericClient;
 use storyos_core::{
-    ManuscriptBlock, ManuscriptBlockKind, chapter_display_body, upgrade_legacy_manuscript,
+    FirstLine, ManuscriptBlock, ManuscriptBlockKind, chapter_display_body,
+    upgrade_legacy_manuscript,
 };
 use uuid::Uuid;
 
@@ -9,11 +10,12 @@ const VERSIONED_PAYLOAD_FORMAT: &str = "storyos.manuscript-payload.v1";
 /// The stored text of a Chapter. One paragraph keeps its raw text when the reader cannot take
 /// that text as a versioned payload (`blocks_from_stored_payload`).
 pub(crate) fn persist_canonical_bytes(blocks: &[ManuscriptBlock]) -> String {
-    let only_paragraphs = blocks
-        .iter()
-        .all(|block| block.block_kind == ManuscriptBlockKind::Paragraph);
+    // A paragraph with a first line needs the versioned form: raw text has no place for it.
+    let only_plain_paragraphs = blocks.iter().all(|block| {
+        block.block_kind == ManuscriptBlockKind::Paragraph && block.first_line.is_none()
+    });
     let text = blocks.first().map_or("", |block| block.text.as_str());
-    if blocks.len() <= 1 && only_paragraphs && parse_versioned_payload(text).is_none() {
+    if blocks.len() <= 1 && only_plain_paragraphs && parse_versioned_payload(text).is_none() {
         return text.to_owned();
     }
     serde_json::json!({
@@ -21,14 +23,22 @@ pub(crate) fn persist_canonical_bytes(blocks: &[ManuscriptBlock]) -> String {
         "schema_version": 1,
         "coordinate_version": 1,
         "blocks": blocks.iter().map(|block| {
-            serde_json::json!({
+            let mut encoded = serde_json::json!({
                 "manuscript_block_id": block.manuscript_block_id,
                 "block_kind": match block.block_kind {
                     ManuscriptBlockKind::Paragraph => "paragraph",
                     ManuscriptBlockKind::Heading => "heading",
                 },
                 "text": block.text,
-            })
+            });
+            // A Block with no first line has no key, so a payload of before ADR 0126 keeps its bytes.
+            if let Some(first_line) = block.first_line {
+                encoded["first_line"] = serde_json::json!(match first_line {
+                    FirstLine::Indented => "indented",
+                    FirstLine::Flush => "flush",
+                });
+            }
+            encoded
         }).collect::<Vec<_>>(),
     })
     .to_string()
@@ -60,10 +70,19 @@ fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
             "heading" => ManuscriptBlockKind::Heading,
             _ => return None,
         };
+        let first_line = match block.get("first_line") {
+            None => None,
+            Some(value) => match (value.as_str()?, &kind) {
+                ("indented", ManuscriptBlockKind::Paragraph) => Some(FirstLine::Indented),
+                ("flush", ManuscriptBlockKind::Paragraph) => Some(FirstLine::Flush),
+                _ => return None,
+            },
+        };
         blocks.push(ManuscriptBlock {
             manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),
             block_kind: kind,
             text: block.get("text")?.as_str()?.to_owned(),
+            first_line,
         });
     }
     Some(blocks)

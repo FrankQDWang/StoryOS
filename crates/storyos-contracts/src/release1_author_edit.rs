@@ -106,6 +106,10 @@ pub enum AuthorEditPrimitive {
         manuscript_block_id: String,
         block_kind: crate::release1::ManuscriptBlockKind,
     },
+    SetFirstLine {
+        manuscript_block_id: String,
+        first_line: crate::release1::FirstLine,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

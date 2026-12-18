@@ -66,6 +66,16 @@ pub fn author_edit_units_from_wire(
                             }
                         },
                     },
+                    wire::AuthorEditPrimitive::SetFirstLine {
+                        manuscript_block_id,
+                        first_line,
+                    } => storyos_core::AuthorEditPrimitive::SetFirstLine {
+                        manuscript_block_id: manuscript_block_id.clone(),
+                        first_line: match first_line {
+                            wire::FirstLine::Indented => storyos_core::FirstLine::Indented,
+                            wire::FirstLine::Flush => storyos_core::FirstLine::Flush,
+                        },
+                    },
                 })
                 .collect(),
             selection_snapshot: storyos_core::SelectionSnapshot {

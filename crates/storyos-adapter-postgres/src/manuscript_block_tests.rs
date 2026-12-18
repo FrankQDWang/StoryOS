@@ -1,4 +1,4 @@
-use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
+use storyos_core::{FirstLine, ManuscriptBlock, ManuscriptBlockKind};
 use tokio_postgres::NoTls;
 
 use super::{
@@ -23,11 +23,13 @@ fn two_paragraphs_including_empty_right_roundtrip_through_canonical_bytes() {
             manuscript_block_id: "018f0000-0000-7001-8000-0000000000b1".to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Hello".to_owned(),
+            first_line: None,
         },
         ManuscriptBlock {
             manuscript_block_id: "018f0000-0000-7001-8000-0000000000b2".to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: String::new(),
+            first_line: None,
         },
     ];
     let stored = persist_canonical_bytes(&blocks);
@@ -42,6 +44,7 @@ fn one_heading_roundtrips_through_versioned_payload_bytes() {
         manuscript_block_id: "018f0000-0000-7001-8000-0000000000b1".to_owned(),
         block_kind: ManuscriptBlockKind::Heading,
         text: "Hello".to_owned(),
+        first_line: None,
     }];
     let stored = persist_canonical_bytes(&blocks);
     let parsed = parse_versioned_payload(&stored).expect("versioned payload");
@@ -54,6 +57,7 @@ fn paragraph(id: &str, text: &str) -> ManuscriptBlock {
         manuscript_block_id: id.to_owned(),
         block_kind: ManuscriptBlockKind::Paragraph,
         text: text.to_owned(),
+        first_line: None,
     }
 }
 
@@ -142,16 +146,19 @@ async fn several_ordered_blocks_persist_complete_payload_and_member_rows() {
             manuscript_block_id: EXISTING_BLOCK.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Alpha".to_owned(),
+            first_line: None,
         },
         ManuscriptBlock {
             manuscript_block_id: SECOND_BLOCK.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Beta".to_owned(),
+            first_line: None,
         },
         ManuscriptBlock {
             manuscript_block_id: THIRD_BLOCK.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Gamma".to_owned(),
+            first_line: None,
         },
     ];
     let stored = persist_canonical_bytes(&blocks);
@@ -240,4 +247,80 @@ async fn several_ordered_blocks_persist_complete_payload_and_member_rows() {
         ]
     );
     transaction.rollback().await.unwrap();
+}
+
+/// Stored payloads of before ADR 0126: each reads with no first line and writes back to the same
+/// bytes and the same digest.
+#[test]
+fn a_stored_payload_with_no_first_line_keeps_its_bytes_and_its_digest() {
+    let two_paragraphs = format!(
+        r#"{{"blocks":[{{"block_kind":"paragraph","manuscript_block_id":"{EXISTING_BLOCK}","text":"雨落在窗沿。"}},{{"block_kind":"paragraph","manuscript_block_id":"{SECOND_BLOCK}","text":""}}],"coordinate_version":1,"format":"storyos.manuscript-payload.v1","schema_version":1}}"#
+    );
+    let heading_and_paragraph = format!(
+        r#"{{"blocks":[{{"block_kind":"heading","manuscript_block_id":"{EXISTING_BLOCK}","text":"第一章 \"雨\""}},{{"block_kind":"paragraph","manuscript_block_id":"{SECOND_BLOCK}","text":"A😀B"}}],"coordinate_version":1,"format":"storyos.manuscript-payload.v1","schema_version":1}}"#
+    );
+    let rows = [
+        (
+            two_paragraphs.as_str(),
+            vec![EXISTING_BLOCK, SECOND_BLOCK],
+            "d56b94f6c6cf6a1c5b66cb214714806978f2732720e743e442b03111446eea46",
+        ),
+        (
+            heading_and_paragraph.as_str(),
+            vec![EXISTING_BLOCK, SECOND_BLOCK],
+            "18979d65711659d4b1e536b0426ecaaf43d8deb306d50a7b4eae30b90dbe6e45",
+        ),
+        (
+            "他推开门。",
+            vec![EXISTING_BLOCK],
+            "14b02b0660cca15eb4ccee5c73e3f4120fef449b7fa0aeb56406892c3d199d4d",
+        ),
+    ];
+    for (stored, ids, digest) in rows {
+        let ids = ids.into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let blocks = blocks_from_stored_payload(stored, &ids);
+        assert_eq!(blocks.len(), ids.len(), "{stored}");
+        assert!(
+            blocks.iter().all(|block| block.first_line.is_none()),
+            "{stored}"
+        );
+        let written = persist_canonical_bytes(&blocks);
+        assert_eq!(written, stored);
+        assert_eq!(crate::author_edit::sha256_hex(written.as_bytes()), digest);
+    }
+}
+
+#[test]
+fn a_first_line_reads_back_and_a_lone_paragraph_with_one_takes_the_versioned_form() {
+    let lone = [ManuscriptBlock {
+        first_line: Some(FirstLine::Flush),
+        ..paragraph(EXISTING_BLOCK, "他推开门。")
+    }];
+    let stored = persist_canonical_bytes(&lone);
+    assert!(stored.contains(r#""first_line":"flush""#), "{stored}");
+    assert_eq!(
+        blocks_from_stored_payload(&stored, &[EXISTING_BLOCK.to_owned()]),
+        lone
+    );
+    let mixed = [
+        ManuscriptBlock {
+            first_line: Some(FirstLine::Indented),
+            ..paragraph(EXISTING_BLOCK, "a")
+        },
+        paragraph(SECOND_BLOCK, "b"),
+    ];
+    assert_eq!(
+        parse_versioned_payload(&persist_canonical_bytes(&mixed)).expect("versioned payload"),
+        mixed
+    );
+    // A small heading has no first line, so a payload that gives one is not a payload.
+    let heading = persist_canonical_bytes(&[ManuscriptBlock {
+        block_kind: ManuscriptBlockKind::Heading,
+        ..paragraph(EXISTING_BLOCK, "a")
+    }])
+    .replace(
+        r#""block_kind":"heading","#,
+        r#""block_kind":"heading","first_line":"flush","#,
+    );
+    assert_eq!(parse_versioned_payload(&heading), None);
 }

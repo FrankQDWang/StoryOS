@@ -11,6 +11,7 @@ fn upgrade_legacy_string_preserves_exact_unicode_and_one_stable_block() {
                 manuscript_block_id: "block-1".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "A😀B\n雨落在窗沿。".to_owned(),
+                first_line: None,
             }],
         }
     );
@@ -27,6 +28,7 @@ fn empty_legacy_string_becomes_one_empty_paragraph_block() {
                 manuscript_block_id: "block-empty".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: String::new(),
+                first_line: None,
             }],
         }
     );
@@ -103,11 +105,13 @@ fn two_paragraphs() -> ManuscriptPayload {
                 manuscript_block_id: "block-left".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "Hello".to_owned(),
+                first_line: None,
             },
             ManuscriptBlock {
                 manuscript_block_id: "block-right".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "World".to_owned(),
+                first_line: None,
             },
         ],
     }
@@ -182,16 +186,19 @@ fn join_of_nonadjacent_blocks_is_invalid() {
                 manuscript_block_id: "block-left".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "Hello".to_owned(),
+                first_line: None,
             },
             ManuscriptBlock {
                 manuscript_block_id: "block-mid".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "Mid".to_owned(),
+                first_line: None,
             },
             ManuscriptBlock {
                 manuscript_block_id: "block-right".to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "World".to_owned(),
+                first_line: None,
             },
         ],
     };
@@ -239,11 +246,13 @@ fn replace_still_targets_one_block_inside_a_split_payload() {
                     manuscript_block_id: "block-left".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "Hello".to_owned(),
+                    first_line: None,
                 },
                 ManuscriptBlock {
                     manuscript_block_id: "block-right".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "StoryOS".to_owned(),
+                    first_line: None,
                 },
             ],
         })
@@ -264,11 +273,13 @@ fn split_at_the_end_keeps_an_empty_right_block_and_the_starting_identity() {
                     manuscript_block_id: "block-left".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "Hello".to_owned(),
+                    first_line: None,
                 },
                 ManuscriptBlock {
                     manuscript_block_id: "block-right".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: String::new(),
+                    first_line: None,
                 },
             ],
         })
@@ -367,11 +378,13 @@ fn one_unit_replaces_then_splits_so_pasted_paragraphs_receive_new_identities() {
                     manuscript_block_id: "block-left".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "HelloX".to_owned(),
+                    first_line: None,
                 },
                 ManuscriptBlock {
                     manuscript_block_id: "block-pasted".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "Y".to_owned(),
+                    first_line: None,
                 },
             ],
         })
@@ -403,11 +416,13 @@ fn one_unit_moves_a_block_and_keeps_both_identities() {
                     manuscript_block_id: "block-right".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "World".to_owned(),
+                    first_line: None,
                 },
                 ManuscriptBlock {
                     manuscript_block_id: "block-left".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "Hello".to_owned(),
+                    first_line: None,
                 },
             ],
         })
@@ -460,11 +475,13 @@ fn one_to_one_retype_keeps_identity_and_text() {
                     manuscript_block_id: "block-left".to_owned(),
                     block_kind: ManuscriptBlockKind::Heading,
                     text: "Hello".to_owned(),
+                    first_line: None,
                 },
                 ManuscriptBlock {
                     manuscript_block_id: "block-right".to_owned(),
                     block_kind: ManuscriptBlockKind::Paragraph,
                     text: "World".to_owned(),
+                    first_line: None,
                 },
             ],
         })
@@ -479,6 +496,7 @@ fn one_unit_joins_replaces_and_retypes_the_first_block() {
         manuscript_block_id: id.to_owned(),
         block_kind: kind,
         text: text.to_owned(),
+        first_line: None,
     };
     let payload = |blocks: Vec<ManuscriptBlock>| ManuscriptPayload {
         schema_version: MANUSCRIPT_SCHEMA_VERSION,
@@ -630,6 +648,171 @@ fn a_versioned_range_replacement_with_the_same_text_has_no_effect() {
     *text = "😀".to_owned();
     assert_eq!(
         apply_versioned_author_edit(&command),
+        TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
+    );
+}
+
+fn first_line_payload() -> ManuscriptPayload {
+    let mut payload = two_paragraphs();
+    payload.blocks[0].first_line = Some(FirstLine::Flush);
+    payload.blocks[1].first_line = Some(FirstLine::Indented);
+    payload
+}
+
+fn first_line_edit(
+    payload: ManuscriptPayload,
+    primitives: Vec<AuthorEditPrimitive>,
+    from: u32,
+    to: u32,
+) -> ApplyVersionedAuthorEditOutcome {
+    let mut command = split_command();
+    command.current_payload = payload;
+    command.author_edit_units = vec![AuthorEditUnit {
+        normalized_primitives: primitives,
+        selection_snapshot: SelectionSnapshot {
+            coordinate_profile: UTF16_COORDINATE_PROFILE.to_owned(),
+            from,
+            to,
+        },
+    }];
+    apply_versioned_author_edit(&command)
+}
+
+fn first_lines(outcome: ApplyVersionedAuthorEditOutcome) -> Vec<(String, Option<FirstLine>)> {
+    let TransitionOutcome::Applied(payload) = outcome else {
+        panic!("the edit applies: {outcome:?}");
+    };
+    payload
+        .blocks
+        .into_iter()
+        .map(|block| (block.manuscript_block_id, block.first_line))
+        .collect()
+}
+
+/// One row for each Author Edit primitive: what it does to the first line of a paragraph (ADR 0126).
+#[test]
+fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
+    use FirstLine::{Flush, Indented};
+    let id = |value: &str| value.to_owned();
+    let retype = |kind: ManuscriptBlockKind| AuthorEditPrimitive::RetypeBlock {
+        manuscript_block_id: id("block-left"),
+        block_kind: kind,
+    };
+    let rows: Vec<(&str, Vec<AuthorEditPrimitive>, u32, u32, Vec<(String, Option<FirstLine>)>)> = vec![
+        (
+            "an edit of the text keeps the value",
+            vec![AuthorEditPrimitive::ReplaceBlockSelection {
+                manuscript_block_id: id("block-left"),
+                from: 0,
+                to: 1,
+                text: "J".to_owned(),
+            }],
+            0,
+            1,
+            vec![(id("block-left"), Some(Flush)), (id("block-right"), Some(Indented))],
+        ),
+        (
+            "a split keeps the value on the first part, and the new Block has none",
+            vec![AuthorEditPrimitive::SplitBlock {
+                manuscript_block_id: id("block-left"),
+                offset: 2,
+                new_manuscript_block_id: id("block-new"),
+            }],
+            2,
+            2,
+            vec![
+                (id("block-left"), Some(Flush)),
+                (id("block-new"), None),
+                (id("block-right"), Some(Indented)),
+            ],
+        ),
+        (
+            "a join keeps the value of the Block that stays",
+            vec![AuthorEditPrimitive::JoinBlocks {
+                left_manuscript_block_id: id("block-left"),
+                right_manuscript_block_id: id("block-right"),
+            }],
+            5,
+            5,
+            vec![(id("block-left"), Some(Flush))],
+        ),
+        (
+            "a move keeps the value",
+            vec![AuthorEditPrimitive::MoveBlock {
+                manuscript_block_id: id("block-left"),
+                to_index: 1,
+            }],
+            0,
+            0,
+            vec![(id("block-right"), Some(Indented)), (id("block-left"), Some(Flush))],
+        ),
+        (
+            "a change to a small heading removes the value",
+            vec![retype(ManuscriptBlockKind::Heading)],
+            0,
+            0,
+            vec![(id("block-left"), None), (id("block-right"), Some(Indented))],
+        ),
+        (
+            "a change back to a paragraph gives no value",
+            vec![
+                retype(ManuscriptBlockKind::Heading),
+                retype(ManuscriptBlockKind::Paragraph),
+            ],
+            0,
+            0,
+            vec![(id("block-left"), None), (id("block-right"), Some(Indented))],
+        ),
+        (
+            "the first-line edit sets the value of one paragraph",
+            vec![AuthorEditPrimitive::SetFirstLine {
+                manuscript_block_id: id("block-right"),
+                first_line: Flush,
+            }],
+            0,
+            0,
+            vec![(id("block-left"), Some(Flush)), (id("block-right"), Some(Flush))],
+        ),
+    ];
+    for (name, primitives, from, to, expected) in rows {
+        assert_eq!(
+            first_lines(first_line_edit(first_line_payload(), primitives, from, to)),
+            expected,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_first_line_edit_is_refused_for_a_small_heading_and_an_unknown_block() {
+    let mut headed = first_line_payload();
+    headed.blocks[0].block_kind = ManuscriptBlockKind::Heading;
+    headed.blocks[0].first_line = None;
+    for (payload, block) in [(headed, "block-left"), (first_line_payload(), "block-unknown")] {
+        assert_eq!(
+            first_line_edit(
+                payload,
+                vec![AuthorEditPrimitive::SetFirstLine {
+                    manuscript_block_id: block.to_owned(),
+                    first_line: FirstLine::Indented,
+                }],
+                0,
+                0,
+            ),
+            TransitionOutcome::Refused(AuthorEditRefusal::InvalidSelection),
+            "{block}"
+        );
+    }
+    assert_eq!(
+        first_line_edit(
+            first_line_payload(),
+            vec![AuthorEditPrimitive::SetFirstLine {
+                manuscript_block_id: "block-left".to_owned(),
+                first_line: FirstLine::Flush,
+            }],
+            0,
+            0,
+        ),
         TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
     );
 }

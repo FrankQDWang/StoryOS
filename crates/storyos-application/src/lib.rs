@@ -23,7 +23,7 @@
 //! };
 //! ```
 
-pub use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
+pub use storyos_core::{FirstLine, ManuscriptBlock, ManuscriptBlockKind};
 
 use std::future::Future;
 

@@ -6,6 +6,7 @@ fn block(id: &str, text: &str) -> ManuscriptBlock {
         manuscript_block_id: id.to_owned(),
         block_kind: ManuscriptBlockKind::Paragraph,
         text: text.to_owned(),
+        first_line: None,
     }
 }
 

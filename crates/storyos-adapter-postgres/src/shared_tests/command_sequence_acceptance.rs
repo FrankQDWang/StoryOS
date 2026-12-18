@@ -190,6 +190,7 @@ pub(crate) async fn advance_chapter_head(
                 manuscript_block_id: manuscript_block_id.clone(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: text.clone(),
+                first_line: None,
             })
             .collect::<Vec<_>>(),
     );

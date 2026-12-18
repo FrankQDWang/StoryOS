@@ -75,6 +75,7 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
                 manuscript_block_id: BLOCK_A.to_owned(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: "Authoritative A".to_owned(),
+                first_line: None,
             }],
             project_activity_position: 0,
         })
