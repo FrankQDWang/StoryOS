@@ -2,6 +2,7 @@ import { act } from "react";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -219,13 +220,17 @@ const selectionPlaces = (editor: HTMLElement) => {
 };
 
 /** The compositions that each start over a selection that names the paragraph with the candidate, `target`. */
-const COMPOSITIONS: { start: string; target: 0 | 1; from: Place; to?: Place; candidate?: true }[] = [
+const COMPOSITIONS: { start: string; target: 0 | 1; from: Place; to?: Place; candidate?: true;
+  ime?: [Place, Place] }[] = [
   { start: "the caret in the paragraph", target: 0, from: [0, 4] },
   { start: "a selection in the paragraph", target: 0, from: [0, 1], to: [0, 3] },
   { start: "a selection from the paragraph into the next paragraph", target: 0, from: [0, 2], to: [1, 3] },
   { start: "a selection from the paragraph above into the paragraph", target: 1, from: [0, 2], to: [1, 3] },
   { start: "a selection from the paragraph into its candidate text", target: 0, from: [0, 2], to: ["candidate", 3],
     candidate: true },
+  // The input method moves the selection of the page before the editor reads it.
+  { start: "a selection of the input method in the paragraph, with the caret in the next paragraph", target: 0,
+    from: [1, 2], ime: [[0, 1], [0, 3]] },
 ];
 
 // The input method of the test replaces the range of its offsets, so the composition starts over that range.
@@ -234,15 +239,16 @@ for (const kind of ["change", "removal"] as const) {
     + "and leaves no text, the start selection, and no open composition", async () => {
     const results: Record<string, unknown> = {};
     const rows = COMPOSITIONS.filter((row) => kind === "change" || row.candidate !== true);
-    for (const { start, target, from, to = from } of rows) {
+    for (const { start, target, from, to = from, ime } of rows) {
+      const [imeFrom, imeTo]: [Place, Place] = ime ?? [from, to];
       await withCandidate(kind, async (tab) => {
         await select(tab.editor, from, to);
         const before = shown(tab);
         let atStart: unknown[] = [];
         tab.editor.addEventListener("compositionstart", () => { atStart = selectionPlaces(tab.editor); },
           { capture: true, once: true });
-        await applyImeComposition({ text: "zhong", replacementStart: imeOffset(tab.editor, from),
-          replacementEnd: imeOffset(tab.editor, to), selectionStart: 5, selectionEnd: 5 });
+        await applyImeComposition({ text: "zhong", replacementStart: imeOffset(tab.editor, imeFrom),
+          replacementEnd: imeOffset(tab.editor, imeTo), selectionStart: 5, selectionEnd: 5 });
         const open = tab.writing().hasIncompleteInput();
         await applyTrustedInput({ operation: "insert_text", text: "中" });
         await sentenceShown(tab);
@@ -254,9 +260,10 @@ for (const kind of ["change", "removal"] as const) {
         results[`${start} start`] = { before: { ...before, selection: undefined }, atStart };
       }, target);
     }
-    expect(results).toEqual(Object.fromEntries(rows.flatMap(({ start, from, to = from }) => {
+    expect(results).toEqual(Object.fromEntries(rows.flatMap(({ start, from, to = from, ime }) => {
+      const [imeFrom, imeTo]: [Place, Place] = ime ?? [from, to];
       const { before, atStart } = results[`${start} start`] as { before: unknown; atStart: unknown };
-      return [[start, { open: true, blocks: [from[0], to[0]], after: { ...before as object, sentence: SENTENCE },
+      return [[start, { open: true, blocks: [imeFrom[0], imeTo[0]], after: { ...before as object, sentence: SENTENCE },
         selection: atStart, composing: false,
         routes: [] }], [`${start} start`, results[`${start} start`]]];
     })));
@@ -496,6 +503,36 @@ it("announces each card one time at its first refusal, keeps the reason while it
       first: [SENTENCE], saving: { reasons: [], announced: [SENTENCE, `${SENTENCE} `] },
       saved: [SENTENCE, `${SENTENCE} `], reopened: [other], notOpen: [other],
       announced: [SENTENCE, `${SENTENCE} `] });
+  } finally {
+    await unmountEditor();
+  }
+});
+
+// The editor draws no change of the cards during a composition, because a draw replaces the composed text.
+it("draws the cards again at the end of a refused composition", async () => {
+  let composing = false;
+  const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { composing = value; }, fail: () => {},
+    canAcceptInput: () => true, abandonUndo: () => {}, showSaving: () => {}, accepts: () => true, select: () => {},
+    focus: () => {} };
+  const view = await showEditor(blocks("甲。", "乙。"), { proposals: [candidateOf(BLOCK_IDS[0]!, "新的甲。")] });
+  try {
+    await view.render({ arrival: sink });
+    await select(view.editor, [0, 1]);
+    await letter();
+    await expect.poll(() => view.editor.querySelector("[data-proposal-input-refused]")).not.toBeNull();
+    const at = imeOffset(view.editor, [0, 1]);
+    await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
+      selectionEnd: 5 });
+    const open = composing;
+    // A new Revision of the Proposal changes its candidate text.
+    await view.render({ arrival: sink, proposals: [{ ...candidateOf(BLOCK_IDS[0]!, "更新的甲。"),
+      revisionId: "018f0000-0000-7001-8000-0000002324b9" }] });
+    const during = view.editor.querySelector(".block-proposal-text")?.textContent;
+    await applyTrustedInput({ operation: "insert_text", text: "中" });
+    await expect.poll(() => view.editor.querySelector(".block-proposal-text")?.textContent).toBe("更新的甲。");
+    expect({ open, during, composing, paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((block) =>
+      block.textContent), sentence: view.editor.querySelector("[data-proposal-input-refused]")?.textContent })
+      .toEqual({ open: true, during: "新的甲。", composing: false, paragraphs: ["甲。", "乙。"], sentence: SENTENCE });
   } finally {
     await unmountEditor();
   }
