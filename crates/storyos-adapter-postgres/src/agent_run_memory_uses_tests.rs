@@ -1,7 +1,7 @@
 //! The Memory uses of the final answer of a Run (ADR 0131): the Host check of each row against
 //! the facts of the Run, the sentence of the Host and its place in the text that the Run read
 //! last, one use for each entry, the present state of an entry, and a stored `finish` call with
-//! no list. Test prefixes `1e8`, `238`, `268`, `2a8`, `2b8`, and `308`.
+//! no list. Test prefixes `328`, `330`, `348`, `368`, `398`, and `3e8`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -110,7 +110,7 @@ fn used(rows: &Value) -> String {
 async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id) = project(&store, &admin, "1e8").await;
+    let (scope, chapter_id) = project(&store, &admin, "328").await;
     let rows = json!([
         {"entry": 2, "sentence": "不在文中。"},
         {"entry": 2, "sentence": " “铃声在第三章。 "},
@@ -125,7 +125,7 @@ async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
         &store,
         &scope,
         &chapter_id,
-        "238",
+        "330",
         &message,
         ConversationSelection::New,
     )
@@ -171,14 +171,14 @@ async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
 async fn the_version_that_the_run_read_last_gives_the_title_and_the_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id) = project(&store, &admin, "268").await;
+    let (scope, chapter_id) = project(&store, &admin, "348").await;
     let rows = json!([{"entry": 2, "sentence": "铃声在第五章。"}]);
     let message = format!("SCRIPT:read_memory_entry 2,2\n{}", used(&rows));
     let run_id = admitted(
         &store,
         &scope,
         &chapter_id,
-        "2a8",
+        "368",
         &message,
         ConversationSelection::New,
     )
@@ -226,12 +226,12 @@ async fn the_version_that_the_run_read_last_gives_the_title_and_the_sentence() {
 async fn a_finish_call_with_no_list_or_an_empty_list_gives_no_memory_use() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id) = project(&store, &admin, "2b8").await;
+    let (scope, chapter_id) = project(&store, &admin, "398").await;
     let run_id = admitted(
         &store,
         &scope,
         &chapter_id,
-        "308",
+        "3e8",
         "Help.",
         ConversationSelection::New,
     )
