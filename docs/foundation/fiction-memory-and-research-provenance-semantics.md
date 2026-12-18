@@ -264,7 +264,7 @@ When the Agent finds in a Run that an entry of the author conflicts with the
 manuscript or with the present words of the author, it does not change the
 entry. It asks the author in its reply, and it changes the entry only after the
 answer. A delete by the author on the settings card removes the entry from the
-Memory Index, the tools, and the page. It leaves a mark, so that background
+Memory Index, the tools, and the card. It leaves a mark, so that background
 work does not create that entry again. Do not promise prevention of all
 equivalent future inferences, precise semantic erasure, or erasure of content
 already sent to a model. General context compaction may summarize current task

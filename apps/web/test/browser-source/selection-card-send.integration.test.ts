@@ -1,4 +1,5 @@
 import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -10,7 +11,7 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
-import { composerPortOf, keepCardText } from "../../src/composer-port.ts";
+import { composerPortOf, keepCardText, useKeptCardTexts } from "../../src/composer-port.ts";
 import { readRunControl, runControlKey } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import {
@@ -444,9 +445,15 @@ it("puts the card message in the composer at its next start when the composer en
     steerHeld: new Promise<void>((resolve) => { reply = resolve; }) });
   await first.send(CARD);
   await first.close();
+  // The number of kept texts of the card, as a composer reads it. Only the refusal keeps the text.
+  let kept = 0;
+  const probe = createRoot(document.createElement("div"));
+  await act(async () => { probe.render(createElement(() => { kept = useKeptCardTexts(scope); return null; })); });
+  const before = kept;
   reply();
-  // The refusal reached the composer that ended: in one step, its record goes and the text of the card is kept.
-  await expect.poll(() => readRunControl(scope)).toBeUndefined();
+  await expect.poll(() => kept).toBe(1);
+  await act(async () => { probe.unmount(); });
+  expect(before).toBe(0);
   const panel = await openPanel({ active: true, keepDraft: true });
   try {
     await panel.settle();

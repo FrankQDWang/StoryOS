@@ -62,7 +62,8 @@ function fakeServer(saves: SaveAnswer[] = [], entries: MemoryEntryInspect[] = []
     if (path === "/api/v1/projects") {
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000000a2011", owner_user_id: OWNER,
-        projects: [{ project_scope: SCOPE, title: "Settings Novel", revision: "1", open: { kind: "empty" } }] });
+        projects: [{ project_scope: SCOPE, title: "Settings Novel", revision: "1", open: { kind: "empty" },
+          archived: false }] });
     }
     if (path === `/api/v1/projects/${PROJECT}`) return jsonResponse(PROJECT_VIEW);
     if (path === `/api/v1/projects/${PROJECT}/manuscript/tree`) {
@@ -200,7 +201,8 @@ it("opens the workspace with the settings card at the settings address of a Proj
     if (request === "GET /api/v1/projects") {
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000000a2011", owner_user_id: OWNER,
-        projects: [{ project_scope: SCOPE, title: "Settings Novel", revision: "1", open: { kind: "empty" } }] });
+        projects: [{ project_scope: SCOPE, title: "Settings Novel", revision: "1", open: { kind: "empty" },
+          archived: false }] });
     }
     throw new Error(`unexpected request: ${request}`);
   };

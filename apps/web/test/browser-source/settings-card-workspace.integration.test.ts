@@ -1,5 +1,5 @@
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
@@ -272,6 +272,21 @@ it("gives a message back when the save of the card fails while the save of the m
     unexpected: [] });
 });
 
+it("gives a message back when the save of the manuscript fails while the save of the card runs", async () => {
+  const { workspace, give } = await sendDuringTwoSaves();
+  // The response of the held Author Edit does not arrive, and its outcome needs a reconfirmation of the author: the
+  // save ends with no result, and the page cannot send.
+  workspace.server.reconfirmEdits = true;
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => message().value).toBe("Help.");
+  const back = { state: workspace.saveState(), card: workspace.server.answered.includes(`PUT ${INSTRUCTION}`) };
+  give("applied");
+  await expect.poll(() => workspace.server.answered.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  expect({ back, runs: workspace.server.runRequests.length, left: message().value,
+    unexpected: workspace.server.unexpected }).toEqual({ back: { state: "needs_attention", card: false }, runs: 0,
+    left: "Help.", unexpected: [] });
+});
+
 it("sends a message that waits for two saves after the second one applies", async () => {
   const { workspace, give, release } = await sendDuringTwoSaves();
   give("applied");
@@ -387,15 +402,19 @@ it("shows the card at a gear press between the close and its move of the history
   });
   await expect.poll(() => location.pathname).toBe(SETTINGS);
   expect([cardShown(), history.state]).toEqual([true, MARKED]);
-  await move(() => {
-    click("[data-return-to-writing]");
-    click("[data-project-settings-link]");
-    click("[data-return-to-writing]");
-  });
-  // The page took the `popstate` before `move` did, so the address is final; the card hides at the next render.
-  const address = [location.pathname, history.state];
-  await expect.poll(cardShown).toBe(false);
-  expect([address, location.pathname, history.state]).toEqual([[WORKSPACE, earlier], WORKSPACE, earlier]);
+  // The page takes the `popstate` before `move` does, so each `back()` of the step is called when `move` ends.
+  const back = vi.spyOn(history, "back");
+  try {
+    await move(() => {
+      click("[data-return-to-writing]");
+      click("[data-project-settings-link]");
+      click("[data-return-to-writing]");
+    });
+    await expect.poll(cardShown).toBe(false);
+    expect([back.mock.calls.length, location.pathname, history.state]).toEqual([1, WORKSPACE, earlier]);
+  } finally {
+    back.mockRestore();
+  }
 });
 
 // The focus ring shows after an open from the keyboard, and not after a press of the pointer.
