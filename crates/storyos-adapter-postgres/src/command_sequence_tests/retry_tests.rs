@@ -28,11 +28,11 @@ async fn every_in_progress_exact_retry_conflicts_and_writes_no_row() {
         create_chapter: 0x5e30, update_chapter: 0x5e40, delete_chapter: 0x5e50,
         update_project: 0x5e60, set_current_chapter: 0x5e80,
         update_project_assistance: 0x5e90, update_project_instruction: 0xef20,
-        delete_memory_entry: 0xad20, reject_proposal_operations: 0x7b20,
+        delete_memory_entry: 0xad20, update_memory_entry: 0xae40, reject_proposal_operations: 0x7b20,
         withdraw_proposal: 0x7470, pause_agent_run: 0xb220, cancel_agent_run: 0xd520,
         create_agent_run: 0xb330, steer_agent_run: 0xc720, accept_proposal: 0xa820,
     );
-    assert_eq!(observed, vec![(true, [0; 5]); 18]);
+    assert_eq!(observed, vec![(true, [0; 5]); 19]);
 }
 
 #[tokio::test]

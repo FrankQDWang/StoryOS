@@ -20,7 +20,7 @@ async fn every_failing_step_rolls_back_every_row_and_keeps_the_challenge_unused(
         create_chapter: 0x5f30, update_chapter: 0x5f40, delete_chapter: 0x5f50,
         update_project: 0x5f60, set_current_chapter: 0x5f80,
         update_project_assistance: 0x5f90, update_project_instruction: 0xef10,
-        delete_memory_entry: 0xad10, reject_proposal_operations: 0x7b30,
+        delete_memory_entry: 0xad10, update_memory_entry: 0xae30, reject_proposal_operations: 0x7b30,
         withdraw_proposal: 0x7480, pause_agent_run: 0xb230, cancel_agent_run: 0xd530,
         create_agent_run: call create, steer_agent_run: 0xc730, accept_proposal: 0xa830,
     );
@@ -52,7 +52,7 @@ async fn every_failing_step_rolls_back_every_row_and_keeps_the_challenge_unused(
             .collect::<Vec<_>>();
         (failures, result)
     };
-    let mut expected = vec![rolled_back(ReceiptResult::AuthoritativeApplied); 16];
+    let mut expected = vec![rolled_back(ReceiptResult::AuthoritativeApplied); 17];
     expected.push(rolled_back(ReceiptResult::NoEffect));
     expected.push(rolled_back(ReceiptResult::AuthoritativeApplied));
     expected.push(rolled_back(ReceiptResult::Refused));

@@ -248,6 +248,7 @@ mod undo_compensation;
 mod undo_frontier;
 mod undo_latest_author_action;
 mod update_chapter;
+mod update_memory_entry;
 mod update_project;
 mod update_project_assistance;
 mod update_project_instruction;

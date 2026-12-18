@@ -16,6 +16,7 @@ export const RELEASE_1_OPERATIONS = Object.freeze({
   updateProjectInstruction: Object.freeze({ method: "PUT", routeTemplate: "/api/v1/projects/{project_id}/instruction", requestSchema: "storyos.command.update-project-instruction.request.v1" }),
   listMemoryEntries: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/memory-entries", requestSchema: "storyos.query.memory-entries.request.v1" }),
   deleteMemoryEntry: Object.freeze({ method: "DELETE", routeTemplate: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}", requestSchema: "storyos.command.delete-memory-entry.request.v1" }),
+  updateMemoryEntry: Object.freeze({ method: "PUT", routeTemplate: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}", requestSchema: "storyos.command.update-memory-entry.request.v1" }),
   createEditorSession: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/editor-sessions", requestSchema: "storyos.command.create-editor-session.request.v1" }),
   getEditorSession: Object.freeze({ method: "GET", routeTemplate: "/api/v1/projects/{project_id}/editor-sessions/{editor_session_id}", requestSchema: "storyos.query.editor-session.request.v1" }),
   createVolume: Object.freeze({ method: "POST", routeTemplate: "/api/v1/projects/{project_id}/volumes", requestSchema: "storyos.command.create-volume.request.v1" }),
@@ -275,6 +276,22 @@ export async function deleteMemoryEntry({ projectId, memoryEntryId, request, ide
   if (!request || typeof request !== "object") throw new TypeError("deleteMemoryEntry requires request");
   if (typeof idempotencyKey !== "string" || typeof antiForgery !== "string") throw new TypeError("deleteMemoryEntry requires security bindings");
   return commandJson({ ...options, method: "DELETE", path: `/api/v1/projects/${encodeURIComponent(projectId)}/memory-entries/${encodeURIComponent(memoryEntryId)}`, body: request, commandHeaders: { "idempotency-key": idempotencyKey, "x-storyos-anti-forgery": antiForgery } });
+}
+
+export async function digestUpdateMemoryEntry(request, cryptoImpl = globalThis.crypto) {
+  if (!request || typeof request !== "object") throw new TypeError("digestUpdateMemoryEntry requires request");
+  const canonical = canonicalJson(request);
+  const bytes = new TextEncoder().encode(JSON.stringify(canonical));
+  const digest = new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes));
+  return { algorithm: "sha256", profile: "storyos.command.updateMemoryEntry.jcs.v1", value_hex_lowercase: [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("") };
+}
+
+export async function updateMemoryEntry({ projectId, memoryEntryId, request, idempotencyKey, antiForgery, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("updateMemoryEntry requires projectId");
+  if (typeof memoryEntryId !== "string" || memoryEntryId.length === 0) throw new TypeError("updateMemoryEntry requires memoryEntryId");
+  if (!request || typeof request !== "object") throw new TypeError("updateMemoryEntry requires request");
+  if (typeof idempotencyKey !== "string" || typeof antiForgery !== "string") throw new TypeError("updateMemoryEntry requires security bindings");
+  return commandJson({ ...options, method: "PUT", path: `/api/v1/projects/${encodeURIComponent(projectId)}/memory-entries/${encodeURIComponent(memoryEntryId)}`, body: request, commandHeaders: { "idempotency-key": idempotencyKey, "x-storyos-anti-forgery": antiForgery } });
 }
 
 export async function digestCreateEditorSession(request, cryptoImpl = globalThis.crypto) {

@@ -107,6 +107,7 @@ mod statistics_profile;
 mod transition_outcome;
 mod undo_latest_author_action;
 mod update_chapter;
+mod update_memory_entry;
 mod update_plan;
 mod update_project;
 mod update_project_assistance;
@@ -501,6 +502,10 @@ pub use update_chapter::{
     ChapterJoin, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict, UpdateChapterNoEffect,
     UpdateChapterRefusal, UpdateChapterResult, update_chapter,
 };
+pub use update_memory_entry::{
+    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    UpdateMemoryEntryRefusal, UpdateMemoryEntryResult, update_memory_entry,
+};
 pub use update_plan::{
     PLAN_RECORDED, PlanRefusal, PlanStep, PlanStepStatus, StoredPlanCall, UPDATE_PLAN_TOOL_SPEC,
     run_plan, settle_plan_call,
@@ -531,7 +536,7 @@ pub use write_memory::{
     CurrentMemoryEntry, MEMORY_CHARACTER_TEXT_MAX_CHARS, MEMORY_DESCRIPTION_MAX_CHARS,
     MEMORY_TEXT_MAX_CHARS, MEMORY_TITLE_MAX_CHARS, MemoryVersionWrite, MemoryWrite,
     MemoryWriteAction, MemoryWriteRefusal, MemoryWriter, WRITE_MEMORY_TOOL_SPEC,
-    decide_memory_write,
+    decide_memory_write, memory_title,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
