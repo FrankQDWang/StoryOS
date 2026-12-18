@@ -445,7 +445,8 @@ it("puts the card message in the composer at its next start when the composer en
   await first.send(CARD);
   await first.close();
   reply();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The refusal reached the composer that ended: in one step, its record goes and the text of the card is kept.
+  await expect.poll(() => readRunControl(scope)).toBeUndefined();
   const panel = await openPanel({ active: true, keepDraft: true });
   try {
     await panel.settle();

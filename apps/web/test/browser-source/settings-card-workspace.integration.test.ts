@@ -355,8 +355,10 @@ it("shows the card at a gear press between the close and its move of the history
     click("[data-project-settings-link]");
     click("[data-return-to-writing]");
   });
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
-  expect([cardShown(), location.pathname, history.state]).toEqual([false, WORKSPACE, earlier]);
+  // The page took the `popstate` before `move` did, so the address is final; the card hides at the next render.
+  const address = [location.pathname, history.state];
+  await expect.poll(cardShown).toBe(false);
+  expect([address, location.pathname, history.state]).toEqual([[WORKSPACE, earlier], WORKSPACE, earlier]);
 });
 
 // The focus ring shows after an open from the keyboard, and not after a press of the pointer.

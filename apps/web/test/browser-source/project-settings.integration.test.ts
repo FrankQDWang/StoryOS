@@ -187,11 +187,29 @@ it("opens the workspace with the settings card at the settings address of a Proj
   });
   expect(server.sent.filter(({ path }) => path === INSTRUCTION || path === MEMORY).length).toBe(2);
 
-  const foreign = fakeServer();
-  const blocked = await open(`/projects/${FOREIGN}/settings`, foreign.fetchImpl);
-  expect([blocked.state.kind, blocked.state.kind === "project-blocked" && blocked.state.code])
-    .toEqual(["project-blocked", "project_unavailable"]);
-  expect(document.querySelector("[data-project-settings]")).toBeNull();
+  // The Project of another owner: the Server gives 404 for it, and the page reads the list of the home page, which does
+  // not name it. The page reads nothing of the Project after that.
+  const foreign: string[] = [];
+  const foreignFetch: typeof fetch = async (input, init) => {
+    const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    foreign.push(request);
+    if (request === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
+    if (request === `GET /api/v1/projects/${FOREIGN}`) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (request === "GET /api/v1/projects") {
+      return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-0000000a2011", owner_user_id: OWNER,
+        projects: [{ project_scope: SCOPE, title: "Settings Novel", revision: "1", open: { kind: "empty" } }] });
+    }
+    throw new Error(`unexpected request: ${request}`);
+  };
+  const blocked = await open(`/projects/${FOREIGN}/settings`, foreignFetch);
+  const requests = ["GET /api/v1/protocol", `GET /api/v1/projects/${FOREIGN}`, "GET /api/v1/projects"];
+  await expect.poll(() => foreign.length).toBe(requests.length);
+  expect([blocked.state.kind, blocked.state.kind === "project-blocked" && blocked.state.code, foreign,
+    document.querySelector("[data-project-settings]")]).toEqual(["project-blocked", "project_unavailable", requests,
+    null]);
 
   for (const pathname of ["/projects/not-a-uuid/settings", `/projects/${PROJECT}/settings/extra`,
     `/projects/${PROJECT}/SETTINGS`]) {
