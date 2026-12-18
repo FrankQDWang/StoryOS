@@ -163,47 +163,49 @@ it.each(["change", "removal"] as const)("refuses an IME composition in a paragra
 });
 
 // A paragraph of 330 px is the text width of the workspace at 1000 px: there the sentence has two lines.
-it.each([
+for (const { kind, width, lines, shape } of [
   { kind: "change" as const, width: 0, lines: 1, shape: "one line" },
   { kind: "removal" as const, width: 0, lines: 1, shape: "one line" },
   { kind: "change" as const, width: 330, lines: 2, shape: "two lines" },
   { kind: "removal" as const, width: 330, lines: 2, shape: "two lines" },
-])("shows the reason of the $kind card in 12 px muted text in its row of actions in $shape, with no move of the "
-  + "text, for a screen reader one time, and keeps it while the card is open", async ({ kind, width, lines }) => {
-  await withCandidate(kind, async ({ host, editor, writing }) => {
-    if (width > 0) {
-      const gutter = editor.getBoundingClientRect().width - paragraph(editor, 0).getBoundingClientRect().width;
-      editor.style.width = `${width + gutter}px`;
-    }
-    const status = host.querySelector<HTMLElement>("[role=status].editor-announcement")!;
-    // The editor draws the card again with the sentence, so each read finds it again.
-    const card = () => host.querySelector<HTMLElement>(".block-proposal-text, .block-proposal-removal-sentence")!;
-    const tops = () => [paragraph(editor, 0), paragraph(editor, 1), card()].map((element) =>
-      Math.round(element.getBoundingClientRect().top));
-    const controls = () => [...host.querySelectorAll(".proposal-actions > button")].map((button) =>
-      Math.round(button.getBoundingClientRect().width));
-    const before = { tops: tops(), controls: controls(), status: status.textContent };
-    const announced: string[] = [];
-    const watch = new MutationObserver(() => { announced.push(status.textContent ?? ""); });
-    watch.observe(status, { childList: true, characterData: true, subtree: true });
-    await select(editor, [0, 4]);
-    await applyTrustedInput({ operation: "insert_text", text: "x" });
-    await expect.poll(() => host.querySelector("[data-proposal-input-refused]")).not.toBeNull();
-    await userEvent.keyboard("{Enter}");
-    await select(editor, [1, 2]);
-    await new Promise(requestAnimationFrame);
-    watch.disconnect();
-    const sentence = host.querySelector<HTMLElement>("[data-proposal-input-refused]")!;
-    expect({ before, tops: tops(), controls: controls(), announced, row: sentence.parentElement?.classList.contains("proposal-actions"),
-      size: getComputedStyle(sentence).fontSize, colour: getComputedStyle(sentence).color,
-      hidden: sentence.getAttribute("aria-hidden"),
-      lines: Math.round(sentence.getBoundingClientRect().height / parseFloat(getComputedStyle(sentence).lineHeight)),
-      save: writing().snapshot().projection.save_state })
-      .toEqual({ before: { tops: before.tops, controls: before.controls, status: "" }, tops: before.tops,
-        controls: before.controls, announced: [SENTENCE], row: true,
-        size: "12px", colour: baseColour("--muted"), hidden: "true", lines, save: "saved" });
+]) {
+  it(`shows the reason of the ${kind} card in 12 px muted text in its row of actions in ${shape}, with no move of the `
+    + "text, for a screen reader one time, and keeps it while the card is open", async () => {
+    await withCandidate(kind, async ({ host, editor, writing }) => {
+      if (width > 0) {
+        const gutter = editor.getBoundingClientRect().width - paragraph(editor, 0).getBoundingClientRect().width;
+        editor.style.width = `${width + gutter}px`;
+      }
+      const status = host.querySelector<HTMLElement>("[role=status].editor-announcement")!;
+      // The editor draws the card again with the sentence, so each read finds it again.
+      const card = () => host.querySelector<HTMLElement>(".block-proposal-text, .block-proposal-removal-sentence")!;
+      const tops = () => [paragraph(editor, 0), paragraph(editor, 1), card()].map((element) =>
+        Math.round(element.getBoundingClientRect().top));
+      const controls = () => [...host.querySelectorAll(".proposal-actions > button")].map((button) =>
+        Math.round(button.getBoundingClientRect().width));
+      const before = { tops: tops(), controls: controls(), status: status.textContent };
+      const announced: string[] = [];
+      const watch = new MutationObserver(() => { announced.push(status.textContent ?? ""); });
+      watch.observe(status, { childList: true, characterData: true, subtree: true });
+      await select(editor, [0, 4]);
+      await applyTrustedInput({ operation: "insert_text", text: "x" });
+      await expect.poll(() => host.querySelector("[data-proposal-input-refused]")).not.toBeNull();
+      await userEvent.keyboard("{Enter}");
+      await select(editor, [1, 2]);
+      await new Promise(requestAnimationFrame);
+      watch.disconnect();
+      const sentence = host.querySelector<HTMLElement>("[data-proposal-input-refused]")!;
+      expect({ before, tops: tops(), controls: controls(), announced,
+        row: sentence.parentElement?.classList.contains("proposal-actions"), size: getComputedStyle(sentence).fontSize, colour: getComputedStyle(sentence).color,
+        hidden: sentence.getAttribute("aria-hidden"),
+        lines: Math.round(sentence.getBoundingClientRect().height / parseFloat(getComputedStyle(sentence).lineHeight)),
+        save: writing().snapshot().projection.save_state })
+        .toEqual({ before: { tops: before.tops, controls: before.controls, status: "" }, tops: before.tops,
+          controls: before.controls, announced: [SENTENCE], row: true,
+          size: "12px", colour: baseColour("--muted"), hidden: "true", lines, save: "saved" });
+    });
   });
-});
+}
 
 it("keeps a letter in the other paragraph, with no reason on the card", async () => {
   await withCandidate("change", async ({ host, editor, requests }) => {
