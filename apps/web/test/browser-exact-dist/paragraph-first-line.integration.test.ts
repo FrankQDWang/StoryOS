@@ -71,11 +71,15 @@ it("keeps the first line of a paragraph after a reload and a change of the defau
 
   await reloadProject(frame, projectId);
   const reloaded = shown(frame);
+  // The settings card is a card of the workspace, outside the root of the page.
+  const card = (selector: string) => frame.contentDocument?.querySelector<HTMLElement>(selector) ?? null;
   appRoot(frame).querySelector<HTMLElement>("[data-project-settings-link]")!.click();
-  await expect.poll(() => appRoot(frame).querySelector('[data-settings-item="body"]')).not.toBe(null);
-  appRoot(frame).querySelector<HTMLElement>('[data-settings-item="body"]')!.click();
-  await expect.poll(() => appRoot(frame).querySelector('[data-paragraph-first-line="flush"]')).not.toBe(null);
-  appRoot(frame).querySelector<HTMLElement>('[data-paragraph-first-line="flush"]')!.click();
+  await expect.poll(() => card('[data-settings-item="body"]')).not.toBe(null);
+  card('[data-settings-item="body"]')!.click();
+  await expect.poll(() => card('button[data-paragraph-first-line="flush"]')).not.toBe(null);
+  card('button[data-paragraph-first-line="flush"]')!.click();
+  // The page draws the press in its next frame, before the answer of the Server (ADR 0123).
+  await new Promise((resolve) => applicationWindow(frame).requestAnimationFrame(resolve));
   const clicked = shown(frame);
   await expect.poll(async () => (await stored(frame, projectId, chapterId)).default, { timeout: 10_000 })
     .toBe("flush");
