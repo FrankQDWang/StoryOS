@@ -22,3 +22,5 @@ The author chooses for the book if a paragraph starts indented or flush, and cha
 - A change of the default is outside Author Undo, as each `updateProject` is ([ADR 0120](0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)).
 - The model does not read and does not change the first line: the Chapter reads of the model keep only the identity and the text of a Block.
 - The readable export does not use the value yet.
+- In the catch-up of a tab with an earlier base ([ADR 0107](0107-let-each-tab-of-a-project-write-and-remove-the-project-writer-lock.md)), the first line is a field of its own. A change of only the first line is not a change of the Block: the Block keeps the current text and kind and takes the first line of the tab. A changed Block that goes in again with a new ID keeps its first line. A catch-up does not clear a first line, so a Block with no value in the tab keeps the current value.
+- A Block that an open candidate stopped gets the text and the first line of the base. A change of only its first line is lost, because a notice keeps text and a first line has no text.

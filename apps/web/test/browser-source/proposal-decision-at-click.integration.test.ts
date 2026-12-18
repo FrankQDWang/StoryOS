@@ -653,11 +653,12 @@ it("takes no input and starts no other decision after an applied Accept whose re
       await ended(fake, "acceptances");
       await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, RELOAD, []]]);
       const before = { page: acceptPage(view), saved: savedTexts(view) };
-      // A Backspace at the start of the next Block would join it to the held Block.
+      // A Backspace at the start of the next Block would make it flush, and a second one would join it to the held
+      // Block (ADR 0126).
       const editor = view.tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
       const next = editor.querySelectorAll(":scope > p")[1]!;
       await act(async () => { editor.focus(); getSelection()!.collapse(next.firstChild, 0); });
-      await userEvent.keyboard("{Backspace}X");
+      await userEvent.keyboard("{Backspace}{Backspace}X");
       await settledWriting(writing!);
       // The card of the other Proposal has no decision control while the Block is held.
       expect({ page: acceptPage(view), saved: savedTexts(view), edits: authorEdits(fake) }).toEqual({ ...before,

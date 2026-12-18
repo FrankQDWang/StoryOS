@@ -169,14 +169,14 @@ export async function openWaitEditor(options: {
       head = id("a1");
       canonicalSession = { ...canonicalSession, correlation_id: id("a5"), base_snapshot: {
         ...canonicalSession.base_snapshot, snapshot_id: id("a6"), project_activity_position: String(index),
-        authoritative_head_revision_id: head, materialized_revision: chapterRevision(head, body),
+        authoritative_head_revision_id: head, materialized_revision: chapterRevision(head, body, undefined, firstLine),
         materialized_payload_digest: { algorithm: "sha256", profile: "storyos.canonical-payload.sha256.v1",
           value_hex_lowercase: await sha256Hex(body) },
         created_at: "2026-08-15T08:00:00.000Z" } };
       return jsonResponse(createAppliedAuthorEditResponse({ request, commandDigest: digest, idempotencyKey: key,
         commandId: id("a2"), authorCommandAdmissionId: id("a3"), receiptId: id("a4"),
         authoritativeRevisionId: head, authoritativeCommitId: id("a7"), projectActivityPosition: String(index),
-        priorRevisionId: prior, body }));
+        priorRevisionId: prior, body, ...firstLine === undefined ? {} : { firstLine } }));
     }
     throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
   };

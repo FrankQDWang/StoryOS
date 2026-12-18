@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import type { FirstLine, ManuscriptBlock }
+import type { AuthorEditPrimitive, FirstLine, ManuscriptBlock }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
 import { editorParagraphs } from "../../src/chapter-copies.ts";
@@ -12,64 +12,79 @@ import { captureManuscriptChange, editPrimitives, paragraphsEqual, type Manuscri
 // ADR 0126: a Block keeps its first line in each copy, and each comparison of Blocks reads it.
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
-const [A, B, C] = [id("f01"), id("f02"), id("f03")];
+const [A, B, C, MINTED] = [id("f01"), id("f02"), id("f03"), id("f04")];
 const block = (blockId: string, text: string, firstLine?: FirstLine,
   kind: "paragraph" | "heading" = "paragraph"): ManuscriptParagraph =>
   ({ manuscript_block_id: blockId, text, block_kind: kind, ...firstLine === undefined ? {} : { first_line: firstLine } });
 const heading = (blockId: string, text: string) => block(blockId, text, undefined, "heading");
-const firstLines = (blocks: readonly ManuscriptParagraph[] | undefined) =>
-  blocks?.map((item) => `${item.text}:${item.first_line ?? "-"}`);
+const mint = () => MINTED;
 
-test("the capture of each edit gives the first lines that its primitives give, and refuses an edit that does not", () => {
+test("the capture of each edit gives the primitives and the first lines that the Server gives", () => {
   const before = [block(A, "甲。", "flush"), block(B, "乙。")];
-  const rows = {
-    set: [block(A, "甲。", "flush"), block(B, "乙。", "flush")],
-    text: [block(A, "甲，风。", "flush"), block(B, "乙。")],
-    split: [block(A, "甲", "flush"), block(C, "。"), block(B, "乙。")],
-    join: [block(A, "甲。乙。", "flush")],
-    move: [block(B, "乙。"), block(A, "甲。", "flush")],
-    retype: [heading(A, "甲。"), block(B, "乙。")],
-    // The first Block takes the place of the second one, its kind, and the first line that it showed.
-    takesPlace: [block(A, "乙。", "indented")],
-    // A split that gives the new Block the first line of the first one, a set to no value, and a set of two Blocks.
-    splitWithValue: [block(A, "甲", "flush"), block(C, "。", "flush"), block(B, "乙。")],
-    clear: [block(A, "甲。"), block(B, "乙。")],
-    two: [block(A, "甲。", "indented"), block(B, "乙。", "flush")],
-  };
-  const captured = Object.fromEntries(Object.entries(rows).map(([name, next]) => {
+  const capture = (next: ManuscriptParagraph[]) => {
     const edit = captureManuscriptChange(before, next);
-    return [name, edit === undefined ? "refused"
-      : `${editPrimitives(edit).map((primitive) => primitive.kind).join(",")} ${firstLines(edit.resultingBlocks)}`];
-  }));
-  assert.deepEqual(captured, {
-    set: "set_first_line 甲。:flush,乙。:flush",
-    text: "replace_block_selection 甲，风。:flush,乙。:-",
-    split: "split_block 甲:flush,。:-,乙。:-",
-    join: "join_blocks 甲。乙。:flush",
-    move: "move_block 乙。:-,甲。:flush",
-    retype: "retype_block 甲。:-,乙。:-",
-    takesPlace: "join_blocks,replace_block_selection,set_first_line 乙。:indented",
-    splitWithValue: "refused",
-    clear: "refused",
-    two: "refused",
+    return edit === undefined ? "refused" : { primitives: editPrimitives(edit), blocks: edit.resultingBlocks };
+  };
+  assert.deepEqual({
+    set: capture([block(A, "甲。", "flush"), block(B, "乙。", "flush")]),
+    split: capture([block(A, "甲", "flush"), block(C, "。"), block(B, "乙。")]),
+    join: capture([block(A, "甲。乙。", "flush")]),
+    retype: capture([heading(A, "甲。"), block(B, "乙。")]),
+    // The first Block takes the place, the kind, and the shown first line of the second one (删除段落 on the first).
+    takesPlace: capture([block(A, "乙。", "indented")]),
+  }, {
+    set: { primitives: [{ kind: "set_first_line", manuscript_block_id: B, first_line: "flush" }],
+      blocks: [block(A, "甲。", "flush"), block(B, "乙。", "flush")] },
+    split: { primitives: [{ kind: "split_block", manuscript_block_id: A, offset: 1, new_manuscript_block_id: C }],
+      blocks: [block(A, "甲", "flush"), block(C, "。"), block(B, "乙。")] },
+    join: { primitives: [{ kind: "join_blocks", left_manuscript_block_id: A, right_manuscript_block_id: B }],
+      blocks: [block(A, "甲。乙。", "flush")] },
+    retype: { primitives: [{ kind: "retype_block", manuscript_block_id: A, block_kind: "heading" }],
+      blocks: [heading(A, "甲。"), block(B, "乙。")] },
+    takesPlace: { primitives: [
+      { kind: "join_blocks", left_manuscript_block_id: A, right_manuscript_block_id: B },
+      { kind: "replace_block_selection", manuscript_block_id: A, from: 0, to: 2, text: "" },
+      { kind: "set_first_line", manuscript_block_id: A, first_line: "indented" },
+    ], blocks: [block(A, "乙。", "indented")] },
   });
+  // The Server gives no first line to the new Block of a split and has no clear, and one edit sets one Block.
+  assert.deepEqual({
+    splitWithValue: capture([block(A, "甲", "flush"), block(C, "。", "flush"), block(B, "乙。")]),
+    clear: capture([block(A, "甲。"), block(B, "乙。")]),
+    two: capture([block(A, "甲。", "indented"), block(B, "乙。", "flush")]),
+  }, { splitWithValue: "refused", clear: "refused", two: "refused" });
 });
 
 test("the comparison of Blocks reads the first line", () => {
-  assert.equal(paragraphsEqual([block(A, "甲。")], [block(A, "甲。", "flush")]), false);
-  assert.equal(paragraphsEqual([block(A, "甲。", "flush")], [block(A, "甲。", "flush")]), true);
+  assert.deepEqual([
+    paragraphsEqual([block(A, "甲。")], [block(A, "甲。", "flush")]),
+    paragraphsEqual([block(A, "甲。", "flush")], [block(A, "甲。", "flush")]),
+  ], [false, true]);
 });
 
 test("each primitive keeps, moves, or removes the first line as the Server does", () => {
   const blocks: ManuscriptBlock[] = [{ manuscript_block_id: A, block_kind: "paragraph", text: "甲乙", first_line: "flush" }];
-  applyAuthorEditPrimitive(blocks, { kind: "split_block", manuscript_block_id: A, offset: 1, new_manuscript_block_id: B });
-  applyAuthorEditPrimitive(blocks, { kind: "set_first_line", manuscript_block_id: B, first_line: "indented" });
-  const split = firstLines(blocks);
+  const after = (primitive: AuthorEditPrimitive) => {
+    applyAuthorEditPrimitive(blocks, primitive);
+    return blocks.map((item) => ({ ...item }));
+  };
+  assert.deepEqual({
+    split: after({ kind: "split_block", manuscript_block_id: A, offset: 1, new_manuscript_block_id: B }),
+    set: after({ kind: "set_first_line", manuscript_block_id: B, first_line: "indented" }),
+    retype: after({ kind: "retype_block", manuscript_block_id: A, block_kind: "heading" }),
+    back: after({ kind: "retype_block", manuscript_block_id: A, block_kind: "paragraph" }),
+    // A join keeps the first line of the left Block, here none.
+    join: after({ kind: "join_blocks", left_manuscript_block_id: A, right_manuscript_block_id: B }),
+  }, {
+    split: [block(A, "甲", "flush"), block(B, "乙")],
+    set: [block(A, "甲", "flush"), block(B, "乙", "indented")],
+    retype: [heading(A, "甲"), block(B, "乙", "indented")],
+    back: [block(A, "甲"), block(B, "乙", "indented")],
+    join: [block(A, "甲乙")],
+  });
   applyAuthorEditPrimitive(blocks, { kind: "retype_block", manuscript_block_id: A, block_kind: "heading" });
-  applyAuthorEditPrimitive(blocks, { kind: "join_blocks", left_manuscript_block_id: A, right_manuscript_block_id: B });
-  assert.deepEqual({ split, joined: firstLines(blocks) }, { split: ["甲:flush", "乙:indented"], joined: ["甲乙:-"] });
   assert.throws(() => applyAuthorEditPrimitive(blocks,
-    { kind: "set_first_line", manuscript_block_id: A, first_line: "flush" }));
+    { kind: "set_first_line", manuscript_block_id: A, first_line: "flush" }), /reconstruction failed/);
 });
 
 test("the copy of a Chapter Revision for the editor keeps the first line", () => {
@@ -79,42 +94,69 @@ test("the copy of a Chapter Revision for the editor keeps the first line", () =>
   ]), [block(A, "甲。", "flush"), heading(B, "乙")]);
 });
 
-test("the recovery keeps the first line of each Block, and a later first line of the other tab stays", () => {
-  const base = [block(A, "雨夜。"), block(B, "渡口。")];
-  // The tab changed the text of A, and the other tab changed the first line of A: both stay.
-  const both = blocksOnCurrent({ base, shown: [block(A, "雨夜，风起。"), block(B, "渡口。")] },
-    [block(A, "雨夜。", "flush"), block(B, "渡口。")], () => C);
-  // The tab changed only the first line of B, so B is a changed Block of the tab.
-  const tabFirstLine = blocksOnCurrent({ base, shown: [block(A, "雨夜。"), block(B, "渡口。", "flush")] },
-    [block(A, "雨夜。"), block(B, "渡口。")], () => C);
-  // The Blocks of the recovery keep the first line, and a refused Block takes the first line of the base.
-  const kept = keepCandidateText({ base: [block(A, "雨夜。", "flush"), block(B, "渡口。")],
-    shown: [block(A, "雨夜，风。", "flush"), block(B, "渡口。", "indented")] }, new Set([A]));
-  assert.deepEqual({ both, tabFirstLine, kept: kept.text.shown }, {
-    both: [block(A, "雨夜，风起。", "flush"), block(B, "渡口。")],
-    tabFirstLine: [block(A, "雨夜。"), block(B, "渡口。", "flush")],
-    kept: [block(A, "雨夜。", "flush"), block(B, "渡口。", "indented")],
+test("the catch-up takes the first line as a field of its own", () => {
+  const base = [block(A, "雨夜。"), block(B, "渡口。", "indented")];
+  const onCurrent = (shown: ManuscriptParagraph[], current: ManuscriptParagraph[]) =>
+    blocksOnCurrent({ base, shown }, current, mint);
+  assert.deepEqual({
+    // The tab changed only the first line of A: A keeps the text of the other tab and takes the first line of the tab.
+    onlyFirstLine: onCurrent([block(A, "雨夜。", "flush"), base[1]!],
+      [block(A, "雨夜，风起。"), base[1]!]),
+    // The other tab joined B into A: the first line of the tab does not put B in again.
+    onlyFirstLineJoined: onCurrent([base[0]!, block(B, "渡口。", "flush")], [block(A, "雨夜。渡口。")]),
+    // The tab changed the text of A, and the other tab set its first line: both stay.
+    textAndOtherFirstLine: onCurrent([block(A, "雨夜，风起。"), base[1]!], [block(A, "雨夜。", "flush"), base[1]!]),
+    // The other tab deleted B, which the tab changed: B goes in again with a new ID and its first line.
+    again: onCurrent([base[0]!, block(B, "渡口无人。", "flush")], [base[0]!]),
+    // The tab retyped B to a small heading and back, so it has no value: the catch-up keeps the current value.
+    noClear: onCurrent([base[0]!, block(B, "渡口。")], [base[0]!, block(B, "渡口。", "flush")]),
+  }, {
+    onlyFirstLine: [block(A, "雨夜，风起。", "flush"), base[1]!],
+    onlyFirstLineJoined: [block(A, "雨夜。渡口。")],
+    textAndOtherFirstLine: [block(A, "雨夜，风起。", "flush"), base[1]!],
+    again: [base[0]!, block(MINTED, "渡口无人。", "flush")],
+    noClear: [base[0]!, block(B, "渡口。", "flush")],
   });
 });
 
-test("the steps of the recovery give each first line of the result in the form that the editor captures", () => {
+test("the steps of the catch-up give each first line of the result in the form that the editor captures", () => {
   const steps = (current: ManuscriptParagraph[], result: ManuscriptParagraph[]) => {
     const edits = stepsOnCurrent(current, result);
     return edits === undefined ? "none"
-      : `${edits.map((edit) => edit.kind).join(",")} ${firstLines(edits.at(-1)?.resultingBlocks)}`;
+      : { primitives: edits.flatMap(editPrimitives), blocks: edits.at(-1)?.resultingBlocks ?? current };
   };
   assert.deepEqual({
     set: steps([block(A, "甲。"), block(B, "乙。")], [block(A, "甲。"), block(B, "乙。", "flush")]),
     textAndSet: steps([block(A, "甲。")], [block(A, "甲，风。", "indented")]),
     retypeThenSet: steps([heading(A, "甲。")], [block(A, "甲。", "flush")]),
     added: steps([block(A, "甲。")], [block(A, "甲。"), block(B, "乙。", "flush")]),
-    // The Server has no clear, so a result with no first line where the current Block has one has no steps.
-    clear: steps([block(A, "甲。", "flush")], [block(A, "甲。")]),
+    kept: steps([block(A, "甲。", "flush")], [block(A, "甲。", "flush")]),
   }, {
-    set: "set_first_line 甲。:-,乙。:flush",
-    textAndSet: "replace_block_selection,set_first_line 甲，风。:indented",
-    retypeThenSet: "retype_block,set_first_line 甲。:flush",
-    added: "split_block,replace_block_selection,set_first_line 甲。:-,乙。:flush",
-    clear: "none",
+    set: { primitives: [{ kind: "set_first_line", manuscript_block_id: B, first_line: "flush" }],
+      blocks: [block(A, "甲。"), block(B, "乙。", "flush")] },
+    textAndSet: { primitives: [
+      { kind: "replace_block_selection", manuscript_block_id: A, from: 1, to: 1, text: "，风" },
+      { kind: "set_first_line", manuscript_block_id: A, first_line: "indented" },
+    ], blocks: [block(A, "甲，风。", "indented")] },
+    retypeThenSet: { primitives: [
+      { kind: "retype_block", manuscript_block_id: A, block_kind: "paragraph" },
+      { kind: "set_first_line", manuscript_block_id: A, first_line: "flush" },
+    ], blocks: [block(A, "甲。", "flush")] },
+    added: { primitives: [
+      { kind: "split_block", manuscript_block_id: A, offset: 2, new_manuscript_block_id: B },
+      { kind: "replace_block_selection", manuscript_block_id: B, from: 0, to: 0, text: "乙。" },
+      { kind: "set_first_line", manuscript_block_id: B, first_line: "flush" },
+    ], blocks: [block(A, "甲。"), block(B, "乙。", "flush")] },
+    kept: { primitives: [], blocks: [block(A, "甲。", "flush")] },
+  });
+});
+
+test("a Block that an open candidate stopped takes the base text and the base first line", () => {
+  // A change of only the first line of a stopped Block is not a run: it has no text to keep (ADR 0126).
+  const kept = keepCandidateText({ base: [block(A, "雨夜。", "flush"), block(B, "渡口。")],
+    shown: [block(A, "雨夜，风。", "indented"), block(B, "渡口。", "indented")] }, new Set([A]));
+  assert.deepEqual({ shown: kept.text.shown, runs: kept.runs }, {
+    shown: [block(A, "雨夜。", "flush"), block(B, "渡口。", "indented")],
+    runs: [{ manuscript_block_id: A, text: "雨夜，风。" }],
   });
 });
