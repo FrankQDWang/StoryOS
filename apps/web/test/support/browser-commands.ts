@@ -52,6 +52,7 @@ const CLIENT_SESSION_COOKIE = "storyos_session";
 const AUTHOR_EDIT_COMMAND_PATH = /^\/api\/v1\/projects\/[^/]+\/manuscript\/author-edits$/u;
 const SET_CURRENT_CHAPTER_PATH = /^\/api\/v1\/projects\/[^/]+\/current-chapter$/u;
 const CHAPTER_READ_PATH = /^\/api\/v1\/projects\/[^/]+\/chapters\/[^/]+$/u;
+const UNDO_COMMAND_PATH = /^\/api\/v1\/projects\/[^/]+\/author-actions\/undo$/u;
 
 function authorEditCommand(url: URL): boolean {
   return AUTHOR_EDIT_COMMAND_PATH.test(url.pathname);
@@ -63,6 +64,10 @@ function setCurrentChapterCommand(url: URL): boolean {
 
 function chapterRead(url: URL): boolean {
   return CHAPTER_READ_PATH.test(url.pathname);
+}
+
+function undoCommand(url: URL): boolean {
+  return UNDO_COMMAND_PATH.test(url.pathname);
 }
 
 // The record of the requests of the application frame, from `start` to `read`.
@@ -116,10 +121,12 @@ export const storyOSBrowserCommands = {
       if (request.action !== "release") {
         if (authorEditHold !== undefined) throw new Error("Author Edit submissions are already held");
         const reading = request.action === "hold_chapter_read";
-        const current = request.action !== "hold" && !reading;
+        const undoing = request.action === "hold_undo";
+        const current = request.action !== "hold" && !reading && !undoing;
         const losing = request.action === "lose_set_current_chapter";
         let lost = 0;
-        const routed = reading ? chapterRead : current ? setCurrentChapterCommand : authorEditCommand;
+        const routed = reading ? chapterRead : undoing ? undoCommand : current ? setCurrentChapterCommand
+          : authorEditCommand;
         const heldMethod = reading ? "GET" : current ? "PUT" : "POST";
         let release = (): void => undefined;
         const released = new Promise<void>((resolve) => {

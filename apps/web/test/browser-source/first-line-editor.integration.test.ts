@@ -11,7 +11,8 @@ import { createArrivalInput, type HeldEdit } from "../../src/arrival-input.ts";
 import { useShownChapterCharacterCount } from "../../src/chapter-character-count.ts";
 import { publishComposerPort } from "../../src/composer-port.ts";
 import { editPrimitives, type CapturedManuscriptEdit, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
-import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
+import { capturedManuscriptEditFromTransaction, originFromTransaction, setParagraphFirstLine }
+  from "../../src/manuscript-tiptap-adapter.ts";
 import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
@@ -270,6 +271,23 @@ it("shows 首行空两格 and 顶格 on the card of a selection in one paragraph
     inHeading: ["首行空两格:false:off", "顶格:false:off"], edits: [{ origin: "set_first_line",
       primitives: [setFirstLine(0, "flush")], blocks: [paragraph(0, "江上的雾一直没有散。", "flush"), heading(1, "渡口")] }],
   });
+});
+
+// The card of a selection that stays open follows a new default of the Project, so a press of the new value is no edit.
+it("marks the new default of the Project on the open card of a selection in a paragraph with no value", async () => {
+  const { editor } = await showEditor(blocks("江上的雾一直没有散。"));
+  const text = shownBlocks(editor)[0]!.firstChild as Text;
+  editor.focus({ preventScroll: true });
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+  document.getSelection()!.setBaseAndExtent(text, 0, text, 2);
+  await frames(2);
+  await expect.poll(() => card()?.tagName).toBe("DIV");
+  const states = () => [...card()!.querySelectorAll<HTMLButtonElement>("[data-selection-first-line]")]
+    .map((button) => `${button.getAttribute("aria-label")}:${button.getAttribute("aria-pressed")}`);
+  const before = states();
+  setParagraphFirstLine(tiptapOf(editor).view, "flush");
+  await expect.poll(states).toEqual(["首行空两格:false", "顶格:true"]);
+  expect(before).toEqual(["首行空两格:true", "顶格:false"]);
 });
 
 it("shows a first line that a new Revision gives to a Block with no other change", async () => {

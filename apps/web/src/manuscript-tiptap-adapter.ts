@@ -107,6 +107,11 @@ export function setParagraphFirstLine(view: EditorView, value: FirstLine): void 
   view.dispatch(view.state.tr.setMeta(PARAGRAPH_FIRST_LINE, value).setMeta("addToHistory", false));
 }
 
+/** True when `transaction` gives the editor a new default first line of the Project. */
+export function changesParagraphFirstLine(transaction: Transaction): boolean {
+  return transaction.getMeta(PARAGRAPH_FIRST_LINE) !== undefined;
+}
+
 /** The first line that a paragraph shows: its own value, or the default of the Project. A small heading has none. */
 export function shownFirstLine(state: EditorState, node: ProseMirrorNode): FirstLine | undefined {
   if (node.type.name !== "paragraph") return undefined;

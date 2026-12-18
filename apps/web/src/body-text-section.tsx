@@ -22,7 +22,7 @@ export function BodyTextSection({ firstLine }: SettingsSectionProps) {
         <div className="settings-choice" role="group" aria-labelledby="paragraph-first-line-heading">
           {CHOICES.map(({ value, label }) => (
             <button key={value} type="button" aria-pressed={firstLine?.shown === value}
-              data-paragraph-first-line={value} onClick={() => { firstLine?.choose(value); }}>{label}</button>
+              data-first-line-choice={value} onClick={() => { firstLine?.choose(value); }}>{label}</button>
           ))}
         </div>
       </div>

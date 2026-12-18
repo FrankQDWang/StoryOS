@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { followEditorPlace } from "./editor-place.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
 import { refusedBlocks } from "./candidate-input-rule.ts";
 import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { retypeCurrentBlock, setCurrentFirstLine, shownFirstLine } from "./manuscript-tiptap-adapter.ts";
+import { changesParagraphFirstLine, retypeCurrentBlock, setCurrentFirstLine, shownFirstLine }
+  from "./manuscript-tiptap-adapter.ts";
 import { placeInWindow } from "./menu.tsx";
 import { composing } from "./composing.ts";
 import { selectedEntries, useReferenceCopy, type EditorReferenceSource } from "./selection-reference-control.tsx";
@@ -186,8 +188,13 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
         first.focus();
       }
     };
+    // A new default of the Project changes the first line that a paragraph with no value of its own shows.
+    const defaultChange = ({ transaction }: { transaction: Transaction }) => {
+      if (changesParagraphFirstLine(transaction)) update();
+    };
     editor.on("selectionUpdate", update);
     editor.on("update", update);
+    editor.on("transaction", defaultChange);
     editor.on("focus", update);
     editor.on("blur", blur);
     dom.addEventListener("pointerdown", press);
@@ -202,6 +209,7 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
       stop();
       editor.off("selectionUpdate", update);
       editor.off("update", update);
+      editor.off("transaction", defaultChange);
       editor.off("focus", update);
       editor.off("blur", blur);
       dom.removeEventListener("pointerdown", press);

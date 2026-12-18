@@ -67,28 +67,6 @@ it.each([
     challenges: 1 });
 });
 
-// ADR 0123 and ADR 0126: the click of an Undo of a first-line change shows 正在撤销…, and the paragraph keeps its
-// first line until the answer. The Revision after the Undo gives the earlier first line.
-it("shows 正在撤销… at the key of an Undo of a first-line change, and then the earlier first line of the paragraph",
-  async () => {
-    const workspace = await openWorkspace((server) => {
-      server.undo = true;
-      server.undoAnswer = compensated;
-      server.texts[CHAPTER] = { ...server.texts[CHAPTER]!, firstLine: "flush" };
-    });
-    const look = () => workspace.editor().querySelector("p")!.getAttribute("data-first-line");
-    const before = look();
-    await undoWithHeldChallenge(workspace);
-    const clicked = { line: workspace.footer(), look: look() };
-    // The Server state after the Undo: the paragraph has no value of its own.
-    const { firstLine: _flush, ...text } = workspace.server.texts[CHAPTER]!;
-    workspace.server.texts[CHAPTER] = { ...text, revision: "018f0000-0000-7001-8000-0000002365f1" };
-    workspace.server.release(CHALLENGE);
-    await expect.poll(() => workspace.footer()).not.toBe(UNDOING);
-    await expect.poll(look).toBe(null);
-    expect({ before, clicked }).toEqual({ before: "flush", clicked: { line: UNDOING, look: "flush" } });
-  });
-
 it("sends no second Undo for a second key during the wait, and keeps 正在撤销… until the end", async () => {
   const workspace = await openWorkspace((server) => { server.undo = true; server.undoAnswer = compensated; });
   const sent = workspace.server.requests.length;

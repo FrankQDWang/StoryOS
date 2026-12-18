@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "vitest";
 
 import { getChapter, getProject } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, updateAuthorEditSubmissionHold, updateClientSessionCookie }
+  from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptEditor } from "../support/manuscript-surface.ts";
 import {
   appRoot,
@@ -16,6 +17,7 @@ import {
 } from "../support/exact-dist-frame.ts";
 
 afterEach(async () => {
+  await updateAuthorEditSubmissionHold({ action: "release" });
   await closeApplicationFrame();
   await updateClientSessionCookie({ action: "clear" });
   document.body.replaceChildren();
@@ -50,9 +52,10 @@ async function stored(frame: HTMLIFrameElement, projectId: string, chapterId: st
     blocks: chapter.chapter.current_revision.blocks.map(({ text, first_line }) => [text, first_line ?? null]) };
 }
 
-// ADR 0126: Backspace and Tab at the start of a paragraph give it a first line of its own. The default of the Project
-// in the section 正文 changes each paragraph with no value of its own, and the Server stores the two.
-it("keeps the first line of a paragraph after a reload and a change of the default of the Project", {
+// ADR 0126: Backspace and Tab at the start of a paragraph give it a first line of its own, and 撤销 takes it back. The
+// default of the Project in the section 正文 changes each paragraph with no value of its own, and the Server stores the
+// two.
+it("keeps the first line of a paragraph after 撤销, a reload, and a change of the default of the Project", {
   timeout: 120_000,
 }, async () => {
   const frame = await openApplicationFrame("Paragraph first line");
@@ -69,6 +72,19 @@ it("keeps the first line of a paragraph after a reload and a change of the defau
   await press(frame, 1, "tab");
   const typed = shown(frame);
 
+  // 撤销 of a first-line change: 正在撤销… at the key, and the earlier first line after the answer (ADR 0123).
+  await press(frame, 2, "backspace");
+  const flushed = shown(frame).paragraphs[2];
+  const before = savedRevision(frame);
+  await updateAuthorEditSubmissionHold({ action: "hold_undo" });
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  const line = () => appRoot(frame).querySelector("[data-save-state]")?.textContent;
+  await expect.poll(line).toBe("正在撤销…");
+  const undoing = shown(frame).paragraphs[2];
+  await updateAuthorEditSubmissionHold({ action: "release" });
+  await waitSaved(appRoot(frame), before);
+  const undone = { line: line(), paragraph: shown(frame).paragraphs[2] };
+
   await reloadProject(frame, projectId);
   const reloaded = shown(frame);
   // The settings card is a card of the workspace, outside the root of the page.
@@ -76,8 +92,8 @@ it("keeps the first line of a paragraph after a reload and a change of the defau
   appRoot(frame).querySelector<HTMLElement>("[data-project-settings-link]")!.click();
   await expect.poll(() => card('[data-settings-item="body"]')).not.toBe(null);
   card('[data-settings-item="body"]')!.click();
-  await expect.poll(() => card('button[data-paragraph-first-line="flush"]')).not.toBe(null);
-  card('button[data-paragraph-first-line="flush"]')!.click();
+  await expect.poll(() => card('button[data-first-line-choice="flush"]')).not.toBe(null);
+  card('button[data-first-line-choice="flush"]')!.click();
   // The page draws the press in its next frame, before the answer of the Server (ADR 0123).
   await new Promise((resolve) => applicationWindow(frame).requestAnimationFrame(resolve));
   const clicked = shown(frame);
@@ -85,6 +101,8 @@ it("keeps the first line of a paragraph after a reload and a change of the defau
     .toBe("flush");
 
   await reloadProject(frame, projectId);
+  expect({ flushed, undoing, undone }).toEqual({ flushed: ["flush", "flush"], undoing: ["flush", "flush"],
+    undone: { line: "", paragraph: [null, "indented"] } });
   expect({ typed, reloaded, clicked, again: shown(frame), stored: await stored(frame, projectId, chapterId) }).toEqual({
     typed: { default: "indented", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "indented"]] },
     reloaded: { default: "indented", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "indented"]] },

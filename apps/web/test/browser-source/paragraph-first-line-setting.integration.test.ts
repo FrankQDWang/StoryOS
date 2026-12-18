@@ -51,8 +51,8 @@ const click = (selector: string) => document.querySelector<HTMLElement>(selector
 /** The default that the manuscript shows, the pressed choice, and the sentence of the section. */
 const shown = () => ({
   manuscript: document.querySelector("[data-manuscript-editor]")?.getAttribute("data-paragraph-first-line"),
-  pressed: [...document.querySelectorAll("[data-paragraph-first-line][aria-pressed='true']")]
-    .map((button) => button.getAttribute("data-paragraph-first-line")),
+  pressed: [...document.querySelectorAll("[data-first-line-choice][aria-pressed='true']")]
+    .map((button) => button.getAttribute("data-first-line-choice")),
   failure: document.querySelector("[data-paragraph-first-line-failure]")?.textContent,
 });
 async function openSection() {
@@ -75,7 +75,7 @@ it("shows a choice of 正文 in the manuscript at the click, keeps it after the 
   });
   await openSection();
   const before = shown();
-  click('[data-paragraph-first-line="flush"]');
+  click('[data-first-line-choice="flush"]');
   // The answer waits, so this is the page from the click to the answer.
   await expect.poll(() => workspace.server.requests.includes(UPDATE)).toBe(true);
   await new Promise(requestAnimationFrame);
@@ -84,7 +84,7 @@ it("shows a choice of 正文 in the manuscript at the click, keeps it after the 
   await expect.poll(() => workspace.server.answered.filter((name) => name === UPDATE).length).toBe(1);
   await new Promise(requestAnimationFrame);
   const applied = shown();
-  click('[data-paragraph-first-line="indented"]');
+  click('[data-first-line-choice="indented"]');
   await expect.poll(() => workspace.server.answered.filter((name) => name === UPDATE).length).toBe(2);
   await new Promise(requestAnimationFrame);
 
@@ -107,7 +107,7 @@ it.each([
   const bodies: unknown[] = [];
   const workspace = await openWorkspace((server) => { settingsRoutes(server, [Promise.resolve(answer(end))], bodies); });
   await openSection();
-  click('[data-paragraph-first-line="flush"]');
+  click('[data-first-line-choice="flush"]');
   await expect.poll(() => shown().failure).toBe(sentence);
   expect({ shown: shown(), sent: bodies.length > 0, unexpected: workspace.server.unexpected }).toEqual({
     shown: { manuscript: "indented", pressed: ["indented"], failure: sentence }, sent: true, unexpected: [] });
