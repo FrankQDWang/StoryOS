@@ -9,6 +9,7 @@ import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
+import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import {
   partitionMarkKey, partitionSeenKey, removedChapterKey, type RemovedChapterText,
@@ -173,20 +174,25 @@ function close(state: EditorReadyState) {
   sessionStorage.removeItem(ACTIVE_KEY);
 }
 
-type Closed = "nothing" | "records" | "sent" | "frozen" | "conflicted" | "decision";
+type Closed = "nothing" | "records" | "sent" | "frozen" | "conflicted" | "decision" | "first_line";
 
 /**
  * Leaves the partition of `SESSION` as a tab that closed. "records" has the records "Base!" and "Base!?" with no group.
  * "frozen" has a group of "Base!" that went out with no answer and a record "Base!?" that follows it, also when the
  * Server applied it. "sent" has that group with no later record. "conflicted" has a group of "Base!" with that answer.
- * "decision" has only an Acceptance with no answer, and no record. It gives the open state of the tab before it closed.
+ * "decision" has only an Acceptance with no answer, and no record. "first_line" has one record that makes the paragraph
+ * flush. It gives the open state of the tab before it closed.
  */
 async function closedTab(kind: Closed) {
   await deleteJournal(scenario.journalName);
   const server = fakeServer([SESSION_READ, CHALLENGE, AUTHOR_EDIT],
     kind === "conflicted" ? { answer: kind } : {});
   const state = await open(server, SESSION);
-  if (kind !== "nothing" && kind !== "decision") await appendAuthorEdit(state, FIRST_APPEND_EDIT);
+  if (kind === "first_line") {
+    const base = [{ manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" }];
+    await appendAuthorEdit(state, { ...captureManuscriptChange(base, [{ ...base[0]!, first_line: "flush" }])!,
+      inputOrigin: "set_first_line", undoGroupId: PROPOSAL, createdAt: FIRST_APPEND_EDIT.createdAt });
+  } else if (kind !== "nothing" && kind !== "decision") await appendAuthorEdit(state, FIRST_APPEND_EDIT);
   if (kind === "decision") await decide(state, 1, PROPOSAL, "unsettled");
   const submit = () => submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin,
     fetchImpl: server.fetchImpl });
@@ -439,6 +445,17 @@ it("copies the text of a reload to the later Revision after a scan, and sends it
     edits: reload.requests.filter((name) => name === AUTHOR_EDIT).length, recovery: await readLocalRecovery(state),
     marks: (await stored()).marks }).toEqual({ scannedRows: [["closed", "Base!?"]], body: "Base!?\nLater",
     session: createdSession(2), edits: 1, recovery: [], marks: { [CLOSED]: "left" } });
+});
+
+it("copies a first-line edit of a closed tab to the later Revision, and keeps the text of the other tab", async () => {
+  await closedTab("first_line");
+  const server = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
+  const state = await open(server, SESSION, LATER_CHAPTER);
+  expect({ blocks: state.openedProjection.blocks, marks: (await stored()).marks }).toEqual({
+    blocks: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base", first_line: "flush" },
+      { manuscript_block_id: LATER_BLOCK, block_kind: "paragraph", text: "Later" }],
+    marks: { [CLOSED]: "left" } });
+  close(state);
 });
 
 // Finding 3 of the second review: a recovery row is not work that a take-over sends, so it does not keep a partition

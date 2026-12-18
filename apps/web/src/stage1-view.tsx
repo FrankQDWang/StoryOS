@@ -216,15 +216,6 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
 };
 
 /** The blocks of a Pending Edit Projection, as the editor shows them. */
-function pendingParagraphs(pending: PendingEditProjection) {
-  return pending.blocks.map((block) => ({
-    manuscript_block_id: block.manuscript_block_id,
-    block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
-    text: block.text,
-    ...block.first_line === undefined ? {} : { first_line: block.first_line },
-  }));
-}
-
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
  * assistant panel stay on the screen, and only the editor part starts again with the new Chapter or base (#1876).
@@ -883,7 +874,7 @@ function ProjectEditorView({
             if (generation !== switchGenerationRef.current) return;
             // The switch writes the settled base of the Chapter that the tab leaves.
             copies.write(currentChapterId, { title: selectedChapter.chapter.title,
-              revisionId: settled.authoritative_revision_id, blocks: pendingParagraphs(settled) });
+              revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
             for (;;) {
               const chapter = goal();
               // After an unknown result, the tab reads the Project to learn the Current Chapter of the Server before it
@@ -1209,7 +1200,7 @@ function ProjectEditorView({
 
   const editorBlocks = handOver !== undefined ? handOver.blocks()
     : selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
-    ? pendingParagraphs(pending)
+    ? editorParagraphs(pending.blocks)
     : editorParagraphs(selectedChapter.chapter.current_revision.blocks);
   const onEditorFailure = (error: unknown) => {
     if (historicalAcknowledgementUnavailable(error)) {

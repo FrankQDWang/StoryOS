@@ -4,6 +4,10 @@ import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createArrivalInput } from "../../src/arrival-input.ts";
+import { useShownChapterCharacterCount } from "../../src/chapter-character-count.ts";
 import { publishComposerPort } from "../../src/composer-port.ts";
 import { editPrimitives, type CapturedManuscriptEdit, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
@@ -11,6 +15,8 @@ import { draftEntries, removeDraftReference } from "../../src/selection-referenc
 import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
+import { withActEnvironment } from "./proposal-display-harness.ts";
+import { REVISION } from "./scenario.ts";
 
 // The first line of a paragraph in the editor (ADR 0126; docs/design/ui-standards.md, "Manuscript"). The stored values
 // with the real Server are in the exact-dist journey of #2365.
@@ -49,15 +55,22 @@ function indents(editor: HTMLElement) {
       parseFloat(getComputedStyle(element).textIndent) > 0 ? "indented" : "flush"}`);
 }
 
-/** Each captured edit of the editor as `primitives:origin first lines`, with the origin that the editor gave it. */
+/** A paragraph and a small heading of the editor at the place `index` of `BLOCK_IDS`. */
+const paragraph = (index: number, text: string, firstLine?: FirstLine) => ({ manuscript_block_id: BLOCK_IDS[index]!,
+  block_kind: "paragraph", text, ...firstLine === undefined ? {} : { first_line: firstLine } });
+const heading = (index: number, text: string) => ({ manuscript_block_id: BLOCK_IDS[index]!, block_kind: "heading",
+  text });
+const setFirstLine = (index: number, firstLine: FirstLine) => ({ kind: "set_first_line",
+  manuscript_block_id: BLOCK_IDS[index]!, first_line: firstLine });
+
+/** Each captured edit of the editor: its origin, its primitives, and its resulting Blocks. */
 function recordEdits(editor: HTMLElement) {
-  const edits: string[] = [];
+  const edits: unknown[] = [];
   tiptapOf(editor).on("transaction", ({ transaction }) => {
     const edit: CapturedManuscriptEdit | undefined = capturedManuscriptEditFromTransaction(transaction);
     if (edit === undefined) return;
-    const origin = originFromTransaction(transaction, { from: 0, to: 0, text: "x" });
-    edits.push(`${editPrimitives(edit).map((primitive) => primitive.kind).join(",")}${
-      origin === "typing" ? "" : `:${origin}`} ${edit.resultingBlocks.map((block) => block.first_line ?? "-").join(",")}`);
+    edits.push({ origin: originFromTransaction(transaction, { from: 0, to: 0, text: "x" }),
+      primitives: editPrimitives(edit), blocks: edit.resultingBlocks });
   });
   return edits;
 }
@@ -119,11 +132,42 @@ it("makes a paragraph flush at Backspace on its start, then joins, and makes it 
   await frames(2);
   expect({ afterFirst, edits, last: indents(editor), text: editor.textContent }).toEqual({
     afterFirst: ["p:indented", "p:flush", "h:flush", "p:flush"],
-    edits: ["set_first_line:set_first_line -,flush,-,flush", "join_blocks -,-,flush",
-      "set_first_line:set_first_line -,-,indented"],
+    edits: [
+      { origin: "set_first_line", primitives: [setFirstLine(1, "flush")],
+        blocks: [paragraph(0, "甲。"), paragraph(1, "乙。", "flush"), heading(2, "丙"), paragraph(3, "丁。", "flush")] },
+      { origin: "typing", primitives: [{ kind: "join_blocks", left_manuscript_block_id: BLOCK_IDS[0],
+        right_manuscript_block_id: BLOCK_IDS[1] }],
+      blocks: [paragraph(0, "甲。乙。"), heading(2, "丙"), paragraph(3, "丁。", "flush")] },
+      { origin: "set_first_line", primitives: [setFirstLine(3, "indented")],
+        blocks: [paragraph(0, "甲。乙。"), heading(2, "丙"), paragraph(3, "丁。", "indented")] },
+    ],
     last: ["p:indented", "h:flush", "p:indented"],
     text: "甲。乙。丙丁。",
   });
+});
+
+const JOINED = { origin: "typing", primitives: [{ kind: "join_blocks", left_manuscript_block_id: BLOCK_IDS[0],
+  right_manuscript_block_id: BLOCK_IDS[1] }], blocks: [paragraph(0, "甲。乙。")] };
+// A key with a modifier, and a key that would give the first line that the paragraph shows, do what they did before.
+it.each([
+  { name: "Shift+Backspace joins", firstLine: undefined, at: 1, keys: "{Shift>}{Backspace}{/Shift}", edits: [JOINED],
+    shown: ["p:indented"] },
+  { name: "Alt+Backspace joins", firstLine: undefined, at: 1, keys: "{Alt>}{Backspace}{/Alt}", edits: [JOINED],
+    shown: ["p:indented"] },
+  { name: "Shift+Tab keeps a flush paragraph", firstLine: "flush", at: 1, keys: "{Shift>}{Tab}{/Shift}", edits: [],
+    shown: ["p:indented", "p:flush"] },
+  { name: "Tab keeps an indented paragraph", firstLine: undefined, at: 1, keys: "{Tab}", edits: [],
+    shown: ["p:indented", "p:indented"] },
+  { name: "Backspace makes the first paragraph flush", firstLine: undefined, at: 0, keys: "{Backspace}{Backspace}",
+    edits: [{ origin: "set_first_line", primitives: [setFirstLine(0, "flush")],
+      blocks: [paragraph(0, "甲。", "flush"), paragraph(1, "乙。")] }], shown: ["p:flush", "p:indented"] },
+] as const)("at the start of a paragraph: $name", async ({ firstLine, at, keys, edits: expected, shown }) => {
+  const { editor } = await showEditor(withFirstLines(blocks("甲。", "乙。"), [undefined, firstLine]));
+  const edits = recordEdits(editor);
+  await caretAt(editor, at, 0);
+  await userEvent.keyboard(keys);
+  await frames(2);
+  expect({ edits, shown: indents(editor) }).toEqual({ edits: expected, shown });
 });
 
 it("gives a new paragraph of Enter no first line, and the first paragraph that takes the place of the next one its look",
@@ -135,6 +179,7 @@ it("gives a new paragraph of Enter no first line, and the first paragraph that t
     await userEvent.keyboard("{Enter}");
     await frames(2);
     const entered = indents(editor);
+    const added = tiptapOf(editor).state.doc.child(1).attrs.id as string;
     // 删除段落 on the first Block: the first Block takes the place, the kind, and the look of the next one.
     const deleteFirst = async () => {
       const box = shownBlocks(editor)[0]!.getBoundingClientRect();
@@ -152,11 +197,22 @@ it("gives a new paragraph of Enter no first line, and the first paragraph that t
     expect({ entered, deleted, edits, last: indents(editor) }).toEqual({
       entered: ["p:flush", "p:indented", "p:flush", "p:indented"],
       deleted: ["p:indented", "p:flush", "p:indented"],
-      edits: ["split_block flush,-,flush,-",
+      edits: [
+        { origin: "typing", primitives: [{ kind: "split_block", manuscript_block_id: BLOCK_IDS[0], offset: 1,
+          new_manuscript_block_id: added }], blocks: [paragraph(0, "甲", "flush"),
+          { manuscript_block_id: added, block_kind: "paragraph", text: "乙。" }, paragraph(1, "丙。", "flush"),
+          paragraph(2, "丁。")] },
         // The first Block has a value of its own and the next one has none: it takes the default that the next showed.
-        "join_blocks,replace_block_selection,set_first_line:join_blocks indented,flush,-",
+        { origin: "join_blocks", primitives: [{ kind: "join_blocks", left_manuscript_block_id: BLOCK_IDS[0],
+          right_manuscript_block_id: added }, { kind: "replace_block_selection", manuscript_block_id: BLOCK_IDS[0],
+          from: 0, to: 1, text: "" }, setFirstLine(0, "indented")],
+        blocks: [paragraph(0, "乙。", "indented"), paragraph(1, "丙。", "flush"), paragraph(2, "丁。")] },
         // The next Block has a value of its own: the first Block takes it.
-        "join_blocks,replace_block_selection,set_first_line:join_blocks flush,-"],
+        { origin: "join_blocks", primitives: [{ kind: "join_blocks", left_manuscript_block_id: BLOCK_IDS[0],
+          right_manuscript_block_id: BLOCK_IDS[1] }, { kind: "replace_block_selection",
+          manuscript_block_id: BLOCK_IDS[0], from: 0, to: 2, text: "" }, setFirstLine(0, "flush")],
+        blocks: [paragraph(0, "丙。", "flush"), paragraph(2, "丁。")] },
+      ],
       last: ["p:flush", "p:indented"],
     });
   });
@@ -183,7 +239,8 @@ it("has one checked row 首行空两格 in the menu of a paragraph and none in t
   const inHeading = await open(1);
   expect({ before, after, inHeading, edits, shown: indents(editor) }).toEqual({
     before: ["menuitemcheckbox", "true", "首行空两格"], after: "false", inHeading: null,
-    edits: ["set_first_line:set_first_line flush,-"], shown: ["p:flush", "h:flush"],
+    edits: [{ origin: "set_first_line", primitives: [setFirstLine(0, "flush")],
+      blocks: [paragraph(0, "甲。", "flush"), heading(1, "乙")] }], shown: ["p:flush", "h:flush"],
   });
 });
 
@@ -202,14 +259,15 @@ it("shows 首行空两格 and 顶格 on the card of a selection in one paragraph
   const states = (buttons: HTMLButtonElement[]) => buttons.map((button) =>
     `${button.getAttribute("aria-label")}:${button.getAttribute("aria-pressed")}${button.disabled ? ":off" : ""}`);
   const buttons = await select(0);
-  const paragraph = states(buttons);
+  const inParagraph = states(buttons);
   buttons[1]!.click();
   await frames(2);
   const pressed = states([...card()!.querySelectorAll<HTMLButtonElement>("[data-selection-first-line]")]);
   const inHeading = states(await select(1));
-  expect({ paragraph, pressed, inHeading, edits }).toEqual({
-    paragraph: ["首行空两格:true", "顶格:false"], pressed: ["首行空两格:false", "顶格:true"],
-    inHeading: ["首行空两格:false:off", "顶格:false:off"], edits: ["set_first_line:set_first_line flush,-"],
+  expect({ inParagraph, pressed, inHeading, edits }).toEqual({
+    inParagraph: ["首行空两格:true", "顶格:false"], pressed: ["首行空两格:false", "顶格:true"],
+    inHeading: ["首行空两格:false:off", "顶格:false:off"], edits: [{ origin: "set_first_line",
+      primitives: [setFirstLine(0, "flush")], blocks: [paragraph(0, "江上的雾一直没有散。", "flush"), heading(1, "渡口")] }],
   });
 });
 
@@ -220,4 +278,54 @@ it("shows a first line that a new Revision gives to a Block with no other change
   await frames(2);
   expect({ shown: indents(editor), attribute: shownBlocks(editor)[1]!.getAttribute("data-first-line") })
     .toEqual({ shown: ["p:indented", "p:flush"], attribute: "flush" });
+});
+
+it("makes a paragraph of an Arriving Chapter flush at Backspace on its start, joins at the next, and holds both edits",
+  async () => {
+    const shown = blocks("甲。", "乙。");
+    const input = createArrivalInput("018f0000-0000-7001-8000-0000002365d1", { title: "第一章", revisionId: REVISION,
+      blocks: shown });
+    const { editor, render } = await showEditor(shown);
+    await render({ arrival: input });
+    await caretAt(editor, 1, 0);
+    await userEvent.keyboard("{Backspace}");
+    await frames(2);
+    const flush = indents(editor);
+    await userEvent.keyboard("{Backspace}");
+    await frames(2);
+    expect({ flush, held: input.held().map((item) => [item.origin, item.blocks]), shown: input.blocks() }).toEqual({
+      flush: ["p:indented", "p:flush"],
+      held: [["set_first_line", [paragraph(0, "甲。"), paragraph(1, "乙。", "flush")]],
+        ["join_blocks", [paragraph(0, "甲。乙。")]]],
+      shown: [paragraph(0, "甲。乙。")],
+    });
+  });
+
+it("keeps the lines at the right edge and the character count when the first line changes", async () => {
+  const counts: (number | undefined)[] = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const Count = () => {
+    counts.push(useShownChapterCharacterCount());
+    return null;
+  };
+  await withActEnvironment(async () => { await act(async () => { root.render(createElement(Count)); }); });
+  try {
+    const { editor } = await showEditor(blocks({ heading: "渡口" }, "江上的雾。", "船来了。"));
+    const shown = () => ({ lines: [...document.querySelectorAll(".paragraph-rail-lines span")]
+      .map((line) => `${line.hasAttribute("data-heading") ? "h" : "p"}:${(line as HTMLElement).style.cssText}`),
+    count: counts.at(-1) });
+    await expect.poll(() => shown().lines.length).toBe(3);
+    const before = shown();
+    await caretAt(editor, 1, 0);
+    await userEvent.keyboard("{Backspace}");
+    await frames(2);
+    expect({ indents: indents(editor), after: shown() }).toEqual({ indents: ["h:flush", "p:flush", "p:indented"],
+      after: before });
+    expect(before.count).toBe(13);
+  } finally {
+    await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
+    host.remove();
+  }
 });

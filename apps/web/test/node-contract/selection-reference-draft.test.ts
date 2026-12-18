@@ -123,8 +123,10 @@ test("a replacement of all of the document that changes only a first line keeps 
     { type: "paragraph", attrs: { id: SECOND, firstLine: "flush" }, content: [{ type: "text", text: "船夫在等着。" }] },
   ] });
   trackDraftReferences(project, CHAPTER, tracked, before.tr.replaceWith(0, before.doc.content.size, flush.content), tree);
-  assert.deepEqual({ tracked: tracked.size, moved: draftEntries(project).map((item) => item.moved) },
-    { tracked: 1, moved: [true] });
+  // The replacement changes the first line of the Block of the reference, and nothing else.
+  assert.deepEqual({ firstLines: [before.doc, flush].map((doc) => readManuscriptParagraphs(doc)?.map((block) =>
+    block.first_line ?? null)), tracked: tracked.size, moved: draftEntries(project).map((item) => item.moved) },
+  { firstLines: [[null, null], [null, "flush"]], tracked: 1, moved: [true] });
 });
 
 const [PROPOSAL, OPERATION, CANDIDATE_REVISION, NEXT_CANDIDATE] = [id("b06"), id("b07"), id("b08"), id("b09")];

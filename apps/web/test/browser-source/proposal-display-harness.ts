@@ -4,6 +4,8 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import type { AcceptProposalResponse, FirstLine }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
+import { editorParagraphs } from "../../src/chapter-copies.ts";
+import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
@@ -33,13 +35,14 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   const more = typeof props === "function" ? props(writing) : props;
-  type Installed = { revisionId: string; blocks: { manuscript_block_id: string; text: string }[] };
+  type Installed = { revisionId: string; blocks: ManuscriptParagraph[] };
   let install: (installed: Installed) => void = () => {};
   const reopen = async (settled: boolean, accepted?: AcceptProposalResponse) => {
     await onAccepted(settled, accepted);
     if (accepted?.effect.kind === "applied") {
       const { revision_id: revisionId, blocks } = accepted.effect.authoritative_revision;
-      install({ revisionId, blocks: blocks.map(({ manuscript_block_id, text }) => ({ manuscript_block_id, text })) });
+      // As the app does (stage1-view.tsx), the editor takes the Blocks of the Revision with their kind and first line.
+      install({ revisionId, blocks: editorParagraphs(blocks) });
     }
   };
   function View() {
