@@ -426,6 +426,17 @@ export function storyosManuscriptExtensions(
   ];
 }
 
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+/** The direction of a key that deletes: Backspace and Delete with each modifier, and the delete keys of TipTap on a Mac. */
+function deletionKey({ key, code, ctrlKey, altKey, metaKey }: KeyboardEvent): "backward" | "forward" | undefined {
+  if (key === "Backspace") return ctrlKey && altKey ? "forward" : "backward";
+  if (key === "Delete") return "forward";
+  if (!MAC || metaKey) return undefined;
+  if (ctrlKey && !altKey && code === "KeyH") return "backward";
+  return ctrlKey !== altKey && code === "KeyD" ? "forward" : undefined;
+}
+
 /** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
 export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
@@ -439,10 +450,10 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       // A key with a modifier keeps its earlier handling, for example Shift-Delete, the cut of Windows.
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       const enter = key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey;
-      if (enter || (plain && (key === "Backspace" || key === "Delete"))) {
+      const deletion = deletionKey(event);
+      if (enter || deletion !== undefined) {
         const made = madeSelection(view);
-        const range = key === "Enter" ? made
-          : deletionRange(view.state.doc, made, key === "Backspace" ? "backward" : "forward");
+        const range = deletion === undefined ? made : deletionRange(view.state.doc, made, deletion);
         if (refusesInput(view, range, refuse)) return true;
         if (plain) adoptPageSelection(view);
       }
@@ -605,7 +616,6 @@ function dispatchPlainTextReplacement(
   }
   const lines = text.split(/\r\n|\n|\r/);
   if ($from.sameParent($to)) {
-    // A replacement in one block keeps the candidates of the block after it, and the caret stays at its end.
     const transaction = replaceWithLinesTransaction(view.state, from, to, lines);
     if (transaction === undefined) return;
     transaction.setMeta(STORYOS_ORIGIN, origin);

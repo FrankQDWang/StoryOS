@@ -61,17 +61,18 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   const root = createRoot(host);
   mounted = { root, page: workspace };
   /**
-   * Renders the editor with the options of the call and `change`: `source: false` gives no reference source, and
+   * Renders the editor with the options of the call and `change`: `blocks` gives the Blocks of a new Revision,
+   * `source: false` gives no reference source, and
    * `arrival` gives the sink of an Arriving Chapter, `focusProposal` a jump to a candidate, `proposals` the cards, and
    * `openCandidates` the open candidates, by default those of the cards.
    */
-  const render = (change: { editable?: boolean; source?: boolean; arrival?: ArrivalSink;
+  const render = (change: { blocks?: ManuscriptParagraph[]; editable?: boolean; source?: boolean; arrival?: ArrivalSink;
     focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[]; openCandidates?: OpenCandidate[] } = {}) =>
     withActEnvironment(async () => {
       const proposals = change.proposals ?? options.proposals ?? [];
       await act(async () => {
         root.render(createElement(ManuscriptEditor, {
-          blocks: shown, editable: change.editable ?? options.editable ?? true, proposals,
+          blocks: change.blocks ?? shown, editable: change.editable ?? options.editable ?? true, proposals,
           openCandidates: change.openCandidates
             ?? proposals.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })),
           arrival: change.arrival, focusProposal: change.focusProposal,
