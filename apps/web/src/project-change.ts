@@ -5,6 +5,7 @@ import { StoryOSProtocolError, type FirstLine }
 
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable, renameOwnedProject }
   from "./rename-project.ts";
+import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { focusIsFree } from "./tree-change.ts";
 
 export const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";
@@ -15,8 +16,7 @@ const UNCONFIRMED = {
   rename: "重命名未确认，标题已保留。请按 Enter 重试。",
   archive: "归档未确认。请重试。",
   restore: "恢复未确认。请重试。",
-  // The sentence of 项目指令 for a result that the page does not know.
-  first_line: "无法确认是否已保存，请再试一次。",
+  first_line: UNKNOWN_SAVE_SENTENCE,
 } as const;
 
 export type ProjectCommand = keyof typeof UNCONFIRMED;

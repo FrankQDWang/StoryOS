@@ -8,6 +8,7 @@ import {
   type SavedInstruction,
 } from "./project-instruction.ts";
 import type { SettingsSectionProps } from "./project-settings.tsx";
+import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 
 /** The sentence of each save outcome. The author approved these words on 2026-11-16. */
 const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {
@@ -15,7 +16,7 @@ const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {
   unchanged: "没有改动。",
   conflicted: "项目指令已在别处修改。请刷新后再保存。",
   over_limit: "项目指令太长，没有保存。请缩短后再保存。",
-  unknown: "无法确认是否已保存，请再试一次。",
+  unknown: UNKNOWN_SAVE_SENTENCE,
 };
 
 /** The Project Instruction section of the settings card (ADR 0094). It has no automatic save. */

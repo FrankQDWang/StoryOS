@@ -56,7 +56,8 @@ pub struct MemoryEntryIntentItem {
 }
 
 /// The origin of an entry as the memory page shows it: the stored origin, or a change of the author
-/// when the last version that changed the title or the text came from `updateMemoryEntry` (ADR 0132).
+/// when the last version that is not a flag version and not an intent version came from
+/// `updateMemoryEntry` (ADR 0132).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MemoryEntryListOrigin {
     AuthorRequest,

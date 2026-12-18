@@ -2011,7 +2011,8 @@ it.each([
 });
 
 // 撤销 goes by the identity of the entry. With the fields of another entry open, the entry comes back at its place with
-// the landing mark, and the selection and the focus stay with the fields.
+// the landing mark, and the selection and the focus stay with the fields. A press of the mouse puts the focus on 撤销,
+// and the last 撤销 removes it: the focus goes back to 内容.
 it("brings an entry back with the landing mark at 撤销, and the selection and the focus stay with open fields", async () => {
   const server = fakeServer([listed(ENTRIES)]);
   await settingsPage(server.fetchImpl);
@@ -2019,7 +2020,7 @@ it("brings an entry back with the landing mark at 撤销, and the selection and 
   await remove(4);
   await press(2, "edit");
   await expect.poll(focused).toBe("edit-text");
-  pressUndo();
+  await userEvent.click(section()!.querySelector<HTMLButtonElement>("[data-memory-undo]")!);
   await expect.poll(() => [titles(), marks(4), marks(2), focused(), fields()?.title,
     document.querySelector('[data-memory-item][aria-current="true"]')?.textContent])
     .toEqual([["语气", "林舟", "阿青", "旧事"], "1", null, "edit-text", "林舟", "林舟"]);

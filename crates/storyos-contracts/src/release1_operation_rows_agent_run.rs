@@ -559,15 +559,25 @@ const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
     ),
     Patch(
         Edit::MinLength(1),
-        &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
+            "/$defs/AgentRunResultInspect/oneOf/3/properties/title",
+        ],
     ),
     Patch(
         Edit::MaxLength(30),
-        &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
+            "/$defs/AgentRunResultInspect/oneOf/3/properties/title",
+        ],
     ),
     Patch(
         UUID,
-        &["/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id"],
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id",
+            "/$defs/AgentRunResultInspect/oneOf/3/properties/memory_entry_id",
+            "/$defs/ToolUseInspect/oneOf/3/properties/memory_entry_id",
+        ],
     ),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];
