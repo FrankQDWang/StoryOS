@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { afterAll, test } from "vitest";
 
+import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { UpdateMemoryEntryRefusalCode } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, createStory, deleteMemoryEntryInput, drainLeftoverWork, problemOf, seedMemoryEntry, serverForFile,
   updateMemoryEntryInput } from "../support/http-harness.ts";
@@ -64,6 +65,11 @@ test("updateMemoryEntry applies with the canonical identity and an exact retry r
   assert.match(position, /^[1-9][0-9]*$/);
   assert.ok(!first.body.includes("渡口"));
   assert.deepEqual(await first.command.send(), { response: first.response, body: first.body });
+  // The list read gives the change of the author as its origin (ADR 0132).
+  const listed = await listMemoryEntries({ baseUrl: story.baseUrl, projectId: story.projectId,
+    fetchImpl: story.fetchImpl });
+  assert.deepEqual(listed.entries.map((item) => [item.title, item.version, item.origin]),
+    [["渡口", "2", "author_edit"]]);
 
   const again = await story.send("updateMemoryEntry",
     updateMemoryEntryInput(story, entry, "2", " 渡口 ", "渡口在桥的上游。\n船在渡口。"));
