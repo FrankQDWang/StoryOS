@@ -516,8 +516,10 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
   const wanted = event.key === "Backspace" ? "flush" : event.key === "Tab" ? "indented" : undefined;
   const block = plain && wanted !== undefined ? pageBlock(view) : undefined;
-  if (block === undefined || wanted === undefined || !block.selection.empty || block.selection.$from.parentOffset !== 0
-    || shownFirstLine(view.state, block.selection.$from.parent) === wanted) return false;
+  if (block === undefined || wanted === undefined || !block.selection.empty || block.selection.$from.parentOffset !== 0) {
+    return false;
+  }
+  // No edit when the paragraph shows this first line already: the key then does what it did before.
   const edit = blockEdit(view.state, wanted, block.position, block.selection);
   if (edit === undefined) return false;
   if (edit.refused.length > 0) showRefusal(view, edit.refused, refuse);
