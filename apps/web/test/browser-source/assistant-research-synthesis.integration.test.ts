@@ -235,6 +235,15 @@ it("shows the message of 用到故事里 at the click and keeps the text of the 
   });
 });
 
+// After a failed save the composer cannot send, so 用到故事里 is disabled: no click goes without an effect.
+it("disables 用到故事里 while the composer cannot send", async () => {
+  const panel = await openSynthesis({});
+  const button = () => panel.host.querySelector<HTMLButtonElement>("[data-assistant-use-research]")!;
+  const before = button().disabled;
+  await panel.endSave(false);
+  expect([before, button().disabled]).toEqual([false, true]);
+});
+
 // 用到故事里 during the automatic save waits as a message of the composer does: the Run starts after the save, and a
 // failed save puts the text into the input, so the click is not lost.
 it.each([

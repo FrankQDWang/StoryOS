@@ -284,6 +284,43 @@ it("sends a message that waits for two saves after the second one applies", asyn
     .toEqual({ afterCard: 0, body: "Base!", left: "", unexpected: [] });
 });
 
+// The card gives the first failure of its commands at once: a message that waits for the save of the instruction and
+// for the delete of a Memory entry goes back when the save fails, also while the delete runs.
+it("gives a message back when the save of the instruction fails while a delete of a Memory entry runs", async () => {
+  let give: (response: Response) => void = () => {};
+  let remove: (response: Response) => void = () => {};
+  const id = conversationSource.memory_entry_id;
+  const deleting = `DELETE ${P}/memory-entries/${id}`;
+  const workspace = await openWorkspace((server) => {
+    server.acceptRuns = true;
+    settingsRoutes(server, [conversationSource], [new Promise<Response>((resolve) => { give = resolve; })]);
+    server.routes.set(deleting, () => new Promise<Response>((resolve) => { remove = resolve; }));
+  });
+  await openCard("memory");
+  click('[data-memory-entry="1"] [data-memory-delete]');
+  await expect.poll(() => document.querySelector("[data-memory-delete-confirm]") !== null).toBe(true);
+  click("[data-memory-delete-confirm]");
+  await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
+  click('[data-settings-item="instruction"]');
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  await send("Help.");
+  await expect.poll(() => message().value).toBe("");
+  give(saved("conflicted"));
+  await expect.poll(() => message().value).toBe("Help.");
+  const back = workspace.server.answered.includes(deleting);
+  remove(jsonResponse({ schema_id: "storyos.command.delete-memory-entry.response.v1",
+    correlation_id: "018f0000-0000-7001-8000-0000000a2108", project_scope: SCOPE, effect: { kind: "authoritative_applied",
+      memory_entry_id: id, version: "2", memory_revision: "9", project_activity_position: "7" } }));
+  // At the end of the delete, the card shows again with the section of the failure.
+  await expect.poll(cardShown).toBe(true);
+  expect({ back, runs: workspace.server.runRequests.length, left: message().value,
+    unexpected: workspace.server.unexpected }).toEqual({ back: false, runs: 0, left: "Help.", unexpected: [] });
+});
+
 const SETTINGS = `${WORKSPACE}/settings`;
 const MARKED = { storyosSettingsCard: true };
 const question = () => document.querySelector("[data-settings-leave]") !== null;

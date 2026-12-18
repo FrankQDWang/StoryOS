@@ -474,10 +474,11 @@ export function WritingAssistantPanel({
     : shownHistory.reduce((newest, exchange, index) => exchange.run !== undefined && answered(exchange.run) ? index
       : newest, -1);
 
-  // 用到故事里 sends by the composer, as the card of selected text does, so that it waits for a save as a message of the
-  // composer does, and its text goes into the input when it cannot go.
+  // 用到故事里 sends by the composer, as the card of selected text does: it waits for a save as a message of the composer
+  // does, and it is disabled while the composer cannot send.
   const composer = useComposerPort(context?.scope);
-  const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
+  const useResearch = <button type="button" data-assistant-use-research=""
+    disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
     onClick={() => {
       if (availability === "unavailable") setRefused(true);
       else composer?.send(USE_RESEARCH_MESSAGE, [], new Set());

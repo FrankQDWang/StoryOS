@@ -3,5 +3,5 @@
 .soft-edge::after { content: ""; position: sticky; bottom: 0; display: block; height: 4px; margin-top: -4px; background: linear-gradient(to bottom, transparent, var(--surface)); opacity: 0; pointer-events: none; animation: soft-edge-more linear both; animation-timeline: --soft-edge; }
 .soft-edge:is(.tree-list, .tree-search-matches)::after { background: linear-gradient(to bottom, transparent, var(--tree-panel)); }
 .soft-edge:is(.assistant-conversation, .subrun-drawer)::after { background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
-.arrival-notice .soft-edge::after { background: linear-gradient(to bottom, transparent, var(--canvas)); }
+.arrival-notice .soft-edge::after { background: linear-gradient(to bottom, transparent, var(--fill)); }
 @keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }

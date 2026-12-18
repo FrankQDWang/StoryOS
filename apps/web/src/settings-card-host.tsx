@@ -48,7 +48,10 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   shownPath: RefObject<string>;
 }): { card: ReactNode; control: SettingsControl; moved: () => boolean } {
   const [shown, setShown] = useState(initiallyShown);
-  const [commands, setCommands] = useState<SettingsCommands>("idle");
+  const [commandsWait, setCommandsWait] = useState(false);
+  // From a failure of a command to the next close of the card or the next start of a command.
+  const [failed, setFailed] = useState(false);
+  const commands: SettingsCommands = failed ? "failed" : commandsWait ? "waiting" : "idle";
   // The card that the address agrees with, at once. `shown` follows it at the next render.
   const wanted = useRef(initiallyShown);
   // True from a move of the history that the card started (`back()` or `go(1)`) until its `popstate`.
@@ -81,7 +84,7 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     wanted.current = value;
     setShown(value);
     // A failure that showed the card ends when the card closes: a message can start a Run again.
-    if (!value) setCommands((now) => now === "failed" ? "idle" : now);
+    if (!value) setFailed(false);
     settle();
   };
   const close = () => {
@@ -143,7 +146,7 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     }
     return true;
   };
-  const card = scope === undefined || !(shown || commands === "waiting") ? null : (
+  const card = scope === undefined || !(shown || commandsWait) ? null : (
     <ProjectSettingsCard key={`${scope.owner_user_id}:${scope.project_id}`} scope={scope} baseUrl={baseUrl}
       fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} opener={opener} shown={shown} handle={handle}
       onClose={close}
@@ -153,7 +156,11 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
         globalThis.history.go(1);
       }}
       onShowAgain={() => show(true)}
-      onCommands={setCommands}
+      onCommands={(waits) => {
+        setCommandsWait(waits);
+        if (waits) setFailed(false);
+      }}
+      onFailed={() => setFailed(true)}
       onSource={openSource} />
   );
   return { card, control, moved };
