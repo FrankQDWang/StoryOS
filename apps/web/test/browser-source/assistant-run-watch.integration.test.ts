@@ -1,5 +1,6 @@
 import { act, createElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
@@ -174,6 +175,15 @@ const held = (server: () => Server): Answer => (init) => server().watch.answer(i
 
 const servers: Server[] = [];
 const panels: ReturnType<typeof openPanelHost>[] = [];
+// A symbol button starts the timer of its hover name when the pointer of the page is over it, also when an earlier file
+// left the pointer there. `inWait` counts the timers, so the pointer goes to a corner where the panel never shows.
+beforeAll(async () => {
+  const corner = document.createElement("div");
+  Object.assign(corner.style, { position: "fixed", right: "0px", bottom: "0px", width: "8px", height: "8px" });
+  document.body.append(corner);
+  await userEvent.hover(corner);
+  corner.remove();
+});
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
 afterEach(async () => {
   for (const panel of panels.splice(0)) await panel.close();
