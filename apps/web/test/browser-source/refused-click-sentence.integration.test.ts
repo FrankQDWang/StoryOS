@@ -162,12 +162,12 @@ async function inputEditor(host: HTMLElement) {
 }
 
 /**
- * Starts an IME composition at the end of the candidate text of `proposal`, or at the end of the first paragraph of
- * the Chapter.
+ * Starts an IME composition at the end of the candidate text of `proposal`, or at the end of the last paragraph of
+ * the Chapter, which has no candidate: a paragraph with an open candidate takes no input (ADR 0125).
  */
 async function compose(host: HTMLElement, proposal?: Proposal) {
   const surface = await inputEditor(host);
-  const text = proposal === undefined ? surface.querySelector("p:not(.block-proposal-text)")!
+  const text = proposal === undefined ? surface.querySelector(":scope > p:last-of-type")!
     : host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"] .block-proposal-text`)!;
   const node = text.firstChild!;
   const end = () => {
@@ -184,10 +184,10 @@ async function compose(host: HTMLElement, proposal?: Proposal) {
   await expect.poll(() => surface.textContent?.includes("zhong")).toBe(true);
 }
 
-/** Types one character at the end of the first paragraph of the Chapter. */
+/** Types one character at the end of the last paragraph of the Chapter, which has no candidate. */
 async function typeInParagraph(host: HTMLElement) {
   const surface = await inputEditor(host);
-  const node = surface.querySelector("p:not(.block-proposal-text)")!.firstChild!;
+  const node = surface.querySelector(":scope > p:last-of-type")!.firstChild!;
   surface.focus();
   window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
   document.dispatchEvent(new Event("selectionchange"));
@@ -287,7 +287,7 @@ it.each([
 // the click is not eligible (withdraw-block-proposal.ts:279-280).
 it("Withdrawal: a click on a card that the page no longer projects shows the condition and then the changed sentence",
   async () => {
-    const test = await openJournalAppendTestWorkspace();
+    const test = await openTwoBlockWorkspace();
     const { workspace } = test;
     const proposal = recoveryConflict(workspace);
     const transport = transportFor(workspace, proposal, []);
@@ -315,7 +315,7 @@ it.each([
   { name: "Rejection", label: "拒绝" },
 ])("$name: a click during an IME composition shows the sentence of the input that is not complete, with the "
   + "requests and calls of 2e916820", async ({ label }) => {
-  const test = await openJournalAppendTestWorkspace();
+  const test = await openTwoBlockWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
   const transport = transportFor(workspace, proposal, []);
@@ -343,7 +343,7 @@ it.each([
   { name: "Rejection", label: "拒绝" },
 ])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, with the requests and "
   + "calls of 2e916820", async ({ label }) => {
-  const test = await openJournalAppendTestWorkspace();
+  const test = await openTwoBlockWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
   const transport = transportFor(workspace, proposal, [], [], "503");
@@ -466,7 +466,7 @@ it("a copy that succeeds removes the sentence of the failed copy and shows the c
 // Table 3: a click that the page refuses puts its own sentence in the place of the earlier one.
 it("a refused Withdrawal click after a failed copy shows its own sentence in the place of the copy sentence",
   async () => {
-    const test = await openJournalAppendTestWorkspace();
+    const test = await openTwoBlockWorkspace();
     const { workspace } = test;
     const proposal = recoveryConflict(workspace);
     const transport = transportFor(workspace, proposal, []);
@@ -535,7 +535,7 @@ it.each([
   { name: "Accept", label: "接受" },
   { name: "Reject", label: "拒绝" },
 ])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved text", async ({ label }) => {
-  const test = await openTwoBlockWorkspace();
+  const test = await openTwoBlockWorkspace(true);
   const { workspace } = test;
   const first = candidateFor(workspace);
   const second = secondRecoveryConflict(workspace);
@@ -900,7 +900,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
 // its condition. `decisionMessages` gets `请先保存候选文字。` as on 2e916820.
 it("a Rejection whose flush ends with the text not saved shows the candidate again after a flush with no copy control",
   async () => {
-    const test = await openJournalAppendTestWorkspace();
+    const test = await openTwoBlockWorkspace();
     const { workspace } = test;
     const proposal = recoveryConflict(workspace);
     const transport = transportFor(workspace, proposal, [], [], "hold");

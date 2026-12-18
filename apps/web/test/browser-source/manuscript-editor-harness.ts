@@ -61,14 +61,15 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   mounted = { root, page: workspace };
   /**
    * Renders the editor with the options of the call and `change`: `source: false` gives no reference source, and
-   * `arrival` gives the sink of an Arriving Chapter, and `focusProposal` a jump to a candidate.
+   * `arrival` gives the sink of an Arriving Chapter, `focusProposal` a jump to a candidate, and `proposals` the
+   * candidates.
    */
   const render = (change: { editable?: boolean; source?: boolean; arrival?: ArrivalSink;
-    focusProposal?: ProposalFocus } = {}) =>
+    focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[] } = {}) =>
     withActEnvironment(async () => {
       await act(async () => {
         root.render(createElement(ManuscriptEditor, {
-          blocks: shown, editable: change.editable ?? options.editable ?? true, proposals: options.proposals ?? [],
+          blocks: shown, editable: change.editable ?? options.editable ?? true, proposals: change.proposals ?? options.proposals ?? [],
           arrival: change.arrival, focusProposal: change.focusProposal,
           referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
             revisionId: REVISION, saved: true,

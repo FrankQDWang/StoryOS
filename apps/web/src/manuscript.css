@@ -185,6 +185,22 @@
   min-height: 40px;
 }
 
+/* The reason of a refused input (ADR 0125) is in the row of the actions, so it does not move the text. */
+.proposal-actions .block-proposal-input-refused {
+  color: var(--muted);
+  font-size: var(--text-12);
+}
+
+/* The status of the editor for a screen reader only. */
+.editor-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .block-proposal-unavailable, [data-proposal-decision] {
   width: min(100%, 850px);
   margin: 0 auto 20px;
