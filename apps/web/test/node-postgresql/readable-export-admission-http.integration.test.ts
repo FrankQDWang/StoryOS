@@ -146,6 +146,6 @@ test("exportHumanReadableManuscript refuses a null selection, an id that is not 
         exportInput(project, chapterIds as string[])));
       refused.push({ status, code });
     }
-    assert.deepEqual(refused, [{ status: 400, code: "invalid_request" }, { status: 400, code: "invalid_request" },
+    assert.deepEqual(refused, [{ status: 422, code: "invalid_request_shape" }, { status: 400, code: "invalid_request" },
       { status: 422, code: "export_selection_changed" }]);
   });
