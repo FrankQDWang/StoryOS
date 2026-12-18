@@ -10,6 +10,7 @@ import type { BlockProposalProjection } from "../../src/block-proposal-decoratio
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
+import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { baseColour } from "./base-colour.ts";
@@ -44,12 +45,13 @@ type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Re
   writing: () => Writing; failures: unknown[]; workspace: EditorReadyState };
 
 /**
- * Opens the Chapter `Base` / `Second` with the candidate of `kind` on `Base`, or on `Second` for `target` 1, and runs
+ * Opens the Chapter `Base` / `Second`, or with the paragraphs `texts`, with the candidate of `kind` on `Base`, or on `Second` for `target` 1, and runs
  * `check`. The fake Server answers the reads of the Proposal and each challenge, and it holds each Author Edit. `routes`
  * gets each request other than the reads.
  */
-async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0) {
-  const test = await openBlocksWorkspace();
+async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0,
+  texts?: string[]) {
+  const test = await openBlocksWorkspace(2, texts);
   const proposal = proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!.manuscript_block_id);
   const routes: string[] = [];
   const edits: Record<string, unknown>[] = [];
@@ -370,7 +372,6 @@ it("refuses Enter in a paragraph whose candidate opens in the same commit, befor
   const show = (openCandidates: { blockId: string; proposalId: string; operationId: string }[], run: () => void) =>
     createElement(Fragment, null, createElement(ManuscriptEditor, { blocks: blocks("甲。", "乙。"), editable: true,
       proposals: [card], openCandidates }), createElement(Probe, { run }));
-  let handled: boolean | undefined;
   try {
     await withActEnvironment(async () => {
       await act(async () => { root.render(show([], () => {})); });
@@ -379,22 +380,22 @@ it("refuses Enter in a paragraph whose candidate opens in the same commit, befor
           () => {
             const { view } = (host.querySelector("[data-manuscript-editor]") as HTMLElement & { editor: Editor }).editor;
             view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)));
-            handled = view.someProp("handleKeyDown", (handle) => handle(view, new KeyboardEvent("keydown",
-              { key: "Enter", bubbles: true, cancelable: true }))) === true;
+            view.someProp("handleKeyDown", (handle) => handle(view, new KeyboardEvent("keydown",
+              { key: "Enter", bubbles: true, cancelable: true })));
           }));
       });
     });
-    expect({ handled, paragraphs: [...host.querySelectorAll("[data-manuscript-editor] > p")].map((block) =>
+    expect({ paragraphs: [...host.querySelectorAll("[data-manuscript-editor] > p")].map((block) =>
       block.textContent), sentence: host.querySelector("[data-proposal-input-refused]")?.textContent })
-      .toEqual({ handled: true, paragraphs: ["甲。", "乙。"], sentence: SENTENCE });
+      .toEqual({ paragraphs: ["甲。", "乙。"], sentence: SENTENCE });
   } finally {
     await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
     host.remove();
   }
 });
 
-it("keeps the text at Backspace at the start and Delete at the end of the candidate text, with no request and no "
-  + "reason", async () => {
+it("keeps the text and the selection at Backspace at the start and Delete at the end of the candidate text, with no "
+  + "stored input and no reason", async () => {
   const results: Record<string, unknown> = {};
   for (const [name, edge] of [["Backspace at the start", "{Backspace}"], ["Delete at the end", "{Delete}"]] as const) {
     await withCandidate("change", async (tab) => {
@@ -402,13 +403,21 @@ it("keeps the text at Backspace at the start and Delete at the end of the candid
       await select(tab.editor, ["candidate", name === "Delete at the end" ? end : 0]);
       const before = shown(tab);
       await userEvent.keyboard(edge);
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      results[name] = { same: JSON.stringify(shown(tab)) === JSON.stringify(before), sentence: shown(tab).sentence,
-        routes: tab.routes };
+      await new Promise(requestAnimationFrame);
+      const after = shown(tab);
+      // A letter in the other paragraph goes in the next request, with each stored input before it.
+      await select(tab.editor, [1, 6]);
+      await letter();
+      await expect.poll(() => tab.edits.length).toBe(1);
+      results[name] = { before, after, records: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
+        record.author_edit_unit?.normalized_primitives) };
     });
   }
-  expect(results).toEqual({ "Backspace at the start": { same: true, sentence: null, routes: [] },
-    "Delete at the end": { same: true, sentence: null, routes: [] } });
+  const letterInSecond = [[{ kind: "replace_block_selection", manuscript_block_id: SECOND_BLOCK, from: 6, to: 6,
+    text: "x" }]];
+  expect(results).toEqual(Object.fromEntries(Object.entries(results).map(([name, result]) => [name,
+    { before: (result as { before: unknown }).before, after: (result as { before: unknown }).before,
+      records: letterInSecond }])));
 });
 
 it("keeps a letter in the candidate text, with no reason on the card", async () => {
@@ -479,32 +488,85 @@ it("refuses a letter in an empty paragraph and in a small heading with an open c
     "Backspace at the start": ["甲。", "乙。"] });
 });
 
-const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
-const MODIFIED_DELETIONS = [["Shift-Backspace", "{Shift>}{Backspace}{/Shift}"], ["Alt-Backspace", "{Alt>}{Backspace}{/Alt}"],
-  ["Mod-Backspace", MAC ? "{Meta>}{Backspace}{/Meta}" : "{Control>}{Backspace}{/Control}"],
-  ["Ctrl-Alt-Backspace", "{Control>}{Alt>}{Backspace}{/Alt}{/Control}"], ["Shift-Delete", "{Shift>}{Delete}{/Shift}"],
-  ["Alt-Delete", "{Alt>}{Delete}{/Alt}"], ["Mod-Delete", MAC ? "{Meta>}{Delete}{/Meta}" : "{Control>}{Delete}{/Control}"],
-  ...MAC ? [["Ctrl-h", "{Control>}h{/Control}"], ["Ctrl-d", "{Control>}d{/Control}"], ["Alt-d", "{Alt>}d{/Alt}"]] : []];
+/** The delete keys with a modifier of the keymap of TipTap, with their direction, and Shift-Delete of the page. */
+const MODIFIED_DELETIONS: (readonly [string, string, "backward" | "forward"])[] = [
+  ["Shift-Backspace", "{Shift>}{Backspace}{/Shift}", "backward"],
+  ["Mod-Backspace", MAC ? "{Meta>}{Backspace}{/Meta}" : "{Control>}{Backspace}{/Control}", "backward"],
+  ["Shift-Delete", "{Shift>}{Delete}{/Shift}", "forward"],
+  ["Mod-Delete", MAC ? "{Meta>}{Delete}{/Meta}" : "{Control>}{Delete}{/Control}", "forward"],
+  ...MAC ? [["Ctrl-h", "{Control>}h{/Control}", "backward"], ["Alt-Backspace", "{Alt>}{Backspace}{/Alt}", "backward"],
+    ["Ctrl-d", "{Control>}d{/Control}", "forward"], ["Ctrl-Alt-Backspace", "{Control>}{Alt>}{Backspace}{/Alt}{/Control}",
+      "forward"], ["Alt-Delete", "{Alt>}{Delete}{/Alt}", "forward"], ["Alt-d", "{Alt>}d{/Alt}", "forward"]] as const : [],
+];
 
-// After ⌘A the first owner of a Chapter that starts with an empty paragraph is the candidate text of that paragraph.
+/** Runs `keys` after `prepare` in a tab, and gives what the page shows before and after, the requests, and the failures. */
+async function refusal(tab: Tab, keys: string, prepare: () => Promise<void>) {
+  await prepare();
+  const before = shown(tab);
+  await userEvent.keyboard(keys);
+  await sentenceShown(tab);
+  await new Promise(requestAnimationFrame);
+  return { change: { ...shown(tab), sentence: before.sentence }, before, routes: tab.routes, failures: tab.failures };
+}
+
+it("refuses each delete key with a modifier at the edge of the paragraph next to a paragraph with an open candidate, "
+  + "with no move of the text and the selection", async () => {
+  const results: Record<string, unknown> = {};
+  for (const [name, keys, direction] of MODIFIED_DELETIONS) {
+    // A backward key at the start of `Second` names `Base`, and a forward key at the end of `Base` names `Second`.
+    await withCandidate("change", async (tab) => {
+      results[name] = await refusal(tab, keys, () => select(tab.editor, direction === "backward" ? [1, 0] : [0, 4]));
+    }, direction === "backward" ? 0 : 1);
+  }
+  expect(results).toEqual(Object.fromEntries(MODIFIED_DELETIONS.map(([name]) => [name, { change: (results[name] as {
+    before: unknown }).before, before: (results[name] as { before: unknown }).before, routes: [], failures: [] }])));
+});
+
+// After ⌘A the first owner of a Chapter that starts with an empty paragraph is the candidate text of that paragraph,
+// and the tab takes input in the candidate text.
 it("refuses each delete key with a modifier after ⌘A in a Chapter that starts with an empty paragraph with an open "
-  + "candidate, and keeps the candidate text", async () => {
+  + "candidate, with no move of the candidate text and the selection", async () => {
   const results: Record<string, unknown> = {};
   for (const [name, keys] of MODIFIED_DELETIONS) {
-    const view = await showEditor(blocks("", "乙。"), { proposals: [candidateOf(BLOCK_IDS[0]!, "候选。")] });
-    try {
-      view.editor.focus();
-      await applyTrustedInput({ operation: "select_all" });
-      await userEvent.keyboard(keys!);
-      await expect.poll(() => view.editor.querySelector("[data-proposal-input-refused]")?.textContent).toBe(SENTENCE);
-      results[name!] = { paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((item) => item.textContent),
-        candidate: view.editor.querySelector(".block-proposal-text")?.textContent };
-    } finally {
-      await unmountEditor();
-    }
+    await withCandidate("change", async (tab) => {
+      results[name] = await refusal(tab, keys, async () => {
+        await select(tab.editor, [1, 2]);
+        await selectAll();
+      });
+    }, 0, ["", "Second"]);
   }
-  expect(results).toEqual(Object.fromEntries(MODIFIED_DELETIONS.map(([name]) =>
-    [name, { paragraphs: ["", "乙。"], candidate: "候选。" }])));
+  expect(results).toEqual(Object.fromEntries(MODIFIED_DELETIONS.map(([name]) => [name, { change: (results[name] as {
+    before: unknown }).before, before: (results[name] as { before: unknown }).before, routes: [], failures: [] }])));
+});
+
+it("takes ⌥⇧D, a letter on a Mac, at the end of the paragraph before a paragraph with an open candidate", async () => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, [0, 4]);
+    let taken: boolean | undefined;
+    const listen = (event: KeyboardEvent) => { if (event.code === "KeyD") taken = !event.defaultPrevented; };
+    document.addEventListener("keydown", listen);
+    try {
+      await userEvent.keyboard("{Alt>}{Shift>}D{/Shift}{/Alt}");
+    } finally {
+      document.removeEventListener("keydown", listen);
+    }
+    await new Promise(requestAnimationFrame);
+    expect({ taken, sentence: shown(tab).sentence }).toEqual({ taken: true, sentence: null });
+  }, 1);
+});
+
+// A forward deletion with no key of the keymap, for example Ctrl-k on a Mac or a soft keyboard, gets only this check.
+it("cancels a forward deletion of the page at the end of the paragraph before a paragraph with an open candidate",
+  async () => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, [0, 4]);
+    const before = shown(tab);
+    const input = new InputEvent("beforeinput", { inputType: "deleteContentForward", bubbles: true, cancelable: true });
+    tab.editor.dispatchEvent(input);
+    await sentenceShown(tab);
+    expect({ cancelled: input.defaultPrevented, shown: { ...shown(tab), sentence: before.sentence } })
+      .toEqual({ cancelled: true, shown: before });
+  }, 1);
 });
 
 /** A card with 接受, 拒绝, and 复制 on the first Block. */
@@ -602,12 +664,18 @@ it("announces each card one time at its first refusal, keeps the reason while it
   }
 });
 
-// The editor draws no change of the cards during a composition, because a draw replaces the composed text.
-it("draws the cards again at the end of a refused composition", async () => {
-  let composing = false;
-  const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { composing = value; }, fail: () => {},
+/** A sink of an Arriving Chapter that takes each input, and the state of the composition that it gets. */
+function composingSink() {
+  const state = { composing: false };
+  const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { state.composing = value; }, fail: () => {},
     canAcceptInput: () => true, abandonUndo: () => {}, showSaving: () => {}, accepts: () => true, select: () => {},
     focus: () => {} };
+  return { sink, state };
+}
+
+// The editor draws no change of the cards during a composition, because a draw replaces the composed text.
+it("draws the cards again at the end of a refused composition", async () => {
+  const { sink, state } = composingSink();
   const view = await showEditor(blocks("甲。", "乙。"), { proposals: [candidateOf(BLOCK_IDS[0]!, "新的甲。")] });
   try {
     await view.render({ arrival: sink });
@@ -617,14 +685,14 @@ it("draws the cards again at the end of a refused composition", async () => {
     const at = imeOffset(view.editor, [0, 1]);
     await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
       selectionEnd: 5 });
-    const open = composing;
+    const open = state.composing;
     // A new Revision of the Proposal changes its candidate text.
     await view.render({ arrival: sink, proposals: [{ ...candidateOf(BLOCK_IDS[0]!, "更新的甲。"),
       revisionId: "018f0000-0000-7001-8000-0000002324b9" }] });
     const during = view.editor.querySelector(".block-proposal-text")?.textContent;
     await applyTrustedInput({ operation: "insert_text", text: "中" });
     await expect.poll(() => view.editor.querySelector(".block-proposal-text")?.textContent).toBe("更新的甲。");
-    expect({ open, during, composing, paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((block) =>
+    expect({ open, during, composing: state.composing, paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((block) =>
       block.textContent), sentence: view.editor.querySelector("[data-proposal-input-refused]")?.textContent })
       .toEqual({ open: true, during: "新的甲。", composing: false, paragraphs: ["甲。", "乙。"], sentence: SENTENCE });
   } finally {
@@ -633,10 +701,7 @@ it("draws the cards again at the end of a refused composition", async () => {
 });
 
 it("shows the Blocks of a new Revision that came during a refused composition after its end", async () => {
-  let composing = false;
-  const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { composing = value; }, fail: () => {},
-    canAcceptInput: () => true, abandonUndo: () => {}, showSaving: () => {}, accepts: () => true, select: () => {},
-    focus: () => {} };
+  const { sink, state } = composingSink();
   const card = candidateOf(BLOCK_IDS[0]!, "新的甲。");
   const view = await showEditor(blocks("甲。", "乙。"), { proposals: [card] });
   try {
@@ -645,12 +710,12 @@ it("shows the Blocks of a new Revision that came during a refused composition af
     const at = imeOffset(view.editor, [0, 1]);
     await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
       selectionEnd: 5 });
-    const open = composing;
+    const open = state.composing;
     // Another tab stored a new paragraph.
     await view.render({ arrival: sink, blocks: blocks("甲。", "乙。", "丙。") });
     await applyTrustedInput({ operation: "insert_text", text: "中" });
     await expect.poll(() => view.editor.querySelectorAll(":scope > p").length).toBe(3);
-    expect({ open, composing, paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((block) =>
+    expect({ open, composing: state.composing, paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((block) =>
       block.textContent), candidate: view.editor.querySelector(".block-proposal-text")?.textContent,
       sentence: view.editor.querySelector("[data-proposal-input-refused]")?.textContent })
       .toEqual({ open: true, composing: false, paragraphs: ["甲。", "乙。", "丙。"], candidate: "新的甲。",

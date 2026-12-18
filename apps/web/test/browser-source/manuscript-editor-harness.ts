@@ -61,7 +61,7 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   const root = createRoot(host);
   mounted = { root, page: workspace };
   /**
-   * Renders the editor with the options of the call and `change`: `blocks` gives the Blocks of a new Revision,
+   * Renders the editor with the options of the call and `change`: `blocks` gives the Blocks of a new Revision for this call only,
    * `source: false` gives no reference source, and
    * `arrival` gives the sink of an Arriving Chapter, `focusProposal` a jump to a candidate, `proposals` the cards, and
    * `openCandidates` the open candidates, by default those of the cards.
