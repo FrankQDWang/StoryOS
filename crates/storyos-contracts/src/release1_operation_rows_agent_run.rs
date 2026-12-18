@@ -565,5 +565,9 @@ const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
         Edit::MaxLength(30),
         &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
     ),
+    Patch(
+        UUID,
+        &["/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id"],
+    ),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];

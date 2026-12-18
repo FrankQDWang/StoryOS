@@ -13,9 +13,14 @@ export type SettingsSources = {
   conversation?: ConversationOpener | undefined;
 };
 
+/** A Memory Entry that the settings card opens: in 人物 when it is a character entry, else in 记忆. */
+export type MemoryEntryTarget = { memoryEntryId: string; character: boolean };
+
 /** What a workspace view gives to the settings card: the open from the gear control, and its sources. */
 export type SettingsControl = {
   open: (link: HTMLElement) => void;
+  /** Opens the card at a Memory Entry, with the entry in view, the focus, and the landing mark. */
+  openEntry: (link: HTMLElement, target: MemoryEntryTarget) => void;
   sources: RefObject<SettingsSources>;
   takeConversationOpener: (open: ConversationOpener | undefined) => void;
   /** The commands of the card. A message that starts a Run waits while one waits, and goes back after a failure. */
@@ -61,6 +66,10 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   const sources = useRef<SettingsSources>({});
   // The control that gets the focus after a close by a source link.
   const focusAfter = useRef<string>(undefined);
+  // The entry of the last open at an entry, until the next close. Each open has a new round, so that the card marks
+  // the entry again.
+  const [target, setTarget] = useState<MemoryEntryTarget & { round: number }>();
+  const rounds = useRef(0);
   const projectId = scope?.project_id;
   const workspacePath = `/projects/${projectId}`;
   const settingsPath = projectSettingsPath(projectId ?? "");
@@ -84,7 +93,10 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     wanted.current = value;
     setShown(value);
     // A failure that showed the card ends when the card closes: a message can start a Run again.
-    if (!value) setFailed(false);
+    if (!value) {
+      setFailed(false);
+      setTarget(undefined);
+    }
     settle();
   };
   const close = () => {
@@ -122,6 +134,12 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
       opener.current = link;
       if (!wanted.current) show(true);
     },
+    openEntry: (link, entry) => {
+      opener.current = link;
+      rounds.current += 1;
+      setTarget({ ...entry, round: rounds.current });
+      if (!wanted.current) show(true);
+    },
     sources,
     takeConversationOpener,
     commands,
@@ -148,7 +166,7 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   };
   const card = scope === undefined || !(shown || commandsWait) ? null : (
     <ProjectSettingsCard key={`${scope.owner_user_id}:${scope.project_id}`} scope={scope} baseUrl={baseUrl}
-      fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} opener={opener} shown={shown} handle={handle}
+      fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} opener={opener} shown={shown} handle={handle} target={target}
       onClose={close}
       onStay={(via) => {
         if (via !== "back") return;

@@ -6,6 +6,8 @@ import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
+import { showLandingMarkOn } from "./landing-mark.ts";
+import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { useHoverName } from "./symbol-button.tsx";
 import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol } from "./ui-symbols.tsx";
 import { WorkspaceCard } from "./workspace-card.tsx";
@@ -22,7 +24,12 @@ export type SettingsSectionProps = {
   onUnsavedChange: (unsaved: boolean) => void;
   /** The section tells the card when its command waits for its answer, and how it ended. */
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
+  /** The entry that the card opens at. The section shows it; the card then marks it. */
+  landing?: Landing | undefined;
 };
+
+/** An open of the card at a Memory Entry. A new round marks the entry again. */
+export type Landing = MemoryEntryTarget & { round: number };
 
 /** The sections of the settings in the order of the navigation (docs/design/ui-standards.md, "Settings card"). */
 const SECTIONS: ReadonlyArray<{
@@ -99,7 +106,7 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  */
 export function ProjectSettingsCard({
   scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onFailed,
-  onSource,
+  onSource, target,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -119,6 +126,8 @@ export function ProjectSettingsCard({
   onFailed: () => void;
   /** Opens the source in the workspace and closes the card, or gives the sentence of a refusal. */
   onSource: (source: SettingsSource) => OpenResult;
+  /** The Memory Entry that the card opens at, from the memory line of an answer. */
+  target?: Landing | undefined;
 }) {
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<Leaving>();
@@ -139,6 +148,36 @@ export function ProjectSettingsCard({
   // True from 离开 before a source with a page load: the browser does not ask a second time.
   const dropped = useRef(false);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
+  const body = useRef<HTMLDivElement>(null);
+  // The open at an entry: the card shows the section of the type in the result at once. The read of the settings
+  // gives the type of the entry now, which can be another, and the card marks the entry after that read.
+  const [landing, setLanding] = useState<Landing & { done: boolean }>();
+  if (target !== undefined && target.round !== landing?.round) {
+    setLanding({ ...target, done: false });
+    setSection(target.character ? "characters" : "memory");
+    setRefused(undefined);
+  }
+  const read = landing === undefined || landing.done || typeof memory.entries !== "object" ? undefined
+    : memory.entries.find((entry) => entry.memory_entry_id === landing.memoryEntryId);
+  if (landing !== undefined && read !== undefined && (read.entry_type === "character") !== landing.character) {
+    setLanding({ ...landing, character: !landing.character });
+    setSection(landing.character ? "memory" : "characters");
+  }
+  // This effect runs after the effect of the card that gives the first focus, so the entry keeps the focus. A failed
+  // read keeps the landing until 重新读取 gives the entries.
+  useEffect(() => {
+    if (landing === undefined || landing.done || !shown || typeof memory.entries !== "object") return;
+    setLanding({ ...landing, done: true });
+    const key = landing.character ? "characters" : "memory";
+    const entry = body.current?.querySelector<HTMLElement>(
+      `[data-settings-panel="${key}"] [data-memory-entry-id="${landing.memoryEntryId}"]`);
+    if (entry === null || entry === undefined) return;
+    body.current?.querySelector(`[data-settings-panel="${key}"] [aria-current="true"][data-character-name]`)
+      ?.scrollIntoView({ block: "nearest" });
+    entry.scrollIntoView({ block: "nearest" });
+    entry.focus({ preventScroll: true });
+    showLandingMarkOn(entry);
+  }, [landing, shown, memory.entries]);
   const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean) => {
     setUnsaved((current) => {
       if (current.has(key) === value) return current;
@@ -261,7 +300,7 @@ export function ProjectSettingsCard({
   return <>
     <WorkspaceCard title="项目设置" className="settings-card" mark="data-project-settings" close="data-return-to-writing"
       opener={opener} shown={shown} onClose={() => requestClose("card")}>
-      <div className="settings-body" onClick={follow}>
+      <div className="settings-body" ref={body} onClick={follow}>
         <nav className="settings-nav" ref={navigation}>
           <ul>
             {SECTIONS.map(({ key, item, Symbol }) => (
@@ -284,7 +323,8 @@ export function ProjectSettingsCard({
               className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
-                onCommand={key === "instruction" ? onCommand : undefined} />
+                onCommand={key === "instruction" ? onCommand : undefined}
+                landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined} />
             </div>
           ))}
         </div>

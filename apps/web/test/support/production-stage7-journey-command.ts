@@ -164,13 +164,14 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
         WHERE project_id = '${project}'::uuid AND revision = 1`));
     assert.deepEqual(await sent(first.runId, "instruction_binding"), [INSTRUCTION]);
 
-    // 2. The author asks the assistant to remember a foreshadowing. The panel shows the line of the write, and the
-    // Memory section shows the entry with the origin of a request of the author.
+    // 2. The author asks the assistant to remember a foreshadowing. The memory line of the answer names the write, and
+    // a press on it opens the Memory section at the entry, with the origin of a request of the author.
     const remember = await message(`记住这个伏笔。\nSCRIPT:write_memory create ${JSON.stringify({ type: "foreshadowing",
       title: "铜铃", description: "师父留下的铜铃。", text: BELL })}`);
-    await expect(current.locator(".assistant-result").first()).toHaveText("已记住：铜铃");
-    await openSettings();
+    await expect(current.locator(".memory-line-sum")).toHaveText("已记住：伏笔 · 铜铃");
+    await current.locator(".memory-line-sum").click();
     const bell = page.locator('[data-memory-group="foreshadowing"] [data-memory-entry="1"]');
+    await expect(bell).toBeFocused();
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
 
@@ -314,7 +315,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     // The answer of the author changes the entry, and the change removes the flag.
     const answered = await message(`以章节为准。\nSCRIPT:write_memory change ${JSON.stringify({ entry: 1,
       text: CHANGED_BELL })}`);
-    await expect(current.locator(".assistant-result").first()).toHaveText("已记住：铜铃");
+    await expect(current.locator(".memory-line-sum")).toHaveText("已更新：伏笔 · 铜铃");
     assert.equal(await versions(), "1 author_request, 2 conflict_flag, 3 author_request");
     await openSettings();
     await expect(bell.locator('[data-memory-entry-flag="flagged"]')).toHaveCount(0);

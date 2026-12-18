@@ -1,7 +1,9 @@
 //! The query `listMemoryEntries` of the settings card (ADR 0094).
 
-use storyos_application::{MemoryEntrySourceItem, list_memory_entries as list_entries};
-use storyos_core::{MemoryEntryOrigin, MemoryEntryType};
+use storyos_application::{
+    MemoryEntrySourceItem, list_memory_entries as list_entries, memory_entry_type_inspect,
+};
+use storyos_core::MemoryEntryOrigin;
 
 use super::*;
 
@@ -33,7 +35,7 @@ pub(super) async fn list_memory_entries(
                 memory_entry_id: entry.memory_entry_id,
                 entry_number: entry.number.to_string(),
                 version: entry.version.to_string(),
-                entry_type: entry_type(entry.entry_type),
+                entry_type: memory_entry_type_inspect(entry.entry_type),
                 title: entry.title,
                 description: entry.description,
                 text: entry.text,
@@ -62,17 +64,6 @@ pub(super) async fn list_memory_entries(
             })
             .collect(),
     }))
-}
-
-fn entry_type(entry_type: MemoryEntryType) -> contracts::MemoryEntryTypeInspect {
-    match entry_type {
-        MemoryEntryType::WritingPreference => contracts::MemoryEntryTypeInspect::WritingPreference,
-        MemoryEntryType::Foreshadowing => contracts::MemoryEntryTypeInspect::Foreshadowing,
-        MemoryEntryType::Character => contracts::MemoryEntryTypeInspect::Character,
-        MemoryEntryType::Relationship => contracts::MemoryEntryTypeInspect::Relationship,
-        MemoryEntryType::MajorEvent => contracts::MemoryEntryTypeInspect::MajorEvent,
-        MemoryEntryType::Other => contracts::MemoryEntryTypeInspect::Other,
-    }
 }
 
 fn origin(origin: MemoryEntryOrigin) -> contracts::MemoryEntryOriginInspect {

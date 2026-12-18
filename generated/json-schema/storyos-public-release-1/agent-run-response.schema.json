@@ -246,16 +246,26 @@
         },
         {
           "additionalProperties": false,
-          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the title of the\nversion that it wrote (ADR 0094). It has no entry identity and no entry text\n(ADR 0040).",
+          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the entry, its\ntype, and the title of the version that it wrote (ADR 0094). `current` is true when the\nentry exists at the read. The entry identity is the target of a link and does not show;\nthe result has no entry text (ADR 0130).",
           "properties": {
             "action": {
               "$ref": "#/$defs/MemoryWriteActionInspect"
             },
+            "current": {
+              "type": "boolean"
+            },
             "decision_id": {
               "type": "string"
             },
+            "entry_type": {
+              "$ref": "#/$defs/MemoryEntryTypeInspect"
+            },
             "kind": {
               "const": "memory_write",
+              "type": "string"
+            },
+            "memory_entry_id": {
+              "format": "uuid",
               "type": "string"
             },
             "title": {
@@ -268,7 +278,10 @@
             "kind",
             "decision_id",
             "action",
-            "title"
+            "memory_entry_id",
+            "entry_type",
+            "title",
+            "current"
           ],
           "type": "object"
         },
@@ -1016,6 +1029,18 @@
         "destination_visible"
       ],
       "type": "object"
+    },
+    "MemoryEntryTypeInspect": {
+      "description": "The type of a Memory Entry (ADR 0094), in the order of the Memory Index.",
+      "enum": [
+        "writing_preference",
+        "foreshadowing",
+        "character",
+        "relationship",
+        "major_event",
+        "other"
+      ],
+      "type": "string"
     },
     "MemoryWriteActionInspect": {
       "description": "The action of one `write_memory` call.",

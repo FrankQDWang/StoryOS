@@ -5,6 +5,7 @@
 
 use std::future::Future;
 
+use storyos_contracts::MemoryEntryTypeInspect;
 use storyos_core::{MemoryEntryOrigin, MemoryEntryType};
 
 use crate::{ProjectReadError, ProjectScope};
@@ -98,4 +99,16 @@ pub async fn list_memory_entries(
         entries.sort_by_key(|entry| (entry.entry_type, entry.number));
     }
     Ok(entries)
+}
+
+/// The wire form of the type of a Memory Entry.
+pub fn memory_entry_type_inspect(entry_type: MemoryEntryType) -> MemoryEntryTypeInspect {
+    match entry_type {
+        MemoryEntryType::WritingPreference => MemoryEntryTypeInspect::WritingPreference,
+        MemoryEntryType::Foreshadowing => MemoryEntryTypeInspect::Foreshadowing,
+        MemoryEntryType::Character => MemoryEntryTypeInspect::Character,
+        MemoryEntryType::Relationship => MemoryEntryTypeInspect::Relationship,
+        MemoryEntryType::MajorEvent => MemoryEntryTypeInspect::MajorEvent,
+        MemoryEntryType::Other => MemoryEntryTypeInspect::Other,
+    }
 }
