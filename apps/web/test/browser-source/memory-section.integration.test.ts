@@ -1241,8 +1241,8 @@ it.each([
   { name: "a 404 of the change", answer: () => refusal("resource_unavailable", 404), read: WITHOUT_FIRST,
     sentence: GONE, save: "disabled", titles: AWAY },
   { name: "a 404 of the Challenge", answer: undefined, read: ENTRIES, sentence: UNKNOWN,
-    // The Challenge route of the Server has no 404 of its own: a 404 there is the empty answer of a router or a proxy.
-    challenge: () => new Response("", { status: 404 }) },
+    // The Server gives this 404 problem for the Challenge of a Project that is not there (`challenge_error`).
+    challenge: () => refusal("resource_unavailable", 404) },
   { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), read: ENTRIES, sentence: UNKNOWN },
   { name: "a refused Challenge", answer: () => refusal("challenge_invalid"), read: ENTRIES, sentence: UNKNOWN },
 ])("opens the fields again with the text of the author and one sentence after $name",
