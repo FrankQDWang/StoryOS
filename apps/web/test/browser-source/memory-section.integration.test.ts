@@ -1192,8 +1192,8 @@ it("sends the same idempotency key at the next 保存 after a failed request", a
   save();
   await expect.poll(() => shownEntry().title).toBe("语调");
   const [first, second] = changes(server);
-  expect([first![4], first![4] === second![4], server.sent.filter((item) => item.method === "POST").length])
-    .toEqual([expect.any(String), true, 1]);
+  expect([typeof first![4], first![4] === second![4], server.sent.filter((item) => item.method === "POST").length])
+    .toEqual(["string", true, 1]);
 });
 
 it("shows the present entry below the fields after entry_changed, and the next 保存 goes against it", async () => {

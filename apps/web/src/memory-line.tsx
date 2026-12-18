@@ -103,8 +103,8 @@ export function MemoryLine({ results, onOpen }: {
   };
   const link = (line: Line, text: ReactNode, className?: string) => {
     if (!line.current || onOpen === undefined) {
-      // A deleted entry with a sentence takes the keyboard focus for its card, and it has no press: a screen reader
-      // reads it as a disabled button with the sentence as its description.
+      // A deleted entry with a sentence takes the keyboard focus for its card, and it has no press: for a screen reader
+      // it is a disabled button, and the sentence is its description.
       return <span className={className} data-memory-line-entry="" {...say(line)}
         {...line.sentence === undefined ? {} : { tabIndex: 0, role: "button", "aria-disabled": true }}>{text}</span>;
     }
