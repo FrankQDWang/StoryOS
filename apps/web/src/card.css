@@ -7,7 +7,7 @@
 .workspace-card > h2, .workspace-card-head > h2 { flex: none; margin: 0; color: var(--ink); font-family: var(--font-serif); font-size: var(--text-17); font-weight: 600; line-height: 24px; }
 .workspace-card-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .workspace-card-head h2 { min-width: 0; }
-.workspace-card-content { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.workspace-card-content { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .workspace-card-foot { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 24px; }
 @keyframes workspace-card-fade { from { opacity: 0; } }
 @keyframes workspace-card-rise { from { transform: translateY(6px); opacity: 0; } }
@@ -18,8 +18,8 @@
 .question-card .workspace-card-content p { margin: 6px 0 0; color: var(--muted); }
 .question-card .workspace-card-foot { justify-content: flex-end; }
 .question-card .workspace-card-foot p { flex: 1; min-width: 0; margin: 0; color: var(--ink); }
-.question-card .workspace-card-foot button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); cursor: pointer; }
-.question-card .workspace-card-foot button:not([aria-disabled="true"]):hover { background: var(--fill-strong); }
-.question-card .workspace-card-foot .card-cancel { background: transparent; color: var(--ink-soft); }
-.question-card .workspace-card-foot .card-cancel:not([aria-disabled="true"]):hover { background: var(--fill); }
-.question-card .workspace-card-foot button[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+/* The button of a card (docs/design/ui-standards.md, "Button, symbol, and symbol button"). */
+:is(.workspace-card-foot, .settings-section) button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); cursor: pointer; }
+:is(.workspace-card-foot, .settings-section) button:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill-strong); }
+:is(.workspace-card-foot, .settings-section) .card-cancel { background: transparent; color: var(--ink-soft); }
+:is(.workspace-card-foot, .settings-section) .card-cancel:not(:disabled, [aria-disabled="true"]):hover { background: var(--fill); }

@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 
 import { BLOCK, CHAPTER } from "./scenario.ts";
 import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { BLOCK_IDS, blocks, candidateOf, showEditor, unmountEditor } from "./manuscript-editor-harness.ts";
 
 useArrivalWorkspace();
 
@@ -34,4 +35,42 @@ it("marks the target of a jump for 1.8 s, with no change of the document and no 
     posts: workspace.server.requests.slice(before.requests).filter((request) => request.startsWith("POST")),
     unexpected: workspace.server.unexpected })
     .toEqual({ shown: true, text: before.text, saveState: before.saveState, posts: [], unexpected: [] });
+});
+
+it("marks the candidate of each jump one time, on its text, and not again after a moment with no input", async () => {
+  const OTHER = "018f0000-0000-7001-8000-0000002343b2";
+  const first = candidateOf(BLOCK_IDS[0]!, "新的第一段");
+  const second = { ...candidateOf(BLOCK_IDS[1]!, "新的第二段"), proposalId: OTHER, operationId: OTHER, revisionId: OTHER };
+  const view = await showEditor(blocks("第一段", "第二段"), { proposals: [first, second] });
+  const jump = { proposalId: first.proposalId, operationId: first.operationId, revisionId: first.revisionId,
+    blockId: first.blockId };
+  // Each new mark, as the candidate and the name of its animation.
+  const marks: string[] = [];
+  const watch = new MutationObserver(() => {
+    const now = [...view.editor.querySelectorAll<HTMLElement>(".landing-mark")].map((element) =>
+      `${element.dataset.proposalId ?? element.tagName} ${element.classList.contains("landing-mark-0") ? 0 : 1}`).join();
+    if (now !== "" && now !== marks.at(-1)) marks.push(now);
+  });
+  watch.observe(view.editor, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
+  const ground = Object.assign(document.createElement("i"), { style: "background: var(--mark)" });
+  document.body.append(ground);
+  const mark = getComputedStyle(ground).backgroundColor;
+  ground.remove();
+
+  await view.render({ focusProposal: jump });
+  const card = view.editor.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${first.proposalId}"]`)!;
+  const text = card.querySelector<HTMLElement>(".block-proposal-text")!;
+  // The colour at the start of the fade.
+  for (const animation of text.getAnimations()) { animation.pause(); animation.currentTime = 0; }
+  const start = { text: getComputedStyle(text).backgroundColor, card: card.getAnimations().length };
+  for (const animation of text.getAnimations()) animation.play();
+  await view.render({ editable: false, focusProposal: jump });
+  await view.render({ focusProposal: jump });
+  // A second click on the same link is a new jump.
+  await view.render({ focusProposal: { ...jump } });
+  watch.disconnect();
+  await unmountEditor();
+
+  expect({ start, marks }).toEqual({ start: { text: mark, card: 0 },
+    marks: [`${first.proposalId} 1`, `${first.proposalId} 0`] });
 });

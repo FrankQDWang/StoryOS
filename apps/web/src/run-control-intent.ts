@@ -71,7 +71,7 @@ export function clearResendRunControl(scope: ProjectScope) {
 }
 
 export function freezeRunControl(context: AssistantContext, run: GetAgentRunResponse,
-  action: { kind: "pause" } | { kind: "cancel" }
+  action: { kind: "cancel" }
     | { kind: "guidance"; text: string; references: SelectionReference[]; labels: string[]; keys: string[];
       card?: boolean; read?: string[] },
 ): RunControlIntent {
@@ -83,9 +83,6 @@ export function freezeRunControl(context: AssistantContext, run: GetAgentRunResp
     correlation_id: uuidV7(context.cryptoImpl),
   };
   switch (action.kind) {
-    case "pause":
-      return { ...target, kind: "pause", request: { command_schema: RELEASE_1_OPERATIONS.pauseAgentRun.requestSchema,
-        pause_agent_run_input: binding } };
     case "cancel":
       return { ...target, kind: "cancel", request: { command_schema: RELEASE_1_OPERATIONS.cancelAgentRun.requestSchema,
         cancel_agent_run_input: binding } };

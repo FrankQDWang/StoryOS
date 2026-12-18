@@ -271,7 +271,7 @@ it("sends no command for a click of 导出 whose wait ended with a close of the 
   await removeChapterC();
   await expect.poll(() => workspace.server.isHeld(DELETE_C)).toBe(true);
   expect((await startExport()).card).toEqual(WAITING);
-  click(".export-cancel");
+  click(".card-cancel");
   const { shown, card: waiting } = await startExport();
   expect(waiting).toEqual(WAITING);
   workspace.server.release(DELETE_C);

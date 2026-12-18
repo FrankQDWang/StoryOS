@@ -7,6 +7,7 @@ import {
 import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { givesKeyToComposition } from "./composing.ts";
+import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
@@ -140,8 +141,8 @@ export function TreeItemActions({
         onPointerEnter={() => onChapterPointer?.(itemId, true)}
         onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title}</button>
     )}
-    <SymbolButton ref={control} className="" {...{ [text.menuAttribute]: itemId }} name={text.menuLabel}
-      aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}>⋯</SymbolButton>
+    <SymbolButton ref={control} {...{ [text.menuAttribute]: itemId }} name={text.menuLabel}
+      aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}><MoreSymbol /></SymbolButton>
     {menu === undefined ? null : <Menu label={text.menuLabel} marker="data-tree-item-menu" control={control}
       onClose={() => setMenu(undefined)}
       place={() => ({ ...placeOf(menu, control.current), width: MENU_WIDTH, edge: "left", side: "below" })}
@@ -149,15 +150,15 @@ export function TreeItemActions({
       groups={[
         { rows: creationRows },
         { rows: [
-          { key: "rename", label: "重命名", opensField: true, data: data(`begin-rename-${kind}`),
+          { key: "rename", label: "重命名", symbol: <RenameSymbol />, opensField: true, data: data(`begin-rename-${kind}`),
             onChoose: () => { setFailure(undefined); setEditing(true); } },
-          { key: "up", label: "上移", disabled: !canMove || currentOrder <= 1, data: data(`${kind}-move`, "up"),
+          { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: !canMove || currentOrder <= 1, data: data(`${kind}-move`, "up"),
             onChoose: () => submitUpdate(title, String(currentOrder - 1)) },
-          { key: "down", label: "下移", disabled: !canMove || currentOrder >= itemCount,
+          { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: !canMove || currentOrder >= itemCount,
             data: data(`${kind}-move`, "down"), onChoose: () => submitUpdate(title, String(currentOrder + 1)) },
         ] },
       ]}
-      deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel,
+      deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,
         data: data(`delete-${kind}`), onChoose: () => setPendingRemoval(true) }} />}
     {failure === undefined ? null : <p {...data(`rename-${kind}-error`, "")}>{failure.sentence}</p>}
     {onRemove !== undefined ? (

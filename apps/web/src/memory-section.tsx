@@ -137,7 +137,7 @@ function DeleteControl({ step, onDelete, onConfirm, onCancel }: {
       <button type="button" data-memory-delete-confirm="" disabled={step === "sending"} onClick={onConfirm}>
         确认删除
       </button>
-      <button type="button" data-memory-delete-cancel="" disabled={step === "sending"} onClick={onCancel}>取消</button>
+      <button type="button" className="card-cancel" data-memory-delete-cancel="" disabled={step === "sending"} onClick={onCancel}>取消</button>
     </> : <button type="button" data-memory-delete="" onClick={onDelete}>删除</button>}
     {sentence === undefined ? null : <p role="alert" data-memory-delete-notice={step}>{sentence}</p>}
   </>;

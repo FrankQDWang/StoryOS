@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 
-// The address, the tab title, and the way back of the writing workspace.
+// The address and the tab title of the writing workspace.
 
 /** The tab title of the pages with no Project, the same as the title of `index.html`. */
-export const HOME_TAB_TITLE = "StoryOS";
+const HOME_TAB_TITLE = "StoryOS";
 
 /** The address of the writing workspace of a Project (`app.ts` opens it). */
 export const projectPath = (projectId: string) => `/projects/${projectId}`;

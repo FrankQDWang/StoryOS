@@ -121,7 +121,7 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
           {lines.map((index) => <span key={index} data-heading={entries[index]!.heading || undefined}
             data-current={index === currentLine || undefined} />)}
         </div>
-        {open ? <div className="paragraph-rail-card" ref={card} data-paragraph-rail-card="">
+        {open ? <div className="paragraph-rail-card soft-edge" ref={card} data-paragraph-rail-card="">
           {entries.map((entry, index) => <button key={`${entry.position}:${entry.part}`} type="button"
             data-heading={entry.heading || undefined} aria-current={index === current ? "location" : undefined}
             onClick={() => go(entry)}>{entry.text}</button>)}

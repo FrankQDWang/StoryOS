@@ -176,7 +176,7 @@ export function ManuscriptExport({
             <p role="status" data-readable-export-error={outcome.kind === "historical" ? "" : undefined}>
               {sentence}
             </p>
-            <button ref={cancel} type="button" className="export-cancel" onClick={closeCard}>取消</button>
+            <button ref={cancel} type="button" className="card-cancel" onClick={closeCard}>取消</button>
             {outcome.kind === "historical" ? null : (
               // The button keeps the focus during the export, so it is not disabled.
               <button type="button" className="export-button" data-card-focus="" data-export-start=""

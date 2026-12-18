@@ -2,9 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-/** The common part "Landing mark" (docs/design/ui-standards.md): the target of a jump fades from `--mark` in 1.8 s. */
-const FADE_MS = 1800;
-
+/** The common part "Landing mark" (docs/design/ui-standards.md). The mark goes at the end of its fade. */
 interface Landing { position: number; round: number }
 
 const landingKey = new PluginKey<{ round: number; marks: DecorationSet }>("storyos-landing-mark");
@@ -27,7 +25,18 @@ export const landingMark = Extension.create({
             landing.position + node.nodeSize, { class: `landing-mark landing-mark-${landing.round % 2}` })]) };
         },
       },
-      props: { decorations: (state) => landingKey.getState(state)?.marks },
+      props: {
+        decorations: (state) => landingKey.getState(state)?.marks,
+        handleDOMEvents: {
+          animationend: (view, event) => {
+            const mark = landingKey.getState(view.state);
+            if (event.animationName === `landing-mark-${(mark?.round ?? 0) % 2}` && mark?.marks !== DecorationSet.empty) {
+              view.dispatch(view.state.tr.setMeta(landingKey, null).setMeta("addToHistory", false));
+            }
+            return false;
+          },
+        },
+      },
     })];
   },
 });
@@ -38,17 +47,16 @@ export function showLandingMarkOn(element: HTMLElement): void {
   element.dataset.landingRound = String(round);
   element.classList.remove(`landing-mark-${(round + 1) % 2}`);
   element.classList.add("landing-mark", `landing-mark-${round % 2}`);
-  setTimeout(() => {
-    if (element.dataset.landingRound === String(round)) element.classList.remove("landing-mark", `landing-mark-${round % 2}`);
-  }, FADE_MS);
+  // The mark goes at the end of its fade, as the mark of a Block.
+  element.addEventListener("animationend", (event) => {
+    if (event.animationName === `landing-mark-${round % 2}` && element.dataset.landingRound === String(round)) {
+      element.classList.remove("landing-mark", `landing-mark-${round % 2}`);
+    }
+  }, { once: true });
 }
 
 /** Marks the top-level Block at `position` as the target of a jump. */
 export function showLandingMark(view: EditorView, position: number): void {
   const round = (landingKey.getState(view.state)?.round ?? 0) + 1;
   view.dispatch(view.state.tr.setMeta(landingKey, { position, round } satisfies Landing).setMeta("addToHistory", false));
-  setTimeout(() => {
-    if (view.isDestroyed || landingKey.getState(view.state)?.round !== round) return;
-    view.dispatch(view.state.tr.setMeta(landingKey, null).setMeta("addToHistory", false));
-  }, FADE_MS);
 }

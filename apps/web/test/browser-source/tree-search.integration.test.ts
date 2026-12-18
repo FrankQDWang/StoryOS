@@ -662,15 +662,17 @@ it("starts each new answer at the top of the list, and keeps 8 px free above the
   await search(workspace, "a");
   const place = () => document.querySelector<HTMLElement>(".tree-search-place")!;
   const list = () => document.querySelector<HTMLElement>(".tree-search-matches")!;
+  const edge = () => getComputedStyle(list(), "::after").opacity;
   const free = place().getBoundingClientRect().bottom - list().getBoundingClientRect().bottom;
-  const top = place().dataset.searchMore;
+  const top = edge();
   list().scrollTop = list().scrollHeight;
-  await expect.poll(() => place().dataset.searchMore).toBe("false");
+  await expect.poll(edge).toBe("0");
   workspace.server.search = many(30);
   typeSearch(field()!, "b");
   workspace.pause();
   await expect.poll(() => outcome()?.dataset.searchQuery).toBe("b");
 
-  expect({ free, top, scroll: list().scrollTop, more: place().dataset.searchMore })
-    .toEqual({ free: 8, top: "true", scroll: 0, more: "true" });
+  await expect.poll(edge).toBe("1");
+  expect({ free, top, scroll: list().scrollTop, common: list().classList.contains("soft-edge") })
+    .toEqual({ free: 8, top: "1", scroll: 0, common: true });
 });

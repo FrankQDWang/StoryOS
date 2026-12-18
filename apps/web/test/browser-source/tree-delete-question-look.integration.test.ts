@@ -58,12 +58,12 @@ async function showContents(unexpected: string[]) {
         onRemoveChapter: () => {}, onRemoveVolume: () => {} }));
     });
   });
-  // The list just fits in the panel, so the line of the question makes it scroll.
+  // The list just fits in the panel, so the line of the question makes it scroll. 8 px stay free below the list.
   const list = page.querySelector<HTMLElement>(".tree-panel nav > ul")!;
-  const free = page.querySelector("nav")!.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+  const free = page.querySelector("nav")!.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom - 8;
   page.style.height = `${600 - Math.floor(free)}px`;
   expect({ fits: list.scrollHeight <= list.clientHeight, free: Math.floor(page.querySelector("nav")!
-    .getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) }).toEqual({ fits: true, free: 0 });
+    .getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) }).toEqual({ fits: true, free: 8 });
   return page;
 }
 

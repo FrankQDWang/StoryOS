@@ -3,13 +3,15 @@ import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
+import pauseFixture from "../../../../generated/golden-wire/storyos-public-release-1/pause-agent-run.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
-import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_OPERATIONS, type GetAgentRunResponse }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE } from "../../src/historical-acknowledgement.ts";
 import { freezeRunControl, saveRunControl } from "../../src/run-control-intent.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
@@ -93,7 +95,8 @@ async function openPanel(save: Save, { steer = "retained", held = false }: { ste
       { status: 200, headers: { "content-type": "text/event-stream" } });
     }
     const route = [`POST ${PREFIX}/agent-runs/${RUN}/steering-inputs`, `POST ${PREFIX}/agent-runs/${RUN}/cancel`,
-      `POST ${PREFIX}/agent-runs`].includes(request) ? path.split("/").at(-1)! : undefined;
+      `POST ${PREFIX}/agent-runs/${RUN}/pause`, `POST ${PREFIX}/agent-runs`].includes(request)
+      ? path.split("/").at(-1)! : undefined;
     if (route === undefined) {
       unexpected.push(request);
       throw new Error(`Unexpected request ${request}`);
@@ -103,6 +106,12 @@ async function openPanel(save: Save, { steer = "retained", held = false }: { ste
       status = "cancelled";
       return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt,
         project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUN } });
+    }
+    if (route === "pause") {
+      // As on the Server (`pause_agent_run.rs`), the Run is paused after the command.
+      status = "paused";
+      return jsonResponse({ ...pauseFixture, project_scope: scope, receipt: { ...pauseFixture.receipt,
+        project_scope: scope }, effect: { ...pauseFixture.effect, run_id: RUN } });
     }
     if (route === "steering-inputs") {
       if (held) await replied;
@@ -236,14 +245,20 @@ it("keeps a steering input whose Run ended in the input with a sentence when it 
   expect(await panel.press("agent-runs")).toEqual(["steering-inputs", "agent-runs"]);
 });
 
-/** Stores a stop or a steering input of `RUN` whose answer did not arrive before the page load. */
-function retain(kind: "cancel" | "guidance", references: readonly ChapterTextReference[] = []) {
+/**
+ * Stores a stop, a pause, or a steering input of `RUN` whose answer did not arrive before the page load. The page
+ * builds no pause now, but a pause of an earlier version of the page can still wait in the tab.
+ */
+function retain(kind: "cancel" | "pause" | "guidance", references: readonly ChapterTextReference[] = []) {
   const context = { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: fetch,
     cryptoImpl: crypto };
   const run: GetAgentRunResponse = JSON.parse(JSON.stringify({ ...agentRunFixture, project_scope: scope, run_id: RUN,
     conversation_id: CONVERSATION }));
-  saveRunControl(freezeRunControl(context, run, kind === "cancel" ? { kind } : { kind, text: MESSAGE,
-    references: [...references], labels: references.map(() => "第 1 章 渡口（第 1 段）"), keys: [] }));
+  const intent = freezeRunControl(context, run, kind !== "guidance" ? { kind: "cancel" } : { kind, text: MESSAGE,
+    references: [...references], labels: references.map(() => "第 1 章 渡口（第 1 段）"), keys: [] });
+  saveRunControl(intent.kind !== "cancel" || kind === "cancel" ? intent : { ...intent, kind: "pause", request: {
+    command_schema: RELEASE_1_OPERATIONS.pauseAgentRun.requestSchema,
+    pause_agent_run_input: intent.request.cancel_agent_run_input } });
 }
 
 // The request of a retained control is frozen with its references and its key, so it needs no save.
@@ -268,6 +283,16 @@ it.each([
       expect(await panel.press("cancel")).toEqual(["steering-inputs", "cancel"]);
     }
   });
+
+// #2343: the page builds no pause, and a retained one still comes to its end.
+it("sends a retained pause of an earlier page at once after the load, one time", async () => {
+  retain("pause");
+  const panel = await openPanel("not ready");
+  await expect.poll(panel.status).toBe("任务已暂停，候选文字保持原样。");
+  await panel.render("saved");
+  expect({ routes: panel.routes(), stored: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) })
+    .toEqual({ routes: ["pause"], stored: null });
+});
 
 it("keeps an edit of the author while a retained steering input waits for its reply", async () => {
   retain("guidance", [reference]);

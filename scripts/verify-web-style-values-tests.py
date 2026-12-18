@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of scripts/verify-web-style-values.py (issues 2316 and 2345), on source directories that the tests write.
+"""Tests of scripts/verify-web-style-values.py (issues 2316, 2343, and 2345), on source directories that the tests write.
 
 make check and make check-full run these tests after the make check-fast steps."""
 
@@ -273,11 +273,25 @@ class WayAroundTests(unittest.TestCase):
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button, .export-button)"), [])
         self.assertEqual(css("background: var(--accent)", ".bar :is(.send-button:not(:disabled), .export-button)"), [])
 
+    def test_an_opacity_that_is_not_0_or_1_fails(self):
+        for value in (".4", "0.6", "72%", "var(--faint)"):
+            with self.subTest(value=value):
+                self.assertIn(f"area.css:1: `opacity: {value}` gives a part opacity", css(f"opacity: {value}"))
+        self.assertEqual(found({"area.css": "@keyframes fade { from { opacity: .5; } }\n"}),
+                         ["area.css:1: `opacity: .5` gives a part opacity"])
+        for name in ("fill-opacity", "stroke-opacity"):
+            with self.subTest(name=name):
+                self.assertEqual(css(f"{name}: .5"), [f"area.css:1: `{name}: .5` gives a part opacity"])
+
+    def test_an_opacity_in_the_root_rule_of_the_base_file_fails(self):
+        self.assertEqual(found({"ui-base.css": ":root { --ink: #222; opacity: .5; }\n"}),
+                         ["ui-base.css:1: `opacity: .5` gives a part opacity"])
+
 
 class MessageTests(unittest.TestCase):
     def test_each_message_says_what_to_do(self):
         failures = guard.check_css("area.css", ".row { color: #fff; font-size: var(--x, 2px); --a: 1px; "
-                                               "--tree-width: red; filter: blur(1px); color: var(--typo); "
+                                               "--tree-width: red; filter: blur(1px); color: var(--typo); opacity: .4; "
                                                "gap: var(--ink); color: var(--accent); }\n",
                                    {"--ink": "colour", "--accent": "colour"})
         failures += guard.check_script("part.tsx", 'const a = "--accent";\nconst s = "style";\nx.insertRule;\n'
@@ -286,7 +300,7 @@ class MessageTests(unittest.TestCase):
                                                    "node.style.color = c;\nnode.style.setProperty(n, c);\n"
                                                    "const l = node.style;\nnode.setAttribute(\"stroke\", c);\n")
         failures += guard.check_html("index.html", '<p style="color: red"></p>\n')
-        self.assertEqual(len(failures), 20)
+        self.assertEqual(len(failures), 21)
         for failure in failures:
             with self.subTest(failure=failure):
                 self.assertRegex(failure, r"\. (Use|Give|Set|Put|Remove|Add|Write) ")
@@ -356,6 +370,7 @@ class AllowedFormTests(unittest.TestCase):
         self.assertEqual(css("border-radius: 0; box-shadow: none; font-size: inherit; font: inherit"), [])
         self.assertEqual(css("box-shadow: var(--shadow-low), var(--shadow-menu)"), [])
         self.assertEqual(css("box-shadow: inherit"), [])
+        self.assertEqual(css("opacity: 0; opacity: 1"), [])
 
 
 if __name__ == "__main__":

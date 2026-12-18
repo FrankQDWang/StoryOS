@@ -33,6 +33,7 @@ import {
 import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead }
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
+import { RemoveSymbol } from "./ui-symbols.tsx";
 
 /** The sentences of an Acceptance that the Server did not apply because the text or its check changed. */
 const NOT_ACCEPTED_SENTENCES = {
@@ -1148,7 +1149,7 @@ export function BlockProposalDisplay({
                 revisionId: proposal?.revision_id ?? "", text: item.text,
                 ...(proposal?.bundle_policy === "atomic" ? { operationIds: proposal.operations
                   .filter((operation) => operation.resolution === "pending").map((operation) => operation.operation_id).sort() } : {}) })}>
-              {item.retryRejection ? "重试拒绝" : "× 拒绝"}</button>))}
+              {item.retryRejection ? "重试拒绝" : <><RemoveSymbol />拒绝</>}</button>))}
         </p>
       ))}
     </>

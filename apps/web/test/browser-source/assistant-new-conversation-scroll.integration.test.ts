@@ -323,9 +323,10 @@ it("shows the soft edge above the composer only while more of the conversation f
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [CURRENT_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
   const dock = panel.view().closest(".assistant-body")!.querySelector(".composer-dock")!;
+  // The edge is in the scroll area of the conversation, so the scrollbar stays clear.
   const edge = () => {
-    const look = getComputedStyle(dock, "::before");
-    return { height: look.height, right: look.right, shown: look.opacity === "1" };
+    const look = getComputedStyle(panel.view(), "::after");
+    return { height: look.height, shown: look.opacity === "1" };
   };
   const bottom = edge();
   await panel.scroll(0);
@@ -342,8 +343,8 @@ it("shows the soft edge above the composer only while more of the conversation f
     .map((part) => right - part.getBoundingClientRect().right);
 
   expect({ free: getComputedStyle(dock).paddingTop, bottom, arrived, atBottom: panel.atBottom(),
-    leastFree: Math.min(...parts) >= 20 }).toEqual({ free: "8px", bottom: { height: "4px", right: "20px", shown: false },
-    arrived: { top: 0, edge: { height: "4px", right: "20px", shown: true } }, atBottom: true, leastFree: true });
+    leastFree: Math.min(...parts) >= 20 }).toEqual({ free: "8px", bottom: { height: "4px", shown: false },
+    arrived: { top: 0, edge: { height: "4px", shown: true } }, atBottom: true, leastFree: true });
 });
 
 it("shows the newest result when the collapsed panel opens again after the result arrived", async () => {

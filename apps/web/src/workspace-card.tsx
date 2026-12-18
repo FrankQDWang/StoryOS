@@ -85,7 +85,7 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
             <SymbolButton name="关闭" {...{ [close]: "" }} onClick={onClose}><CloseSymbol /></SymbolButton>
           </div>
         )}
-        <div id={contentId} className="workspace-card-content">{children}</div>
+        <div id={contentId} className="workspace-card-content soft-edge">{children}</div>
         {foot === undefined ? null : <div className="workspace-card-foot">{foot}</div>}
       </div>
     </dialog>,

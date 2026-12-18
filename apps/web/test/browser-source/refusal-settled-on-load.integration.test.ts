@@ -16,7 +16,7 @@ const REFUSED = "上次接受请求已被拒绝，候选文字仍保留。";
 const UNCONFIRMED = "接受结果尚未确认。请重试同一操作。";
 /** The page of a failed check of the Acceptances (the `catch` of the check): each read Proposal shows the retry. */
 const failedCheckPage = (proposal: Proposal, other: Proposal) => ({ editable: "false", cards: [proposal.proposal_id],
-  controls: [[proposal.proposal_id, "重试接受"], [proposal.proposal_id, "× 拒绝"]],
+  controls: [[proposal.proposal_id, "重试接受"], [proposal.proposal_id, "拒绝"]],
   statuses: [[proposal.proposal_id, `${UNCONFIRMED}重试接受`, ["重试接受"]],
     [other.proposal_id, "正文已变化；此次接受结果尚未确认。请重试同一操作。重试接受", ["重试接受"]]] });
 /** The page of a load whose read of the Proposal failed with an answer that stops, after the refusal: no card. */
@@ -26,7 +26,7 @@ const failedReadPage = (proposal: Proposal) => ({ editable: "true", cards: [], c
 const OTHER_HEAD = "018f0000-0000-7001-8000-000000219201";
 
 const decisionPage = (proposal: Proposal, statuses: [string, string, string[]][]) => ({ editable: "true",
-  cards: [proposal.proposal_id], controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+  cards: [proposal.proposal_id], controls: [[proposal.proposal_id, "接受"], [proposal.proposal_id, "拒绝"]],
   statuses });
 /** The page of the second load of `e20c0a5f` after a recorded refusal. */
 const resultPage = (proposal: Proposal) => decisionPage(proposal, [[proposal.proposal_id, REFUSED, []]]);

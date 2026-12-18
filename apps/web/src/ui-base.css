@@ -75,3 +75,7 @@ input:focus-visible {
   outline: 2px solid var(--muted);
   outline-offset: 2px;
 }
+
+/* The one disabled look of a control, with its symbols. It is important, so that no rule of a surface changes it. */
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button),
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button) * { color: var(--faint) !important; cursor: default !important; }

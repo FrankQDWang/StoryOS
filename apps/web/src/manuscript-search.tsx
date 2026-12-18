@@ -100,8 +100,6 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const [outcome, setOutcome] = useState<SearchOutcome>();
   // The highlighted match by its identity, so that it stays when the groups change their order.
   const [active, setActive] = useState<string>();
-  // True while more matches follow below the view: the list then has the soft edge.
-  const [more, setMore] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const scroller = useRef<HTMLElement>(null);
@@ -198,19 +196,6 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       scroller.current?.querySelector(`#${matchId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
     }
   }, [activeIndex]);
-  useLayoutEffect(() => {
-    const view = scroller.current;
-    if (view === null) return;
-    const measure = () => setMore(view.scrollHeight - view.scrollTop - view.clientHeight >= 2);
-    measure();
-    const resize = new ResizeObserver(measure);
-    resize.observe(view);
-    view.addEventListener("scroll", measure);
-    return () => {
-      resize.disconnect();
-      view.removeEventListener("scroll", measure);
-    };
-  }, [outcome, showsMatches]);
 
   const field = open ? <>
     <span className="tree-search-symbol"><SearchSymbol /></span>
@@ -252,8 +237,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
     <SymbolButton name="关闭搜索" data-search-close="" onClick={close}><RemoveSymbol /></SymbolButton>
   </> : null;
 
-  const matches = !showsMatches ? null : <div className="tree-search-place" data-search-more={more}>
-    <section ref={scroller} className="tree-search-matches"
+  const matches = !showsMatches ? null : <div className="tree-search-place">
+    <section ref={scroller} className="tree-search-matches soft-edge"
       data-search-outcome={outcome.kind} data-search-query={outcome.query}
       {...(outcome.kind === "ready" ? {
         "data-search-completeness": outcome.page.completeness, "data-search-lag": outcome.page.lag,

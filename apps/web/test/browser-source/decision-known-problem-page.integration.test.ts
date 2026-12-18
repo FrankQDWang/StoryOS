@@ -49,8 +49,8 @@ it.each(["503", "lost, 403 site"])("Acceptance: after the HTTP error answers %s,
   const shown: [string, string][][] = [];
   try {
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("✓ 接受");
-      await click("✓ 接受");
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("接受");
+      await click("接受");
       await expect.poll(() => page(tab.host))
         .toEqual(retryPage(proposal, "重试接受", "接受结果暂不可确认。请刷新检查，或重试同一操作。"));
       expect(tab.failures).toEqual([]);
@@ -77,14 +77,14 @@ it("Acceptance: after an HTTP error answer with no proof, a retry that gets `422
   const transport = server(test.workspace, proposal, [accepted("503"), accepted("422"), accepted({ kind: "applied" })]);
   try {
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("✓ 接受");
-      await click("✓ 接受");
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("接受");
+      await click("接受");
       await expect.poll(() => page(tab.host).controls).toEqual([[proposal.proposal_id, "重试接受"]]);
       await click("重试接受");
       await expect.poll(() => page(tab.host)).toEqual({ editable: "true", cards: [proposal.proposal_id],
-        controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+        controls: [[proposal.proposal_id, "接受"], [proposal.proposal_id, "拒绝"]],
         statuses: [[proposal.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。", []]] });
-      await click("✓ 接受");
+      await click("接受");
       await expect.poll(() => page(tab.host)).toEqual(SETTLED_PAGE);
       const [first, second, third] = transport.commands;
       expect({ commands: transport.commands.length, challenges: transport.state.challenges,
@@ -106,8 +106,8 @@ it("Rejection: after an HTTP error answer with no proof, shows the retry after t
   const retry = retryPage(proposal, "重试拒绝", REJECTION_UNCONFIRMED);
   try {
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("× 拒绝");
-      await click("× 拒绝");
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("拒绝");
+      await click("拒绝");
       await expect.poll(() => page(tab.host)).toEqual(retry);
       expect(tab.failures).toEqual([]);
     });
@@ -175,7 +175,7 @@ it("Acceptance: at a reload, the reconciliation settles the stored form `known_p
         message: "The Project store is unavailable." }) });
     transport.state.refusal = true;
     const refusedPage = { editable: "true", cards: [proposal.proposal_id],
-      controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+      controls: [[proposal.proposal_id, "接受"], [proposal.proposal_id, "拒绝"]],
       statuses: [[proposal.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。", []]] };
     const project = `/api/v1/projects/${test.workspace.partition.project_scope.project_id}`;
     const loadRequests = [`GET ${project}/chapters/${test.workspace.session.base_snapshot.chapter_id}/open-proposals`,

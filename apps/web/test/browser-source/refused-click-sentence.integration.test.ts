@@ -255,8 +255,8 @@ async function after(workspace: EditorReadyState, transport: Transport, tab: Tab
 // agree with the displayed text (block-proposal-display.tsx:587, :785). The display then reads the open list and the
 // Proposal again (:579, :774), and the sentence stays after that read.
 it.each([
-  { name: "Acceptance", label: "✓ 接受" },
-  { name: "Rejection", label: "× 拒绝" },
+  { name: "Acceptance", label: "接受" },
+  { name: "Rejection", label: "拒绝" },
 ])("$name: a click whose text does not agree with the candidate shows the changed sentence on the status line, "
   + "also after the read again, with the requests and calls of 2e916820", async ({ label }) => {
   const test = await openJournalAppendTestWorkspace();
@@ -311,8 +311,8 @@ it("Withdrawal: a click on a card that the page no longer projects shows the con
 // click passes the check of the card and stops at the input that is not complete (block-proposal-display.tsx:594-597,
 // :792-795).
 it.each([
-  { name: "Acceptance", label: "✓ 接受" },
-  { name: "Rejection", label: "× 拒绝" },
+  { name: "Acceptance", label: "接受" },
+  { name: "Rejection", label: "拒绝" },
 ])("$name: a click during an IME composition shows the sentence of the input that is not complete, with the "
   + "requests and calls of 2e916820", async ({ label }) => {
   const test = await openJournalAppendTestWorkspace();
@@ -339,8 +339,8 @@ it.each([
 // Table 1, rows 6 and 7: the flush of the click sends the typed text, and its Author Edit gets a 503
 // (block-proposal-display.tsx:598-604, :796-801).
 it.each([
-  { name: "Acceptance", label: "✓ 接受" },
-  { name: "Rejection", label: "× 拒绝" },
+  { name: "Acceptance", label: "接受" },
+  { name: "Rejection", label: "拒绝" },
 ])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, with the requests and "
   + "calls of 2e916820", async ({ label }) => {
   const test = await openJournalAppendTestWorkspace();
@@ -398,7 +398,7 @@ it("a settled sentence of a Proposal whose Operation stays open shows only as th
   const transport = transportFor(workspace, proposal, [accepted({ kind: "conflicted" })]);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
-      await scriptClick(await controlOf(tab.host, proposal, "✓ 接受"));
+      await scriptClick(await controlOf(tab.host, proposal, "接受"));
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
@@ -424,7 +424,7 @@ it("a later Rejection click that the page does not refuse removes the sentence o
       await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
       transport.control.hold = "rejections";
-      await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
+      await scriptClick(await controlOf(tab.host, proposal, "拒绝"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       const during = statusText(tab.host, proposal);
       transport.control.hold = undefined;
@@ -514,7 +514,7 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
 it("a Withdrawal click while a decision of another Proposal runs keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
     transport.control.hold = "rejections";
-    await scriptClick(await controlOf(tab.host, first, "× 拒绝"));
+    await scriptClick(await controlOf(tab.host, first, "拒绝"));
     await expect.poll(() => transport.control.held.length).toBe(1);
     await scriptClick(await controlOf(tab.host, second, "撤回"));
     const during = statusText(tab.host, second);
@@ -532,8 +532,8 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
 // (block-proposal-display.tsx:570, :768). The first Proposal gets `请先保存候选文字。`. Then a Withdrawal of the second
 // Proposal waits at its Command Challenge, so that decision runs during the click.
 it.each([
-  { name: "Accept", label: "✓ 接受" },
-  { name: "Reject", label: "× 拒绝" },
+  { name: "Accept", label: "接受" },
+  { name: "Reject", label: "拒绝" },
 ])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved text", async ({ label }) => {
   const test = await openTwoBlockWorkspace();
   const { workspace } = test;
@@ -544,7 +544,7 @@ it.each([
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
       await typeInParagraph(tab.host);
-      await userEvent.click(await controlOf(tab.host, first, "✓ 接受"));
+      await userEvent.click(await controlOf(tab.host, first, "接受"));
       await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
       transport.control.hold = "withdrawals";
       await scriptClick(await controlOf(tab.host, second, "撤回"));
@@ -568,7 +568,7 @@ it.each([
 // Table 3: the sentence belongs to its Proposal.
 it("a decision on another Proposal keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
-    await scriptClick(await controlOf(tab.host, first, "× 拒绝"));
+    await scriptClick(await controlOf(tab.host, first, "拒绝"));
     await expect.poll(() => calls).toContain("onDecisionEnd");
     await settled(transport);
     expect({ first: statusText(tab.host, first), second: statusText(tab.host, second),
@@ -615,13 +615,13 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
   try {
     await display(workspace, [proposal], transport, async (tab) => {
       await display(workspace, [proposal], transport, async (other, calls) => {
-        await scriptClick(await controlOf(other.host, proposal, "✓ 接受"));
+        await scriptClick(await controlOf(other.host, proposal, "接受"));
         await expect.poll(() => calls).toContain("onDecisionEnd");
       });
       await compose(tab.host, proposal);
       // The read after the refused click finds the pending Acceptance, and the editor becomes read-only. The retry
       // control does not check the input (block-proposal-display.tsx:694-697).
-      await scriptClick(await controlOf(tab.host, proposal, "✓ 接受"));
+      await scriptClick(await controlOf(tab.host, proposal, "接受"));
       const retryPage = (disabled: boolean) => ({ text: `${CHANGED}重试接受`,
         buttons: [["重试接受", disabled]] });
       const shown = () => ({ text: statusText(tab.host, proposal), buttons: [...tab.host.querySelectorAll<
@@ -662,7 +662,7 @@ it("a read with no click that finds each Operation resolved shows no sentence of
         await userEvent.click(await controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await display(workspace, [proposal], transport, async (other, calls) => {
-          await scriptClick(await controlOf(other.host, proposal, "× 拒绝"));
+          await scriptClick(await controlOf(other.host, proposal, "拒绝"));
           await expect.poll(() => calls).toContain("onDecisionEnd");
         });
         const reads = transport.events.filter((event) => event === "read rejected").length;
@@ -686,8 +686,8 @@ it("a read with no click that finds each Operation resolved shows no sentence of
 // of the status line. With no lock manager, the flow throws `Protected … transport lock is unavailable`
 // (proposal-decision-flow.ts:189-191), and that text is not one of the four sentences.
 it.each([
-  { name: "Accept", label: "✓ 接受" },
-  { name: "Reject", label: "× 拒绝" },
+  { name: "Accept", label: "接受" },
+  { name: "Reject", label: "拒绝" },
 ])("$name: an error of the flow with another text shows no sentence on the status line, as on 2e916820",
   async ({ label }) => {
     const test = await openJournalAppendTestWorkspace();
@@ -715,8 +715,8 @@ it.each([
 // reaches the message of `decisionMessages`, whose read throws while React renders, as on 2e916820 (not in #2190): the
 // test takes that one error event.
 it.each([
-  { name: "Accept", label: "✓ 接受", plan: accepted, route: "acceptances" },
-  { name: "Reject", label: "× 拒绝", plan: rejected, route: "rejections" },
+  { name: "Accept", label: "接受", plan: accepted, route: "acceptances" },
+  { name: "Reject", label: "拒绝", plan: rejected, route: "rejections" },
 ])("$name: a first command that rejects with a revoked Proxy gives the calls of 2e916820 and no unhandled rejection",
   async ({ label, plan, route }) => {
     const test = await openJournalAppendTestWorkspace();
@@ -878,7 +878,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
       await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       transport.control.hold = "rejections";
-      await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
+      await scriptClick(await controlOf(tab.host, proposal, "拒绝"));
       await expect.poll(() => transport.control.held.length).toBe(2);
       // The read of the copy fails first, and its handler runs in the next tasks. Then the Rejection gets its answer.
       transport.control.held.shift()!();
@@ -907,7 +907,7 @@ it("a Rejection whose flush ends with the text not saved shows the candidate aga
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         await typeInParagraph(tab.host);
-        await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
+        await scriptClick(await controlOf(tab.host, proposal, "拒绝"));
         await expect.poll(() => transport.control.held.length).toBeGreaterThan(0);
         expect({ card: tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`),
           status: statusText(tab.host, proposal) }).toEqual({ card: null, status: null });
