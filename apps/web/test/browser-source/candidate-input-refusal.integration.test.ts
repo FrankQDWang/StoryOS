@@ -19,7 +19,7 @@ beforeAll(loadWorkspaceStyles);
 const SENTENCE = "这段有待处理的建议。请先接受或拒绝，或直接修改候选文字。";
 const MAC = navigator.platform.toLowerCase().includes("mac");
 
-/** The Proposal of the workspace on its first Block `Base`, as a change or as a removal of the Block (ADR 0116). */
+/** The Proposal of the workspace on its first Block `Base`: a change, or a removal of the Block (ADR 0116). */
 function proposalOf(workspace: EditorReadyState, kind: "change" | "removal"): Proposal {
   const proposal = candidateFor(workspace);
   return kind === "change" ? proposal : { ...proposal, candidate_text: "", operations: proposal.operations.map(
@@ -156,7 +156,8 @@ it.each(["change", "removal"] as const)("refuses an IME composition in a paragra
     await userEvent.keyboard("x");
     await new Promise(requestAnimationFrame);
     // The view of the editor has no open composition.
-    const view = (editor as unknown as { editor: { view: { composing: boolean } } }).editor.view;
+    const tiptap: { view: { composing: boolean } } = Reflect.get(editor, "editor");
+    const view = tiptap.view;
     expect({ ...shown(editor, host, writing()), composing: view.composing, requests, failures })
       .toEqual({ ...before, sentence: SENTENCE, composing: false, requests: [], failures: [] });
   });
