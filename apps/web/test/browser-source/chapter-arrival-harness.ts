@@ -48,7 +48,8 @@ export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
 
 export type Text = { revision: string; title: string; body: string;
   blocks?: { manuscript_block_id: string; text: string }[] };
-export type Primitive = { kind: string; from: number; to: number; text: string };
+export type Primitive = { kind: string; from: number; to: number; text: string; manuscript_block_id: string;
+  offset: number; new_manuscript_block_id: string; left_manuscript_block_id: string; right_manuscript_block_id: string };
 export type Timer = { callback: () => void; cleared: boolean; fired: boolean };
 
 export async function sha256(body: string): Promise<string> {
@@ -383,19 +384,36 @@ export function arrivalServer() {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
-      const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
-        if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
-        return `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
-      }, texts[current]!.body);
+      // As the Server does: a split makes a paragraph with the text after the offset, and a join keeps the left Block.
+      const blocks = revisionOf(texts[current]!).blocks.map(({ manuscript_block_id, text }) =>
+        ({ manuscript_block_id, text }));
+      const at = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
+      for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
+        if (primitive.kind === "replace_block_selection") {
+          const block = blocks[at(primitive.manuscript_block_id)]!;
+          block.text = `${block.text.slice(0, primitive.from)}${primitive.text}${block.text.slice(primitive.to)}`;
+        } else if (primitive.kind === "split_block") {
+          const block = blocks[at(primitive.manuscript_block_id)]!;
+          blocks.splice(at(primitive.manuscript_block_id) + 1, 0,
+            { manuscript_block_id: primitive.new_manuscript_block_id, text: block.text.slice(primitive.offset) });
+          block.text = block.text.slice(0, primitive.offset);
+        } else if (primitive.kind === "join_blocks") {
+          blocks[at(primitive.left_manuscript_block_id)]!.text += blocks[at(primitive.right_manuscript_block_id)]!.text;
+          blocks.splice(at(primitive.right_manuscript_block_id), 1);
+        } else throw new Error(`unexpected primitive: ${primitive.kind}`);
+      }
+      const body = blocks.map((block) => block.text).join("\n");
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000096${server.editRequests.length}`;
-      texts[current] = { ...texts[current]!, revision, body };
+      texts[current] = { ...texts[current]!, revision, body, blocks };
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      return jsonResponse(createAppliedAuthorEditResponse({ request, body, priorRevisionId: prior,
+      // The answer of the Server: this fake keeps no base of the Editor Session, so the state does not move.
+      return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
-        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));
+        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }),
+        schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: null });
     }
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",

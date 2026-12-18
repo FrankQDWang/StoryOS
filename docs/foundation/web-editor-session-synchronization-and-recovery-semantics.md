@@ -232,8 +232,9 @@ another reason, a record in a Proposal candidate that no group revised, a
 decision flight, an unresolved Withdrawal, or a retained recovery row: the
 catch-up cannot know if that work applied, or the work needs its recovery. It
 also does not run when the edits have no Author Edit form, or are more than one
-Author Edit can have (240 units, or 240 normalized primitives in a unit). Such
-work keeps the stored Editor Session and its recovery state.
+Author Edit can have (240 units, or 2,000 normalized primitives in all its
+units, ADR 0136). Such work keeps the stored Editor Session and its recovery
+state.
 
 A load asks the outcome of each group that went out with no known result
 before the Chapter choice and before each command of the stored Editor Session
