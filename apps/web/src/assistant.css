@@ -183,7 +183,7 @@
 .memory-line-sum > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-line ul { margin: 0; padding: 0; list-style: none; }
 .memory-line li > * { width: 100%; gap: 0; white-space: nowrap; }
-.assistant-exchange .memory-line li > button, .memory-line li > span { padding: 3px 8px 3px 30px; }
+.assistant-exchange .memory-line li > :is(button, span) { padding: 3px 8px 3px 30px; }
 .memory-line-verb { flex: none; width: 44px; }
 .memory-line-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .memory-line-place b { color: var(--ink-soft); font-weight: 400; }

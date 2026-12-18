@@ -71,3 +71,4 @@
 .settings-card .landing-mark { border-radius: var(--radius-6); }
 .settings-card .landing-mark-0 { animation: landing-mark-0 1.8s ease-out; }
 .settings-card .landing-mark-1 { animation: landing-mark-1 1.8s ease-out; }
+.settings-card [data-memory-entry-id]:focus-visible { outline-offset: 4px; }
