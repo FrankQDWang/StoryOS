@@ -37,7 +37,7 @@ export type MemoryEntries = {
    * have the entry removes it from the held list; a read that gives it as the type of the other section moves it there.
    */
   hold: (entry: MemoryEntryInspect, section: string) => void;
-  /** Takes back the last held delete of the section `section`, and gives its entry. */
+  /** Takes back the last held delete of the section `section`, and gives its entry as the newest read gives it. */
   undo: (section: string) => MemoryEntryInspect | undefined;
   /** Sends each held delete, and gives the number of the sent deletes. The held list is then empty. */
   flush: () => number;
@@ -147,7 +147,9 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     const { entry } = heldRef.current[at]!;
     setHeld(heldRef.current.filter((_, index) => index !== at));
     setRestored(heldRef.current.some((item) => item.section === section) ? undefined : section);
-    return entry;
+    // The entry as the newest read gives it: a read during the hold can give it a new title.
+    return (typeof entries === "object" ? entries.find((item) => item.memory_entry_id === entry.memory_entry_id)
+      : undefined) ?? entry;
   };
   const flush = () => {
     const sent = heldRef.current;

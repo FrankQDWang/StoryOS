@@ -47,11 +47,13 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
   const place = useRef<HTMLElement>(null);
   const focusRow = useRowFocus(place, "[data-character-names]");
   const undo = () => {
+    // The entry as the newest read gives it, so its name is the name now.
     const entry = memory.undo("characters");
     if (entry === undefined) return;
-    setChosen({ name: entry.title });
-    if (!entry.title.includes(search.trim())) setSearch("");
-    focusRow({ row: `[data-character-name="${CSS.escape(entry.title)}"]`, mark: true });
+    const { title } = entry;
+    setChosen({ name: title });
+    if (!title.includes(search.trim())) setSearch("");
+    focusRow({ row: `[data-character-name="${CSS.escape(title)}"]`, mark: true });
   };
   const foot = <DeleteFoot memory={memory} section="characters" onUndo={undo} />;
   // A delete that ended with no change shows the file of its character with its sentence, also when the author

@@ -11,7 +11,7 @@ The approved sample of the memory page (#2371) has 删除 with no question and �
 
 ## Consequences
 
-- The card hides at a close (each way), and at a source link that the workspace opens. A change of the section, 留下 of the question of a change, and a source link that the workspace refuses send nothing, and 撤销 stays. 离开 drops the change, and the hide sends.
+- The card hides at a close (each way), and at a source link that the workspace opens. A change of the section, 留下 of the question of a change, and a source link that the workspace refuses send nothing, and 撤销 stays. 离开 of the question of a close or of a source link drops the change, and the hide sends; 离开 at the choice of another entry or section does not hide the card and sends nothing.
 - A held delete is no command that waits. After the hide it is one: the rules of ADR 0123 apply, so a message, a source link with a page load, and a Project switch wait for it. A failure of the Server or of the network, and a send that throws, show the card again at the section of the failure, with the failed entry and its sentence. A `404 resource_unavailable` of the delete itself is no failure: the entry is not on the Server, so the page shows no sentence and reads the list again.
 - A held delete goes with the version that the page showed at its press, so a newer version on the Server gives the present `changed` sentence. A read that succeeds and does not have a held entry ends its hold.
 - A reload or a close of the tab before the hide deletes nothing. The wire of `deleteMemoryEntry` does not change.

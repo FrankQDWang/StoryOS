@@ -223,7 +223,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     setDropped(discards);
     if (editing !== undefined) setDraft(undefined);
   }
-  // A hide of the card ends a draft with no change; a change that waits stays (ADR 0133).
+  // A hide of the card ends each draft whose save does not wait: the hide comes after the question of a change, so the
+  // draft has nothing to keep. A change that waits stays (ADR 0133).
   useEffect(() => {
     if (endDraft === undefined) return;
     endDraft.current = () => setDraft((now) => now?.saving === false ? undefined : now);

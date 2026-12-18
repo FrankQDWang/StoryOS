@@ -1,5 +1,5 @@
 import type { Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -266,15 +266,22 @@ const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-so
   .map((element) => element.textContent);
 
 // The end of a test removes the page, and then waits until no request of a fake Server is open. A request after that
-// is a failure of the test.
+// is a failure of the test. A request can come later still (after the answer of a Command Challenge, before its
+// delete), so the records stay, and the end of the file examines each of them again.
+const ended: { test: string | undefined; record: ServerRecord }[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) root.unmount();
   document.body.replaceChildren();
   vi.restoreAllMocks();
-  const ended = servers.splice(0);
-  await expect.poll(() => ended.map((server) => server.open)).toEqual(ended.map(() => 0));
-  for (const server of ended) server.closed = true;
-  expect(ended.flatMap((server) => server.unexpected)).toEqual([]);
+  const records = servers.splice(0);
+  await expect.poll(() => records.map((server) => server.open)).toEqual(records.map(() => 0));
+  for (const server of records) server.closed = true;
+  ended.push(...records.map((record) => ({ test: expect.getState().currentTestName, record })));
+  expect(records.flatMap((server) => server.unexpected)).toEqual([]);
+});
+afterAll(() => {
+  expect(ended.filter((item) => item.record.unexpected.length > 0)
+    .map((item) => ({ test: item.test, unexpected: item.record.unexpected }))).toEqual([]);
 });
 
 /** The title, the text, the origin, the links, the time, and the controls of the entry at the right. */
@@ -1749,6 +1756,58 @@ it("keeps the held deletes of each section at a change of the section, and 撤�
   closeCard();
   await expect.poll(() => new Set(deletedNumbers())).toEqual(new Set([4, 7]));
   expect([held, deletedNumbers().length]).toEqual([0, 2]);
+});
+
+// 已恢复。 ends at the hide of the card. A delete of 人物 waits after the hide, so the card stays mounted, and the next
+// open shows 记忆 with no foot.
+it("ends 已恢复。 at the hide of the card", async () => {
+  const reply = held();
+  const server = fakeServer([listed([...ENTRIES, character(5, "林舟")])], [reply.answer]);
+  const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await showSection("characters");
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  await expect.poll(fileEntries).toEqual(["5"]);
+  pressInFile(5, "delete");
+  await expect.poll(() => foot(characters())).toBe("已删除。撤销");
+  await showSection("memory");
+  await remove(4);
+  pressUndo();
+  await expect.poll(foot).toBe("已恢复。");
+  closeCard();
+  await expect.poll(deletedNumbers).toEqual([5]);
+  await openAgain();
+  const shown = [shownPanel(), foot(), foot(characters())];
+  reply.give(applied(idOf(5)));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  expect([shown, events]).toEqual([["memory", null, null], ["close card"]]);
+});
+
+// 撤销 in 人物 selects and marks the entry by its identity: a read during the hold can give it a new title.
+it("selects and marks the entry of 撤销 in 人物 by its identity after a read gives it a new title", async () => {
+  const people = [ENTRIES[0]!, character(5, "林舟"), character(8, "青石")];
+  const renamed = [ENTRIES[0]!, character(5, "林舟舟"), character(8, "青石")];
+  const server = fakeServer([listed(people), listed(renamed)], [], [updated({ kind: "conflicted", reason: "entry_deleted" })]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await showSection("characters");
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  await expect.poll(fileEntries).toEqual(["5"]);
+  pressInFile(5, "delete");
+  await expect.poll(names).toEqual(["青石"]);
+  // A change in 记忆 that finds no entry reads the list again, during the hold.
+  await showSection("memory");
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
+  await expect.poll(() => [fields(), leavePrompt()]).toEqual([null, false]);
+  await showSection("characters");
+  await expect.poll(names).toEqual(["青石"]);
+  pressUndo(characters());
+  await expect.poll(() => [new Set(names()), chosenName(), fileEntries(), marks("林舟舟")])
+    .toEqual([new Set(["林舟舟", "青石"]), "林舟舟", ["5"], "1"]);
+  expect(server.sent.filter((item) => item.method === "DELETE")).toEqual([]);
 });
 
 // The words of the foot have one live region for each section. It stays in the page while the list becomes empty and

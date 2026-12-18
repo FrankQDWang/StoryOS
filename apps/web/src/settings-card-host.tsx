@@ -30,9 +30,10 @@ export type SettingsControl = {
   /** The commands of the card. A message that starts a Run waits while one waits, and goes back after a failure. */
   commands: SettingsCommands;
   /**
-   * A page load to another Project at `href` waits while a command of the card waits, also after the failure of one: it
-   * goes when no command waits. A failure drops it, and each new open of the card drops it. The result is true when the
-   * browser must not load `href` now. A second click takes the place of the first.
+   * A page load to another Project at `href` waits while a command of the card waits: it goes when no command waits. A
+   * failure drops it, and each show of the card drops it. After a failure, until the card shows again, a click is taken
+   * and dropped. The result is true when the browser must not load `href` now. A second click takes the place of the
+   * first.
    */
   leave: (href: string) => boolean;
 };
@@ -115,6 +116,9 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   const show = (value: boolean) => {
     wanted.current = value;
     setShown(value);
+    // Each show of the card drops a held page load (a gear, an entry link, Forward, a failure): the author holds
+    // deletes in the card again, and a page load would lose them.
+    if (value) setLeaving(undefined);
     // A failure that showed the card ends when the card closes: a message can start a Run again.
     if (!value) {
       setFailed(false);
@@ -162,12 +166,10 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   const control: SettingsControl = {
     open: (link) => {
       opener.current = link;
-      setLeaving(undefined);
       if (!wanted.current) show(true);
     },
     openEntry: (link, entry) => {
       opener.current = link;
-      setLeaving(undefined);
       rounds.current += 1;
       setTarget({ ...entry, round: rounds.current });
       if (!wanted.current) show(true);

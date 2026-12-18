@@ -35,8 +35,9 @@ export type SettingsSectionProps = {
   /** A new number drops the text that is not saved: 离开 of the question of the card. */
   discards?: number;
   /**
-   * The section puts here the end of a draft with no change. The hide of the card calls it at once: a hidden card can
-   * render its sections later, after a later change of the draft.
+   * The section puts here the end of each draft whose save does not wait. The hide of the card calls it at once: a
+   * hidden card can render its sections later, after a later change of the draft. A hide comes only after the question
+   * of a change, and 离开 drops the change, so such a draft has nothing to keep.
    */
   endDraft?: { current: (() => void) | undefined };
   /** The clock of the relative times of the card. */
@@ -94,8 +95,8 @@ export type SettingsClose = "card" | "back";
 export type SettingsCardHandle = {
   requestClose: (via: SettingsClose) => void;
   /**
-   * The card leaves the screen now. Each hide calls it first (ADR 0133): it sends the held deletes, and ends a draft of
-   * an entry with no change.
+   * The card leaves the screen now. Each hide calls it first (ADR 0133): it sends the held deletes, and ends each draft of
+   * an entry whose save does not wait.
    */
   hidden: () => void;
   /** The address shows the card again (Forward): a question of Back ends as 留下, with no move of the history. */

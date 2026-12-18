@@ -523,12 +523,13 @@ it.each([
     await expect.poll(menuShown).toBe(false);
     await chooseInMenu("[data-all-projects]");
     await expect.poll(menuShown).toBe(false);
-    const held = { loads: [...pages.loads], marks: document.querySelectorAll(".menu-row[data-leave-waits]").length };
+    // The menu closed at each click (above), so no row shows a mark.
+    const held = { loads: [...pages.loads] };
     remove.give(applied ? deleteApplied(id) : storeUnavailable());
     if (applied) await expect.poll(() => pages.loads).toEqual(["/"]);
     else await expect.poll(cardShown).toBe(true);
     expect({ held, loads: pages.loads, card: cardShown(), unexpected: workspace.server.unexpected }).toEqual({
-      held: { loads: [], marks: 0 }, loads: applied ? ["/"] : [], card: !applied, unexpected: [] });
+      held: { loads: [] }, loads: applied ? ["/"] : [], card: !applied, unexpected: [] });
   } finally {
     pages.end();
   }
@@ -563,7 +564,11 @@ it("drops a Project switch at a failure while another delete waits, and gives no
 });
 
 // A new open of the card drops a held Project switch: the deletes that the author holds in the card stay with the card.
-it("drops a held Project switch at a new open of the card", async () => {
+// Each way that shows the card drops it: the gear, and Forward to the settings address.
+it.each([
+  { name: "the gear", open: () => { click("[data-project-settings-link]"); } },
+  { name: "Forward", open: () => { history.forward(); } },
+])("drops a held Project switch at a new open of the card with $name", async ({ open }) => {
   const id = conversationSource.memory_entry_id;
   let remove!: ReturnType<typeof holdDelete>;
   const workspace = await workspaceWithOtherProject([conversationSource, second], (server) => {
@@ -574,7 +579,7 @@ it("drops a held Project switch at a new open of the card", async () => {
     await deleteAndClose();
     await chooseInMenu(`[data-project-choice="${OTHER}"]`);
     await expect.poll(menuShown).toBe(false);
-    click("[data-project-settings-link]");
+    open();
     await expect.poll(cardShown).toBe(true);
     remove.give(deleteApplied(id));
     await expect.poll(() => workspace.server.answered.includes(`DELETE ${P}/memory-entries/${id}`)).toBe(true);
