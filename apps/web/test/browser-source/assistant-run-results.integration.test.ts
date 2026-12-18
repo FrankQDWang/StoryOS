@@ -221,10 +221,10 @@ it("shows the Memory write of a Run with no other result as its memory line, als
 
 const LIN_CREATE = write("create", LIN, "character", "林舟");
 const SENTENCE = "铜铃又响了一次。";
-/** One Memory use of the answer (ADR 0131), with the sentence at `number`, or with no sentence. */
-const used = (memory_entry_id: string, entry_number: string, entry_type: string, title: string, number?: number) => ({
-  kind: "memory_use", decision_id: PROPOSAL_DECISION, memory_entry_id, entry_number, entry_type, title, current: true,
-  ...(number === undefined ? {} : { sentence: { number, text: SENTENCE } }) });
+/** One Memory use of the answer (ADR 0131), with the sentence at `number`, or with no number. */
+const used = (memory_entry_id: string, _entry: string, entry_type: string, title: string, number?: number) => ({
+  kind: "memory_use", decision_id: PROPOSAL_DECISION, memory_entry_id, entry_type, title, sentence: SENTENCE,
+  current: true, ...(number === undefined ? {} : { sentence_number: number }) });
 const CITY = "018f0000-0000-7001-8000-000000000d64";
 const NEW_RAIN = "018f0000-0000-7001-8000-000000000d65";
 const BELL_TARGET = { memoryEntryId: BELL, character: false };
@@ -477,8 +477,8 @@ it("shows the sentence of a used entry in a small card at the left of the panel"
 
 // After the Run settles, the step of a read of an entry that the answer used is in the memory line (ADR 0131).
 it("folds no step line of a read of an entry that the answer used", async () => {
-  const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", entry_number: "1" },
-    { kind: "memory_read", state: "done", title: "林舟", entry_number: "2" }] };
+  const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
+    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }] };
   const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "1", "foreshadowing", "铜铃", 2),
     answer]), ...reads };
   await inActEnvironment(async () => {

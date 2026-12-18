@@ -287,15 +287,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "One Memory Entry that the final answer used, from the list `used_memory` of the `finish`\ncall after the Host check: an entry that the Run saw, with the type and the title of the\nversion that it saw. `sentence` is the sentence of the row and its place in the text that\nthe Run read; a row whose sentence is not in that text has none. `current` is true when the\nentry exists at the read (ADR 0131).",
+          "description": "One Memory Entry that the final answer used, from the list `used_memory` of the `finish`\ncall after the Host check: an entry that the Run saw, with the type and the title of the\nversion that it saw, and the sentence of the row. `sentence_number` is the place of the\nsentence in the text that the Run read last; a row whose sentence is not in that text has\nnone. `current` is true when the entry exists at the read (ADR 0131).",
           "properties": {
             "current": {
               "type": "boolean"
             },
             "decision_id": {
-              "type": "string"
-            },
-            "entry_number": {
               "type": "string"
             },
             "entry_type": {
@@ -309,13 +306,14 @@
               "type": "string"
             },
             "sentence": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/UsedSentenceInspect"
-                },
-                {
-                  "type": "null"
-                }
+              "type": "string"
+            },
+            "sentence_number": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
               ]
             },
             "title": {
@@ -326,9 +324,9 @@
             "kind",
             "decision_id",
             "memory_entry_id",
-            "entry_number",
             "entry_type",
             "title",
+            "sentence",
             "current"
           ],
           "type": "object"
@@ -2729,17 +2727,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "A `read_memory_entry` call. The title is the title at the time of the read, and the\nnumber is the number of the entry in the Project.",
+          "description": "A `read_memory_entry` call. The title is the title at the time of the read, and the entry\nis the entry that the read gave.",
           "properties": {
-            "entry_number": {
+            "kind": {
+              "const": "memory_read",
+              "type": "string"
+            },
+            "memory_entry_id": {
               "type": [
                 "string",
                 "null"
               ]
-            },
-            "kind": {
-              "const": "memory_read",
-              "type": "string"
             },
             "state": {
               "$ref": "#/$defs/ToolUseStateInspect"
@@ -2874,25 +2872,6 @@
         "prohibited"
       ],
       "type": "string"
-    },
-    "UsedSentenceInspect": {
-      "additionalProperties": false,
-      "description": "One sentence of the text of a Memory Entry that an answer used: the sentence and its place,\nfrom 1, in the text that the Run read.",
-      "properties": {
-        "number": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "text": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "text"
-      ],
-      "type": "object"
     }
   },
   "$id": "storyos.query.agent-run.response.v3",

@@ -477,9 +477,9 @@ pub use tool_result_context::{
 };
 pub use tool_result_stub::TOOL_RESULT_STUB_TOKEN_LIMIT;
 pub use tool_spec::{
-    ExternalRead, FINISH_TOOL_SPEC, IntakeField, IntakeRefusal, PROPOSE_EDIT_TOOL_SPEC,
-    ServerArguments, TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope, ToolIntake, ToolOperation,
-    ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
+    AUTHOR_FINISH_TOOL_SPEC, ExternalRead, FINISH_TOOL_SPEC, IntakeField, IntakeRefusal,
+    PROPOSE_EDIT_TOOL_SPEC, ServerArguments, TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope,
+    ToolIntake, ToolOperation, ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
 };
 pub use tool_use::{
     ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, result_part,

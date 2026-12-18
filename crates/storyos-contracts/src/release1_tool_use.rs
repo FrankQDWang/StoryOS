@@ -43,8 +43,8 @@ pub enum ToolUseInspect {
         #[ts(optional)]
         passages: Option<u32>,
     },
-    /// A `read_memory_entry` call. The title is the title at the time of the read, and the
-    /// number is the number of the entry in the Project.
+    /// A `read_memory_entry` call. The title is the title at the time of the read, and the entry
+    /// is the entry that the read gave.
     MemoryRead {
         state: ToolUseStateInspect,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,7 +52,7 @@ pub enum ToolUseInspect {
         title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
-        entry_number: Option<String>,
+        memory_entry_id: Option<String>,
     },
     /// A `search_memory` call and the count of the entries of its result.
     MemorySearch {

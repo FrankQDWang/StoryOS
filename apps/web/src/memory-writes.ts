@@ -59,10 +59,12 @@ export function countParts(entries: readonly WrittenEntry[]): string[] {
 export const memoryResult = (result: AgentRunResultInspect) => result.kind === "memory_write"
   || result.kind === "memory_use";
 
-/** One Memory Entry that the final answer used (ADR 0131), with the sentence of the row. */
+/**
+ * One Memory Entry that the final answer used (ADR 0131), with the sentence of the row and its number, when the Host
+ * found it in the text that the Run read.
+ */
 export type UsedEntry = {
   memoryEntryId: string;
-  entryNumber: string;
   entryType: MemoryEntryTypeInspect;
   title: string;
   sentence?: { number: number; text: string };
@@ -74,9 +76,9 @@ export function usedEntries(results: readonly AgentRunResultInspect[]): UsedEntr
   const entries = new Map<string, UsedEntry>();
   for (const result of results) {
     if (result.kind !== "memory_use" || entries.has(result.memory_entry_id)) continue;
-    entries.set(result.memory_entry_id, { memoryEntryId: result.memory_entry_id, entryNumber: result.entry_number,
-      entryType: result.entry_type, title: result.title, current: result.current,
-      ...(result.sentence === undefined ? {} : { sentence: result.sentence }) });
+    entries.set(result.memory_entry_id, { memoryEntryId: result.memory_entry_id, entryType: result.entry_type,
+      title: result.title, current: result.current, ...(result.sentence_number === undefined ? {}
+        : { sentence: { number: result.sentence_number, text: result.sentence } }) });
   }
   return [...entries.values()];
 }

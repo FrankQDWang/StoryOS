@@ -50,11 +50,12 @@ pub enum ToolUse {
         question: String,
         passages: Option<u32>,
     },
-    /// `title` is the title of the entry at the time of the read, and `entry` its number.
+    /// `title` is the title of the entry at the time of the read, and `memory_entry_id` the entry
+    /// that the read gave.
     MemoryRead {
         state: ToolUseState,
         title: Option<String>,
-        entry: i64,
+        memory_entry_id: Option<String>,
     },
     MemorySearch {
         state: ToolUseState,
@@ -83,6 +84,8 @@ pub struct StoredManuscriptCall<'a> {
     pub state: ToolCallState,
     pub arguments: &'a Value,
     pub result_text: Option<&'a str>,
+    /// The entry that a settled `read_memory_entry` call gave.
+    pub memory_entry_id: Option<&'a str>,
 }
 
 /// The part of the stored result of a call of `revision` that the Tool Use rule reads.
@@ -152,9 +155,9 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
             question,
             passages: done(result, |text| header_number(text, "passages"))?,
         },
-        ToolIntake::ReadMemoryEntry { entry } => ToolUse::MemoryRead {
+        ToolIntake::ReadMemoryEntry { .. } => ToolUse::MemoryRead {
             state,
-            entry,
+            memory_entry_id: call.memory_entry_id.map(str::to_owned),
             title: done(result, |text| {
                 let title = text.lines().find_map(|line| line.strip_prefix("title: "));
                 title.map(str::to_owned)

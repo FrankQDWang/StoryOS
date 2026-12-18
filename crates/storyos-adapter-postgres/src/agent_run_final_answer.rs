@@ -132,8 +132,9 @@ pub(crate) async fn finish_counted(
     Ok(storyos_core::finish_counts(&calls))
 }
 
-/// The row `(decision_id, answer, blank)` of the `finish` call that counted in the active RunStep
-/// of the completed Run `run_id`.
+/// The row `(decision_id, answer, blank, decision_position, call_position, used)` of the `finish`
+/// call that counted in the active RunStep of the completed Run `run_id`. `used` is the JSON list
+/// of its checked Memory uses (ADR 0131).
 pub(crate) async fn counted_answer(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -145,11 +146,20 @@ pub(crate) async fn counted_answer(
                 "SELECT counted.decision_id::text, counted.answer,
                         counted.answer ~ ",
                 blank_answer_pattern!(),
-                "
+                ", finish.decision_position::bigint, finish.call_position, (",
+                crate::agent_run_memory_uses::memory_use_rows!("run", "finish"),
+                ")
                    FROM storyos.agent_runs AS run
                   CROSS JOIN LATERAL (",
                 counted_finish_rows!("run"),
                 ") AS counted
+                  CROSS JOIN LATERAL (
+                    SELECT call.decision_position, call.call_position, call.arguments
+                      FROM storyos.tool_calls AS call
+                     WHERE (call.owner_user_id, call.project_id, call.model_attempt_id) =
+                           (run.owner_user_id, run.project_id, counted.model_attempt_id)
+                       AND call.function_name = 'finish'
+                     ORDER BY call.call_position LIMIT 1) AS finish
                   WHERE (run.owner_user_id, run.project_id, run.run_id) =
                         ($1::text::uuid, $2::text::uuid, $3::text::uuid)
                     AND run.status = 'completed'

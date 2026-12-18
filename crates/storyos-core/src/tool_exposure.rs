@@ -68,6 +68,19 @@ pub struct ExposureFacts<'a> {
 }
 
 impl ExposureFacts<'_> {
+    /// Whether the RunStep declares this form of its Tool: a Run of the author declares the
+    /// `finish` call with the list `used_memory`, and a Subrun the `finish` call with only the
+    /// answer (ADR 0131). Each other Tool has one form.
+    fn has_form(&self, spec: &ToolSpec) -> bool {
+        match spec.operation {
+            ToolOperation::Finish => {
+                (spec.revision == crate::AUTHOR_FINISH_TOOL_SPEC.revision)
+                    == (self.run_kind == AgentRunKind::Author)
+            }
+            _ => true,
+        }
+    }
+
     /// Whether the Tool Exposure of the RunStep has the Host Tool `operation`. Each Host Tool has
     /// one rule of the facts of the RunStep. `load_skill` and `read_skill_resource` need a Skill
     /// in the pinned catalog of the Run, so a Run with no Skill declares the Tools of before
@@ -310,6 +323,11 @@ impl ExposedTool {
             ToolOperation::RecordCharacterIntent => crate::record_character_intent::parameters(),
             ToolOperation::UpdatePlan => crate::update_plan::parameters(),
             ToolOperation::StartSubrun => crate::start_subrun::parameters(),
+            ToolOperation::Finish
+                if self.spec.revision == crate::AUTHOR_FINISH_TOOL_SPEC.revision =>
+            {
+                crate::used_memory::author_finish_parameters()
+            }
             ToolOperation::Finish => json!({
                 "type": "object",
                 "properties": {"answer": {
@@ -406,7 +424,7 @@ impl ToolExposure {
         tools.extend(
             host.tools
                 .iter()
-                .filter(|spec| facts.has_host_tool(spec.operation))
+                .filter(|spec| facts.has_host_tool(spec.operation) && facts.has_form(spec))
                 .map(|spec| ExposedTool {
                     name: spec.operation.function_name(),
                     registration_id: host.id,

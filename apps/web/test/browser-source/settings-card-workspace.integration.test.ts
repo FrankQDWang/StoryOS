@@ -604,8 +604,8 @@ it.each([
 it("marks the sentence of a used entry, or the entry when its text does not have the sentence now", async () => {
   const sentence = "铃声在第三章响过。";
   const use = (id: string, entry_type: string, title: string) => ({ kind: "memory_use",
-    decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: id, entry_number: "1", entry_type, title,
-    sentence: { number: 2, text: sentence }, current: true });
+    decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: id, entry_type, title, sentence,
+    sentence_number: 2, current: true });
   const workspace = await openLine([{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text: `铜铃会再响。${sentence}` },
     { ...storedEntry(LIN, "2", "character", "林舟"), text: "他不说话。" }],
   [use(BELL, "foreshadowing", "铜铃"), use(LIN, "character", "林舟")]);

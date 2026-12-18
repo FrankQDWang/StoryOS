@@ -51,9 +51,9 @@ export function ToolUseList({ run }: { run: ShownRun }) {
   const list = useId();
   const settled = settledRun(run);
   // After the Run settles, the read of an entry that the answer used is in the memory line (ADR 0131).
-  const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.entryNumber) : []);
+  const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.memoryEntryId) : []);
   const uses = (run.tool_uses ?? []).filter((use) => !settled || (use.state === "done"
-    && !(use.kind === "memory_read" && use.entry_number !== undefined && used.has(use.entry_number))));
+    && !(use.kind === "memory_read" && use.memory_entry_id !== undefined && used.has(use.memory_entry_id))));
   if (uses.length === 0) return null;
   const lines = <ul className="assistant-skill-uses" id={list} aria-label="助手的步骤" data-assistant-tool-uses=""
     hidden={settled && !open}>

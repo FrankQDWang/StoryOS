@@ -21,6 +21,7 @@ pub(crate) async fn load(
             state: call.state,
             arguments: &call.arguments,
             result_text: call.result_text.as_deref(),
+            memory_entry_id: call.memory_entry_id.as_deref(),
         })
         .collect();
     Ok(storyos_core::tool_uses(&calls))
@@ -53,6 +54,8 @@ pub(crate) struct StoredCall {
     pub(crate) arguments: serde_json::Value,
     /// The part of the stored result that `storyos_core::result_part` names for the revision.
     pub(crate) result_text: Option<String>,
+    /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
+    pub(crate) memory_entry_id: Option<String>,
 }
 
 /// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, in the
@@ -70,15 +73,19 @@ pub(crate) async fn stored_calls(
     };
     let rows = client
         .query(
-            "SELECT tool_spec_revision, state, arguments::text,
-                    CASE WHEN tool_spec_revision = ANY($5::text[]) THEN result_text
-                         WHEN tool_spec_revision = ANY($6::text[])
-                         THEN substring(result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
-                    decision_position::text AS run_step, call_position::text AS place
-               FROM storyos.tool_calls
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid AND tool_spec_revision = ANY($4::text[])
-              ORDER BY decision_position, call_position",
+            "SELECT call.tool_spec_revision, call.state, call.arguments::text,
+                    CASE WHEN call.tool_spec_revision = ANY($5::text[]) THEN call.result_text
+                         WHEN call.tool_spec_revision = ANY($6::text[])
+                         THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
+                    call.decision_position::text AS run_step, call.call_position::text AS place,
+                    read.memory_entry_id::text
+               FROM storyos.tool_calls AS call
+               LEFT JOIN storyos.memory_entry_reads AS read
+                 ON (read.owner_user_id, read.project_id, read.tool_call_id) =
+                    (call.owner_user_id, call.project_id, call.tool_call_id)
+              WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
+                AND call.run_id = $3::text::uuid AND call.tool_spec_revision = ANY($4::text[])
+              ORDER BY call.decision_position, call.call_position",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -106,6 +113,7 @@ pub(crate) async fn stored_calls(
             state,
             arguments: serde_json::from_str(row.get(/*idx*/ 2)).map_err(agent_run_parse_error)?,
             result_text: row.get(/*idx*/ 3),
+            memory_entry_id: row.get(/*idx*/ 6),
         });
     }
     Ok(stored)
