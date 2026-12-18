@@ -55,7 +55,9 @@ fn chapter(
         head_revision_id: "revision".to_owned(),
         blocks: vec![ManuscriptSearchBlockFact {
             manuscript_block_id: block_id.to_owned(),
+            block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
             text: text.to_owned(),
+            first_line: None,
         }],
     }
 }

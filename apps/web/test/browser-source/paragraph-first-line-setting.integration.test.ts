@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
+import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
+import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { PROJECT_CHANGED_SENTENCE } from "../../src/project-change.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { P, RUN_START, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -392,3 +395,41 @@ it.each([{ refused: false, projectReads: 1 }, { refused: true, projectReads: 2 }
     expect({ afterFirstRead, projectReads: reads() - before, unexpected: workspace.server.unexpected })
       .toEqual({ afterFirstRead: refused ? "indented" : "flush", projectReads, unexpected: [] });
   });
+
+// The export pins the default of the Project when the Server takes its command (#2366). A click of 导出 after a press
+// waits for the answer of the change, so the file has the default that the page shows. When the change does not reach
+// the Server, the export does not start, as after a failed save.
+it.each([
+  { name: "applies", faults: [] as Fault[], sent: ["flush"], outcome: "ready", sentence: "" },
+  // The command sends one retry, so the change fails at the second refusal.
+  { name: "fails", faults: ["refused", "refused"] as Fault[], sent: [], outcome: "not_saved", sentence: NOT_SAVED_SENTENCE },
+])("waits at 导出 for a change of the default first line that $name", async ({ name: _name, faults, ...expected }) => {
+  const { workspace, model, end } = await start(faults);
+  const fixtureProject = exportedFixture.project_scope.project_id;
+  const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(fixtureProject, PROJECT)) as T;
+  // The default of the Server when it takes each export command.
+  const sent: string[] = [];
+  workspace.server.routes.set(`POST ${P}/manuscript/exports`, () => {
+    sent.push(workspace.server.firstLine);
+    return jsonResponse(forProject(exportedFixture), 202);
+  });
+  workspace.server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`,
+    () => jsonResponse({ ...forProject(readyExportFixture), export_profile: exportedFixture.effect.export_profile }));
+  const outcome = () => document.querySelector("[data-readable-export]")?.getAttribute("data-export-outcome");
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  click("[data-export-entry]");
+  await expect.poll(() => document.querySelector("[data-export-start]")).not.toBeNull();
+  click("[data-export-start]");
+  await expect.poll(outcome).toBe("waiting");
+  await new Promise(requestAnimationFrame);
+  const held = sent.length;
+  end();
+  await settled(model);
+  await expect.poll(outcome).toBe(expected.outcome);
+  expect({ held, sent, outcome: outcome(), sentence: document.querySelector(".export-card [role=status]")?.textContent
+    ?? "", unexpected: workspace.server.unexpected })
+    .toEqual({ held: 0, ...expected, unexpected: [] });
+});

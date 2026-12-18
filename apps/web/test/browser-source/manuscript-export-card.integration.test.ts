@@ -1,5 +1,5 @@
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -153,8 +153,10 @@ type Volume = TreeVolume;
 // The Server admits an export with 202.
 const admitted = (exportId = EXPORT_A) => jsonResponse(JSON.parse(JSON.stringify(forProject(exportedFixture))
   .replaceAll(EXPORT_A, exportId)), 202);
-const ready = (exportId = EXPORT_A) => jsonResponse({ ...forProject(readyExportFixture), export_id: exportId });
-const { content_sha256: _sha, manuscript_utf8: _text, ...pageFields } = forProject(readyExportFixture);
+// The status read of an export names the profile that its admission named.
+const readyExport = { ...forProject(readyExportFixture), export_profile: exportedFixture.effect.export_profile };
+const ready = (exportId = EXPORT_A) => jsonResponse({ ...readyExport, export_id: exportId });
+const { content_sha256: _sha, manuscript_utf8: _text, ...pageFields } = readyExport;
 const ended = (status: string, exportId = EXPORT_A) => jsonResponse({ ...pageFields, export_id: exportId, status });
 const challenges = (path: string) => path.endsWith("/anti-forgery-challenges");
 const OPEN = { sentence: "", button: { text: "导出", disabled: false } };
@@ -291,7 +293,7 @@ it("starts no download after a close of the card during the export, and the next
     // The first export reads its progress, then its second read waits until the card is closed. Its text is not the
     // text of the next export, so that a download of it shows in the record.
     return reads === 1 ? ended("in_progress")
-      : late.then(() => jsonResponse({ ...forProject(readyExportFixture), manuscript_utf8: "late" }));
+      : late.then(() => jsonResponse({ ...readyExport, manuscript_utf8: "late" }));
   });
   try {
     await shown.open();
@@ -614,6 +616,8 @@ it("ends the last attempt at a change of the choice or of the selection, and tak
       await expect.poll(shown.held.held).toBe(1);
       chapterCheck("Chapter A")!.click();
       volumeCheck("卷一")!.click();
+      // The Volume in the middle state keeps its dash.
+      volumeCheck("卷二")!.click();
       range("all").click();
       await act(async () => {});
       const during = { card: shown.card(), list: listOf(), selected: range("selected").checked };
@@ -665,26 +669,40 @@ it("gives the list its first state when it first shows with the tree", async () 
 });
 
 // `owned-command.ts`: after a Challenge rate limit (status 429), the export waits for Retry-After and one second, and
-// sends the one retry, as the deletes do.
+// sends the one retry, as the deletes do. The Server gives a Retry-After of 1 or more; 3 gives a wait of 4000 ms, which
+// is not the wait of a header that is absent. The clock of the test ends that wait at once, and the fake refuses each
+// Challenge until it ends, so a retry with no wait fails.
 it("waits after a Challenge rate limit and then exports", async () => {
   let limited = 0;
-  const shown = await exportPage((method, path) => {
-    if (path === EXPORTS && method === "POST") return admitted();
-    return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
-  }, undefined, { challenge: () => {
-    limited += 1;
-    // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
-    return limited > 1 ? undefined : new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-      code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-    { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } });
-  } });
+  let waited = false;
+  const waits: number[] = [];
+  const realTimeout = globalThis.setTimeout;
+  const clock = vi.spyOn(globalThis, "setTimeout");
+  let shown: Awaited<ReturnType<typeof exportPage>> | undefined;
   try {
+    clock.mockImplementation((callback, timeout) => {
+      if (timeout !== 4000) return realTimeout(callback, timeout);
+      waits.push(timeout);
+      return realTimeout(() => { waited = true; callback(); }, 0);
+    });
+    shown = await exportPage((method, path) => {
+      if (path === EXPORTS && method === "POST") return admitted();
+      return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
+    }, undefined, { challenge: () => {
+      if (waited) return undefined;
+      limited += 1;
+      // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
+      return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
+        code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": "3" } });
+    } });
     await shown.open();
     shown.start()?.click();
-    await expect.poll(shown.card, { timeout: 5_000 }).toBe("closed");
-    expect({ limited, posts: shown.keys.length, files: await shown.files(), unexpected: shown.unexpected })
-      .toEqual({ limited: 2, posts: 1, files: [FILE], unexpected: [] });
+    await expect.poll(shown.card).toBe("closed");
+    expect({ limited, waits, posts: shown.keys.length, files: await shown.files(), unexpected: shown.unexpected })
+      .toEqual({ limited: 1, waits: [4000], posts: 1, files: [FILE], unexpected: [] });
   } finally {
-    await shown.close();
+    clock.mockRestore();
+    await shown?.close();
   }
 });

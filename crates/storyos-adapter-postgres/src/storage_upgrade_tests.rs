@@ -4,7 +4,6 @@
 //! `provider-activation` gives on the image of the hosted provider.
 
 use sha2::{Digest, Sha256};
-use storyos_application::{ProjectId, ProjectScope, UserId};
 use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
@@ -18,8 +17,7 @@ use super::{
 use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{titled_chapter, titled_volume};
-use crate::shared_tests::command_sequence_support::seed_owned_project;
-use crate::shared_tests::export_work::{admit_archive_export, admit_readable_export};
+use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, seed_owned_project};
 use crate::shared_tests::postgres_container::PostgresContainer;
 
 const ADMIN_URL: &str = "STORYOS_TEST_UPGRADE_ADMIN_URL";
@@ -173,8 +171,7 @@ async fn the_edge_of_0011_discards_the_sources_of_settled_exports() {
         StorageActivation::Active
     );
     let admin = connect(&admin_url).await;
-    let (project_id, _) = write_project_with_chapter(&admin, &admin_url).await;
-    let open_exports = write_settled_and_open_exports(&admin, &admin_url, &project_id).await;
+    let open_exports = write_settled_and_open_exports(&admin).await;
 
     assert_eq!(
         activate_sources(
@@ -226,40 +223,57 @@ async fn the_edge_of_0011_discards_the_sources_of_settled_exports() {
     );
 }
 
-/// Admits three archive exports and three readable exports of the Project, and settles two of each kind as a package
-/// before `0011` did: one ready and one failed, the two values of `settled_result`. Gives the identities of the two
+/// Writes one Project with three archive exports and three readable exports, each with its Pinned Export Source,
+/// as rows in the form of the schema before `0011`: the present store reads columns that later files add. Two of each
+/// kind are settled, one ready and one failed, the two values of `settled_result`. Gives the identities of the two
 /// exports that are not settled.
-async fn write_settled_and_open_exports(
-    admin: &Client,
-    admin_url: &str,
-    project_id: &str,
-) -> Vec<String> {
-    let store = PostgresProjectReader::new(runtime_url(admin_url));
-    let scope = ProjectScope::new(UserId::new(OWNER), ProjectId::new(project_id));
-    let mut archives = Vec::new();
-    let mut readables = Vec::new();
-    for _ in 0..3 {
-        archives.push(admit_archive_export(&store, &scope).await);
-        readables.push(admit_readable_export(&store, &scope).await);
-    }
-    for (table, exports) in [
-        ("project_export_operations", &archives),
-        ("human_readable_manuscript_export_operations", &readables),
+async fn write_settled_and_open_exports(admin: &Client) -> Vec<String> {
+    let project_id = uuid::Uuid::now_v7().to_string();
+    let snapshot_id = uuid::Uuid::now_v7().to_string();
+    let mut statements = format!(
+        "INSERT INTO storyos.users (user_id) VALUES ('{OWNER}');
+         INSERT INTO storyos.projects (owner_user_id, project_id, title)
+              VALUES ('{OWNER}', '{project_id}', 'Project A');"
+    );
+    let mut open = Vec::new();
+    for (table, completeness, columns, values) in [
+        (
+            "project_export_operations",
+            "project_export_archive",
+            "command_kind, archive_profile, archive_path_profile",
+            "'exportProjectArchive', 'storyos.project-export.v1',
+             'storyos.archive-path.utf8-nfc-unicode-16.0.0.v1'",
+        ),
+        (
+            "human_readable_manuscript_export_operations",
+            "human_readable_manuscript",
+            "command_kind, export_profile",
+            "'exportHumanReadableManuscript', 'storyos.readable-export.utf8-lf.v1'",
+        ),
     ] {
-        for (export_id, result) in exports.iter().zip(["ready", "failed"]) {
-            admin
-                .execute(
-                    &format!(
-                        "UPDATE storyos.{table} SET settled_result = $1, wakeup_pending = false
-                          WHERE export_id = $2::text::uuid"
-                    ),
-                    &[&result, export_id],
-                )
-                .await
-                .unwrap();
+        for result in ["'ready'", "'failed'", "NULL"] {
+            let export_id = uuid::Uuid::now_v7().to_string();
+            let [admission, command, key] = [(); 3].map(|()| uuid::Uuid::now_v7());
+            statements.push_str(&format!(
+                "INSERT INTO storyos.{table}
+                   (owner_user_id, project_id, export_id, author_command_admission_id, command_id,
+                    idempotency_key, source_snapshot_id, source_activity_position, settled_result,
+                    wakeup_pending, {columns})
+                 VALUES ('{OWNER}', '{project_id}', '{export_id}', '{admission}', '{command}',
+                         '{key}', '{snapshot_id}', 1, {result}, {result} IS NULL, {values});
+                 INSERT INTO storyos.pinned_export_sources
+                   (owner_user_id, project_id, export_id, source_snapshot_id, completeness_profile,
+                    facts, facts_sha256)
+                 VALUES ('{OWNER}', '{project_id}', '{export_id}', '{snapshot_id}', '{completeness}',
+                         '{{}}', '{}');",
+                "0".repeat(64)
+            ));
+            if result == "NULL" {
+                open.push(export_id);
+            }
         }
     }
-    let mut open = vec![archives[2].clone(), readables[2].clone()];
+    run_without_foreign_keys(admin, &statements).await;
     open.sort();
     open
 }

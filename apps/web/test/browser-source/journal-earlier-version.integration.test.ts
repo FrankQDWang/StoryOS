@@ -163,7 +163,7 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
       // `readable_export.rs:109`: no export exists before the Server admits the export command (`lib.rs:876`).
       if (!admitted) return problem("resource_unavailable", "The requested resource is unavailable.", 404);
       // The export of this Project has the Server text of its one Chapter.
-      return jsonResponse({ ...forProject(readyExportFixture), manuscript_utf8: EXPORT_TEXT,
+      return jsonResponse({ ...forProject(readyExportFixture), export_profile: exportedFixture.effect.export_profile, manuscript_utf8: EXPORT_TEXT,
         content_sha256: EXPORT_SHA256 });
     }
     unserved.push(route);

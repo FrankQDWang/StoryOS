@@ -3094,7 +3094,7 @@
         "human_readable_manuscript_expor_source_activity_position_check1": "CHECK ((source_activity_position >= 0))",
         "human_readable_manuscript_export__owner_user_id_project_id_fkey": "FOREIGN KEY (owner_user_id, project_id) REFERENCES storyos.projects(owner_user_id, project_id) MATCH FULL",
         "human_readable_manuscript_export_operati_claim_generation_check": "CHECK ((claim_generation >= 0))",
-        "human_readable_manuscript_export_operation_export_profile_check": "CHECK ((export_profile = 'storyos.readable-export.utf8-lf.v1'::text))",
+        "human_readable_manuscript_export_operation_export_profile_check": "CHECK ((export_profile = ANY (ARRAY['storyos.readable-export.utf8-lf.v1'::text, 'storyos.readable-export.utf8-lf.v2'::text])))",
         "human_readable_manuscript_export_operation_settled_result_check": "CHECK (((settled_result IS NULL) OR (settled_result = ANY (ARRAY['failed'::text, 'ready'::text]))))",
         "human_readable_manuscript_export_operations_command_kind_check": "CHECK ((command_kind = 'exportHumanReadableManuscript'::text))",
         "human_readable_manuscript_export_operations_fence_token_check": "CHECK ((fence_token >= 0))",
@@ -3206,7 +3206,7 @@
         "human_readable_manuscript_exp_owner_user_id_project_id_rece_key": "UNIQUE (owner_user_id, project_id, receipt_id)",
         "human_readable_manuscript_export_source_activity_position_check": "CHECK ((source_activity_position >= 0))",
         "human_readable_manuscript_exports_content_sha256_check": "CHECK ((content_sha256 ~ '^[0-9a-f]{64}$'::text))",
-        "human_readable_manuscript_exports_export_profile_check": "CHECK ((export_profile = 'storyos.readable-export.utf8-lf.v1'::text))",
+        "human_readable_manuscript_exports_export_profile_check": "CHECK ((export_profile = ANY (ARRAY['storyos.readable-export.utf8-lf.v1'::text, 'storyos.readable-export.utf8-lf.v2'::text])))",
         "human_readable_manuscript_exports_owner_user_id_project_id_fkey": "FOREIGN KEY (owner_user_id, project_id) REFERENCES storyos.projects(owner_user_id, project_id) MATCH FULL",
         "human_readable_manuscript_exports_pkey": "PRIMARY KEY (owner_user_id, project_id, export_id)"
       },

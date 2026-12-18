@@ -35,6 +35,9 @@
 .export-volume-row::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); pointer-events: none; }
 .export-chapter-row { padding-left: 50px; }
 .export-fold { display: grid; flex: none; place-items: center; width: 26px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+/* The focus ring is inside the button: the list has no padding at the top, and its edge cuts a ring outside the top
+   Volume row. */
+.export-fold:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
 .export-fold svg { transition: rotate .12s; }
 .export-fold[aria-expanded="true"] svg { rotate: 90deg; }
 .export-check { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; height: 32px; cursor: pointer; }

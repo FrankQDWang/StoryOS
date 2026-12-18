@@ -101,6 +101,7 @@ impl ExportInput for ExportHumanReadableManuscriptInput {
     fn work(&self, admitted: &ReadableExportOperation) -> ReadableExportOperation {
         ReadableExportOperation {
             export_id: self.export_id.clone(),
+            export_profile: admitted.export_profile.clone(),
             source_snapshot: admitted.source_snapshot.clone(),
         }
     }

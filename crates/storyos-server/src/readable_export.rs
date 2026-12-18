@@ -2,7 +2,6 @@ use storyos_application::{
     CanonicalSnapshot, ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
     ReadableExportExtent, RefusableCommandError, get_human_readable_manuscript_export,
 };
-use storyos_core::READABLE_EXPORT_PROFILE;
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
@@ -87,7 +86,7 @@ pub(super) async fn export_human_readable_manuscript(
             project: controlled_project(admission.response),
             effect: contracts::ExportHumanReadableManuscriptEffect::Admitted {
                 export_id,
-                export_profile: READABLE_EXPORT_PROFILE.to_owned(),
+                export_profile: admission.work.export_profile,
                 source_snapshot: Box::new(snapshot_descriptor(
                     scope,
                     &admission.work.source_snapshot,

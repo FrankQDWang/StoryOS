@@ -1,0 +1,130 @@
+{
+  "profile": "storyos.readable-export.utf8-lf.v2",
+  "cases": [
+    {
+      "name": "empty",
+      "default": "indented",
+      "volumes": [],
+      "expected": "\n"
+    },
+    {
+      "name": "indented",
+      "default": "flush",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "雨落在窗沿。", "first_line": "indented"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n　　雨落在窗沿。\n"
+    },
+    {
+      "name": "flush",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "雨落在窗沿。", "first_line": "flush"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n雨落在窗沿。\n"
+    },
+    {
+      "name": "follows_default_indented",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "第一段。"},
+            {"block_kind": "paragraph", "text": "第二段。"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n　　第一段。\n　　第二段。\n"
+    },
+    {
+      "name": "follows_default_flush",
+      "default": "flush",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "第一段。"},
+            {"block_kind": "paragraph", "text": "第二段。"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n第一段。\n第二段。\n"
+    },
+    {
+      "name": "mixed_paragraphs",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "一。"},
+            {"block_kind": "paragraph", "text": "二。", "first_line": "flush"},
+            {"block_kind": "paragraph", "text": "三。", "first_line": "indented"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n　　一。\n二。\n　　三。\n"
+    },
+    {
+      "name": "small_heading",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "heading", "text": "小标题"},
+            {"block_kind": "paragraph", "text": "正文。"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n小标题\n　　正文。\n"
+    },
+    {
+      "name": "empty_paragraph",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "前。"},
+            {"block_kind": "paragraph", "text": ""},
+            {"block_kind": "paragraph", "text": "", "first_line": "indented"},
+            {"block_kind": "paragraph", "text": "后。"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n　　前。\n\n\n　　后。\n"
+    },
+    {
+      "name": "text_starts_with_space",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": " 空格开头。"},
+            {"block_kind": "paragraph", "text": "　全角开头。"},
+            {"block_kind": "paragraph", "text": " 顶格空格。", "first_line": "flush"}
+          ] }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n　　 空格开头。\n　　　全角开头。\n 顶格空格。\n"
+    },
+    {
+      "name": "unavailable_chapter",
+      "default": "indented",
+      "volumes": [
+        { "title": "Volume A", "chapters": [
+          { "title": "Chapter A", "blocks": [
+            {"block_kind": "paragraph", "text": "有。"}
+          ] },
+          { "title": "Chapter B", "blocks": null }
+        ] }
+      ],
+      "expected": "# Volume A\n\n## Chapter A\n\n　　有。\n\n## Chapter B\n\n[unavailable]\n"
+    }
+  ]
+}
