@@ -23,9 +23,15 @@ export async function renameOwnedProject(options: {
   expectedProjectRevision: string;
   archived?: boolean;
   paragraphFirstLine?: FirstLine;
+  /** Gets the error of the first attempt before the one retry. */
+  onRetry?: (error: unknown) => void;
 }): Promise<UpdateProjectResponse> {
   return sendOwnedCommand({
     ...options,
+    beforeRetry: (error) => {
+      options.onRetry?.(error);
+      return Promise.resolve();
+    },
     flights: inFlightRenames,
     identity: `${options.projectId}\n${options.expectedProjectRevision}\n${options.title}\n${options.archived ?? ""}\n${
       options.paragraphFirstLine ?? ""}`,

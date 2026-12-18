@@ -25,7 +25,8 @@ export function fieldsOf(state: ControlledProjectState): ProjectFields | undefin
  * - the read of an open: `getProject` gives the three;
  * - the answer of a Project command of the page: the effect gives the title and the revision, and the first line is the
  *   sent one, else the held one, because the Project of a command response has no first line;
- * - the read after an Activity event `project_updated` of another tab: `getProject` gives the three.
+ * - the read after an Activity event `project_updated` of another tab: `getProject` gives the three;
+ * - the read that the queue of the Project commands asks for after a conflict or an unknown result (`readNow`).
  * A failed read after `project_updated` is owed: each next Activity read reads again until a read succeeds. A take of
  * another Project ends the owed read and the read that runs.
  */
@@ -65,8 +66,18 @@ export function useProjectFields(options: { baseUrl: string; fetchImpl: typeof f
     take: (state: ControlledProjectState) => { hold(fieldsOf(state)); },
     /** Takes the fields of the answer of a Project command of the page. */
     answered: hold,
-    /** Reads the Project, as after a conflict of a Project command of the page. */
-    read,
+    /**
+     * Reads the Project in a read that starts now, also while an earlier read runs, and gives its fields. The queue of
+     * the Project commands asks for it after a conflict or an unknown result (#2395).
+     */
+    readNow: async (projectId: string): Promise<ProjectFields> => {
+      const answer = await getProject({ baseUrl: options.baseUrl, fetchImpl: options.fetchImpl, projectId });
+      const fields = { projectId, title: answer.project.title, revision: answer.revision,
+        firstLine: answer.paragraph_first_line };
+      if (owed.current !== undefined && BigInt(answer.revision) >= BigInt(owed.current)) owed.current = undefined;
+      if (held.current?.projectId === projectId) hold(fields);
+      return fields;
+    },
     /** Reads the Project after a `project_updated` with a later revision, or at each Activity read while a read is owed. */
     activity: (events: readonly ProjectActivityEvent[]) => {
       const now = held.current;

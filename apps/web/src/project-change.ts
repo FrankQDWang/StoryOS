@@ -92,7 +92,9 @@ export interface ProjectChange {
  * the Server has the value, or when a later choice takes its place.
  */
 type Asked = { command: ProjectCommand; title: string; typed?: string; archived?: boolean; firstLine?: FirstLine;
-  end?: { saved: Promise<boolean>; settle: (saved: boolean) => void } };
+  end?: { saved: Promise<boolean>; settle: (saved: boolean) => void };
+  /** The command of the action went. */
+  sent?: boolean };
 
 const firstLineAsked = (title: string, firstLine: FirstLine): Asked => {
   let settle: (saved: boolean) => void = () => {};
@@ -104,6 +106,14 @@ const firstLineAsked = (title: string, firstLine: FirstLine): Asked => {
 const fieldOf = (command: ProjectCommand) => command === "rename" ? "title"
   : command === "first_line" ? "first_line" : "archived";
 const failureKey = (projectId: string, command: ProjectCommand) => `${projectId}\n${fieldOf(command)}`;
+
+/**
+ * True when the result of a Project command can be applied with no answer to the page: a lost answer, a 5xx, or an
+ * acknowledgement that the Server cannot give again. A refusal of the command, a 429 of the Challenge, and an answer
+ * are known.
+ */
+const resultUnknown = (error: unknown) => !(error instanceof StoryOSProtocolError) || error.status === undefined || error.status >= 500
+  || historicalAcknowledgementUnavailable(error);
 
 /** True when the Project `target` has what `asked` asks for, so the command would change nothing. */
 function has(target: ProjectTarget, asked: Asked): boolean {
@@ -117,8 +127,9 @@ function has(target: ProjectTarget, asked: Asked): boolean {
  * sentence. The owner stays through each change of the view or of the row during the wait. It takes each answer in
  * `onAnswer`. The Project commands of the page have one guard: an action while a command of its Project waits shows at
  * the click and goes after the answer, at the revision of `current`, when the Project does not have its value then
- * (rule 6). A conflict ends the actions that wait, and each of them shows the sentence of the conflict. The title,
- * the section, and the first line have each their own failure, and an action ends only the failure of its field.
+ * (rule 6). After a conflict or a result that the page does not know, the next step is a read of the Project, and the
+ * actions that wait are judged by it (#2395). The title, the section, and the first line have each their own failure,
+ * and an action ends only the failure of its field.
  */
 export function useProjectChanges(options: {
   baseUrl: string;
@@ -127,6 +138,8 @@ export function useProjectChanges(options: {
   onAnswer: (answer: ProjectAnswer) => void;
   /** The Project as the owner holds it at this moment, after the answers that it took. */
   current?: ((projectId: string) => ProjectTarget | undefined) | undefined;
+  /** A read of the Project that starts at the call. The owner takes the Project that it gives. */
+  read: (projectId: string) => Promise<ProjectTarget>;
 }) {
   const [requests, setRequests] = useState(new Map<string, Partial<Omit<Asked, "command" | "typed">> & {
     commands: ProjectCommand[] }>());
@@ -145,26 +158,33 @@ export function useProjectChanges(options: {
       ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }),
     }))));
   };
+  // The Projects that the page does not know: after a result that is not applied, not a refusal of the command, and not
+  // a conflict (a lost answer or a 5xx, of each attempt), and after a conflict. The queue of such a Project judges
+  // nothing by the cached Project and sends nothing: its next step is a read of the Project.
+  const unknown = useRef(new Set<string>());
   const start = (asked: Asked, target: ProjectTarget) => {
     const { projectId, revision } = target;
     if (revision === undefined) return;
+    asked.sent = true;
     const { command } = asked;
     put(setFailures, failureKey(projectId, command));
     const archived = command === "rename" || command === "first_line" ? undefined : command === "archive";
     // A change of the default first line keeps the title of the Project.
     const title = command === "rename" ? asked.title : target.title;
     let next: ProjectTarget = target;
-    let conflicted = false;
     let saved = false;
-    // The page does not know whether the Server applied the command.
-    let unknown = false;
+    let known = true;
     const fail = (sentence: string) => { failAt(projectId, asked, sentence); };
     void renameOwnedProject({ ...options, projectId, title, expectedProjectRevision: revision,
       ...(archived === undefined ? {} : { archived }),
-      ...(asked.firstLine === undefined ? {} : { paragraphFirstLine: asked.firstLine }) })
+      ...(asked.firstLine === undefined ? {} : { paragraphFirstLine: asked.firstLine }),
+      onRetry: (error) => { if (resultUnknown(error)) known = false; } })
       .then(({ effect }) => {
-        conflicted = effect.kind === "conflicted";
-        if (conflicted) fail(PROJECT_CHANGED_SENTENCE);
+        const conflicted = effect.kind === "conflicted";
+        if (conflicted) {
+          known = false;
+          fail(PROJECT_CHANGED_SENTENCE);
+        }
         const answer = { projectId, command, kind: effect.kind, title, revision,
           ...(archived === undefined ? {} : { archived }),
           ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }),
@@ -178,37 +198,58 @@ export function useProjectChanges(options: {
         }
       })
       .catch((error: unknown) => {
-        unknown = !(error instanceof StoryOSProtocolError) || historicalAcknowledgementUnavailable(error);
+        if (resultUnknown(error)) known = false;
         fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
           : command === "first_line" && error instanceof StoryOSProtocolError ? FIRST_LINE_UNSAVED_SENTENCE
           : UNCONFIRMED[command]);
       })
       .finally(() => {
-        const list = actions.current.get(projectId) ?? [];
-        list.shift();
+        if (!known) {
+          // The action ends at the read, which tells whether the Server has its value.
+          unknown.current.add(projectId);
+          readFirst(projectId);
+          return;
+        }
+        (actions.current.get(projectId) ?? []).shift();
         asked.end?.settle(saved);
-        if (conflicted) {
-          // The failure of the first action stays for its field. A dropped action of another field shows the sentence.
-          for (const dropped of list) {
-            if (fieldOf(dropped.command) !== fieldOf(command)) failAt(projectId, dropped, PROJECT_CHANGED_SENTENCE);
-            dropped.end?.settle(false);
-          }
-          list.length = 0;
-        }
-        const now = options.current?.(projectId) ?? next;
-        // An action whose value the Project has then needs no command. It is the last wish of the author for its
-        // field, so it also ends the sentence of a failure of that field. After an unknown result, the Project of the
-        // page can be old for the field of the command, so an action of that field goes, and the Server answers it.
-        const judged = (asked: Asked) => !unknown || fieldOf(asked.command) !== fieldOf(command);
-        while (list.length > 0 && judged(list[0]!) && has(now, list[0]!)) {
-          const done = list.shift()!;
-          done.end?.settle(true);
-          put(setFailures, failureKey(projectId, done.command));
-        }
-        if (list.length === 0) actions.current.delete(projectId);
-        showAsked(projectId);
-        if (list.length > 0) start(list[0]!, now);
+        advance(projectId, options.current?.(projectId) ?? next);
       });
+  };
+  // The next step of the queue of a Project that the page knows: an action whose value the Project `now` has needs no
+  // command. It is the last wish of the author for its field, so it also ends the sentence of a failure of that field.
+  const advance = (projectId: string, now: ProjectTarget) => {
+    const list = actions.current.get(projectId) ?? [];
+    while (list.length > 0 && has(now, list[0]!)) {
+      const done = list.shift()!;
+      done.end?.settle(true);
+      put(setFailures, failureKey(projectId, done.command));
+    }
+    if (list.length === 0) actions.current.delete(projectId);
+    showAsked(projectId);
+    if (list.length > 0) start(list[0]!, now);
+  };
+  // The next step of the queue of a Project that the page does not know: a read that starts now. When it gives the
+  // Project, the action that went ends, and the actions that wait are judged by that Project. When it fails, each action
+  // ends as not saved, and the next action starts with a read again.
+  const readFirst = (projectId: string) => {
+    void options.read(projectId).then((project) => {
+      unknown.current.delete(projectId);
+      const list = actions.current.get(projectId) ?? [];
+      const cause = list[0]?.sent === true ? list.shift()! : undefined;
+      cause?.end?.settle(has(project, cause));
+      advance(projectId, project);
+    }, () => {
+      const list = actions.current.get(projectId) ?? [];
+      const cause = list[0]?.sent === true ? list[0] : undefined;
+      for (const each of list) {
+        if (cause === undefined || (each !== cause && fieldOf(each.command) !== fieldOf(cause.command))) {
+          failAt(projectId, each, UNCONFIRMED[each.command]);
+        }
+        each.end?.settle(false);
+      }
+      actions.current.delete(projectId);
+      showAsked(projectId);
+    });
   };
   const failAt = (projectId: string, asked: Asked, sentence: string) => {
     const archived = asked.command === "archive" || asked.command === "restore" ? asked.archived : undefined;
@@ -227,19 +268,23 @@ export function useProjectChanges(options: {
     for (const each of list) if (!kept.includes(each)) each.end?.settle(true);
     actions.current.set(target.projectId, [...kept, asked]);
     showAsked(target.projectId);
-    if (list.length === 0) start(asked, target);
+    if (list.length > 0) return;
+    if (unknown.current.has(target.projectId)) readFirst(target.projectId);
+    else start(asked, target);
   };
   return {
     /** The Project `target` with the asked state of the waiting actions over it. */
     of(target: ProjectTarget): ProjectChange {
       const request = requests.get(target.projectId);
       const firstLine = request?.firstLine ?? target.firstLine;
-      // The sentence of a field goes when a later read or answer shows the asked state: the Server applied it.
+      // The sentence of a field goes when a later read or answer shows the asked state: the Server applied it. While the
+      // page does not know the Project, the cached state does not remove a sentence.
+      const known = !unknown.current.has(target.projectId);
       const titleFailure = failures.get(failureKey(target.projectId, "rename"));
       const sectionFailure = failures.get(failureKey(target.projectId, "archive"));
       const lineFailure = failures.get(failureKey(target.projectId, "first_line"));
-      const shown = [titleFailure?.typed?.trim() === target.title ? undefined : titleFailure,
-        sectionFailure?.archived === target.archived ? undefined : sectionFailure]
+      const shown = [known && titleFailure?.typed?.trim() === target.title ? undefined : titleFailure,
+        known && sectionFailure?.archived === target.archived ? undefined : sectionFailure]
         .filter((each) => each !== undefined).sort((one, other) => other.order - one.order);
       return {
         title: request?.title ?? target.title,
@@ -249,7 +294,7 @@ export function useProjectChanges(options: {
         waits: request !== undefined,
         waitsFor: request?.commands ?? [],
         failure: shown[0],
-        firstLineFailure: lineFailure?.firstLine === target.firstLine ? undefined : lineFailure,
+        firstLineFailure: known && lineFailure?.firstLine === target.firstLine ? undefined : lineFailure,
         rename: (typed) => {
           const title = typed.trim();
           if (title) send({ command: "rename", title, typed }, target);
@@ -258,9 +303,10 @@ export function useProjectChanges(options: {
         restore: () => { send({ command: "restore", title: target.title, archived: false }, target); },
         chooseFirstLine: (value) => {
           // A press of the asked value changes nothing, and it ends the sentence of an earlier failure. The asked value
-          // is the one of the last press, also before the next render.
+          // is the one of the last press, also before the next render. While the page does not know the Project, a press
+          // is an action that starts with a read.
           const asked = [...actions.current.get(target.projectId) ?? []].reverse().find((each) => each.command === "first_line");
-          if (value === (asked?.firstLine ?? target.firstLine)) {
+          if (!unknown.current.has(target.projectId) && value === (asked?.firstLine ?? target.firstLine)) {
             put(setFailures, failureKey(target.projectId, "first_line"));
             return;
           }

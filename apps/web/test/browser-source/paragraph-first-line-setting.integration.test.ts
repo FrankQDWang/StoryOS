@@ -26,13 +26,14 @@ beforeEach(() => {
 afterEach(() => { history.replaceState(null, "", startAddress); });
 
 type Server = Awaited<ReturnType<typeof openWorkspace>>["server"];
-type Fault = "refused" | "unreachable" | "lost";
+type Fault = "refused" | "invalid" | "unreachable" | "lost";
 type Sent = { title: string; paragraph_first_line?: string; expected_project_revision: string; key: string | null };
 
 /**
  * A model of the Project of the Server for the Update Project commands of the page: it applies a command at the current
  * revision, and it answers each other command with a conflict. `faults` gives the next answers that are a refusal of
- * the Server (status 503) or no answer, before the command applies, or no answer after it applies (`lost`). A promise
+ * the Server (status 503), a refusal of the Challenge of the attempt (status 422), or no answer, before the command applies, or no answer
+ * after it applies (`lost`). A promise
  * in `holds` holds the next answer.
  */
 function projectModel(server: Server) {
@@ -61,6 +62,11 @@ function projectModel(server: Server) {
     await model.holds.shift();
     const fault = model.faults.shift();
     if (fault === "unreachable") throw new TypeError("Failed to fetch");
+    if (fault === "invalid") {
+      // `crates/storyos-server/src/lib.rs` `challenge_error`: the Challenge of the attempt is invalid or expired.
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
+        message: "The command challenge is invalid or expired." }, 422);
+    }
     if (fault === "refused") {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);
@@ -193,39 +199,75 @@ it("sends only the last of the presses that wait, and none when the Server has i
     shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 2, unexpected: [] });
 });
 
-// Another tab changed the Project. The first press gets a conflict, and a press back to the held value waits after it:
-// the conflict sentence of the first press stays in 正文.
-it("keeps the conflict of a press when a press back to the held value waits after it", async () => {
+/** The Project reads of the page. */
+const reads = (server: Server) => server.requests.filter((name) => name === `GET ${P}`).length;
+
+// Another tab changed the Project. The first press gets a conflict, so the page reads the Project, and a press back to
+// the value of the Server that waits needs no command: it ends the sentence (#2395, decision A).
+it("reads the Project after a conflict, and ends a press back to the value of the Server with no command", async () => {
   const { workspace, model, end } = await start([]);
   workspace.server.projectRevision = 2;
+  const before = reads(workspace.server);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
   click('[data-first-line-choice="indented"]');
   end();
   await settled(model);
+  await expect.poll(() => reads(workspace.server)).toBe(before + 1);
+  await new Promise(requestAnimationFrame);
   expect({ shown: shown(), sent: model.sent.length, unexpected: workspace.server.unexpected }).toEqual({
-    shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE }, sent: 1,
-    unexpected: [] });
+    shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 1, unexpected: [] });
 });
 
-// The Server applies the first choice, and the page gets no answer to it and to its retry. The page does not know the
-// default of the Server, so the choice that waits goes at the revision that the page holds, and the Server answers it:
-// a conflict, with its sentence and a read of the Project (#2395).
-it("sends the choice that waits after a change with an unknown result, and shows the default of the Server at its "
-  + "conflict", async () => {
-  const { workspace, model, end } = await start(["lost", "unreachable"]);
+// The Server applies the first choice, and the page gets no answer to it, or a 503 to its retry. The page does not
+// know the Project, so it sends nothing and reads the Project first. The read gives 顶格, and the choice that waits goes
+// at the revision of the read (#2395, decision A).
+it.each([
+  { name: "no answer to the retry", faults: ["lost", "unreachable"] as Fault[] },
+  { name: "a 503 to the retry", faults: ["lost", "refused"] as Fault[] },
+  // A refusal of the retry alone is a known result, and the lost first answer leaves the result unknown.
+  { name: "a refusal of the retry", faults: ["lost", "invalid"] as Fault[] },
+])("reads the Project after a change with an unknown result and $name, and sends the choice that waits after the "
+  + "read", async ({ faults }) => {
+  const { workspace, model, end } = await start(faults);
+  const before = reads(workspace.server);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
   click('[data-first-line-choice="indented"]');
   end();
   await expect.poll(() => model.sent.length).toBe(3);
   await settled(model);
-  await expect.poll(() => shown().manuscript).toBe("flush");
-  expect({ shown: shown(), sent: model.sent.map(without), server: [workspace.server.firstLine,
-    workspace.server.projectRevision], unexpected: workspace.server.unexpected }).toEqual({
-    shown: { manuscript: "flush", pressed: ["flush"], failure: PROJECT_CHANGED_SENTENCE },
-    sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "1", "indented")],
-    server: ["flush", 2], unexpected: [] });
+  await new Promise(requestAnimationFrame);
+  expect({ shown: shown(), reads: reads(workspace.server) - before, sent: model.sent.map(without),
+    server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
+    .toEqual({ shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, reads: 1,
+      sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "2", "indented")],
+      server: ["indented", 3], unexpected: [] });
+});
+
+// The read after an unknown result fails: the change and the choice that waits end as not saved, and the sentence
+// stays. A press of the choice that the page shows is then an action: it reads the Project first (#2395, decision A).
+it("keeps the sentence when the read after an unknown result fails, and reads at the next press", async () => {
+  const { workspace, model, end } = await start(["lost", "unreachable"]);
+  workspace.server.refuse.add(`GET ${P}`);
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click('[data-first-line-choice="indented"]');
+  end();
+  await expect.poll(() => shown().failure).toBe("无法确认是否已保存，请再试一次。");
+  await settled(model);
+  const failed = { shown: shown(), sent: model.sent.length };
+  workspace.server.refuse.delete(`GET ${P}`);
+  click('[data-first-line-choice="indented"]');
+  await expect.poll(() => model.sent.length).toBe(3);
+  await settled(model);
+  await new Promise(requestAnimationFrame);
+  expect({ failed, last: shown(), sent: model.sent.map(without), server: workspace.server.firstLine,
+    unexpected: workspace.server.unexpected }).toEqual({
+    failed: { shown: { manuscript: "indented", pressed: ["indented"], failure: "无法确认是否已保存，请再试一次。" }, sent: 2 },
+    last: { manuscript: "indented", pressed: ["indented"], failure: undefined },
+    sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "2", "indented")],
+    server: "indented", unexpected: [] });
 });
 
 // The Server refuses the command and its one retry, or the page gets no answer to both. A refusal keeps the earlier
@@ -256,47 +298,35 @@ it.each([
     sameKey: true, unexpected: [] });
 });
 
-// Another tab renamed the Project, and the Activity event of the rename did not arrive yet. The choice names the
-// revision that the tab holds, so the Server answers with a conflict and keeps the title of the other tab. The conflict
-// also ends the rename that waits after the choice. After the event, the tab reads the Project, and the next choice has
-// the title and the revision of that read.
-it("gets a conflict for a choice after a rename in another tab, and sends the title of the other tab after its "
-  + "event", async () => {
-  const { workspace, model, end } = await start([], (server) => { server.acceptEdits = true; });
-  await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
-    ?.getAttribute("data-activity-processed-through")).toBe("0");
-  workspace.server.projectTitle = "Project B";
-  workspace.server.projectRevision = 2;
-  click('[data-first-line-choice="flush"]');
-  await rename(workspace.root, "Project C");
-  end();
-  await expect.poll(() => shown().failure).toBe(PROJECT_CHANGED_SENTENCE);
-  await settled(model);
-  const conflicted = { shown: shown(), heading: heading(workspace.root), server: workspace.server.projectTitle,
-    rename: workspace.root.querySelector("[data-rename-error]")?.textContent };
-  workspace.server.activity = [await projectUpdatedEvent("Project B", "2")];
-  // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
-  click("[data-return-to-writing]");
-  await expect.poll(cardShown).toBe(false);
-  // The author ends the rename form with Escape.
-  workspace.root.querySelector<HTMLInputElement>("form[data-rename] input")!.focus();
-  await userEvent.keyboard("{Escape}");
-  await workspace.typeAtEnd("!");
-  await expect.poll(workspace.saveState).toBe("saved");
-  await expect.poll(() => heading(workspace.root)).toBe("Project B");
-  await openSection();
-  click('[data-first-line-choice="flush"]');
-  await expect.poll(() => model.sent.length).toBe(2);
-  await settled(model);
-
-  expect({ conflicted, last: shown(), sent: model.sent.map(without), server: [workspace.server.projectTitle,
-    workspace.server.firstLine], unexpected: workspace.server.unexpected }).toEqual({
-    conflicted: { shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE },
-      heading: undefined, server: "Project B", rename: PROJECT_CHANGED_SENTENCE },
-    last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
-    sent: [ask("Project A", "1", "flush"), ask("Project B", "2", "flush")], server: ["Project B", "flush"],
-    unexpected: [] });
-});
+// Another tab renamed the Project. The first action names the revision that the tab holds and gets a conflict, so the
+// page reads the Project, and the action that waits goes with the title and the revision of the read (#2395).
+it.each([
+  { name: "a choice, then a rename", order: ["choice", "rename"] as const,
+    sent: [ask("Project A", "1", "flush"), ask("Project C", "2")],
+    last: { heading: "Project C", rename: undefined,
+      shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE } } },
+  { name: "a rename, then a choice", order: ["rename", "choice"] as const,
+    sent: [ask("Project C", "1"), ask("Project B", "2", "flush")],
+    last: { heading: undefined, rename: PROJECT_CHANGED_SENTENCE,
+      shown: { manuscript: "flush", pressed: ["flush"], failure: undefined } } },
+])("reads the Project after a conflict of $name in another tab, and sends the action that waits after the read",
+  async ({ order, sent, last }) => {
+    const { workspace, model, end } = await start();
+    workspace.server.projectTitle = "Project B";
+    workspace.server.projectRevision = 2;
+    for (const action of order) {
+      if (action === "choice") click('[data-first-line-choice="flush"]');
+      else await rename(workspace.root, "Project C");
+      await expect.poll(() => model.sent.length).toBe(1);
+    }
+    end();
+    await expect.poll(() => model.sent.length).toBe(2);
+    await settled(model);
+    await new Promise(requestAnimationFrame);
+    expect({ last: { heading: heading(workspace.root),
+      rename: workspace.root.querySelector("[data-rename-error]")?.textContent ?? undefined, shown: shown() },
+    sent: model.sent.map(without), unexpected: workspace.server.unexpected }).toEqual({ last, sent, unexpected: [] });
+  });
 
 // A rename and a choice of one tab wait for each other, so the later one names the revision of the earlier answer and
 // gets no conflict. A rename sends no first line, and a choice sends the title that the tab holds.
@@ -346,17 +376,13 @@ it("sends a choice that waits after a rename that fails", async () => {
     unexpected: [] });
 });
 
-// The first action fails, and the next one waits after it. Each field keeps its own sentence, and the card that the
-// author closed shows again at 正文: the choice failed with a refusal, or it ended at the conflict of the rename.
-it.each([
-  { name: "a choice that fails, then a rename", first: "choice", sentence: "段落首行未保存。请重试。",
-    title: { heading: "Project B", failure: undefined } },
-  { name: "a rename with a conflict, then a choice", first: "rename", sentence: PROJECT_CHANGED_SENTENCE,
-    title: { heading: undefined, failure: PROJECT_CHANGED_SENTENCE } },
-])("shows the card again at 正文 after a close at $name", async ({ first, sentence, title }) => {
-  const { workspace, model, end } = await start(first === "choice" ? ["refused", "refused"] : []);
-  if (first === "rename") workspace.server.projectRevision = 2;
-  for (const action of first === "choice" ? ["choice", "rename"] : ["rename", "choice"]) {
+// The choice fails, and a rename waits after it. Each field keeps its own sentence, and the card that the author closed
+// shows again at 正文.
+it("shows the card again at 正文 after a close at a choice that fails, then a rename", async () => {
+  const sentence = "段落首行未保存。请重试。";
+  const title = { heading: "Project B", failure: undefined };
+  const { workspace, model, end } = await start(["refused", "refused"]);
+  for (const action of ["choice", "rename"]) {
     if (action === "choice") click('[data-first-line-choice="flush"]');
     else await rename(workspace.root, "Project B");
     await expect.poll(() => model.sent.length).toBe(1);
@@ -484,9 +510,14 @@ it("does not export when a change of the default first line fails while a create
   input.value = "Chapter D";
   input.form!.requestSubmit();
   await expect.poll(() => workspace.server.isHeld(create)).toBe(true);
+  const before = reads(workspace.server);
   await clickExport();
   end();
+  // The 503 leaves the result unknown, so the change ends at the read of the Project after it, while the create still
+  // waits. The export card is a modal dialog, so the settings card shows the sentence only after it.
   await settled(model);
+  await expect.poll(() => reads(workspace.server)).toBe(before + 1);
+  await new Promise(requestAnimationFrame);
   const atFailure = { create: workspace.server.isHeld(create), outcome: outcome() };
   workspace.server.release(create);
   await expect.poll(outcome).toBe("not_saved");

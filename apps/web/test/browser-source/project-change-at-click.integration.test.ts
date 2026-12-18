@@ -317,6 +317,21 @@ it.each(FAILURES)("shows $name that ends $end at the click, and then the list be
       { ...opened, sentence, input }]);
   });
 
+// Another tab renamed First Novel. The rename of this page gets a conflict, so the page reads the list, and it shows
+// the title of the other tab with the sentence of the conflict (#2395, decision A).
+it("reads the list after a conflict of a rename, and shows the title of the Server with the sentence", async () => {
+  const page = await home("applied");
+  Object.assign(page.row(FIRST), { title: "Other", revision: page.row(FIRST).revision + 1 });
+  const lists = page.lists();
+  await rename(page.root, FIRST, "New");
+  await expect.poll(page.held).toBe(1);
+  page.release();
+  await expect.poll(() => page.page().sentence).toBe(CHANGED);
+  await nothingWaits(page.root);
+  expect({ listed: page.page().listed, lists: page.lists() - lists })
+    .toEqual({ listed: ["Other", "Second Novel"], lists: 1 });
+});
+
 it("shows the sentence of a failed rename in the archived row when another tab archived the Project", async () => {
   const page = await home((id) => id === FIRST ? "failure" : "applied");
   await menu(page.root, SECOND, "[data-archive-project]");
@@ -708,18 +723,17 @@ it("does not show the title of a late no-effect answer over a later title of the
   expect(view.shown()).toEqual(shownTitle("C", "C"));
 });
 
-it("removes the sentence of a failed rename when a later list read shows the typed title", async () => {
+// The Server applied the rename, and its answer is lost. The page does not know the Project, so it reads the list, and
+// the list shows the title of the Server: the rename ends with no sentence (#2395, decision A).
+it("reads the list after a rename with no answer, and shows the applied title with no sentence", async () => {
   const page = await home((id) => id === FIRST ? "lost" : "applied");
+  const lists = page.lists();
   await rename(page.root, FIRST, "  New  ");
   await expect.poll(page.held).toBe(1);
   page.next();
-  await expect.poll(() => page.page().sentence).toBe(UNCONFIRMED);
-  // The Server applied the rename, and the list read after an archive of Second Novel shows it.
-  await menu(page.root, SECOND, "[data-archive-project]");
-  page.release();
-  await expect.poll(() => page.page().listed).toEqual(["New"]);
-  expect(page.page()).toEqual({ ...BEFORE, listed: ["New"], archived: ["Second Novel", "Old Novel"],
-    summary: "已归档（2）" });
+  await expect.poll(page.lists).toBe(lists + 1);
+  await expect.poll(() => page.page().listed).toEqual(["New", "Second Novel"]);
+  expect(page.page()).toEqual({ ...BEFORE, listed: ["New", "Second Novel"] });
 });
 
 it("keeps the form open with a blank title, and sends nothing", async () => {
