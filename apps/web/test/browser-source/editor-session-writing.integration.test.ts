@@ -288,6 +288,31 @@ it("journals a candidate paste after typing against the Revision that the typing
   }
 });
 
+it("counts each settled save of a candidate, which moves no authoritative revision, while the next save waits",
+  async () => {
+    const session = await openWriting();
+    try {
+      const shown: [string, string, number][] = [];
+      session.writing.subscribe(() => {
+        const { projection, settlements } = session.writing.snapshot();
+        shown.push([projection.save_state, projection.authoritative_revision_id, settlements]);
+      });
+      session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+      session.tick(10);
+      session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " pasted"), "paste");
+      await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+      await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+      await session.writing.whenIdle();
+
+      expect({ revisions: [...new Set(shown.map(([, revision]) => revision))].length,
+        savingAfterFirst: shown.some(([state, , settlements]) => state === "saving" && settlements === 1),
+        settlements: session.writing.snapshot().settlements })
+        .toEqual({ revisions: 1, savingAfterFirst: true, settlements: 2 });
+    } finally {
+      await session.close();
+    }
+  });
+
 it("accepts typing in a candidate right after a paste in it, before the Journal append completes", async () => {
   const session = await openWriting();
   try {

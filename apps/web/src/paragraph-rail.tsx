@@ -1,24 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 
-import { showLandingMark } from "./landing-mark.ts";
+import { heldBlocksKey, shownBlocks, shownElement, type ShownBlock } from "./accepted-at-click.ts";
+import { showLandingMark, showLandingMarkOn } from "./landing-mark.ts";
 
 const MAX_LINES = 24;
 /** The place below the top of the editor panel that the current paragraph has reached. */
 const READING_LINE = 120;
 const SCROLL_SHOWN_MS = 700;
 
-interface Entry { position: number; heading: boolean; text: string }
+type Entry = ShownBlock;
 
-/** Each top-level paragraph and small heading that has text. A candidate is not a paragraph of the Chapter. */
-function entriesOf(doc: ProseMirrorNode): Entry[] {
-  const entries: Entry[] = [];
-  doc.forEach((node, position) => {
-    if (node.type.name === "blockProposal" || !/\S/u.test(node.textContent)) return;
-    entries.push({ position, heading: node.type.name === "heading", text: node.textContent.slice(0, 80) });
-  });
-  return entries;
+/**
+ * Each paragraph and small heading that the page shows with text, also the paragraphs of an Acceptance from its click
+ * (`shownBlocks`), each with its own element. A candidate is not a paragraph of the Chapter.
+ */
+function entriesOf(state: EditorState): Entry[] {
+  return shownBlocks(state).filter((block) => /\S/u.test(block.text))
+    .map((block) => ({ ...block, text: block.text.slice(0, 80) }));
 }
 
 /** The entries that have a line: the small headings first, then the paragraphs at equal steps, at most 24. */
@@ -36,7 +36,7 @@ function currentEntry(editor: Editor, entries: readonly Entry[], panel: HTMLElem
   let [low, high] = [0, entries.length - 1];
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    const block = editor.view.nodeDOM(entries[middle]!.position);
+    const block = shownElement(editor.view, entries[middle]!);
     // One pixel more, so that a paragraph that a jump put at the reading line is current.
     if (block instanceof HTMLElement && block.getBoundingClientRect().top <= line + 1) low = middle;
     else high = middle - 1;
@@ -49,7 +49,7 @@ function currentEntry(editor: Editor, entries: readonly Entry[], panel: HTMLElem
  * at hover. A click on a row goes to its paragraph with the landing mark.
  */
 export function ParagraphRail({ editor }: { editor: Editor }) {
-  const [entries, setEntries] = useState(() => entriesOf(editor.state.doc));
+  const [entries, setEntries] = useState(() => entriesOf(editor.state));
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState(false);
   const rail = useRef<HTMLDivElement>(null);
@@ -59,16 +59,16 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
   useEffect(() => {
     const panel = panelOf();
     let [frame, shown] = [0, 0];
-    let latest = entriesOf(editor.state.doc);
+    let latest = entriesOf(editor.state);
     setEntries(latest);
     const measure = () => {
       frame = 0;
       if (panel !== null && latest.length > 0) setCurrent(currentEntry(editor, latest, panel));
     };
     const later = () => { if (frame === 0) frame = requestAnimationFrame(measure); };
-    const changed = ({ transaction }: { transaction: { docChanged: boolean } }) => {
-      if (!transaction.docChanged) return;
-      latest = entriesOf(editor.state.doc);
+    const changed = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged && transaction.getMeta(heldBlocksKey) === undefined) return;
+      latest = entriesOf(editor.state);
       setEntries(latest);
       later();
     };
@@ -103,11 +103,12 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
 
   const go = (entry: Entry) => {
     const panel = panelOf();
-    const block = editor.view.nodeDOM(entry.position);
+    const block = shownElement(editor.view, entry);
     if (panel === null || !(block instanceof HTMLElement)) return;
     const top = panel.scrollTop + block.getBoundingClientRect().top - panel.getBoundingClientRect().top - READING_LINE;
     panel.scrollTo({ top, behavior: "smooth" });
-    showLandingMark(editor.view, entry.position);
+    if (entry.part === 0) showLandingMark(editor.view, entry.position);
+    else showLandingMarkOn(block);
   };
 
   const lines = lineIndexes(entries);
@@ -121,7 +122,7 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
             data-current={index === currentLine || undefined} />)}
         </div>
         {open ? <div className="paragraph-rail-card soft-edge" ref={card} data-paragraph-rail-card="">
-          {entries.map((entry, index) => <button key={entry.position} type="button"
+          {entries.map((entry, index) => <button key={`${entry.position}:${entry.part}`} type="button"
             data-heading={entry.heading || undefined} aria-current={index === current ? "location" : undefined}
             onClick={() => go(entry)}>{entry.text}</button>)}
         </div> : null}

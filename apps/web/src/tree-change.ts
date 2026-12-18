@@ -128,6 +128,12 @@ export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
 /** An input that comes back takes the focus only from no element, because the author can be typing in the editor. */
 export const focusIsFree = (): boolean => document.activeElement === null || document.activeElement === document.body;
 
+/**
+ * True for the blur of a field that the author left. The matches of the search hide the tree, and the blur of a field
+ * that they hide does not submit it: the field keeps its text until the tree shows again.
+ */
+export const leftField = (field: HTMLElement): boolean => field.checkVisibility();
+
 /** A step after the end changes nothing. */
 export type TreeChangeEnd = {
   /** The tree revision of the tree that the change starts on. */

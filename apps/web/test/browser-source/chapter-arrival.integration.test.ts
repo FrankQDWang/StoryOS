@@ -687,6 +687,26 @@ it.each([
       stored: "Be-+xta?" });
   });
 
+it("hands the Arrival Input over with no focus when the author went to the composer before the hand-over", async () => {
+  const workspace = await openWorkspace();
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+  const composer = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+  await userEvent.click(composer);
+  workspace.server.acceptEdits = true;
+  workspace.server.release(READ_B);
+  await expect.poll(workspace.runIdle).toBe(true);
+  await expect.poll(workspace.saveState).toBe("saved");
+
+  expect({ ...workspace.ready(), focus: document.activeElement === composer,
+    manuscript: workspace.editor().contains(document.activeElement), stored: workspace.server.texts[CHAPTER_B]!.body })
+    .toEqual({ ...READY, body: "Beta?", focus: true, manuscript: false, stored: "Beta?" });
+});
+
 it.each([
   { end: "the list has a Proposal", panels: [...PANEL_READS, ACTIVITY, `GET ${P}/proposals/${PROPOSAL}`],
     prepare: (server: ReturnType<typeof arrivalServer>["server"]) => {

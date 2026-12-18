@@ -1345,6 +1345,51 @@ it("reads the list and only the Proposal of a location click, and no other of th
   expect({ requests, unexpected: server.log.unexpected }).toEqual({ requests: expected, unexpected: [] });
 });
 
+it("ends a jump to a Proposal at a later press of the author, so a later editor of its Chapter takes no focus for it",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+    const chapter = (id: string) => workspace.root.querySelector<HTMLButtonElement>(
+      `.tree-panel button[data-chapter-id="${id}"]`)!;
+    const focused = () => [...workspace.root.querySelectorAll<HTMLElement>("[data-proposal-focused='true']")]
+      .map((card) => card.dataset.proposalId);
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    // The switch applies, and the editor part of the Chapter starts.
+    const shows = (title: string, switches: number) => expect.poll(() => ({ ...workspace.shown(),
+      switches: server.count(SWITCH), arrival: arrivalFact(workspace.root), inFlight: server.inFlight() }))
+      .toEqual({ title, save: "saved", failure: "", switches, arrival: "", inFlight: [] });
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await shows("Chapter B", 1);
+    // The jump to the Proposal in Chapter A.
+    link()!.click();
+    await shows("Chapter A", 2);
+    await expect.poll(focused).toEqual([PROPOSAL.proposal_id]);
+    const jumped = editor().contains(document.activeElement);
+    // The press on Chapter B ends the jump. The author comes back to Chapter A. The pointer of the page does not move,
+    // so it starts no read of a Chapter in a later test.
+    const press = (id: string) => {
+      chapter(id).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      chapter(id).click();
+    };
+    press(CHAPTER_B);
+    await shows("Chapter B", 3);
+    press(CHAPTER);
+    await shows("Chapter A", 4);
+    const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
+    await expect.poll(card).not.toBeNull();
+    await new Promise(requestAnimationFrame);
+
+    expect({ jumped, focused: focused(), editor: editor().contains(document.activeElement),
+      unexpected: server.log.unexpected }).toEqual({ jumped: true, focused: [], editor: false, unexpected: [] });
+  });
+
 // #2343: a jump to a Proposal shows the landing mark on its candidate one time.
 it("marks the candidate of a location click one time", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,

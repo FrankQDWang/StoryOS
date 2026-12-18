@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import type { CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { givesKeyToComposition } from "./composing.ts";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { focusIsFree, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
+import { focusIsFree, leftField, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
 
 /** The form of a new Chapter. At the click it becomes the row of the new Chapter (ADR 0123). */
 export function InlineCreateChapter(props: {
@@ -56,8 +57,10 @@ export function InlineCreateChapter(props: {
       event.preventDefault(); submit(String(new FormData(event.currentTarget).get("chapter-title") ?? ""));
     }}>
       <input autoFocus={typed?.focus ?? true} name="chapter-title" aria-label="章标题" placeholder="章标题"
-        maxLength={1024} defaultValue={typed?.title} onBlur={(event) => submit(event.currentTarget.value)}
+        maxLength={1024} defaultValue={typed?.title}
+        onBlur={(event) => { if (leftField(event.currentTarget)) submit(event.currentTarget.value); }}
         onKeyDown={(event) => {
+          if (givesKeyToComposition(event)) return;
           if (event.key === "Escape" && !pending.current) { closed.current = true; props.onCancel(); }
         }} />
       {error ? <p data-create-chapter-error role="alert">{error}</p> : null}

@@ -16,6 +16,19 @@ export interface MenuPlace {
   minHeight?: number;
 }
 
+/** Where a menu opens: at its control, or at the pointer of a right click. */
+export type MenuOpening = "control" | { x: number; y: number; flip: number };
+
+/**
+ * The place of a menu below the left edge of its control (above it with no room below), read at the call, so that the
+ * menu follows its control. A menu at the pointer keeps the place of the pointer.
+ */
+export function placeOf(opening: MenuOpening, control: HTMLElement | null): { x: number; y: number; flip: number } {
+  if (opening !== "control") return opening;
+  const box = control?.getBoundingClientRect();
+  return { x: box?.left ?? 0, y: (box?.bottom ?? 0) + 4, flip: (box?.top ?? 0) - 4 };
+}
+
 export interface MenuRow {
   key: string;
   label: string;
@@ -84,17 +97,23 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
  * not disabled is highlighted: the pointer and the keys move it, it scrolls into the view, and it is the one Tab stop of
  * the menu. Without `field`, the menu owns that row and the row has the focus: Up and Down move it, Enter chooses, and
  * Esc closes. With no such row, the menu box has the focus, and Esc closes. With `field`, the text field owns the row.
- * A press or a focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to
+ * A press or a focus outside the menu and `control` closes the menu, and so does a hide of `control`. A scroll of a part
+ * that contains `control` closes the menu when it moved `control`, so that a menu acts only on the row that it stands
+ * beside. With `field`, the menu moves with its field at that scroll. At a resize of the window, the menu moves with
+ * `control`, and a menu `atPointer` closes. After a choice or Esc, the focus goes back to
  * `control`, but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the
  * menu until its page load. With `focusBack`, the focus goes there in place of `control`, for a control that takes no
  * focus.
  */
-export function Menu({ label, groups: given, deletes, place, control, onClose, marker, field, focusBack }: {
+export function Menu({ label, groups: given, deletes, place, atPointer = false, control, onClose, marker, field,
+  focusBack }: {
   label: string;
   groups: readonly MenuGroup[];
   deletes?: MenuRow | undefined;
-  /** Read at each render and each resize of the window. */
+  /** Read at each render, at each resize of the window, and, with `field`, at each scroll that moves the field. */
   place: () => MenuPlace;
+  /** True for a menu at the pointer of a right click, which has no control to follow. */
+  atPointer?: boolean;
   control: RefObject<HTMLElement | null>;
   onClose: () => void;
   marker: `data-${string}`;
@@ -123,10 +142,24 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
     else field.onActive(key);
   };
 
+  // The place of the control when the menu took its place.
+  const at = useRef<DOMRect>(undefined);
   const apply = () => {
-    if (box.current !== null) placeInWindow(box.current, placeRef.current());
+    if (box.current === null) return;
+    placeInWindow(box.current, placeRef.current());
+    at.current = control.current?.getBoundingClientRect();
   };
   useLayoutEffect(apply);
+  // A control that a parent hides has the size 0.
+  const hidden = () => {
+    const now = control.current?.getBoundingClientRect();
+    return now !== undefined && now.width * now.height === 0;
+  };
+  const moved = () => {
+    const now = control.current?.getBoundingClientRect();
+    const was = at.current;
+    return now !== undefined && was !== undefined && (now.left !== was.left || now.top !== was.top);
+  };
 
   // A layout effect, so that a key that follows the open at once goes to the highlighted row.
   useLayoutEffect(() => {
@@ -152,13 +185,28 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
       const target = event.target instanceof Node ? event.target : null;
       if (!box.current?.contains(target) && !control.current?.contains(target)) closeRef.current();
     };
+    // A scroll of the rows of the menu or of another part does not move the control.
+    const scrolled = (event: Event) => {
+      if (!(event.target instanceof Node && event.target.contains(control.current)) || !moved()) return;
+      if (field === undefined || hidden()) closeRef.current();
+      else apply();
+    };
+    const resized = () => {
+      if (atPointer || hidden()) closeRef.current();
+      else apply();
+    };
+    const sized = new ResizeObserver(() => { if (hidden()) closeRef.current(); });
+    if (control.current !== null) sized.observe(control.current);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
-    addEventListener("resize", apply);
+    document.addEventListener("scroll", scrolled, true);
+    addEventListener("resize", resized);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
-      removeEventListener("resize", apply);
+      document.removeEventListener("scroll", scrolled, true);
+      removeEventListener("resize", resized);
+      sized.disconnect();
     };
   }, []);
 

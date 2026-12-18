@@ -5,7 +5,7 @@ import { followEditorPlace } from "./editor-place.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
 import { canRetypeBlock, retypeCurrentBlock } from "./manuscript-tiptap-adapter.ts";
 import { placeInWindow } from "./menu.tsx";
-import { composing } from "./skill-picker.tsx";
+import { composing } from "./composing.ts";
 import { selectedEntries, useReferenceCopy, type EditorReferenceSource } from "./selection-reference-control.tsx";
 import {
   addDraftReferences, addFittingReferences, draftCanAdd, draftCanHold, useReferenceDraft, type DraftReference,

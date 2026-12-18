@@ -9,7 +9,7 @@ import {
 
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import type { ManuscriptPlace } from "./manuscript-editor.tsx";
-import { composing } from "./skill-picker.tsx";
+import { composing } from "./composing.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SearchSymbol } from "./ui-symbols.tsx";
 
@@ -41,9 +41,13 @@ function problemCode(error: unknown): string | undefined {
   }
 }
 
+/** The fields of the tree, where ⌘⇧F does nothing, so that their blur does not save a part of a title. */
+const TREE_FIELDS = "form[data-rename], form[data-rename-chapter], form[data-rename-volume], form[data-create-chapter], "
+  + "form[data-create-volume]";
+
 /**
- * ⌘⇧F (Ctrl+Shift+F) opens the search, but not while a modal card is open, and not when the focus is in a rename
- * field. A press on the text of a card can put the focus on the page, so the card is a check of the page. An IME
+ * ⌘⇧F (Ctrl+Shift+F) opens the search, but not while a modal card is open, and not when the focus is in a field of the
+ * tree. A press on the text of a card can put the focus on the page, so the card is a check of the page. An IME
  * composition keeps the keys.
  */
 function opensSearch(event: KeyboardEvent): boolean {
@@ -51,7 +55,7 @@ function opensSearch(event: KeyboardEvent): boolean {
     || event.isComposing) return false;
   if (document.querySelector("dialog:modal, [aria-modal='true']") !== null) return false;
   const target = event.target instanceof Element ? event.target : null;
-  return target?.closest("form[data-rename], form[data-rename-chapter], form[data-rename-volume]") == null;
+  return target?.closest(TREE_FIELDS) == null;
 }
 
 /** The identity of a match: its Chapter, its Block, and its range. */
@@ -176,8 +180,9 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
   const current = showsMatches && outcome.kind === "ready" && outcome.query === text.trim() && rows.length > 0;
   const activeIndex = rows.findIndex((match) => matchKey(match) === active);
 
+  // A click and a key open a match only when the matches are the answer to the text in the field.
   const choose = (match: Match | undefined) => {
-    if (match === undefined || outcome === undefined) return;
+    if (match === undefined || !current) return;
     setActive(matchKey(match));
     onSelectMatch?.({ chapterId: match.chapter_id, blockId: match.manuscript_block_id, start: Number(match.start),
       end: Number(match.end), text: outcome.query });
@@ -242,7 +247,10 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
       } : {})}>
       <p role="status">{outcome.kind === "projection_not_ready" ? "检索投影尚未就绪。"
         : outcome.kind === "unavailable" ? "无法搜索稿件。"
-        : items.length === 0 ? `没有找到“${outcome.query}”` : `${groups.length} 章，${items.length} 处`}</p>
+        : items.length === 0 ? `没有找到“${outcome.query}”`
+        // A bounded answer has a part of the matches, so its count is a lower limit, and it counts no Chapters.
+        : outcome.kind === "ready" && outcome.page.completeness === "truncated" ? `至少 ${items.length} 处`
+        : `${groups.length} 章，${items.length} 处`}</p>
       {rows.length === 0 ? null : <div id={MATCHES_ID} role="listbox" aria-label="搜索结果">
         {groups.map((group) => <div key={group.chapterId} role="group"
           aria-labelledby={`${MATCHES_ID}-${group.chapterId}`} data-search-group={group.chapterId}>

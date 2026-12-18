@@ -41,6 +41,20 @@ export const landingMark = Extension.create({
   },
 });
 
+/** Marks an element that is no Block of the document as the target of a jump, as a paragraph of an accepted candidate. */
+export function showLandingMarkOn(element: HTMLElement): void {
+  const round = Number(element.dataset.landingRound ?? 0) + 1;
+  element.dataset.landingRound = String(round);
+  element.classList.remove(`landing-mark-${(round + 1) % 2}`);
+  element.classList.add("landing-mark", `landing-mark-${round % 2}`);
+  // The mark goes at the end of its fade, as the mark of a Block.
+  element.addEventListener("animationend", (event) => {
+    if (event.animationName === `landing-mark-${round % 2}` && element.dataset.landingRound === String(round)) {
+      element.classList.remove("landing-mark", `landing-mark-${round % 2}`);
+    }
+  }, { once: true });
+}
+
 /** Marks the top-level Block at `position` as the target of a jump. */
 export function showLandingMark(view: EditorView, position: number): void {
   const round = (landingKey.getState(view.state)?.round ?? 0) + 1;
