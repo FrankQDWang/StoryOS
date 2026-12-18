@@ -225,8 +225,14 @@ export type BlockEditKind = "retype" | "up" | "down" | "delete";
 /** True, after a call of `refuse`, when the rule refuses the input over `range` (`refusedBlocks`). */
 function refusesInput(view: EditorView, range: InputRange, refuse?: (blockIds: string[]) => void): boolean {
   const refused = refusedBlocks(view.state, range);
-  if (refused.length > 0) refuse?.(refused);
+  if (refused.length > 0) showRefusal(view, refused, refuse);
   return refused.length > 0;
+}
+
+/** Shows a refusal. The draw of the reason writes the editor selection, so the editor first takes that of the page. */
+function showRefusal(view: EditorView, refused: string[], refuse?: (blockIds: string[]) => void): void {
+  adoptPageSelection(view);
+  refuse?.(refused);
 }
 
 /** The selection of an input as the author made it: the selection of the page (#2019), or else of the editor. */
@@ -303,7 +309,7 @@ export function pageBlock(view: EditorView): { selection: TextSelection; positio
 function editCurrentBlock(view: EditorView, kind: BlockEditKind, refuse?: (blockIds: string[]) => void): boolean {
   const block = pageBlock(view);
   const edit = block === undefined ? undefined : blockEdit(view.state, kind, block.position, block.selection);
-  if (edit !== undefined && edit.refused.length > 0) refuse?.(edit.refused);
+  if (edit !== undefined && edit.refused.length > 0) showRefusal(view, edit.refused, refuse);
   else if (edit !== undefined) view.dispatch(edit.transaction);
   return true;
 }

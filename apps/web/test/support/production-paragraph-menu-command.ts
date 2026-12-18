@@ -140,6 +140,7 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/manuscript/author-edits", async (route) => { await held; await route.continue(); });
+  const typedFrom = edits.length;
   await blocks.nth(1).click();
   await page.keyboard.press("End");
   await page.keyboard.type("y");
@@ -154,7 +155,7 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
   await page.unroute("**/manuscript/author-edits");
   const saved = ["One.", "Two.y", "Three.", "Four."];
   const effects = () => (edits as { body: ApplyAuthorEditResponse | null }[]).map((edit) => edit.body?.effect.kind);
-  expect({ during, effects: effects(), shown: await blocks.allTextContents(), stored: await chapterBlocks(),
+  expect({ during, effects: effects().slice(typedFrom), shown: await blocks.allTextContents(), stored: await chapterBlocks(),
     cards: await card.count(), attention: await page.getByText("需要处理").count() })
     .toEqual({ during: saved, effects: ["authoritative_applied"], shown: saved, stored: saved, cards: 1, attention: 0 });
 
