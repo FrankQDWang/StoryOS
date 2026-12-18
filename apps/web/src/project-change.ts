@@ -80,8 +80,10 @@ export interface ProjectChange {
   /** Asks for the default first line of the paragraphs of the Project. */
   chooseFirstLine: (value: FirstLine) => void;
   /**
-   * Waits for the end of each change of the default first line that shows now. False when one of them has no applied
-   * answer: a failure, a refusal, or a conflict. Then an export does not start (#2366).
+   * Waits for the end of each change of the default first line that shows now. True when the Server has each value: an
+   * applied answer, a read after an unknown result or a conflict that shows the asked value, or a later choice that
+   * takes its place. False for a refusal, or for a read that fails or shows another value. Then an export does not
+   * start (#2366, #2395).
    */
   firstLineSaved: () => Promise<boolean>;
   dismiss: () => void;
@@ -94,7 +96,10 @@ export interface ProjectChange {
 type Asked = { command: ProjectCommand; title: string; typed?: string; archived?: boolean; firstLine?: FirstLine;
   end?: { saved: Promise<boolean>; settle: (saved: boolean) => void };
   /** The command of the action went. */
-  sent?: boolean };
+  sent?: boolean;
+  /** The sentence of a sent action whose result the page does not know. It shows only when the read after it fails or
+   * shows another value. */
+  sentence?: string };
 
 const firstLineAsked = (title: string, firstLine: FirstLine): Asked => {
   let settle: (saved: boolean) => void = () => {};
@@ -108,12 +113,12 @@ const fieldOf = (command: ProjectCommand) => command === "rename" ? "title"
 const failureKey = (projectId: string, command: ProjectCommand) => `${projectId}\n${fieldOf(command)}`;
 
 /**
- * True when the result of a Project command can be applied with no answer to the page: a lost answer, a 5xx, or an
- * acknowledgement that the Server cannot give again. A refusal of the command, a 429 of the Challenge, and an answer
- * are known.
+ * True when the result of a Project command can be applied with no answer to the page: a lost answer, a 5xx, a 2xx whose
+ * body the page cannot read, or an acknowledgement that the Server cannot give again. A refusal of the command (a 4xx)
+ * and an answer are known.
  */
-const resultUnknown = (error: unknown) => !(error instanceof StoryOSProtocolError) || error.status === undefined || error.status >= 500
-  || historicalAcknowledgementUnavailable(error);
+const resultUnknown = (error: unknown) => !(error instanceof StoryOSProtocolError) || error.status === undefined
+  || error.status < 400 || error.status >= 500 || historicalAcknowledgementUnavailable(error);
 
 /** True when the Project `target` has what `asked` asks for, so the command would change nothing. */
 function has(target: ProjectTarget, asked: Asked): boolean {
@@ -174,12 +179,15 @@ export function useProjectChanges(options: {
     let next: ProjectTarget = target;
     let saved = false;
     let known = true;
-    const fail = (sentence: string) => { failAt(projectId, asked, sentence); };
+    let sentence: string | undefined;
+    const fail = (given: string) => { sentence = given; };
     void renameOwnedProject({ ...options, projectId, title, expectedProjectRevision: revision,
       ...(archived === undefined ? {} : { archived }),
       ...(asked.firstLine === undefined ? {} : { paragraphFirstLine: asked.firstLine }),
       onRetry: (error) => { if (resultUnknown(error)) known = false; } })
       .then(({ effect }) => {
+        // An answer is a known result, also the replay of an answer that an earlier attempt lost.
+        known = true;
         const conflicted = effect.kind === "conflicted";
         if (conflicted) {
           known = false;
@@ -199,17 +207,22 @@ export function useProjectChanges(options: {
       })
       .catch((error: unknown) => {
         if (resultUnknown(error)) known = false;
+        // "Not saved" only for a refusal that is known. The result of each attempt is unknown after a lost answer or a
+        // 5xx of an attempt.
         fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-          : command === "first_line" && error instanceof StoryOSProtocolError ? FIRST_LINE_UNSAVED_SENTENCE
+          : known && command === "first_line" && error instanceof StoryOSProtocolError ? FIRST_LINE_UNSAVED_SENTENCE
           : UNCONFIRMED[command]);
       })
       .finally(() => {
         if (!known) {
-          // The action ends at the read, which tells whether the Server has its value.
+          // The action ends at the read, which tells whether the Server has its value. Until then the field shows the
+          // asked value and no sentence.
+          if (sentence !== undefined) asked.sentence = sentence;
           unknown.current.add(projectId);
           readFirst(projectId);
           return;
         }
+        if (sentence !== undefined) failAt(projectId, asked, sentence);
         (actions.current.get(projectId) ?? []).shift();
         asked.end?.settle(saved);
         advance(projectId, options.current?.(projectId) ?? next);
@@ -236,13 +249,19 @@ export function useProjectChanges(options: {
       unknown.current.delete(projectId);
       const list = actions.current.get(projectId) ?? [];
       const cause = list[0]?.sent === true ? list.shift()! : undefined;
-      cause?.end?.settle(has(project, cause));
+      if (cause !== undefined) {
+        const saved = has(project, cause);
+        cause.end?.settle(saved);
+        // The sentence of an unknown result shows only when the read does not show the asked value.
+        if (!saved) failAt(projectId, cause, cause.sentence ?? UNCONFIRMED[cause.command]);
+      }
       advance(projectId, project);
     }, () => {
       const list = actions.current.get(projectId) ?? [];
       const cause = list[0]?.sent === true ? list[0] : undefined;
       for (const each of list) {
-        if (cause === undefined || (each !== cause && fieldOf(each.command) !== fieldOf(cause.command))) {
+        if (each === cause) failAt(projectId, each, each.sentence ?? UNCONFIRMED[each.command]);
+        else if (cause === undefined || fieldOf(each.command) !== fieldOf(cause.command)) {
           failAt(projectId, each, UNCONFIRMED[each.command]);
         }
         each.end?.settle(false);

@@ -1865,7 +1865,10 @@ function ProtectedReadyView({
         || BigInt(item.revision) >= BigInt(revision) ? item
         : { ...item, title, revision, ...(archived === undefined ? {} : { archived }) }) ?? now);
     }
-    if (answer.command !== "rename" || answer.kind === "authoritative_applied") refreshLibrary();
+    // After a conflict, the queue reads the list itself (#2395).
+    if (answer.kind === "authoritative_applied" || (answer.command !== "rename" && answer.kind !== "conflicted")) {
+      refreshLibrary();
+    }
   } });
   const shown = library?.map((item) => ({ item, change: changes.of({ projectId: item.project_scope.project_id,
     title: item.title, revision: item.revision, archived: item.archived }) }));

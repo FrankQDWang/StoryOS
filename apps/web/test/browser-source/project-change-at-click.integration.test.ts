@@ -134,7 +134,9 @@ function decide(end: End, given: Input, server: { title: string; revision: numbe
 /**
  * The home page with First and Second Novel in the list, and Old Novel archived. Each Update Project of the Project
  * `id` ends with `end(id)`. `holdLists(n)` holds the next n list reads, whose answers have the Projects of the start
- * of the read. `seen` has each title of First Novel on the page, in order, from the first list.
+ * of the read. `refuseLists(n)` refuses the next n list reads with a 503, and `hide(id)` leaves the Project `id` out of
+ * each later list read, as after a delete in another tab. `seen` has each title of First Novel on the page, in order,
+ * from the first list.
  */
 async function home(end: End | ((id: string) => End) = "applied") {
   const endOf = typeof end === "function" ? end : () => end;
@@ -147,6 +149,8 @@ async function home(end: End | ((id: string) => End) = "applied") {
   const { sent, record } = recorder();
   const lists: (() => void)[] = [];
   let holds = 0;
+  let refusals = 0;
+  const hidden = new Set<string>();
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -156,10 +160,16 @@ async function home(end: End | ((id: string) => End) = "applied") {
     if (method === "GET" && path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (method === "GET" && path === "/api/v1/projects") {
       const body = { schema_id: "storyos.query.project-list.response.v1", owner_user_id: OWNER,
-        correlation_id: "018f0000-0000-7001-8000-000000230004", projects: rows.map((each) => ({
+        correlation_id: "018f0000-0000-7001-8000-000000230004", projects: rows.filter((each) => !hidden.has(each.id))
+          .map((each) => ({
           project_scope: { owner_user_id: OWNER, project_id: each.id }, title: each.title,
           revision: String(each.revision), open: { kind: "empty" }, archived: each.archived })) };
       if (holds > 0) { holds -= 1; await new Promise<void>((go) => { lists.push(go); }); }
+      if (refusals > 0) {
+        refusals -= 1;
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+          message: "The Project store is unavailable." }, 503);
+      }
       return jsonResponse(body);
     }
     if (id !== undefined && method === "POST" && path === `/api/v1/projects/${id}/anti-forgery-challenges`) {
@@ -203,6 +213,8 @@ async function home(end: End | ((id: string) => End) = "applied") {
     lists: () => sent.filter((entry) => entry === "GET /api/v1/projects").length,
     commands: () => sent.filter((entry) => entry.startsWith("PATCH")).length,
     holdLists: (count: number) => { holds = count; },
+    refuseLists: (count: number) => { refusals = count; },
+    hide: (id: string) => { hidden.add(id); },
     nextList: () => { lists.shift()?.(); },
     showArchived: () => { details()!.querySelector("summary")!.click(); } };
 }
@@ -330,6 +342,61 @@ it("reads the list after a conflict of a rename, and shows the title of the Serv
   await nothingWaits(page.root);
   expect({ listed: page.page().listed, lists: page.lists() - lists })
     .toEqual({ listed: ["Other", "Second Novel"], lists: 1 });
+});
+
+// After an unknown result, the list read fails: the rename ends as not saved with its sentence, and the form keeps the
+// typed title. The next Enter reads the list first, and its command goes after that read (#2395, decision A).
+it("keeps the sentence when the list read after a rename with no answer fails, and reads at the next Enter", async () => {
+  const page = await home((id) => id === FIRST ? "no answer" : "applied");
+  page.refuseLists(1);
+  const lists = page.lists();
+  await rename(page.root, FIRST, "New");
+  await expect.poll(page.held).toBe(1);
+  page.release();
+  await expect.poll(() => page.page().sentence).toBe(UNCONFIRMED);
+  await nothingWaits(page.root);
+  const failed = { page: page.page(), lists: page.lists() - lists, commands: page.commands() };
+  const mark = page.sent.length;
+  page.root.querySelector<HTMLInputElement>("form[data-rename] input")!.form!.requestSubmit();
+  await expect.poll(page.commands).toBe(4);
+  await nothingWaits(page.root);
+  const order = page.sent.slice(mark).filter((entry) => entry === "GET /api/v1/projects" || entry.startsWith("PATCH"))
+    .map((entry) => entry.split(" ")[0]);
+  expect({ failed, order }).toEqual({ failed: { page: { ...BEFORE, sentence: UNCONFIRMED, input: "New" }, lists: 1,
+    commands: 2 }, order: ["GET", "PATCH", "PATCH", "GET"] });
+});
+
+// After an unknown result, the list read does not have the Project: another tab deleted it. The list shows the
+// Projects of the read, and nothing more goes.
+it("shows the list of the read when the list read after a rename with no answer does not have the Project", async () => {
+  const page = await home((id) => id === FIRST ? "no answer" : "applied");
+  await rename(page.root, FIRST, "New");
+  await expect.poll(page.held).toBe(1);
+  page.hide(FIRST);
+  page.release();
+  await expect.poll(() => page.page().listed).toEqual(["Second Novel"]);
+  await nothingWaits(page.root);
+  expect({ page: page.page(), commands: page.commands() }).toEqual({
+    page: { ...BEFORE, listed: ["Second Novel"] }, commands: 2 });
+});
+
+// A conflict of an archive or of a restore reads the list one time: the read of the queue (#2395).
+it.each([
+  { name: "an archive", id: FIRST, act: (root: HTMLElement) => menu(root, FIRST, "[data-archive-project]") },
+  { name: "a restore", id: OLD, act: async (root: HTMLElement) => { restoreButton(root, OLD).click(); } },
+])("reads the list one time after a conflict of $name", async ({ id, act }) => {
+  const page = await home("applied");
+  page.showArchived();
+  await expect.poll(() => page.page().open).toBe(true);
+  Object.assign(page.row(id), { revision: page.row(id).revision + 1 });
+  const lists = page.lists();
+  await act(page.root);
+  await expect.poll(page.held).toBe(1);
+  page.release();
+  await expect.poll(() => page.page().sentence).toBe(CHANGED);
+  await nothingWaits(page.root);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  expect(page.lists() - lists).toBe(1);
 });
 
 it("shows the sentence of a failed rename in the archived row when another tab archived the Project", async () => {

@@ -26,15 +26,16 @@ beforeEach(() => {
 afterEach(() => { history.replaceState(null, "", startAddress); });
 
 type Server = Awaited<ReturnType<typeof openWorkspace>>["server"];
-type Fault = "refused" | "invalid" | "unreachable" | "lost";
+type Fault = "refused" | "invalid" | "unreachable" | "lost" | "garbled";
 type Sent = { title: string; paragraph_first_line?: string; expected_project_revision: string; key: string | null };
 
 /**
  * A model of the Project of the Server for the Update Project commands of the page: it applies a command at the current
- * revision, and it answers each other command with a conflict. `faults` gives the next answers that are a refusal of
- * the Server (status 503), a refusal of the Challenge of the attempt (status 422), or no answer, before the command applies, or no answer
- * after it applies (`lost`). A promise
- * in `holds` holds the next answer.
+ * revision, and it answers each other command with a conflict. A retry with the key of an applied command gets the
+ * replay of its answer (`crates/storyos-core/src/command_sequence/skeleton.rs`). `faults` gives the next answers that
+ * are a refusal of the Server (status 503), a refusal of the Challenge of the attempt (status 422), or no answer, before
+ * the command applies, or no answer (`lost`) or a 200 whose body is not JSON (`garbled`) after it applies. A promise in
+ * `holds` holds the next answer.
  */
 function projectModel(server: Server) {
   // `open` is the number of commands that have no answer or fault yet.
@@ -53,17 +54,19 @@ function projectModel(server: Server) {
     key: new Headers(init?.headers).get("idempotency-key") });
     model.open += 1;
     try {
-      return await modelAnswer(input);
+      return await modelAnswer(input, new Headers(init?.headers).get("idempotency-key") ?? "");
     } finally {
       model.open -= 1;
     }
   });
-  const modelAnswer = async (input: Omit<Sent, "key">) => {
+  // The answer of each applied command, by its idempotency key.
+  const answers = new Map<string, unknown>();
+  const modelAnswer = async (input: Omit<Sent, "key">, key: string) => {
     await model.holds.shift();
     const fault = model.faults.shift();
     if (fault === "unreachable") throw new TypeError("Failed to fetch");
     if (fault === "invalid") {
-      // `crates/storyos-server/src/lib.rs` `challenge_error`: the Challenge of the attempt is invalid or expired.
+      // The Challenge of the attempt is invalid or expired: the command did not apply.
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
         message: "The command challenge is invalid or expired." }, 422);
     }
@@ -71,20 +74,24 @@ function projectModel(server: Server) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);
     }
-    const applied = input.expected_project_revision === String(server.projectRevision);
+    const replay = answers.get(key);
+    const applied = replay === undefined && input.expected_project_revision === String(server.projectRevision);
     if (applied) {
       server.projectTitle = input.title;
       if (input.paragraph_first_line !== undefined) server.firstLine = input.paragraph_first_line as FirstLine;
       server.projectRevision += 1;
     }
-    if (fault === "lost") throw new TypeError("Failed to fetch");
     const effect = applied ? { ...updateProjectFixture.effect, title: server.projectTitle,
       revision: String(server.projectRevision) } : { kind: "conflicted", reason: "stale_project_revision" };
-    return jsonResponse({ ...updateProjectFixture, project_scope: SCOPE,
+    const answer = replay ?? { ...updateProjectFixture, project_scope: SCOPE,
       receipt: { ...updateProjectFixture.receipt, project_scope: SCOPE,
         result: applied ? "authoritative_applied" : "conflicted" },
       project: { project_id: PROJECT, title: server.projectTitle, open: { kind: "current_chapter",
-        current_chapter_id: CHAPTER } }, effect });
+        current_chapter_id: CHAPTER } }, effect };
+    if (applied) answers.set(key, answer);
+    if (fault === "lost") throw new TypeError("Failed to fetch");
+    if (fault === "garbled") return new Response("{", { status: 200, headers: { "content-type": "application/json" } });
+    return jsonResponse(answer);
   };
   return model;
 }
@@ -219,17 +226,42 @@ it("reads the Project after a conflict, and ends a press back to the value of th
     shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 1, unexpected: [] });
 });
 
-// The Server applies the first choice, and the page gets no answer to it, or a 503 to its retry. The page does not
-// know the Project, so it sends nothing and reads the Project first. The read gives 顶格, and the choice that waits goes
-// at the revision of the read (#2395, decision A).
+// The Server applies the first choice, and the page gets no answer to it and no answer or a 503 to its retry, or a body
+// that is not JSON to both attempts. The page does not know the Project, so it sends nothing and reads the Project first, with no
+// sentence. The read gives 顶格, and the choice that waits goes at the revision of the read (#2395, decision A).
 it.each([
   { name: "no answer to the retry", faults: ["lost", "unreachable"] as Fault[] },
   { name: "a 503 to the retry", faults: ["lost", "refused"] as Fault[] },
-  // A refusal of the retry alone is a known result, and the lost first answer leaves the result unknown.
-  { name: "a refusal of the retry", faults: ["lost", "invalid"] as Fault[] },
+  { name: "a body that is not JSON to both attempts", faults: ["garbled", "garbled"] as Fault[] },
 ])("reads the Project after a change with an unknown result and $name, and sends the choice that waits after the "
   + "read", async ({ faults }) => {
   const { workspace, model, end } = await start(faults);
+  const before = reads(workspace.server);
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click('[data-first-line-choice="indented"]');
+  // The answer of the read waits, so the page shows what it has while the read is on the way.
+  workspace.server.holdAnswer(`GET ${P}`);
+  end();
+  await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
+  await new Promise(requestAnimationFrame);
+  const duringRead = shown();
+  workspace.server.release(`GET ${P}`);
+  await expect.poll(() => model.sent.length).toBe(3);
+  await settled(model);
+  await new Promise(requestAnimationFrame);
+  expect({ duringRead, shown: shown(), reads: reads(workspace.server) - before, sent: model.sent.map(without),
+    server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
+    .toEqual({ duringRead: { manuscript: "indented", pressed: ["indented"], failure: undefined },
+      shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, reads: 1,
+      sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "2", "indented")],
+      server: ["indented", 3], unexpected: [] });
+});
+
+// The retry of an applied command gets the replay of its answer: the result is known, so the page reads nothing, and
+// the choice that waits goes at the revision of the answer.
+it("sends the choice that waits after the replay of an applied change, with no read", async () => {
+  const { workspace, model, end } = await start(["lost"]);
   const before = reads(workspace.server);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
@@ -240,10 +272,31 @@ it.each([
   await new Promise(requestAnimationFrame);
   expect({ shown: shown(), reads: reads(workspace.server) - before, sent: model.sent.map(without),
     server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
-    .toEqual({ shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, reads: 1,
+    .toEqual({ shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, reads: 0,
       sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "2", "indented")],
       server: ["indented", 3], unexpected: [] });
 });
+
+// The first attempt gets no answer, and the Server refuses the Challenge of the retry: the command did not apply, but
+// the page does not know that. The read gives 空两格, so the change of 顶格 is not saved, and the choice of 空两格 that
+// waits has its value: it ends the sentence, and nothing more goes.
+it("reads the Project after no answer and a refused retry, and ends the choice that waits with the value of the read",
+  async () => {
+    const { workspace, model, end } = await start(["unreachable", "invalid"]);
+    const before = reads(workspace.server);
+    click('[data-first-line-choice="flush"]');
+    await expect.poll(() => model.sent.length).toBe(1);
+    click('[data-first-line-choice="indented"]');
+    end();
+    await expect.poll(() => reads(workspace.server)).toBe(before + 1);
+    await settled(model);
+    await new Promise(requestAnimationFrame);
+    expect({ shown: shown(), sent: model.sent.map(without),
+      server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
+      .toEqual({ shown: { manuscript: "indented", pressed: ["indented"], failure: undefined },
+        sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush")], server: ["indented", 1],
+        unexpected: [] });
+  });
 
 // The read after an unknown result fails: the change and the choice that waits end as not saved, and the sentence
 // stays. A press of the choice that the page shows is then an action: it reads the Project first (#2395, decision A).
@@ -270,32 +323,33 @@ it("keeps the sentence when the read after an unknown result fails, and reads at
     server: "indented", unexpected: [] });
 });
 
-// The Server refuses the command and its one retry, or the page gets no answer to both. A refusal keeps the earlier
-// choice with the sentence of 正文. With no answer, the page does not know the result. The next press of that choice
-// sends the same command with the same key, and its answer ends the sentence.
+// The Server refuses the Challenge of the command, or it gives a 503 or no answer to the command and its one retry. A
+// refusal is known: it keeps the earlier choice with "not saved", and the next press has new keys. After a 503 or no
+// answer, the page does not know the result: it reads the Project, which gives the earlier choice, with the sentence of
+// an unknown result. The next press sends the same command with the same key, and its answer ends the sentence.
 it.each([
-  { fault: "refused" as const, sentence: "段落首行未保存。请重试。" },
-  { fault: "unreachable" as const, sentence: "无法确认是否已保存，请再试一次。" },
-])("puts the earlier choice back and shows a sentence in 正文 when the change is $fault", async ({ fault,
-  sentence }) => {
-  const { workspace, model, end } = await start([fault, fault]);
+  { fault: "a refused Challenge", faults: ["invalid"] as Fault[], sentence: "段落首行未保存。请重试。", sent: 1, reads: 0 },
+  { fault: "a 503", faults: ["refused", "refused"] as Fault[], sentence: "无法确认是否已保存，请再试一次。", sent: 2, reads: 1 },
+  { fault: "no answer", faults: ["unreachable", "unreachable"] as Fault[], sentence: "无法确认是否已保存，请再试一次。",
+    sent: 2, reads: 1 },
+])("puts the earlier choice back and shows a sentence in 正文 when the change gets $fault", async ({ faults, sentence,
+  sent, reads: projectReads }) => {
+  const { workspace, model, end } = await start(faults);
+  const before = reads(workspace.server);
   end();
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => shown().failure).toBe(sentence);
-  // The failure came after the command and its one retry.
-  const failed = { shown: shown(), sent: model.sent.length };
+  const failed = { shown: shown(), sent: model.sent.length, reads: reads(workspace.server) - before };
   click('[data-first-line-choice="flush"]');
-  await expect.poll(() => model.sent.length).toBe(3);
+  await expect.poll(() => model.sent.length).toBe(sent + 1);
   await settled(model);
 
   const keys = model.sent.map(({ key }) => key);
-  expect({ failed, last: shown(), sent: model.sent.map(without), sameKey: keys[2] === keys[0],
+  expect({ failed, last: shown(), sent: model.sent.map(without), sameKey: keys[sent] === keys[0],
     unexpected: workspace.server.unexpected }).toEqual({
-    failed: { shown: { manuscript: "indented", pressed: ["indented"], failure: sentence },
-      sent: 2 },
+    failed: { shown: { manuscript: "indented", pressed: ["indented"], failure: sentence }, sent, reads: projectReads },
     last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
-    sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "1", "flush")],
-    sameKey: true, unexpected: [] });
+    sent: Array(sent + 1).fill(ask("Project A", "1", "flush")), sameKey: sent === 2, unexpected: [] });
 });
 
 // Another tab renamed the Project. The first action names the revision that the tab holds and gets a conflict, so the
@@ -379,7 +433,7 @@ it("sends a choice that waits after a rename that fails", async () => {
 // The choice fails, and a rename waits after it. Each field keeps its own sentence, and the card that the author closed
 // shows again at 正文.
 it("shows the card again at 正文 after a close at a choice that fails, then a rename", async () => {
-  const sentence = "段落首行未保存。请重试。";
+  const sentence = "无法确认是否已保存，请再试一次。";
   const title = { heading: "Project B", failure: undefined };
   const { workspace, model, end } = await start(["refused", "refused"]);
   for (const action of ["choice", "rename"]) {
@@ -420,20 +474,49 @@ it("sends a message to the writing assistant while a change of the default first
 });
 
 // A close while a change waits closes at the click. A failure of the change shows the card again at 正文 with its
-// sentence, also when the author selected another section before the close.
-it("shows the card again at 正文 after a close when the change fails", async () => {
-  const { workspace, model, end } = await start(["refused", "refused"]);
+// sentence, also when the author selected another section before the close. After an unknown result, the close comes
+// while the read of the Project waits: a read that gives the asked value keeps the card closed, and a read that gives
+// another value or fails shows it again (#2395, decision A).
+it.each([
+  { name: "a refused Challenge", faults: ["invalid"] as Fault[], refuseRead: false, card: true,
+    shown: { manuscript: "indented", pressed: ["indented"], failure: "段落首行未保存。请重试。" } },
+  { name: "a 503 and a read of the earlier value", faults: ["refused", "refused"] as Fault[], refuseRead: false,
+    card: true, shown: { manuscript: "indented", pressed: ["indented"], failure: "无法确认是否已保存，请再试一次。" } },
+  { name: "a 503 and a read that fails", faults: ["refused", "refused"] as Fault[], refuseRead: true, card: true,
+    shown: { manuscript: "indented", pressed: ["indented"], failure: "无法确认是否已保存，请再试一次。" } },
+  { name: "a lost answer and a read of the asked value", faults: ["lost", "unreachable"] as Fault[],
+    refuseRead: false, card: false, shown: { manuscript: "flush", pressed: ["flush"], failure: undefined } },
+])("shows the card again at 正文 after a close when the change ends with $name", async ({ faults, refuseRead, card,
+  shown: expected }) => {
+  const { workspace, model, end } = await start(faults);
+  const unknown = faults.length > 1;
+  if (refuseRead) workspace.server.refuse.add(`GET ${P}`);
+  else if (unknown) workspace.server.holdAnswer(`GET ${P}`);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
+  // The section tells the card of the wait after the render of the press. A command of an earlier test can keep its
+  // keys, and then the press sends at once.
+  await new Promise(requestAnimationFrame);
   click('[data-settings-item="memory"]');
-  click("[data-return-to-writing]");
-  await expect.poll(cardShown).toBe(false);
-  end();
-  await expect.poll(cardShown).toBe(true);
-
-  expect({ panel: document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel"),
-    shown: shown(), unexpected: workspace.server.unexpected }).toEqual({ panel: "body",
-    shown: { manuscript: "indented", pressed: ["indented"], failure: "段落首行未保存。请重试。" }, unexpected: [] });
+  if (unknown && !refuseRead) {
+    end();
+    await expect.poll(() => workspace.server.isHeld(`GET ${P}`)).toBe(true);
+    click("[data-return-to-writing]");
+    await expect.poll(cardShown).toBe(false);
+    workspace.server.release(`GET ${P}`);
+  } else {
+    click("[data-return-to-writing]");
+    await expect.poll(cardShown).toBe(false);
+    end();
+  }
+  await settled(model);
+  await expect.poll(() => shown().manuscript).toBe(expected.manuscript);
+  await expect.poll(cardShown).toBe(card);
+  if (card) await expect.poll(() => shown().failure).toBe(expected.failure);
+  expect({ panel: card ? document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel")
+    : undefined, shown: card ? shown() : expected, manuscript: shown().manuscript,
+  unexpected: workspace.server.unexpected }).toEqual({ panel: card ? "body" : undefined, shown: expected,
+    manuscript: expected.manuscript, unexpected: [] });
 });
 
 // The Activity event has only the title and the revision, so the tab reads the Project for the default. A read that
@@ -510,17 +593,15 @@ it("does not export when a change of the default first line fails while a create
   input.value = "Chapter D";
   input.form!.requestSubmit();
   await expect.poll(() => workspace.server.isHeld(create)).toBe(true);
-  const before = reads(workspace.server);
   await clickExport();
+  const atClick = shown().manuscript;
   end();
   // The 503 leaves the result unknown, so the change ends at the read of the Project after it, while the create still
-  // waits. The export card is a modal dialog, so the settings card shows the sentence only after it.
-  await settled(model);
-  await expect.poll(() => reads(workspace.server)).toBe(before + 1);
-  await new Promise(requestAnimationFrame);
-  const atFailure = { create: workspace.server.isHeld(create), outcome: outcome() };
+  // waits: the manuscript shows the earlier first line again.
+  await expect.poll(() => shown().manuscript).toBe("indented");
+  const atFailure = { atClick, create: workspace.server.isHeld(create), outcome: outcome() };
   workspace.server.release(create);
   await expect.poll(outcome).toBe("not_saved");
   expect({ atFailure, sent, sentence: exportSentence(), unexpected: workspace.server.unexpected }).toEqual({
-    atFailure: { create: true, outcome: "waiting" }, sent: [], sentence: NOT_SAVED_SENTENCE, unexpected: [] });
+    atFailure: { atClick: "flush", create: true, outcome: "waiting" }, sent: [], sentence: NOT_SAVED_SENTENCE, unexpected: [] });
 });
