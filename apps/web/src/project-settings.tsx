@@ -113,6 +113,8 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
  * `onFailed` tells each failure at once, also while another command waits.
  * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
+ * The deletes of 记忆 and 人物 are held until a close, a change of the section, or a source link sends them (ADR 0133).
+ * A reload or a close of the tab before that deletes nothing.
  */
 export function ProjectSettingsCard({
   scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onFailed,
@@ -150,8 +152,6 @@ export function ProjectSettingsCard({
   // The count of the failures of each section at the hold: the saves of the instruction, and the ends of the commands
   // of 记忆 with no effect.
   const [held, setHeld] = useState<{ target: HeldTarget; saves: number; memoryEnds: number }>();
-  // The section of each delete, from its click. A held target that ends with a failure shows the section of the failure.
-  const deleteSections = useRef(new Map<string, string>());
   const [section, setSection] = useState(SECTIONS[0]!.key);
   // 离开 drops the text that is not saved: the instruction section starts again with the saved text.
   const [instructionStart, setInstructionStart] = useState(0);
@@ -229,10 +229,6 @@ export function ProjectSettingsCard({
     setSaveWaits(state === "waiting");
     if (state === "failed") setSaveFailures((count) => count + 1);
   };
-  const sectionMemory = (key: string): MemoryEntries => ({ ...memory, confirmDelete: (entry) => {
-    deleteSections.current.set(entry.memory_entry_id, key);
-    return memory.confirmDelete(entry);
-  } });
   const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, memoryEnds: memory.failed.length });
   const discard = (keys: readonly string[] = [...unsaved]) => {
     if (keys.includes("instruction")) setInstructionStart((count) => count + 1);
@@ -247,9 +243,16 @@ export function ProjectSettingsCard({
     if (!result.opened) setRefused(result.sentence);
     return result.opened;
   };
+  // A close, a change of the section, and a source link send the held deletes (ADR 0133). The owner of the card knows
+  // at once that they wait, so that the card stays mounted after a close.
+  const send = () => {
+    const sent = memory.flush() > 0;
+    if (sent) onCommands(true);
+    return commandWaits || sent;
+  };
   const close = (via: SettingsClose) => {
     setRefused(undefined);
-    if (commandWaits) hold({ kind: "close" });
+    if (send()) hold({ kind: "close" });
     onClose(via);
   };
   useEffect(() => {
@@ -258,7 +261,7 @@ export function ProjectSettingsCard({
     // At a failure, the card shows the section of the failure: the instruction section when a save failed.
     const failedDelete = memory.failed.slice(held.memoryEnds).at(-1);
     const failedAt = saveFailures > held.saves ? "instruction"
-      : failedDelete === undefined ? undefined : deleteSections.current.get(failedDelete) ?? "memory";
+      : failedDelete === undefined ? undefined : memory.sectionOf(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
       // An open after the close ended the close: the author reads the section of their choice.
       if (held.target.kind === "source" || !shown) setSection(failedAt);
@@ -303,7 +306,7 @@ export function ProjectSettingsCard({
     event.preventDefault();
     leaveFrom.current = link;
     setRefused(undefined);
-    if (commandWaits) hold({ kind: "source", source });
+    if (send()) hold({ kind: "source", source });
     else if (hasUnsaved) setLeaving({ kind: "source", source }); else open(source);
   };
   // After 留下, the focus goes back to the control. When the section of the control does not show now, it goes to the
@@ -353,6 +356,7 @@ export function ProjectSettingsCard({
                   {...(key === section ? { "data-card-focus": "" } : {})}
                   onClick={() => {
                     const go = () => {
+                      if (key !== section) send();
                       setSection(key);
                       setRefused(undefined);
                       endLanding();
@@ -373,7 +377,7 @@ export function ProjectSettingsCard({
             <div key={key === "instruction" ? `${key}:${instructionStart}` : key} hidden={key !== section}
               className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
-                memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
+                memory={memory} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
                 now={now} {...(key === "memory" ? { ask, discards: memoryDiscards } : {})} />

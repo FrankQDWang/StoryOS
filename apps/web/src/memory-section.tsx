@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { MemoryEntryInspect, MemoryEntrySourceInspect, MemoryEntryTypeInspect, UpdateMemoryEntryRefusalCode }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { showLandingMarkOn } from "./landing-mark.ts";
 import type { DeleteStep, MemoryEntries } from "./memory-entries.ts";
 import type { Landing, SettingsSectionProps } from "./project-settings.tsx";
 import { relativeTime } from "./relative-time.ts";
@@ -27,6 +28,9 @@ const READ_FAILED_SENTENCE = "无法读取记忆，请稍后再试。";
 // The ticket #1629 gives the three control words and the two sentences. The author approved them on 2026-11-17.
 const CHANGED_SENTENCE = "这条记忆已经改变，没有删除。";
 const DELETE_FAILED_SENTENCE = "无法删除这条记忆，请稍后再试。";
+// The coordinator decided the words of the foot of a list after a delete on 2026-12-18 (#2371).
+const DELETED_ONE = "已删除。";
+const RESTORED = "已恢复。";
 // The ticket #1589 gives the words and the sentence of a conflict flag. The author approved them on 2026-11-16.
 const FLAG_WORDS = "可能已过时";
 const FLAG_SENTENCE = "可以在对话中告诉助手哪个是对的，或删除这条记忆。";
@@ -61,6 +65,44 @@ function groups(entries: readonly MemoryEntryInspect[]): Group[] {
     else result.push({ type: entry.entry_type, entries: [entry] });
   }
   return result;
+}
+
+/**
+ * The foot of the list of the section `section` (ADR 0133): 已删除。 or 已删除 N 条。 with 撤销 while deletes of the
+ * section are held, and 已恢复。 after a 撤销 that took back the last one.
+ */
+export function DeleteFoot({ memory, section, onUndo }: {
+  memory: MemoryEntries;
+  section: string;
+  onUndo: () => void;
+}) {
+  const count = memory.held.filter((item) => item.section === section).length;
+  if (count === 0 && memory.restored !== section) return null;
+  return (
+    <p className="memory-foot" role="status" data-memory-foot={count === 0 ? "restored" : count}>
+      <span>{count === 0 ? RESTORED : count === 1 ? DELETED_ONE : `已删除 ${count} 条。`}</span>
+      {count === 0 ? null : <button type="button" data-memory-undo="" onClick={onUndo}>撤销</button>}
+    </p>
+  );
+}
+
+/**
+ * The focus after 删除 and 撤销: the selected row of the list `list` in `section`, else 撤销 when the list is empty. The
+ * entry `mark`, which 撤销 took back, gets the landing mark.
+ */
+export function useRowFocus(section: { current: HTMLElement | null }, list: string) {
+  const [focus, setFocus] = useState<{ round: number; mark?: string | undefined }>({ round: 0 });
+  useEffect(() => {
+    if (focus.round === 0) return;
+    const place = section.current;
+    const row = place?.querySelector<HTMLElement>(`${list} [aria-current="true"]`)
+      ?? place?.querySelector<HTMLElement>("[data-memory-undo]");
+    row?.focus();
+    const entry = focus.mark === undefined ? null
+      : place?.querySelector<HTMLElement>(`[data-memory-entry-id="${focus.mark}"]`);
+    if (entry !== null && entry !== undefined) showLandingMarkOn(entry);
+  }, [focus]);
+  return (mark?: string) => setFocus((now) => ({ round: now.round + 1, mark }));
 }
 
 /** The sentence of a failed read and the control that reads again. */
@@ -111,18 +153,19 @@ type Draft = {
  * right, the selected entry with 编辑 and 删除. The entries of the type character are in the section "人物" (ADR 0101).
  * 编辑 opens the one draft of the section. 保存 shows the change at the click; while it waits, 编辑 of each entry and
  * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
- * again with the text of the author and a sentence.
+ * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows (ADR 0133).
  */
 export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards }: SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
-  // The selected entry. After "确认删除", also the other entries, the next entries first, so that the list at the end
-  // of the delete selects among them.
+  // The selected entry. After 删除, also the other entries, the next entries first, so that the list selects among them.
   const [chosen, setChosen] = useState<{ id: string; following?: readonly string[] }>();
   const [draft, setDraft] = useState<Draft>();
   const editing = draft?.saving === false ? draft : undefined;
   // 编辑 after 保存 or 取消, and 内容 when the fields open, get the focus.
   const column = useRef<HTMLElement>(null);
+  const place = useRef<HTMLElement>(null);
+  const focusRow = useRowFocus(place, "[data-memory-list]");
   const [focusEdit, setFocusEdit] = useState(0);
   useEffect(() => {
     if (focusEdit > 0) column.current?.querySelector<HTMLElement>("[data-memory-edit]")?.focus({ preventScroll: true });
@@ -178,8 +221,6 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     if (unsaved) ask?.(go); else go();
   };
   const open = (entry: MemoryEntryInspect) => {
-    // 编辑 ends an open 确认删除 of the entry: the draft and a delete of the same entry do not go together.
-    if (memory.steps.get(entry.memory_entry_id) === "confirm") memory.setStep(entry.memory_entry_id, undefined);
     setChosen({ id: entry.memory_entry_id });
     setDraft({ memoryEntryId: entry.memory_entry_id, base: { title: entry.title, text: entry.text,
       version: entry.version }, title: entry.title, text: entry.text, saving: false });
@@ -213,16 +254,33 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
         blocked: gone ? sentence : undefined });
     });
   };
+  const remove = (entry: MemoryEntryInspect) => {
+    const at = ids.indexOf(entry.memory_entry_id);
+    setChosen({ id: entry.memory_entry_id, following: [...ids.slice(at + 1), ...ids.slice(0, at).reverse()] });
+    memory.hold(entry, "memory");
+    focusRow();
+  };
+  const undo = () => {
+    const entry = memory.undo();
+    if (entry === undefined) return;
+    setChosen({ id: entry.memory_entry_id });
+    focusRow(entry.memory_entry_id);
+  };
+  const foot = <DeleteFoot memory={memory} section="memory" onUndo={undo} />;
   const columns = editing !== undefined || selected !== undefined;
   return (
-    <section className="settings-section memory-section" aria-labelledby="memory-heading" data-memory-section="">
+    <section className="settings-section memory-section" aria-labelledby="memory-heading" data-memory-section=""
+      ref={place}>
       <h2 id="memory-heading">记忆</h2>
       <p className="settings-hint" data-memory-source="">{SOURCE_SENTENCE}</p>
       {entries === "failed" ? <ReadFailed memory={memory} /> : null}
       {/* The fields of a change stay while a read is open or failed. */}
-      {!columns ? typeof entries !== "object" ? null : (
-        <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>
-      ) : (
+      {/* The foot stays while a read is open or failed. */}
+      {!columns ? <>
+        {typeof entries !== "object" ? null
+          : <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>}
+        {foot}
+      </> : (
         <div className="character-columns memory-columns">
           <div className="character-list memory-list">
             <ul className="soft-edge" data-memory-list="">
@@ -238,6 +296,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
                 )),
               ])}
             </ul>
+            {foot}
           </div>
           {/* Each entry has its own column, so that the column starts at the top for each chosen entry. */}
           <article key={current} className="character-file memory-file soft-edge" data-memory-file="" ref={column}>
@@ -262,11 +321,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
                       {...draft === undefined ? {} : { "aria-disabled": true }}
                       onClick={() => { if (draft === undefined) open(selected!); }}>编辑</button>
                     <EntryDelete entry={selected!} memory={memory}
-                      disabled={draft?.memoryEntryId === selected!.memory_entry_id} onConfirm={() => {
-                        const at = ids.indexOf(selected!.memory_entry_id);
-                        setChosen({ id: selected!.memory_entry_id,
-                          following: [...ids.slice(at + 1), ...ids.slice(0, at).reverse()] });
-                      }} />
+                      disabled={draft?.memoryEntryId === selected!.memory_entry_id} onDelete={remove} />
                   </div>
                 </div>
                 <EntryText entry={selected!} landing={landing} />
@@ -339,54 +394,26 @@ export function OriginLine({ entry, projectId, now }: { entry: MemoryEntryInspec
   );
 }
 
-/** The delete control of an entry and the sentence under it after a delete that did not apply. */
-export function EntryDelete({ entry, memory, disabled = false, onConfirm }: {
+/**
+ * 删除 of an entry, and the sentence under it after a delete that did not apply. 删除 asks nothing: the author can take
+ * it back with 撤销 (ADR 0133).
+ */
+export function EntryDelete({ entry, memory, disabled = false, onDelete }: {
   entry: MemoryEntryInspect;
   memory: MemoryEntries;
-  /** True while a change of the entry waits (ADR 0123). */
+  /** True while a change of the entry is open or waits (ADR 0123). */
   disabled?: boolean;
-  /** Runs when the author presses "确认删除", before the command is sent. */
-  onConfirm?: () => void;
+  onDelete: (entry: MemoryEntryInspect) => void;
 }) {
-  const id = entry.memory_entry_id;
+  const step: DeleteStep | undefined = memory.steps.get(entry.memory_entry_id);
+  const sentence = step === "changed" ? CHANGED_SENTENCE : step === "failed" ? DELETE_FAILED_SENTENCE : undefined;
   return (
     <div className="memory-entry-actions" data-memory-entry-actions="">
-      <DeleteControl
-        step={memory.steps.get(id)}
-        disabled={disabled}
-        onDelete={() => memory.setStep(id, "confirm")}
-        onConfirm={() => {
-          onConfirm?.();
-          void memory.confirmDelete(entry);
-        }}
-        onCancel={() => memory.setStep(id, undefined)}
-      />
+      <button type="button" data-memory-delete="" {...disabled ? { "aria-disabled": true } : {}}
+        onClick={() => { if (!disabled) onDelete(entry); }}>删除</button>
+      {sentence === undefined ? null : <p role="alert" data-memory-delete-notice={step}>{sentence}</p>}
     </div>
   );
-}
-
-/**
- * The delete control of one entry: "删除", then "确认删除" and "取消". Only "确认删除" sends the command. After a delete
- * that did not apply, the entry shows one sentence under the control.
- */
-function DeleteControl({ step, disabled, onDelete, onConfirm, onCancel }: {
-  step: DeleteStep | undefined;
-  disabled: boolean;
-  onDelete: () => void;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const sentence = step === "changed" ? CHANGED_SENTENCE : step === "failed" ? DELETE_FAILED_SENTENCE : undefined;
-  return <>
-    {step === "confirm" || step === "sending" ? <>
-      <button type="button" data-memory-delete-confirm="" disabled={step === "sending" || disabled} onClick={onConfirm}>
-        确认删除
-      </button>
-      <button type="button" className="card-cancel" data-memory-delete-cancel="" disabled={step === "sending"} onClick={onCancel}>取消</button>
-    </> : <button type="button" data-memory-delete="" {...disabled ? { "aria-disabled": true } : {}}
-      onClick={() => { if (!disabled) onDelete(); }}>删除</button>}
-    {sentence === undefined ? null : <p role="alert" data-memory-delete-notice={step}>{sentence}</p>}
-  </>;
 }
 
 /** The line of a Chapter source with its title, or `undefined` when the Chapter is not in the manuscript tree now. */

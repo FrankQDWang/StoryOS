@@ -345,7 +345,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       tree={(
         <>
           <TreeTop plusSlot={setPlusSlot}
-            title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl} />}
+            title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl}
+              leave={props.settingsControl.leave} leaving={props.settingsControl.leaving} />}
             search={search} />
           {search.matches}
           {shownTree === undefined ? null : (
@@ -1597,7 +1598,7 @@ function EmptyProjectReadyView({
         <>
           <TreeTop plusSlot={setPlusSlot}
             title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
-              fetchImpl={fetchImpl} />}
+              fetchImpl={fetchImpl} leave={settingsControl.leave} leaving={settingsControl.leaving} />}
             search={search} />
           {search.matches}
           {(volumeRemoval ?? addressNotice) === undefined ? null : (

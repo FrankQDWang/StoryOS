@@ -349,10 +349,9 @@ it("gives a message back when the save of the instruction fails while a delete o
   });
   await openCard("memory");
   click('[data-memory-entry="1"] [data-memory-delete]');
-  await expect.poll(() => document.querySelector("[data-memory-delete-confirm]") !== null).toBe(true);
-  click("[data-memory-delete-confirm]");
-  await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
+  // The change of the section sends the held delete (ADR 0133).
   click('[data-settings-item="instruction"]');
+  await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
   typeInto(field()!, "New rule.");
   click("[data-project-instruction-save]");
   await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
@@ -370,6 +369,96 @@ it("gives a message back when the save of the instruction fails while a delete o
   await expect.poll(cardShown).toBe(true);
   expect({ back, runs: workspace.server.runRequests.length, left: message().value,
     unexpected: workspace.server.unexpected }).toEqual({ back: false, runs: 0, left: "Help.", unexpected: [] });
+});
+
+const deleteApplied = (id: string) => jsonResponse({ schema_id: "storyos.command.delete-memory-entry.response.v1",
+  correlation_id: "018f0000-0000-7001-8000-0000000a2108", project_scope: SCOPE, effect: { kind: "authoritative_applied",
+    memory_entry_id: id, version: "2", memory_revision: "9", project_activity_position: "7" } });
+/** Presses 删除 of the one entry of the card, and closes the card: the close sends the held delete (ADR 0133). */
+async function deleteAndClose() {
+  await expect.poll(() => document.querySelector('[data-memory-entry="1"] [data-memory-delete]')).not.toBeNull();
+  click('[data-memory-entry="1"] [data-memory-delete]');
+  await expect.poll(() => document.querySelector("[data-memory-foot]")?.textContent).toBe("已删除。撤销");
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+}
+
+// The invariant of #2362 at the composer: a held delete is no command that waits, the close sends it, and a message
+// that starts a Run goes after its answer.
+it("sends a message after the answer of the delete that the close of the card sent", async () => {
+  let remove: (response: Response) => void = () => {};
+  const id = conversationSource.memory_entry_id;
+  const deleting = `DELETE ${P}/memory-entries/${id}`;
+  const workspace = await openWorkspace((server) => {
+    server.acceptRuns = true;
+    settingsRoutes(server, [conversationSource]);
+    server.routes.set(deleting, () => new Promise<Response>((resolve) => { remove = resolve; }));
+  });
+  await openCard("memory");
+  await deleteAndClose();
+  await send("Help.");
+  await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
+  await expect.poll(() => message().value).toBe("");
+  const waiting = workspace.server.runRequests.length;
+  remove(deleteApplied(id));
+  await expect.poll(() => workspace.server.runRequests.length).toBe(1);
+  expect({ waiting, after: workspace.server.runRequests[0]!.answered.includes(deleting),
+    deletes: workspace.server.requests.filter((name) => name === deleting).length,
+    unexpected: workspace.server.unexpected }).toEqual({ waiting: 0, after: true, deletes: 1, unexpected: [] });
+});
+
+const OTHER = "018f0000-0000-7001-8000-000000232301";
+/** Stops each page load to `paths`, as a page load would end the test, and gives each of their addresses. */
+function stopPageLoads(paths: string[]) {
+  const loads: string[] = [];
+  const stop = (event: Event & { destination: { url: string } }) => {
+    const path = new URL(event.destination.url).pathname;
+    if (!paths.includes(path)) return;
+    loads.push(path);
+    event.preventDefault();
+  };
+  const navigation = (globalThis as { navigation?: EventTarget }).navigation!;
+  navigation.addEventListener("navigate", stop as EventListener);
+  return { loads, end: () => { navigation.removeEventListener("navigate", stop as EventListener); } };
+}
+
+// The invariant of #2362 at a Project switch: the page load waits for the deletes that the close sent, as a message
+// does. A second click takes the place of the first. A failure drops the switch, and the card shows again.
+it.each([
+  { name: "applied", applied: true },
+  { name: "failed", applied: false },
+])("holds a Project switch while a delete that the close sent waits, and the delete is $name", async ({ applied }) => {
+  let remove: (response: Response) => void = () => {};
+  const id = conversationSource.memory_entry_id;
+  const deleting = `DELETE ${P}/memory-entries/${id}`;
+  const workspace = await openWorkspace((server) => {
+    server.otherProjects = [{ project_scope: { owner_user_id: OWNER, project_id: OTHER }, title: "Project B",
+      revision: "1", open: { kind: "empty" }, archived: false }];
+    settingsRoutes(server, [conversationSource]);
+    server.routes.set(deleting, () => new Promise<Response>((resolve) => { remove = resolve; }));
+  });
+  const pages = stopPageLoads([`/projects/${OTHER}`, "/"]);
+  try {
+    await openCard("memory");
+    await deleteAndClose();
+    await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
+    await userEvent.click(document.querySelector("[data-project-menu]")!);
+    await expect.poll(() => document.querySelector(`[data-project-choice="${OTHER}"]`)).not.toBeNull();
+    await userEvent.click(document.querySelector(`[data-project-choice="${OTHER}"]`)!);
+    const first = document.querySelector(`[data-project-choice="${OTHER}"]`)?.hasAttribute("data-leave-waits");
+    await userEvent.click(document.querySelector("[data-all-projects]")!);
+    const held = { first, waits: [...document.querySelectorAll("[data-leave-waits]")].map((row) => row.textContent),
+      loads: [...pages.loads] };
+    remove(applied ? deleteApplied(id) : jsonResponse({ schema_id: "storyos.problem.v1", code: "internal_error",
+      message: "Failed." }, 500));
+    if (applied) await expect.poll(() => pages.loads).toEqual(["/"]);
+    else await expect.poll(cardShown).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect({ held, loads: pages.loads, card: cardShown(), unexpected: workspace.server.unexpected }).toEqual({
+      held: { first: true, waits: ["全部项目"], loads: [] }, loads: applied ? ["/"] : [], card: !applied, unexpected: [] });
+  } finally {
+    pages.end();
+  }
 });
 
 const SETTINGS = `${WORKSPACE}/settings`;

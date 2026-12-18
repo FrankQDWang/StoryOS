@@ -4,9 +4,13 @@ import { page, userEvent } from "vitest/browser";
 
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { relativeTime } from "../../src/relative-time.ts";
+import * as saving from "../../src/update-memory-entry.ts";
 import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
+
+// One test gives the change a promise that rejects; each other test uses the module as it is.
+vi.mock("../../src/update-memory-entry.ts", { spy: true });
 
 // The Memory section of the settings card (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000d2001";
@@ -49,17 +53,20 @@ type Sent = { method: string; path: string; key: string | null; nonce: string | 
 
 // The requests that no fake Server of the test expects. Each test ends with none.
 const unexpected: string[] = [];
-// The entries of the reads of the test. A change or a delete goes only to one of them.
+// The entries of the reads that the fake Servers of the test served. A change or a delete goes only to one of them.
 const listedIds = new Set<string>();
-// The fake Servers of the test. After the test, a late request of its page is not a request of the next test.
+// The fake Servers of the test. A request after the end of its test is a failure.
 const servers: { closed: boolean }[] = [];
+// The path of each delete that a fake Server of the test got.
+const deletePaths: string[] = [];
 const entryTarget = (path: string) => path.startsWith(`${MEMORY}/`) && listedIds.has(path.slice(MEMORY.length + 1));
 
 /**
  * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, whose answer to each
  * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`. An item of
  * `challenges` is the answer to the next Command Challenge in place of a nonce. The fake serves only the exact method,
- * Project, and target of each request of the page; it records each other request in `unexpected`.
+ * Project, and target of each request of the page; it records each other request, and each request after the end of
+ * the test, in `unexpected`.
  */
 function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = [],
   updates: (Answer | Promise<Answer>)[] = [],
@@ -75,6 +82,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
     paths.push(path);
+    if (state.closed) unexpected.push(`late ${method} ${path}`);
     if (method !== "GET") {
       const headers = new Headers(init?.headers);
       sent.push({ method, path, key: headers.get("idempotency-key"), nonce: headers.get("x-storyos-anti-forgery"),
@@ -98,6 +106,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       return answer;
     }
     if (method === "DELETE" && entryTarget(path)) {
+      deletePaths.push(path);
       const answer = await deletes.shift();
       answered.deletes += 1;
       if (answer === undefined) throw new Error("no delete answer");
@@ -118,9 +127,12 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       const answer = await reads.shift();
       if (answer === undefined) throw new Error("no read answer");
       if (answer instanceof Error) throw answer;
+      // The entries of a read that the page gets are the targets of its changes and deletes.
+      const body = await answer.clone().json().catch(() => undefined) as { entries?: MemoryEntryInspect[] } | undefined;
+      for (const item of body?.entries ?? []) listedIds.add(item.memory_entry_id);
       return answer;
     }
-    if (!state.closed) unexpected.push(`${method} ${path}`);
+    unexpected.push(`${method} ${path}`);
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
   return { paths, sent, fetchImpl, answered };
@@ -151,9 +163,8 @@ const challengeRefused = () => jsonResponse({ schema_id: "storyos.problem.v1", c
 const applied = (memoryEntryId: string) => deleted({ kind: "authoritative_applied", memory_entry_id: memoryEntryId,
   version: "2", memory_revision: "9", project_activity_position: "7" });
 
-/** The answer of a read with `entries`. A change or a delete of the test can go to each of them. */
+/** The answer of a read with `entries`. After the fake serves it, a change or a delete can go to each of them. */
 function listed(entries: MemoryEntryInspect[], scope = SCOPE) {
-  for (const item of entries) listedIds.add(item.memory_entry_id);
   return jsonResponse({ schema_id: "storyos.query.memory-entries.response.v1",
     correlation_id: "018f0000-0000-7001-8000-0000000d2012", project_scope: scope, entries });
 }
@@ -192,11 +203,34 @@ async function press(number: number, control: string) {
 }
 /** The time of the origin line of an entry that changed at `time`. */
 const shortTime = (time: string) => relativeTime(new Date(time), new Date());
-/** Presses "删除" of the entry `number`, waits for the confirm step, and presses "确认删除". */
-async function confirmDelete(number: number) {
+/** Shows the section `key` of the card, and waits until it shows. */
+async function showSection(key: string) {
+  document.querySelector<HTMLButtonElement>(`[data-settings-item="${key}"]`)!.click();
+  await expect.poll(() => document.querySelector(`[data-settings-panel="${key}"]`)?.checkVisibility()).toBe(true);
+}
+/** Sends the held deletes with a change of the section, and shows the section `key` again (ADR 0133). */
+async function sendHeld(key = "memory") {
+  await showSection("instruction");
+  await showSection(key);
+}
+/** Presses 删除 of the entry `number`, and waits until it leaves the list. */
+async function remove(number: number) {
   await press(number, "delete");
-  await expect.poll(() => actions(number).slice(0, 2)).toEqual(["确认删除", "取消"]);
-  await press(number, "delete-confirm");
+  await expect.poll(() => document.querySelector(`[data-memory-item="${number}"]`)).toBeNull();
+}
+/** Waits until the fake Server got one more delete of the entry `number` than at `before`. */
+const sentAgain = async (number: number, send: () => Promise<void>) => {
+  const count = () => deletePaths.filter((path) => path === `${MEMORY}/${idOf(number)}`).length;
+  const before = count();
+  await send();
+  await expect.poll(count).toBe(before + 1);
+};
+/** Presses 删除 of the entry `number`, sends the delete with a change of the section, and waits until it is sent. */
+async function confirmDelete(number: number) {
+  await sentAgain(number, async () => {
+    await remove(number);
+    await sendHeld();
+  });
 }
 /** Waits until the page sent `count` deletes. An entry leaves the list at the click (ADR 0123), before its delete. */
 const deletesSent = (server: { sent: Sent[] }, count: number) => expect.poll(() =>
@@ -205,11 +239,14 @@ const deletesSent = (server: { sent: Sent[] }, count: number) => expect.poll(() 
 const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-source]), button") ?? []]
   .map((element) => element.textContent);
 
-afterEach(() => {
+afterEach(async () => {
   for (const root of roots.splice(0)) root.unmount();
   vi.restoreAllMocks();
-  listedIds.clear();
   for (const server of servers.splice(0)) server.closed = true;
+  // A request that the page of the test sends after its end is a failure of the test.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  listedIds.clear();
+  deletePaths.length = 0;
   expect(unexpected.splice(0)).toEqual([]);
   document.body.replaceChildren();
 });
@@ -294,17 +331,53 @@ it("shows 可能已过时, the reason, the source, and the sentence on a flagged
   ]);
 });
 
-it("asks one time before a delete, and 取消 restores the control and sends nothing", async () => {
+/** The foot of the list of the section `place`, with the text of its controls. */
+const foot = (place = section()) => place?.querySelector("[data-memory-foot]")?.textContent ?? null;
+const pressUndo = (place = section()) => place!.querySelector<HTMLButtonElement>("[data-memory-undo]")!.click();
+/** The row of the list, or 撤销, that has the focus. */
+const focusedRow = () => {
+  const at = document.activeElement;
+  return at?.getAttribute("data-memory-item") ?? at?.getAttribute("data-character-name")
+    ?? (at?.hasAttribute("data-memory-undo") === true ? "撤销" : at?.tagName);
+};
+/** The number of landing marks of the entry with the id of `number`. */
+const marks = (number: number) => document.querySelector(`[data-memory-entry-id="${idOf(number)}"]`)
+  ?.getAttribute("data-landing-round") ?? null;
+
+// ADR 0133: 删除 asks nothing. The entry leaves the list, the next entry shows, and the foot has 撤销. Each 撤销 takes
+// back the last held delete. Nothing goes to the Server before a close or a change of the section.
+it("holds a delete at 删除 with no question, and each 撤销 takes back the last one with the landing mark", async () => {
   const server = fakeServer([listed(ENTRIES)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await press(4, "delete");
-  await expect.poll(() => actions(4)).toEqual(["确认删除", "取消"]);
-  await choose(2);
-  expect(actions(2)).toEqual(["删除"]);
-  await press(4, "delete-cancel");
+  await remove(4);
+  await expect.poll(() => [titles(), shownEntry().title, focusedRow(), foot()])
+    .toEqual([["林舟", "阿青", "旧事"], "林舟", "2", "已删除。撤销"]);
+  await remove(3);
+  await expect.poll(() => [titles(), shownEntry().title, focusedRow(), foot()])
+    .toEqual([["林舟", "旧事"], "旧事", "1", "已删除 2 条。撤销"]);
+  pressUndo();
+  await expect.poll(() => [titles(), shownEntry().title, focusedRow(), foot(), marks(3)])
+    .toEqual([["林舟", "阿青", "旧事"], "阿青", "3", "已删除。撤销", "1"]);
+  pressUndo();
+  await expect.poll(() => [titles(), shownEntry().title, focusedRow(), foot(), marks(4)])
+    .toEqual([["语气", "林舟", "阿青", "旧事"], "语气", "4", "已恢复。", "1"]);
+  // 已恢复。 goes at the next 删除.
+  await remove(1);
+  await expect.poll(foot).toBe("已删除。撤销");
+  expect(server.sent).toEqual([]);
+});
+
+it("gives the focus to 撤销 when the last entry of the list goes, and to its row when 撤销 takes it back", async () => {
+  const server = fakeServer([listed([ENTRIES[0]!, character(5, "林舟")])]);
+  await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  expect([server.sent, titles()]).toEqual([[], ["语气", "林舟", "阿青", "旧事"]]);
+  await remove(4);
+  await expect.poll(() => [titles(), focusedRow(), foot(), sectionText()])
+    .toEqual([[], "撤销", "已删除。撤销", ["这里还没有人物以外的记忆。", "已删除。撤销", "撤销"]]);
+  pressUndo();
+  await expect.poll(() => [titles(), focusedRow(), foot()]).toEqual([["语气"], "4", "已恢复。"]);
+  expect(server.sent).toEqual([]);
 });
 
 it("removes a deleted entry and an entry that was deleted before, with no sentence", async () => {
@@ -379,18 +452,15 @@ it("keeps the step and the key of each entry apart when the author deletes two e
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
-  await expect.poll(() => server.sent.filter((item) => item.method === "DELETE").length).toBe(1);
-  // While the delete of entry 4 is sent, the entry is not in the list, and "删除" of entry 2 changes only entry 2.
-  await press(2, "delete");
-  await expect.poll(() => actions(2)).toEqual(["确认删除", "取消"]);
-  expect([actions(4), titles()]).toEqual([[], ["林舟", "阿青", "旧事"]]);
-  // The failure selects its entry.
+  // While the delete of entry 4 is sent, the entry is not in the list, and 删除 of entry 2 holds only entry 2.
+  await remove(2);
+  expect([actions(4), titles(), foot()]).toEqual([[], ["阿青", "旧事"], "已删除。撤销"]);
+  // The failure selects its entry. The held delete stays.
   failure.give(new TypeError("Failed to fetch"));
   await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
-  await choose(2);
-  expect(actions(2)).toEqual(["确认删除", "取消"]);
+  expect([titles(), foot()]).toEqual([["语气", "阿青", "旧事"], "已删除。撤销"]);
   // The applied delete of entry 2 does not remove the delete intent of entry 4.
-  await press(2, "delete-confirm");
+  await sendHeld();
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
   await deletesSent(server, 2);
   await choose(4);
@@ -426,8 +496,8 @@ it("does not show again a deleted entry when an earlier read gives it later", as
   expect([titles(), actions(4)]).toEqual([["语气", "阿青", "旧事"], ["删除", "这条记忆已经改变，没有删除。"]]);
 });
 
-// ADR 0123: at "确认删除", the entry leaves the list while the Command Challenge waits. At `changed` or `failed` it is
-// in its place again with the sentence of `main`.
+// ADR 0133: at 删除, the entry leaves the list, and a change of the section sends the delete. It stays away while the
+// Command Challenge waits (ADR 0123). At `changed` or `failed` it is in its place again with the sentence of `main`.
 const ALL = ["语气", "林舟", "阿青", "旧事"];
 const AWAY = ["林舟", "阿青", "旧事"];
 it.each([
@@ -437,14 +507,16 @@ it.each([
   { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), reads: 1,
     end: ["删除", "无法删除这条记忆，请稍后再试。"] },
   { name: "a refused Challenge", answer: challengeRefused, reads: 1, end: ["删除", "无法删除这条记忆，请稍后再试。"] },
-])("takes the entry away at the click of 确认删除, and shows the page of $name after the answer", async ({ answer,
-  reads, end }) => {
+])("takes the entry away at the click of 删除, and shows the page of $name after the answer of its send", async ({
+  answer, reads, end }) => {
   const server = fakeServer([listed(ENTRIES), listed(ENTRIES)], [answer()]);
   const challenge = heldRequests(server.fetchImpl);
   await settingsPage(challenge.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   const pages = recordPages(titles);
-  await confirmDelete(4);
+  await remove(4);
+  expect(server.sent).toEqual([]);
+  await sendHeld();
   await expect.poll(challenge.held).toBe(1);
   expect(titles()).toEqual(AWAY);
   challenge.release();
@@ -532,10 +604,11 @@ const searchFor = (text: string) => {
 const pressInFile = (number: number, control: string) => document.querySelector<HTMLButtonElement>(
   `[data-character-entry="${number}"] [data-memory-${control}]`)!.click();
 async function confirmDeleteInFile(number: number) {
-  pressInFile(number, "delete");
-  await expect.poll(() => document.querySelector(`[data-character-entry="${number}"] [data-memory-delete-confirm]`))
-    .not.toBeNull();
-  pressInFile(number, "delete-confirm");
+  await sentAgain(number, async () => {
+    pressInFile(number, "delete");
+    await expect.poll(() => document.querySelector(`[data-character-entry="${number}"]`)).toBeNull();
+    await sendHeld("characters");
+  });
 }
 /** Opens the section "人物" with `entries`. `later` has the answers of the reads after the first read. */
 async function openCharacters(entries: MemoryEntryInspect[], deletes: (Answer | Promise<Answer>)[] = [],
@@ -1346,23 +1419,6 @@ it("ends the change and keeps 编辑 usable when the send of 保存 throws", asy
   expect([shownEntry().title, changes(server).length]).toEqual(["语气", 0]);
 });
 
-it("ends an open 确认删除 at 编辑, so the entry of a change that waits cannot be deleted", async () => {
-  const answer = held();
-  const server = fakeServer([listed(ENTRIES)], [], [answer.answer]);
-  await settingsPage(server.fetchImpl);
-  await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await press(4, "delete");
-  await expect.poll(() => actions(4).slice(0, 2)).toEqual(["确认删除", "取消"]);
-  await change(4, "语调", "克制。");
-  save();
-  await expect.poll(controlState).toEqual(["off", "off"]);
-  const waiting = actions(4);
-  answer.give(changedTo("2"));
-  await expect.poll(controlState).toEqual(["on", "on"]);
-  expect([waiting, actions(4), server.sent.filter((item) => item.method === "DELETE").length])
-    .toEqual([["删除"], ["删除"], 0]);
-});
-
 it("starts the column at the top for each chosen entry", async () => {
   const [width, height] = [innerWidth, innerHeight];
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
@@ -1402,11 +1458,18 @@ it("shows the present entry after entry_changed with a read that succeeds, and t
     expect([fields(), shownEntry().text, shownEntry().origin]).toEqual([null, "克制，短句。", "你改过的"]);
   });
 
-it("shows the card again at 记忆 with the fields after a close while a 保存 that fails waits", async () => {
+// A change whose promise rejects ends as a change that did not apply.
+it.each([
+  { name: "fails", rejects: false },
+  { name: "rejects", rejects: true },
+])("shows the card again at 记忆 with the fields after a close while a 保存 that $name waits", async ({ rejects }) => {
   for (const earlier of roots.splice(0)) earlier.unmount();
   const answer = held();
-  const card = renderSettingsCard({ scope: SCOPE,
-    fetchImpl: fakeServer([listed(ENTRIES), listed(ENTRIES)], [], [answer.answer]).fetchImpl });
+  let reject: (error: Error) => void = () => {};
+  const rejection = new Promise<never>((_, give) => { reject = give; });
+  if (rejects) vi.mocked(saving.updateMemoryEntryOnce).mockImplementationOnce(() => rejection);
+  const card = renderSettingsCard({ scope: SCOPE, fetchImpl: fakeServer([listed(ENTRIES),
+    ...rejects ? [] : [listed(ENTRIES)]], [], rejects ? [] : [answer.answer]).fetchImpl });
   roots.push(card.root);
   await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
   document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
@@ -1417,7 +1480,8 @@ it("shows the card again at 记忆 with the fields after a close while a 保存 
   await expect.poll(leavePrompt).toBe(false);
   card.close("card");
   await expect.poll(() => card.events).toEqual(["close card"]);
-  answer.give(new TypeError("Failed to fetch"));
+  if (rejects) reject(new Error("no random values"));
+  else answer.give(new TypeError("Failed to fetch"));
   await expect.poll(() => card.events).toEqual(["close card", "show again"]);
   await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
   expect([cardShown(), shownPanel()]).toEqual([true, "memory"]);
@@ -1577,4 +1641,142 @@ it("asks with 这条记忆有未保存的修改 before another entry, another se
   await expect.poll(question).toBe("这条记忆有未保存的修改");
   document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
   await expect.poll(() => card.events).toEqual(["close card"]);
+});
+
+/** The entries of the deletes that the fake Servers of the test got, in their order. */
+const deletedNumbers = () => deletePaths.map((path) => Number(path.slice(-2)));
+/** Waits for the end of each request that the page can still send. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+// The invariant of #2362: a delete that waits is not lost and does not go two times. Each entry of the card sends the
+// held deletes one time; a later entry sends nothing more. The composer and a Project switch are in the workspace tests.
+it.each([
+  { name: "a close of the card", events: ["close card"], go: () => {
+    document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  } },
+  { name: "a change of the section", events: [], go: () => {
+    document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
+  } },
+  { name: "a source link", events: [`chapter ${CHAPTER}`], go: () => {
+    document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
+  } },
+])("sends each held delete one time at $name, and nothing before it", async ({ events: wanted, go }) => {
+  const server = fakeServer([listed(ENTRIES)], [applied(idOf(4)), applied(idOf(1))]);
+  const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  await remove(1);
+  await choose(3);
+  await settled();
+  const before = [...server.sent];
+  go();
+  await expect.poll(() => [deletedNumbers().sort(), server.answered.deletes]).toEqual([[1, 4], 2]);
+  await expect.poll(() => events).toEqual(wanted);
+  if (cardShown()) await sendHeld();
+  await settled();
+  expect([before, deletedNumbers().sort(), foot()]).toEqual([[], [1, 4], null]);
+});
+
+it("deletes nothing at a reload with held deletes, and the browser does not ask", async () => {
+  const server = fakeServer([listed(ENTRIES)]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  const asks = leavePrompt();
+  // A reload ends the page: the card unmounts with its held deletes.
+  for (const root of roots.splice(0)) root.unmount();
+  await settled();
+  expect([asks, server.sent]).toEqual([false, []]);
+});
+
+it("keeps the held deletes at 留下 of the question of a change, and sends them at 离开 with no change", async () => {
+  const server = fakeServer([listed(ENTRIES)], [applied(idOf(4))]);
+  const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  await change(2, "林舟和阿青", "同乡。");
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await expect.poll(leaveQuestion).not.toBeNull();
+  document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+  await expect.poll(leaveQuestion).toBeNull();
+  await settled();
+  const stayed = [server.sent.length, foot(), fields()?.title];
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await expect.poll(leaveQuestion).not.toBeNull();
+  document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  await expect.poll(() => [deletedNumbers(), server.answered.deletes]).toEqual([[4], 1]);
+  expect([stayed, events, changes(server)]).toEqual([[0, "已删除。撤销", "林舟和阿青"], ["stay card", "close card"], []]);
+});
+
+// Each delete has its own answer: an applied delete stays applied. When none waits, the card shows again at the section
+// of the failure, with the failed entry in its place and its sentence.
+it("shows the card again with the failed entry after a close when one of two deletes fails", async () => {
+  const server = fakeServer([listed(ENTRIES)], [applied(idOf(4)), new TypeError("Failed to fetch")]);
+  const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  await remove(3);
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await expect.poll(() => events).toEqual(["close card", "show again"]);
+  await expect.poll(() => actions(deletedNumbers()[1]!)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
+  const failed = deletedNumbers()[1];
+  expect([cardShown(), shownPanel(), titles().length, foot(), deletedNumbers().length])
+    .toEqual([true, "memory", 3, null, 2]);
+  expect(titles()).toContain(ENTRIES.find((item) => item.entry_number === String(failed))!.title);
+});
+
+// A held delete goes with the version of its press. A read during the hold that gives a newer version keeps the entry
+// held, and the send gets the present `changed` sentence. A read that fails keeps the held deletes and the foot.
+it("keeps a held delete through a failed read and a read with a newer version, and sends the version of its press",
+  async () => {
+    const newer = [{ ...ENTRIES[0]!, version: "2", text: "克制。" }, ...WITHOUT_FIRST.slice(1)];
+    const server = fakeServer([listed(ENTRIES), new TypeError("Failed to fetch"), listed(newer), listed(newer)],
+      [deleted({ kind: "conflicted", reason: "entry_changed" })],
+      [updated({ kind: "conflicted", reason: "entry_deleted" })]);
+    await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await remove(4);
+    // The change of entry 2 finds no such entry, so the page reads again, and that read fails.
+    await change(2, "林舟和阿青", "同乡。");
+    save();
+    await expect.poll(() => document.querySelector("[data-memory-read-failed]")).not.toBeNull();
+    const failedRead = foot();
+    document.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
+    await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(3);
+    await expect.poll(titles).toEqual(["阿青", "旧事"]);
+    const newerRead = foot();
+    document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+    await expect.poll(leaveQuestion).not.toBeNull();
+    document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+    await expect.poll(() => actions(4)).toEqual(["删除", "这条记忆已经改变，没有删除。"]);
+    const sentVersion = server.sent.filter((item) => item.method === "DELETE")
+      .map((item) => (item.body as { delete_memory_entry_input: { expected_version: string } })
+        .delete_memory_entry_input.expected_version);
+    expect([failedRead, newerRead, sentVersion, cardShown()]).toEqual(["已删除。撤销", "已删除。撤销", ["1"], true]);
+  });
+
+// 人物 has the same 删除 and 撤销. The held deletes are one list for the card, and the foot shows in the section of the
+// press: a change of the section sends the held deletes of 记忆, so the foot of 人物 never shows them.
+it("holds a delete in 人物 with its foot and 撤销, and a change from 记忆 to 人物 sends the deletes of 记忆", async () => {
+  const server = await openCharacters([ENTRIES[0]!, character(5, "林舟"), character(7, "林舟",
+    { origin: "author_request" }), character(8, "青石")], [applied(idOf(7)), applied(idOf(4))],
+    [listed([ENTRIES[0]!, character(5, "林舟"), character(8, "青石")])]);
+  const people = characters()!;
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  await expect.poll(fileEntries).toEqual(["7", "5"]);
+  pressInFile(7, "delete");
+  await expect.poll(() => [fileEntries(), focusedRow(), foot(people)]).toEqual([["5"], "林舟", "已删除。撤销"]);
+  pressInFile(5, "delete");
+  await expect.poll(() => [names(), chosenName(), focusedRow(), foot(people)])
+    .toEqual([["青石"], "青石", "青石", "已删除 2 条。撤销"]);
+  pressUndo(people);
+  await expect.poll(() => [names(), chosenName(), fileEntries(), focusedRow(), foot(people), marks(5)])
+    .toEqual([["林舟", "青石"], "林舟", ["5"], "林舟", "已删除。撤销", "1"]);
+  await showSection("memory");
+  await settled();
+  const sentAtChange = deletedNumbers();
+  await remove(4);
+  await showSection("characters");
+  await expect.poll(deletedNumbers).toEqual([7, 4]);
+  expect([sentAtChange, foot(people), foot(section())]).toEqual([[7], null, null]);
 });

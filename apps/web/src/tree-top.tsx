@@ -37,11 +37,18 @@ export function TreeTop({ title, search, plusSlot }: {
  * the title in its place. The menu shows the open Project and the last list at the click, and a new list read replaces
  * the list when it answers. Another Project and 全部项目 open with a page load, as the address of the Project does.
  */
-export function ProjectTitle({ change, projectId, baseUrl, fetchImpl }: {
+export function ProjectTitle({ change, projectId, baseUrl, fetchImpl, leave, leaving }: {
   change: ProjectChange;
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
+  /**
+   * Holds the page load of a link of the menu while a command of the settings card waits, and gives true when it holds
+   * it (ADR 0133).
+   */
+  leave: (href: string) => boolean;
+  /** The address of the held page load. Its row keeps the look of the active row, and the menu stays open. */
+  leaving: string | undefined;
 }) {
   const rename = useProjectRename(change, projectId);
   const [open, setOpen] = useState(false);
@@ -67,10 +74,20 @@ export function ProjectTitle({ change, projectId, baseUrl, fetchImpl }: {
       onChoose: () => undefined },
     ...others.map((item) => ({ key: item.project_scope.project_id, label: item.title, checked: false,
       href: projectPath(item.project_scope.project_id),
-      data: { "data-project-choice": item.project_scope.project_id }, onChoose: () => undefined })),
+      data: { "data-project-choice": item.project_scope.project_id,
+        ...leaving === projectPath(item.project_scope.project_id) ? { "data-leave-waits": "" } : {} },
+      onChoose: () => undefined })),
   ];
   return <>
-    <div className="project-heading" data-project-id={projectId} aria-busy={change.waits || undefined}>
+    <div className="project-heading" data-project-id={projectId} aria-busy={change.waits || undefined}
+      onClickCapture={(event) => {
+        // A link to another Project or to 全部项目 waits for the commands of the settings card.
+        const link = (event.target as Element).closest<HTMLAnchorElement>("[data-project-choices] a[href]");
+        const href = link?.getAttribute("href");
+        if (href === null || href === undefined || event.button !== 0 || event.metaKey || event.ctrlKey
+          || event.shiftKey || event.altKey) return;
+        if (leave(href)) event.preventDefault();
+      }}>
       {rename.form ?? <h1><button ref={control} type="button" data-project-menu="" aria-haspopup="menu"
         aria-expanded={open} title={change.title} onClick={openMenu}>
         <span>{change.title}</span><DownSymbol /></button></h1>}
@@ -82,7 +99,9 @@ export function ProjectTitle({ change, projectId, baseUrl, fetchImpl }: {
             width: PROJECT_MENU_WIDTH, edge: "left", side: "below" };
         }}
         groups={[{ rows: projects }, { rows: [
-          { key: "all", label: "全部项目", symbol: <ProjectsSymbol />, href: "/", data: { "data-all-projects": "" }, onChoose: () => undefined },
+          { key: "all", label: "全部项目", symbol: <ProjectsSymbol />, href: "/",
+            data: { "data-all-projects": "", ...leaving === "/" ? { "data-leave-waits": "" } : {} },
+            onChoose: () => undefined },
           { key: "rename", label: "重命名", symbol: <RenameSymbol />, disabled: busy, opensField: true,
             data: { "data-begin-rename-project": "" },
             onChoose: rename.begin },

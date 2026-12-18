@@ -28,6 +28,13 @@ export type SettingsControl = {
   takeConversationOpener: (open: ConversationOpener | undefined) => void;
   /** The commands of the card. A message that starts a Run waits while one waits, and goes back after a failure. */
   commands: SettingsCommands;
+  /**
+   * A page load to another Project at `href` waits as a message does: it goes when each command of the card is applied,
+   * and a failure drops it. The result is true when it waits. A second click takes the place of the first.
+   */
+  leave: (href: string) => boolean;
+  /** The address of the page load that waits. */
+  leaving: string | undefined;
 };
 
 const trimmed = (path: string) => path.replace(/\/$/, "");
@@ -60,6 +67,13 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   // From a failure of a command to the next close of the card or the next start of a command.
   const [failed, setFailed] = useState(false);
   const commands: SettingsCommands = failed ? "failed" : commandsWait ? "waiting" : "idle";
+  const [leaving, setLeaving] = useState<string>();
+  useEffect(() => {
+    if (leaving === undefined || commands === "waiting") return;
+    setLeaving(undefined);
+    // At a failure, the card shows again in place of the other Project.
+    if (commands === "idle") globalThis.location.assign(leaving);
+  }, [leaving, commands]);
   // The card that the address agrees with, at once. `shown` follows it at the next render.
   const wanted = useRef(initiallyShown);
   // True from a move of the history that the card started (`back()` or `go(1)`) until its `popstate`.
@@ -146,6 +160,12 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     sources,
     takeConversationOpener,
     commands,
+    leave: (href) => {
+      if (commands !== "waiting") return false;
+      setLeaving(href);
+      return true;
+    },
+    leaving,
   };
   // A move in the history between the workspace and the settings address of the Project opens or closes the card with
   // no page load. The result is false for each other move.
