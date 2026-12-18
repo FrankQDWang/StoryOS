@@ -14,9 +14,21 @@ export interface EarlierBaseText {
 
 const kind = (block: ManuscriptParagraph) => block.block_kind ?? "paragraph";
 const same = (left: ManuscriptParagraph, right: ManuscriptParagraph) =>
-  left.text === right.text && kind(left) === kind(right);
+  left.text === right.text && kind(left) === kind(right) && left.first_line === right.first_line;
 const copy = (block: ManuscriptParagraph): ManuscriptParagraph => ({ manuscript_block_id: block.manuscript_block_id,
-  text: block.text, block_kind: kind(block) });
+  text: block.text, block_kind: kind(block), ...block.first_line === undefined ? {} : { first_line: block.first_line } });
+/**
+ * The block of the tab, with the first line of the current block when the tab did not change the first line of the
+ * paragraph (ADR 0126): the Server has no clear, so the later value stays.
+ */
+const mineOn = (mine: ManuscriptParagraph, before: ManuscriptParagraph | undefined, there: ManuscriptParagraph) => {
+  const { first_line: _first, ...rest } = copy(mine);
+  const firstLine = mine.first_line !== before?.first_line ? mine.first_line
+    : kind(mine) === "paragraph" ? there.first_line : undefined;
+  return { ...rest, ...firstLine === undefined ? {} : { first_line: firstLine } };
+};
+/** A retype gives a Block with no first line (ADR 0126). */
+const withoutFirstLine = ({ first_line: _first, ...block }: ManuscriptParagraph): ManuscriptParagraph => block;
 const paragraph = (manuscriptBlockId: string, text: string): ManuscriptParagraph =>
   ({ manuscript_block_id: manuscriptBlockId, text, block_kind: "paragraph" });
 
@@ -146,7 +158,7 @@ export function blocksOnCurrent(text: EarlierBaseText, current: readonly Manuscr
     return shown.has(block.manuscript_block_id) || before === undefined || !same(before, block);
   }).map((block) => {
     const mine = shown.get(block.manuscript_block_id);
-    return copy(mine !== undefined && changed(mine) ? mine : block);
+    return mine !== undefined && changed(mine) ? mineOn(mine, base.get(block.manuscript_block_id), block) : copy(block);
   });
   // The Block ID in the result of each block of the tab that the result has.
   const placed = new Map(result.map((block) => [block.manuscript_block_id, block.manuscript_block_id]));
@@ -154,8 +166,9 @@ export function blocksOnCurrent(text: EarlierBaseText, current: readonly Manuscr
     if (placed.has(block.manuscript_block_id)) continue;
     const there = now.get(block.manuscript_block_id);
     let entry: ManuscriptParagraph;
-    if (there !== undefined) entry = copy(changed(block) ? block : there);
-    else if (!base.has(block.manuscript_block_id)) entry = copy(block);
+    if (there !== undefined) {
+      entry = changed(block) ? mineOn(block, base.get(block.manuscript_block_id), there) : copy(there);
+    } else if (!base.has(block.manuscript_block_id)) entry = copy(block);
     else if (changed(block) && block.text !== "") entry = paragraph(mintId(), block.text);
     else continue;
     const earlier = text.shown.slice(0, index).reverse().find((item) => placed.has(item.manuscript_block_id));
@@ -234,7 +247,13 @@ export function stepsOnCurrent(current: readonly ManuscriptParagraph[], result: 
       return undefined;
     }
     if (kind(now[index]!) !== kind(block)
-      && !step(now.map((item, position) => position === index ? { ...item, block_kind: kind(block) } : item))) {
+      && !step(now.map((item, position) => position === index
+        ? { ...withoutFirstLine(item), block_kind: kind(block) } : item))) {
+      return undefined;
+    }
+    const firstLine = block.first_line;
+    if (now[index]!.first_line !== firstLine && firstLine !== undefined
+      && !step(now.map((item, position) => position === index ? { ...item, first_line: firstLine } : item))) {
       return undefined;
     }
   }

@@ -1,7 +1,8 @@
 import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import type { AcceptProposalResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AcceptProposalResponse, FirstLine }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -114,10 +115,12 @@ export const SECOND_BLOCK = "018f0000-0000-7001-8000-0000000000b2";
 export const THIRD_BLOCK = "018f0000-0000-7001-8000-0000000000b3";
 
 // A Chapter with the Blocks `Base` and `Second`, or with a third Block `Third`, and the writer workspace of its session.
-export async function openBlocksWorkspace(count: 2 | 3 = 2, texts: readonly string[] = ["Base", "Second", "Third"]) {
+export async function openBlocksWorkspace(count: 2 | 3 = 2, texts: readonly string[] = ["Base", "Second", "Third"],
+  firstLines: readonly (FirstLine | undefined)[] = []) {
   const scenario = createBrowserScenario();
   const blocks = [BLOCK, SECOND_BLOCK, THIRD_BLOCK].slice(0, count).map((id, index) =>
-    ({ manuscript_block_id: id, block_kind: "paragraph" as const, text: texts[index]! }));
+    ({ manuscript_block_id: id, block_kind: "paragraph" as const, text: texts[index]!,
+      ...firstLines[index] === undefined ? {} : { first_line: firstLines[index] } }));
   const revision = { ...scenario.chapter.chapter.current_revision, body: blocks.map(({ text }) => text).join("\n"),
     blocks };
   scenario.chapter.chapter.current_revision = revision;

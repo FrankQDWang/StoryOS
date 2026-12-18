@@ -65,6 +65,7 @@ export function editorParagraphs(
       manuscript_block_id: block.manuscript_block_id,
       block_kind: block.block_kind === "heading" ? "heading" : "paragraph",
       text: block.text,
+      ...block.first_line === undefined ? {} : { first_line: block.first_line },
     }));
 }
 

@@ -104,6 +104,16 @@ export const HeadingSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M4 3v10M12 3v10M4 8h8" {...line} />
 </svg>;
 
+/** 首行空两格: the first line of a paragraph two characters in. */
+export const IndentedSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M6.5 3.5h7M2.5 8h11M2.5 12.5h11M2.5 2v3" {...line} />
+</svg>;
+
+/** 顶格: the first line of a paragraph at the edge. */
+export const FlushSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h11" {...line} />
+</svg>;
+
 /** The handle of a paragraph: six points. */
 export const HandleSymbol = () => <svg {...symbol} width="16" height="16">
   {[4, 8, 12].flatMap((y) => [6, 10].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.2" fill="currentColor" />))}

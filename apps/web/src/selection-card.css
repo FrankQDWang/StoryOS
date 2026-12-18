@@ -8,6 +8,7 @@
 .selection-card .menu-row:is(:hover, :focus-visible) { background: var(--fill); }
 .selection-card-kinds { display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 3px; }
 .selection-card-kinds .symbol-button[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
+.selection-card-divider { width: 1px; height: 16px; margin: 0 5px; background: var(--line); }
 .selection-card-count { margin-left: auto; padding-right: 7px; color: var(--muted); font-size: var(--text-12); }
 .selection-card-field { display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 34px; margin: 2px; padding: 0 3px 0 9px; border: 1px solid transparent; border-radius: var(--radius-8); background: var(--fill); }
 /* The focus look of the field of 项目指令. */

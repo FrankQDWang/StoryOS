@@ -10,6 +10,7 @@ import { keydownHandler } from "@tiptap/pm/keymap";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
+import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { InputOrigin } from "./editor-types.ts";
 import { blockProposalDecoration, capturedCandidateEdit } from "./block-proposal-decoration.ts";
 import { landingMark } from "./landing-mark.ts";
@@ -55,6 +56,7 @@ export function capturedManuscriptEditFromTransaction(
     case "contiguous_replacement":
     case "move_block":
     case "retype_block":
+    case "set_first_line":
       return value as CapturedManuscriptEdit;
     default:
       return undefined;
@@ -79,13 +81,37 @@ export function originFromTransaction(
 ): InputOrigin {
   const origin: unknown = transaction.getMeta(STORYOS_ORIGIN);
   if (origin === "paste" || origin === "cut" || origin === "drop"
-    || origin === "move_block" || origin === "retype_block" || origin === "join_blocks"
+    || origin === "move_block" || origin === "retype_block" || origin === "set_first_line" || origin === "join_blocks"
     || origin === "composition_confirmation") {
     return origin;
   }
   if (edit.text.length === 0 && edit.to > edit.from) return "deletion";
   if (edit.to > edit.from) return "selection_replacement";
   return "typing";
+}
+
+const PARAGRAPH_FIRST_LINE = new PluginKey<FirstLine>("storyosParagraphFirstLine");
+
+/** The default first line of the paragraphs of the Project (ADR 0126), for the keys and the rows that read it. */
+const paragraphFirstLine = new Plugin<FirstLine>({
+  key: PARAGRAPH_FIRST_LINE,
+  state: {
+    init: () => "indented",
+    apply: (transaction, value) => (transaction.getMeta(PARAGRAPH_FIRST_LINE) as FirstLine | undefined) ?? value,
+  },
+});
+
+/** Gives the editor the default first line of the Project. */
+export function setParagraphFirstLine(view: EditorView, value: FirstLine): void {
+  if (PARAGRAPH_FIRST_LINE.getState(view.state) === value) return;
+  view.dispatch(view.state.tr.setMeta(PARAGRAPH_FIRST_LINE, value).setMeta("addToHistory", false));
+}
+
+/** The first line that a paragraph shows: its own value, or the default of the Project. A small heading has none. */
+export function shownFirstLine(state: EditorState, node: ProseMirrorNode): FirstLine | undefined {
+  if (node.type.name !== "paragraph") return undefined;
+  const own: unknown = node.attrs.firstLine;
+  return own === "indented" || own === "flush" ? own : PARAGRAPH_FIRST_LINE.getState(state) ?? "indented";
 }
 
 function isBlockNode(name: string): boolean {
@@ -220,8 +246,11 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
   return true;
 }
 
-/** The kinds of edit of one Block: the keys ⌘⌥1, ⌘↑, and ⌘↓, and the rows of the paragraph menu. */
-export type BlockEditKind = "retype" | "up" | "down" | "delete";
+/**
+ * The kinds of edit of one Block: the keys ⌘⌥1, ⌘↑, and ⌘↓, Backspace and Tab at the start of a paragraph, the rows of
+ * the paragraph menu, and the first line of the card of selected text (`indented` and `flush`).
+ */
+export type BlockEditKind = "retype" | "up" | "down" | "delete" | FirstLine;
 
 /** True, after a call of `refuse`, when the rule refuses the input over `range` (`refusedBlocks`). */
 function refusesInput(view: EditorView, range: InputRange, refuse?: (blockIds: string[]) => void): boolean {
@@ -257,7 +286,11 @@ export function blockEdit(state: EditorState, kind: BlockEditKind, position: num
   const transaction = selection === undefined ? state.tr : state.tr.setSelection(selection);
   const { $from } = transaction.selection;
   const offset = $from.depth > 0 && $from.before(1) === position ? $from.parentOffset : 0;
-  if (kind === "retype") {
+  if (kind === "indented" || kind === "flush") {
+    if (shownFirstLine(state, node) === kind || node.type.name !== "paragraph") return undefined;
+    transaction.setNodeMarkup(position, undefined, { ...node.attrs, firstLine: kind });
+    transaction.setMeta(STORYOS_ORIGIN, "set_first_line");
+  } else if (kind === "retype") {
     const heading = node.type.name === "heading";
     const type = heading ? state.schema.nodes.paragraph : state.schema.nodes.heading;
     if (type === undefined) return undefined;
@@ -278,10 +311,14 @@ export function blockEdit(state: EditorState, kind: BlockEditKind, position: num
     if (blocks.length === 1) transaction.delete(position + 1, end - 1);
     else if (index > 0) transaction.delete(position, end);
     else if (next !== null && isBlockNode(next.type.name)) {
-      // The first Block keeps its identity (ADR 0017): it joins the second Block and takes its kind, so the text of the
-      // second Block keeps its place for the references that point to it.
+      // The first Block keeps its identity (ADR 0017): it joins the second Block and takes its kind and the first line
+      // that it showed (ADR 0126), so the text of the second Block keeps its place and its look.
       transaction.delete(position + 1, end + 1);
-      if (next.type !== node.type) transaction.setNodeMarkup(position, next.type, { ...next.attrs, id: node.attrs.id });
+      // When only the first Block has a value of its own, it takes the value that the second Block showed, because the
+      // Server has no clear.
+      const own: unknown = next.type === node.type ? node.attrs.firstLine : null;
+      transaction.setNodeMarkup(position, next.type, { ...next.attrs, id: node.attrs.id,
+        ...next.attrs.firstLine == null && own != null ? { firstLine: shownFirstLine(state, next) } : {} });
     } else return undefined;
     const caret = index < blocks.length - 1 || blocks.length === 1 ? manuscriptPosition(transaction.doc, index, 0)
       : manuscriptPosition(transaction.doc, index - 1, Infinity);
@@ -315,6 +352,12 @@ function editCurrentBlock(view: EditorView, kind: BlockEditKind, refuse?: (block
   return true;
 }
 
+/** The present edit of the first line of the current paragraph: the card of selected text (ADR 0126). */
+export function setCurrentFirstLine(view: EditorView, firstLine: FirstLine,
+  refuse?: (blockIds: string[]) => void): boolean {
+  return editCurrentBlock(view, firstLine, refuse);
+}
+
 /** The present edit of the kind of the current Block (⌘⌥1): a paragraph becomes a small heading, and back. */
 export function retypeCurrentBlock(view: EditorView, refuse?: (blockIds: string[]) => void): boolean {
   return editCurrentBlock(view, "retype", refuse);
@@ -334,7 +377,24 @@ export function storyosManuscriptExtensions(
   return [
     Document.extend({ content: "(paragraph | heading | blockProposal)+" }),
     // A block keeps its line break characters when the editor reads a changed block from the page (#1894).
-    Paragraph.extend({ whitespace: "pre" }),
+    Paragraph.extend({
+      whitespace: "pre",
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          // The first line of the paragraph, null when it follows the default of the Project (ADR 0126).
+          firstLine: {
+            default: null,
+            parseHTML: (element: HTMLElement) => {
+              const value = element.getAttribute("data-first-line");
+              return value === "indented" || value === "flush" ? value : null;
+            },
+            renderHTML: (attributes: Record<string, unknown>) =>
+              attributes.firstLine == null ? {} : { "data-first-line": attributes.firstLine },
+          },
+        };
+      },
+    }),
     Heading.extend({ whitespace: "pre" }).configure({ levels: [1] }),
     Text,
     blockProposalDecoration,
@@ -377,6 +437,7 @@ export function storyosManuscriptExtensions(
       addProseMirrorPlugins() {
         return [
           openCandidatesPlugin(),
+          paragraphFirstLine,
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
             filterTransaction: (transaction, state) => {
@@ -447,6 +508,23 @@ function deletionKey(view: EditorView, event: KeyboardEvent): Direction | undefi
   return direction;
 }
 
+/**
+ * Backspace at the start of a paragraph that shows indented makes it flush, and Tab at the start of a paragraph that
+ * shows flush makes it indented (ADR 0126). Each other key and place does what it did before.
+ */
+function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds: string[]) => void): boolean {
+  const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+  const wanted = event.key === "Backspace" ? "flush" : event.key === "Tab" ? "indented" : undefined;
+  const block = plain && wanted !== undefined ? pageBlock(view) : undefined;
+  if (block === undefined || wanted === undefined || !block.selection.empty || block.selection.$from.parentOffset !== 0
+    || shownFirstLine(view.state, block.selection.$from.parent) === wanted) return false;
+  const edit = blockEdit(view.state, wanted, block.position, block.selection);
+  if (edit === undefined) return false;
+  if (edit.refused.length > 0) showRefusal(view, edit.refused, refuse);
+  else view.dispatch(edit.transaction);
+  return true;
+}
+
 /** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
 export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
@@ -457,6 +535,8 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
       const { key } = event;
+      // The first line is the edit of one paragraph, so the rule of an open candidate reads only that paragraph.
+      if (firstLineKey(view, event, refuse)) return true;
       // After the check, each deletion key deletes a select-all here. A deletion key with no modifier also deletes a
       // selection here, or joins into an empty first Block. Else the keymap of TipTap deletes, and the page deletes for a
       // key that the keymap does not have (`beforeinput`).

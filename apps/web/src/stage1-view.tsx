@@ -44,6 +44,7 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type Chall
   from "./challenge-admission-wait.ts";
 import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
+import { ParagraphFirstLine } from "./manuscript-editor.tsx";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
@@ -220,6 +221,7 @@ function pendingParagraphs(pending: PendingEditProjection) {
     manuscript_block_id: block.manuscript_block_id,
     block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
     text: block.text,
+    ...block.first_line === undefined ? {} : { first_line: block.first_line },
   }));
 }
 
@@ -1360,93 +1362,95 @@ function ProjectEditorView({
       </div>
       <h2>{shownTitle}</h2>
       <ArrivalNoticeSlot notice={unsavedNotice} />
-      <BlockProposalDisplay
-        key={selectedChapter.chapter.chapter_id}
-        arriving={arrival === undefined ? undefined
-          : input === undefined ? { key: "earlier", blocks: editorBlocks }
-          : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
-            initialSelection: input.focusAt(),
-            // An Arriving Chapter that accepts no input moves the Block of the place into view.
-            place: !accepting && place?.chapterId === arrival ? place : undefined }}
-        scope={state.project.project_scope}
-        chapterId={selectedChapter.chapter.chapter_id}
-        authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
-          && pending !== null ? pending.authoritative_revision_id
-          : selectedChapter.chapter.current_revision.revision_id}
-        focusProposal={proposalFocus}
-        focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
-        onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
-        locators={proposalLocators}
-        refreshKey={proposalRefresh}
-        reportedAt={proposalReports}
-        onSuggestionReads={(part, failed) => {
-          if (failed) failedReadsRef.current.add(part);
-          else failedReadsRef.current.delete(part);
-        }}
-        safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
-          || selectedChapter.chapter.chapter_id !== currentChapterId
-          || saveState === "saved"
-          || (pending !== null
-            && pending.body === savedRevision.body
-            && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
-        onDecisionEnd={copies.proposalsChanged}
-        shownWork={shownWork}
-        challengeTimers={writingTimers}
-        onAccepted={async (settled, accepted, removed) => {
-          // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
-          // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on
-          // the screen (#1967). A decision with no settled response opens the Project with each check of the first open.
-          const held = heldProject();
-          const shown = held?.projectId === state.project.project.project_id ? held
-            : { title: state.project.project.title, revision: state.revision };
-          const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted,
-            { baseUrl, fetchImpl, shown });
-          // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
-          const removalCaret = accepted?.effect.kind !== "applied" ? undefined
-            : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
-          const given = removalCaret === undefined ? undefined
-            : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
-          await reopenWithCaret(caretStore, given, async () => {
-            onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
-              projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
-          });
-        }}
-        onUndoCurrentChapter={(chapterId) => {
-          // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
-          if (chapterId === currentChapterId) return;
-          void reopen(chapterId).then(onReopened);
-        }}
-        blocks={editorBlocks}
-        arrival={handOver}
-        initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
-        acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
-          ? acceptedCaret : undefined}
-        onSuggestionList={handOver === undefined ? undefined : decideHandOver}
-        // A Selection Reference needs saved text, so none is available while the hand-over waits.
-        referenceSource={handOver !== undefined ? undefined : {
-          scope: state.project.project_scope,
-          chapterId: selectedChapter.chapter.chapter_id,
-          revisionId: selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
-            ? pending.authoritative_revision_id : selectedChapter.chapter.current_revision.revision_id,
-          saved: selectedChapter.chapter.chapter_id !== currentChapterId || pending === null
-            || saveState === "saved",
-          tree: shownTree,
-        }}
-        editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
-        // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
-        startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
-        persistWorkspace={
-          state.editor.kind === "editor-ready"
-            && selectedChapter.chapter.chapter_id === currentChapterId
-            ? state.editor
-            : undefined
-        }
-        writing={selectedChapter.chapter.chapter_id === currentChapterId ? writing : undefined}
-        baseUrl={baseUrl}
-        fetchImpl={fetchImpl}
-        cryptoImpl={cryptoImpl}
-        onFailure={onEditorFailure}
-      />
+      <ParagraphFirstLine.Provider value={state.project.paragraph_first_line}>
+        <BlockProposalDisplay
+          key={selectedChapter.chapter.chapter_id}
+          arriving={arrival === undefined ? undefined
+            : input === undefined ? { key: "earlier", blocks: editorBlocks }
+            : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
+              initialSelection: input.focusAt(),
+              // An Arriving Chapter that accepts no input moves the Block of the place into view.
+              place: !accepting && place?.chapterId === arrival ? place : undefined }}
+          scope={state.project.project_scope}
+          chapterId={selectedChapter.chapter.chapter_id}
+          authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
+            && pending !== null ? pending.authoritative_revision_id
+            : selectedChapter.chapter.current_revision.revision_id}
+          focusProposal={proposalFocus}
+          focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
+          onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
+          locators={proposalLocators}
+          refreshKey={proposalRefresh}
+          reportedAt={proposalReports}
+          onSuggestionReads={(part, failed) => {
+            if (failed) failedReadsRef.current.add(part);
+            else failedReadsRef.current.delete(part);
+          }}
+          safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
+            || selectedChapter.chapter.chapter_id !== currentChapterId
+            || saveState === "saved"
+            || (pending !== null
+              && pending.body === savedRevision.body
+              && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
+          onDecisionEnd={copies.proposalsChanged}
+          shownWork={shownWork}
+          challengeTimers={writingTimers}
+          onAccepted={async (settled, accepted, removed) => {
+            // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
+            // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on
+            // the screen (#1967). A decision with no settled response opens the Project with each check of the first open.
+            const held = heldProject();
+            const shown = held?.projectId === state.project.project.project_id ? held
+              : { title: state.project.project.title, revision: state.revision };
+            const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted,
+              { baseUrl, fetchImpl, shown });
+            // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
+            const removalCaret = accepted?.effect.kind !== "applied" ? undefined
+              : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
+            const given = removalCaret === undefined ? undefined
+              : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
+            await reopenWithCaret(caretStore, given, async () => {
+              onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
+                projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+            });
+          }}
+          onUndoCurrentChapter={(chapterId) => {
+            // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
+            if (chapterId === currentChapterId) return;
+            void reopen(chapterId).then(onReopened);
+          }}
+          blocks={editorBlocks}
+          arrival={handOver}
+          initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
+          acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
+            ? acceptedCaret : undefined}
+          onSuggestionList={handOver === undefined ? undefined : decideHandOver}
+          // A Selection Reference needs saved text, so none is available while the hand-over waits.
+          referenceSource={handOver !== undefined ? undefined : {
+            scope: state.project.project_scope,
+            chapterId: selectedChapter.chapter.chapter_id,
+            revisionId: selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
+              ? pending.authoritative_revision_id : selectedChapter.chapter.current_revision.revision_id,
+            saved: selectedChapter.chapter.chapter_id !== currentChapterId || pending === null
+              || saveState === "saved",
+            tree: shownTree,
+          }}
+          editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
+          // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
+          startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
+          persistWorkspace={
+            state.editor.kind === "editor-ready"
+              && selectedChapter.chapter.chapter_id === currentChapterId
+              ? state.editor
+              : undefined
+          }
+          writing={selectedChapter.chapter.chapter_id === currentChapterId ? writing : undefined}
+          baseUrl={baseUrl}
+          fetchImpl={fetchImpl}
+          cryptoImpl={cryptoImpl}
+          onFailure={onEditorFailure}
+        />
+      </ParagraphFirstLine.Provider>
       <div className="editor-status">
       <ManuscriptStatisticsPanel
         projectId={state.project.project.project_id}
