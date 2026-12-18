@@ -279,12 +279,12 @@ it("keeps the stored Editor Session with the base of its Journal at a load when 
   const id = (index: number) => `018f0000-0000-7001-8000-0000000b${index.toString(16).padStart(4, "0")}`;
   const block = (index: number, text: string) => ({ manuscript_block_id: id(index), block_kind: "paragraph" as const,
     text });
-  // A, 100 blocks, and D. The tab changes A and pastes 140 blocks after it, then joins the 100 blocks into the last
-  // pasted block. The catch-up needs one replacement with 100 joins, 140 splits, and its text: more primitives than
-  // one Author Edit can have.
-  const base = [block(0, "甲。"), ...Array.from({ length: 100 }, (_, index) => block(1 + index, `第${index}段。`)),
-    block(101, "丁。")];
-  const pasted = Array.from({ length: 140 }, (_, index) => block(0x200 + index, `新${index}。`));
+  // A, 1,000 blocks, and D. The tab changes A and pastes 1,100 blocks after it, then joins the 1,000 blocks into the
+  // last pasted block. The catch-up needs one replacement with 1,000 joins, 1,100 splits, and its text: more
+  // primitives than one Author Edit can have (ADR 0136).
+  const base = [block(0, "甲。"), ...Array.from({ length: 1000 }, (_, index) => block(1 + index, `第${index}段。`)),
+    block(1001, "丁。")];
+  const pasted = Array.from({ length: 1100 }, (_, index) => block(0x1000 + index, `新${index}。`));
   const revision = (revisionId: string) => ({ revision_id: revisionId, body: base.map(({ text }) => text).join("\n"),
     blocks: base });
   const server = await prepare(undefined, "chapter", async (workspace) => {
