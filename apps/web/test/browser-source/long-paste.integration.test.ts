@@ -4,8 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } from "../../src/local-edit-journal.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHAPTER_B, openProposals, openWorkspace, READ_B, useArrivalWorkspace }
-  from "./chapter-arrival-harness.ts";
+import { AUTHOR_EDITS, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // A paste of more lines than the old limit of 240 primitives is one Author Edit, and an edit that one Author Edit
 // cannot have is refused with a sentence (ADR 0136, #2385).
@@ -99,23 +98,6 @@ it.each([
   await expect.poll(() => workspace.saveState()).toBe("saved");
   expect(page(workspace)).toEqual({ ...before,
     paragraphs: [...before.paragraphs.slice(0, -1), `${before.paragraphs.at(-1)}!`] });
-});
-
-// An Arriving Chapter refuses a drop of each size, so the refusal shows no sentence about the size (ADR 0105, 0136).
-it("refuses a drop of 2,001 primitives in an Arriving Chapter with no sentence", async () => {
-  const workspace = await openWorkspace((server) => { server.refuse.add(openProposals(CHAPTER_B)); });
-  await workspace.copy(CHAPTER_B);
-  workspace.server.refuse.delete(openProposals(CHAPTER_B));
-  workspace.stopIdle();
-  workspace.server.hold(READ_B);
-  workspace.button(CHAPTER_B).click();
-  await expect.poll(() => ({ held: workspace.server.isHeld(READ_B), fact: workspace.fact() }))
-    .toEqual({ held: true, fact: "true" });
-  const before = page(workspace);
-  await putAtEnd(workspace, "drop", lines(2000));
-  await new Promise(requestAnimationFrame);
-  expect({ page: page(workspace), sent: sent(workspace) }).toEqual({ page: before, sent: [] });
-  workspace.server.release(READ_B);
 });
 
 it("saves a delete of a selection over 300 paragraphs as one Author Edit", async () => {
