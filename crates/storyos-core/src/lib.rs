@@ -107,6 +107,7 @@ mod statistics_profile;
 mod transition_outcome;
 mod undo_latest_author_action;
 mod update_chapter;
+mod update_memory_entry;
 mod update_plan;
 mod update_project;
 mod update_project_assistance;
@@ -500,6 +501,10 @@ pub use unknown_create_successor::{
 pub use update_chapter::{
     ChapterJoin, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict, UpdateChapterNoEffect,
     UpdateChapterRefusal, UpdateChapterResult, update_chapter,
+};
+pub use update_memory_entry::{
+    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    UpdateMemoryEntryRefusal, UpdateMemoryEntryResult, update_memory_entry,
 };
 pub use update_plan::{
     PLAN_RECORDED, PlanRefusal, PlanStep, PlanStepStatus, StoredPlanCall, UPDATE_PLAN_TOOL_SPEC,

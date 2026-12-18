@@ -5,7 +5,8 @@ use storyos_application::{
     ProjectCommandError, ReadableExportSelectionChanged, RefusableCommandError,
 };
 use storyos_core::{
-    CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateProjectInstructionRefusal,
+    CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateMemoryEntryRefusal,
+    UpdateProjectInstructionRefusal,
 };
 use tokio_postgres::error::SqlState;
 
@@ -75,6 +76,16 @@ impl RefusalCode for DeleteMemoryEntryRefusal {
     fn refusal_code(&self) -> &'static str {
         match self {
             Self::EntryNotFound => "memory_entry_not_found",
+        }
+    }
+}
+
+impl RefusalCode for UpdateMemoryEntryRefusal {
+    fn refusal_code(&self) -> &'static str {
+        match self {
+            Self::EntryNotFound => "memory_entry_not_found",
+            Self::CharacterEntry => "memory_entry_character",
+            Self::Write(refusal) => refusal.label(),
         }
     }
 }

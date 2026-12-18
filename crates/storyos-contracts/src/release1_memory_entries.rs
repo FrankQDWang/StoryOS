@@ -1,5 +1,6 @@
 //! The wire forms of the query that lists the current Memory Entries of a Project for the settings
-//! page, and of the command that deletes one entry (ADR 0094).
+//! page, of the command that deletes one entry (ADR 0094), and of the command that changes the title
+//! and the text of one entry (ADR 0132).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,11 @@ pub const DELETE_MEMORY_ENTRY_REQUEST_SCHEMA_ID: &str =
 pub const DELETE_MEMORY_ENTRY_RESPONSE_SCHEMA_ID: &str =
     "storyos.command.delete-memory-entry.response.v1";
 pub const DELETE_MEMORY_ENTRY_DIGEST_PROFILE: &str = "storyos.command.deleteMemoryEntry.jcs.v1";
+pub const UPDATE_MEMORY_ENTRY_REQUEST_SCHEMA_ID: &str =
+    "storyos.command.update-memory-entry.request.v1";
+pub const UPDATE_MEMORY_ENTRY_RESPONSE_SCHEMA_ID: &str =
+    "storyos.command.update-memory-entry.response.v1";
+pub const UPDATE_MEMORY_ENTRY_DIGEST_PROFILE: &str = "storyos.command.updateMemoryEntry.jcs.v1";
 
 pub(super) const LIST_MEMORY_ENTRIES: QueryOperation = QueryOperation {
     operation_id: "listMemoryEntries",
@@ -64,10 +70,37 @@ pub(super) const DELETE_MEMORY_ENTRY: QueryOperation = QueryOperation {
     fixture: "storyos.golden.deleteMemoryEntry.positive.v1",
 };
 
+pub(super) const UPDATE_MEMORY_ENTRY: QueryOperation = QueryOperation {
+    operation_id: "updateMemoryEntry",
+    method: HttpMethod::Put,
+    path: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}",
+    request_schema: UPDATE_MEMORY_ENTRY_REQUEST_SCHEMA_ID,
+    response_schema: UPDATE_MEMORY_ENTRY_RESPONSE_SCHEMA_ID,
+    responses: &[
+        (200, "Memory Entry changed"),
+        (400, "Invalid request"),
+        (401, "Authentication required"),
+        (403, "Request origin refused"),
+        (404, "Resource unavailable"),
+        (405, "Method not allowed"),
+        (409, "Idempotency binding conflict"),
+        (412, "Session binding refused"),
+        (413, "Request too large"),
+        (415, "Unsupported content type"),
+        (422, "Update Memory Entry refused"),
+        (428, "Precondition required"),
+        (429, "Rate limited"),
+        (503, "Service unavailable"),
+    ],
+    fixture: "storyos.golden.updateMemoryEntry.positive.v1",
+};
+
 pub const LIST_MEMORY_ENTRIES_PATH: &str = LIST_MEMORY_ENTRIES.path;
 pub const LIST_MEMORY_ENTRIES_METHOD: &str = LIST_MEMORY_ENTRIES.method.as_str();
 pub const DELETE_MEMORY_ENTRY_PATH: &str = DELETE_MEMORY_ENTRY.path;
 pub const DELETE_MEMORY_ENTRY_METHOD: &str = DELETE_MEMORY_ENTRY.method.as_str();
+pub const UPDATE_MEMORY_ENTRY_PATH: &str = UPDATE_MEMORY_ENTRY.path;
+pub const UPDATE_MEMORY_ENTRY_METHOD: &str = UPDATE_MEMORY_ENTRY.method.as_str();
 
 /// The type of a Memory Entry (ADR 0094), in the order of the Memory Index.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -252,4 +285,68 @@ pub struct DeleteMemoryEntryResponse {
     pub receipt: DomainReceipt,
     pub project: ControlledProject,
     pub effect: DeleteMemoryEntryEffect,
+}
+
+/// The entry of the route, the version of it that the page showed, and its new title and text.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateMemoryEntryInput {
+    pub expected_version: String,
+    pub title: String,
+    pub text: String,
+    pub client_contract_revision: String,
+    pub security_policy_revision: String,
+    pub correlation_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateMemoryEntryRequest {
+    pub command_schema: String,
+    pub update_memory_entry_input: UpdateMemoryEntryInput,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMemoryEntryNoEffectReason {
+    Unchanged,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMemoryEntryConflictReason {
+    EntryChanged,
+    EntryDeleted,
+}
+
+/// The effect of one change. An applied change gives the new version of the entry and the Memory
+/// revision of the Project after it.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum UpdateMemoryEntryEffect {
+    AuthoritativeApplied {
+        memory_entry_id: String,
+        version: String,
+        memory_revision: String,
+        project_activity_position: String,
+    },
+    NoEffect {
+        reason: UpdateMemoryEntryNoEffectReason,
+    },
+    Conflicted {
+        reason: UpdateMemoryEntryConflictReason,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateMemoryEntryResponse {
+    pub schema_id: String,
+    pub correlation_id: String,
+    pub project_scope: crate::release1::ProjectScope,
+    pub command_id: String,
+    pub author_command_admission_id: String,
+    pub receipt: DomainReceipt,
+    pub project: ControlledProject,
+    pub effect: UpdateMemoryEntryEffect,
 }

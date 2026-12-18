@@ -7,7 +7,7 @@ import * as client from "../../../../generated/typescript/storyos-public-release
 import type { CreateEditorSessionResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { bootProtectedWebClient } from "../../src/boot.ts";
 import { BINDING, USER_A, addVolume, createProject, createStory, deleteMemoryEntryInput, drainLeftoverWork,
-  freshNamespace, id, openProposal, problemOf, seedMemoryEntry, serverForFile, settleOnce,
+  freshNamespace, id, openProposal, problemOf, seedMemoryEntry, serverForFile, settleOnce, updateMemoryEntryInput,
 } from "../support/http-harness.ts";
 import type { CommandInput, ProjectCommandId, TestProject, TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
@@ -252,6 +252,14 @@ const COMMANDS: CommandRows = {
     arrange: async () => {
       const project = await createStory(server, { title: "Smoke Memory Delete Novel" });
       return { project, input: deleteMemoryEntryInput(project, await seedMemoryEntry(project.projectId), "1") };
+    },
+    expected: { effect: { kind: "authoritative_applied", version: "2", memory_revision: "2" } },
+  },
+  updateMemoryEntry: {
+    arrange: async () => {
+      const project = await createStory(server, { title: "Smoke Memory Update Novel" });
+      const entry = await seedMemoryEntry(project.projectId, "other");
+      return { project, input: updateMemoryEntryInput(project, entry, "1", "渡口", "渡口在桥的上游。") };
     },
     expected: { effect: { kind: "authoritative_applied", version: "2", memory_revision: "2" } },
   },

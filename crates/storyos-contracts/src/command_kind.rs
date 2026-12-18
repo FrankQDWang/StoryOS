@@ -35,6 +35,7 @@ command_kinds! {
     UpdateProjectAssistance => "updateProjectAssistance",
     UpdateProjectInstruction => "updateProjectInstruction",
     DeleteMemoryEntry => "deleteMemoryEntry",
+    UpdateMemoryEntry => "updateMemoryEntry",
     CreateEditorSession => "createEditorSession",
     CreateVolume => "createVolume",
     UpdateVolume => "updateVolume",

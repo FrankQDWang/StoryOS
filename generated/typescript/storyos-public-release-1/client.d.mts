@@ -135,6 +135,18 @@ export type DeleteMemoryEntryEffect = { "kind": "authoritative_applied", memory_
 
 export type DeleteMemoryEntryResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: DeleteMemoryEntryEffect, };
 
+export type UpdateMemoryEntryInput = { expected_version: string, title: string, text: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type UpdateMemoryEntryRequest = { command_schema: string, update_memory_entry_input: UpdateMemoryEntryInput, };
+
+export type UpdateMemoryEntryNoEffectReason = "unchanged";
+
+export type UpdateMemoryEntryConflictReason = "entry_changed" | "entry_deleted";
+
+export type UpdateMemoryEntryEffect = { "kind": "authoritative_applied", memory_entry_id: string, version: string, memory_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: UpdateMemoryEntryNoEffectReason, } | { "kind": "conflicted", reason: UpdateMemoryEntryConflictReason, };
+
+export type UpdateMemoryEntryResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UpdateMemoryEntryEffect, };
+
 export type CreateEditorSessionRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type EditorSessionBinding = { editor_session_id: string, client_session_binding_ref: string, client_session_generation: string, client_contract_revision: string, security_policy_revision: string, opened_at: string, disposition: string, };
@@ -253,7 +265,7 @@ export type AuthorEditProposalTarget = { proposal_id: string, operation_id: stri
 
 export type ApplyAuthorEditRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, editor_session_id: string, chapter_id: string, expected_authoritative_revision_id: string, expected_proposal_head_revision_ids: Array<string>, proposal_target?: AuthorEditProposalTarget | null, target_refs: Array<string>, observed_ownership_partition: string, editor_contract_revision: string, undo_group_id: string, completed_intent_record_id: string, local_intent_sequence: string, author_edit_units: Array<AuthorEditUnit>, };
 
-export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
+export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
 
 export type DomainReceiptProducerCause = "author_command_admission";
 
@@ -707,6 +719,7 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly updateProjectInstruction: { readonly method: "PUT"; readonly routeTemplate: "/api/v1/projects/{project_id}/instruction"; readonly requestSchema: "storyos.command.update-project-instruction.request.v1" };
   readonly listMemoryEntries: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/memory-entries"; readonly requestSchema: "storyos.query.memory-entries.request.v1" };
   readonly deleteMemoryEntry: { readonly method: "DELETE"; readonly routeTemplate: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}"; readonly requestSchema: "storyos.command.delete-memory-entry.request.v1" };
+  readonly updateMemoryEntry: { readonly method: "PUT"; readonly routeTemplate: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}"; readonly requestSchema: "storyos.command.update-memory-entry.request.v1" };
   readonly createEditorSession: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/editor-sessions"; readonly requestSchema: "storyos.command.create-editor-session.request.v1" };
   readonly getEditorSession: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/editor-sessions/{editor_session_id}"; readonly requestSchema: "storyos.query.editor-session.request.v1" };
   readonly createVolume: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/volumes"; readonly requestSchema: "storyos.command.create-volume.request.v1" };
@@ -778,6 +791,8 @@ export declare function updateProjectInstruction(options: StoryOSQueryOptions & 
 export declare function listMemoryEntries(options: StoryOSQueryOptions & { projectId: string }): Promise<ListMemoryEntriesResponse>;
 export declare function digestDeleteMemoryEntry(request: DeleteMemoryEntryRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function deleteMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: DeleteMemoryEntryRequest; idempotencyKey: string; antiForgery: string }): Promise<DeleteMemoryEntryResponse>;
+export declare function digestUpdateMemoryEntry(request: UpdateMemoryEntryRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function updateMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: UpdateMemoryEntryRequest; idempotencyKey: string; antiForgery: string }): Promise<UpdateMemoryEntryResponse>;
 export declare function digestCreateEditorSession(request: CreateEditorSessionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function createEditorSession(options: StoryOSQueryOptions & { projectId: string; request: CreateEditorSessionRequest; idempotencyKey: string; antiForgery: string }): Promise<CreateEditorSessionResponse>;
 export declare function getEditorSession(options: StoryOSQueryOptions & { projectId: string; editorSessionId: string }): Promise<GetEditorSessionResponse>;

@@ -494,15 +494,23 @@ export function deleteMemoryEntryInput(project: TestProject, memoryEntryId: stri
   }, path: { memoryEntryId } };
 }
 
-/** Writes the entry 1 of the Project of User A with SQL as its version 1 with a new identity, and gives the
- * identity. The values are test constants. */
-export async function seedMemoryEntry(projectId: string): Promise<string> {
+export function updateMemoryEntryInput(project: TestProject, memoryEntryId: string, expectedVersion: string,
+  title: string, text: string): CommandInput<"updateMemoryEntry"> {
+  return { request: {
+    command_schema: "storyos.command.update-memory-entry.request.v1",
+    update_memory_entry_input: { expected_version: expectedVersion, title, text, ...project.binding() },
+  }, path: { memoryEntryId } };
+}
+
+/** Writes the entry 1 of the Project of User A with SQL as its version 1 with a new identity and the type
+ * `entryType`, and gives the identity. The values are test constants. */
+export async function seedMemoryEntry(projectId: string, entryType = "character"): Promise<string> {
   const memoryEntryId = randomUUID();
   await queryStoryOSPostgres(`
     WITH head AS (INSERT INTO storyos.project_memory_heads VALUES ('${USER_A}', '${projectId}', 1, 2))
     INSERT INTO storyos.memory_entry_versions (owner_user_id, project_id, memory_entry_id, entry_number, version,
       memory_revision, state, entry_type, origin, title, description, text, cause, source_references)
-    VALUES ('${USER_A}', '${projectId}', '${memoryEntryId}', 1, 1, 1, 'current', 'character',
+    VALUES ('${USER_A}', '${projectId}', '${memoryEntryId}', 1, 1, 1, 'current', '${entryType}',
       'author_request', '阿青', '渡口的船夫。', '阿青在渡口撑船。', '{"kind": "author_request"}', '[]')`);
   return memoryEntryId;
 }

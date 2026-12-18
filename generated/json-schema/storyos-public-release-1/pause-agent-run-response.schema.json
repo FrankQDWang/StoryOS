@@ -196,6 +196,7 @@
         "updateProjectAssistance",
         "updateProjectInstruction",
         "deleteMemoryEntry",
+        "updateMemoryEntry",
         "createAgentRun",
         "pauseAgentRun",
         "steerAgentRun",

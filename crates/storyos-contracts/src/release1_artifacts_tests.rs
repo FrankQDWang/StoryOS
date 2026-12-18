@@ -735,6 +735,7 @@ fn assert_receipt_sequence_documents(generated: &GeneratedFiles) {
             "set-current-chapter",
             "steer-agent-run",
             "update-chapter",
+            "update-memory-entry",
             // The sort order of the fixture paths puts this file before `update-project.json`.
             "update-project-assistance",
             "update-project-instruction",
