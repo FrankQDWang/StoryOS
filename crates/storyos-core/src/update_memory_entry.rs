@@ -101,7 +101,9 @@ pub fn update_memory_entry(command: &UpdateMemoryEntry) -> UpdateMemoryEntryResu
             return TransitionOutcome::Refused(UpdateMemoryEntryRefusal::Write(refusal));
         }
     };
-    if version.title == entry.title && !text_changed {
+    // The values that `write_memory` decided: it trims the white space at the two ends of the
+    // title, and it keeps the text as the author wrote it.
+    if version.title == entry.title && version.text == entry.text {
         return TransitionOutcome::NoEffect(UpdateMemoryEntryNoEffect::Unchanged);
     }
     TransitionOutcome::Applied(version)

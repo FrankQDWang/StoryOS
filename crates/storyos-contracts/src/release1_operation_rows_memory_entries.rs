@@ -15,7 +15,7 @@ use crate::release1_memory_entries::{
     MemoryEntrySourceInspect, MemoryEntryTypeInspect, MemoryIntentChapterInspect,
     MemorySourceAvailability, UPDATE_MEMORY_ENTRY, UpdateMemoryEntryConflictReason,
     UpdateMemoryEntryEffect, UpdateMemoryEntryInput, UpdateMemoryEntryNoEffectReason,
-    UpdateMemoryEntryRequest, UpdateMemoryEntryResponse,
+    UpdateMemoryEntryRefusalCode, UpdateMemoryEntryRequest, UpdateMemoryEntryResponse,
 };
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_project_activity::ProjectActivityKind;
@@ -272,6 +272,7 @@ pub(super) const UPDATE_MEMORY_ENTRY_ROW: OperationRow = OperationRow {
         UpdateMemoryEntryRequest::decl,
         UpdateMemoryEntryNoEffectReason::decl,
         UpdateMemoryEntryConflictReason::decl,
+        UpdateMemoryEntryRefusalCode::decl,
         UpdateMemoryEntryEffect::decl,
         UpdateMemoryEntryResponse::decl,
     ],

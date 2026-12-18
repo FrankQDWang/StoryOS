@@ -1,14 +1,16 @@
 //! The Update Memory Entry command (ADR 0132): each row of the outcome table, the new version and
 //! its origin, the Project Export Archive in a round trip, the flag of background work on a changed
-//! entry, and a Run that pinned its Index before the change. The lead of these tests is `ae`.
+//! entry, a Run that pinned its Index before the change, a use of the entry by an earlier Run, and
+//! the closed lists of migration 0013. The leads of these tests are `ae` and `af`.
 
 use std::convert::Infallible;
 
 use serde_json::{Value, json};
 use storyos_application::{
-    ConversationSelection, MemoryEntryChanged, ProjectScope, RefusableCommandError,
-    UpdateMemoryEntryInput, list_memory_entries,
+    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, MemoryEntryChanged,
+    ProjectScope, RefusableCommandError, UpdateMemoryEntryInput, list_memory_entries,
 };
+use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
     MemoryWriteRefusal, TransitionOutcome, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryRefusal,
@@ -30,7 +32,7 @@ use crate::shared_tests::memory_capture::project;
 use crate::shared_tests::memory_consolidation::{capture, run_pass};
 use crate::shared_tests::memory_consolidation_conflict::{conflict, entry_id};
 use crate::shared_tests::memory_consolidation_merge::{flag_lines, seed};
-use crate::shared_tests::memory_entries::archived_rows;
+use crate::shared_tests::memory_entries::{archived_rows, write_versions};
 use crate::statement_cache::Client;
 
 type Outcome = Result<
@@ -318,5 +320,143 @@ async fn a_run_that_pinned_its_index_before_the_change_reads_the_new_version() {
             true,
             finish(),
         )
+    );
+}
+
+/// A Run read the entry 1 and used its second sentence before the author changed the entry. After
+/// the change, the use keeps the title and the sentence of the version that the Run read, and the
+/// entry is still current, although its text has no such sentence now.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_use_of_the_entry_keeps_the_sentence_of_the_version_that_the_run_read() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, first) = queued(&store, "af1").await;
+    complete(&store, &admin, &scope, &first).await;
+    let text = "桥在渡口下游。船在桥下。";
+    write_versions(
+        &admin,
+        &scope,
+        &[(1, 1, 1, "current", "other", "渡口", text)],
+    )
+    .await;
+    let message = "SCRIPT:read_memory_entry 1\n\
+                   SCRIPT:used_memory [{\"entry\": 1, \"sentence\": \"船在桥下。\"}]";
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &chapter_id, "af2", message, new).await;
+    complete(&store, &admin, &scope, &run_id).await;
+    let id = entry_id(&admin, &scope, 1).await;
+    let changed = update(
+        &store,
+        &scope,
+        0xaf31,
+        (&id, 1),
+        ("渡口的桥", "桥在渡口上游。"),
+    )
+    .await;
+    let run = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    let used: Vec<Value> = run
+        .results
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|result| match result {
+            AgentRunResultInspect::MemoryUse {
+                title,
+                sentence,
+                sentence_number,
+                current,
+                ..
+            } => Some(json!([title, sentence, sentence_number, current])),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(
+        (changed.is_ok(), used, listed(&store, &scope).await),
+        (
+            true,
+            vec![json!(["渡口", "船在桥下。", 2, true])],
+            vec![("渡口的桥".to_owned(), "桥在渡口上游。".to_owned())],
+        )
+    );
+}
+
+/// The SQLSTATE of `statement` in a transaction that it rolls back, or `ok`. The transaction
+/// stops the triggers, so only the constraints check the rows.
+async fn state_of(admin: &Client, statement: &str) -> String {
+    let result = admin
+        .batch_execute(&format!(
+            "BEGIN; SET LOCAL session_replication_role = replica; {statement}; ROLLBACK;"
+        ))
+        .await;
+    match result {
+        Ok(()) => "ok".to_owned(),
+        Err(error) => {
+            admin.batch_execute("ROLLBACK").await.unwrap();
+            error.code().map_or("none", |code| code.code()).to_owned()
+        }
+    }
+}
+
+/// Migration 0013 (ADR 0132): each closed list takes the new kinds, and it still refuses an
+/// unknown kind. The result shape takes each result of the command and refuses another reason, and
+/// the Activity shape refuses a payload with another key.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_closed_lists_take_the_new_kinds_and_refuse_an_unknown_kind() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let scope = seed_project(&store, "af40").await;
+    seed(&admin, &scope, &[(1, "other", "author_request", "渡口")]).await;
+    let id = entry_id(&admin, &scope, 1).await;
+    let changed = update(&store, &scope, 0xaf41, (&id, 1), ("渡口", "桥在渡口下游。")).await;
+    let receipt = format!(
+        "receipt_id = (SELECT receipt_id FROM storyos.domain_receipts
+                        WHERE project_id = '{}'::uuid AND command_kind = 'updateMemoryEntry')",
+        scope.project_id.as_ref()
+    );
+    let receipt_to = |result: &str, payload: &str| {
+        format!(
+            "UPDATE storyos.domain_receipts SET result_kind = '{result}',
+                    result_payload = '{payload}' WHERE {receipt}"
+        )
+    };
+    let activity_to = |payload: &str| {
+        format!(
+            "UPDATE storyos.project_activity_event_payloads SET payload = payload || '{payload}'
+              WHERE {receipt}"
+        )
+    };
+
+    let statements = [
+        "SELECT 'updateMemoryEntry'::storyos.command_kind".to_owned(),
+        "SELECT 'memory_entry_changed'::storyos.event_kind".to_owned(),
+        "SELECT 'updateMemoryEntries'::storyos.command_kind".to_owned(),
+        "SELECT 'memory_entry_updated'::storyos.event_kind".to_owned(),
+        receipt_to("no_effect", r#"{"reason": "unchanged"}"#),
+        receipt_to("conflicted", r#"{"reason": "entry_deleted"}"#),
+        receipt_to("conflicted", r#"{"reason": "already_deleted"}"#),
+        activity_to("{}"),
+        activity_to(r#"{"title": "渡口"}"#),
+    ];
+    let mut states = Vec::new();
+    for statement in &statements {
+        states.push(state_of(&admin, statement).await);
+    }
+
+    assert_eq!(
+        (changed.is_ok(), states),
+        (
+            true,
+            [
+                "ok", "ok", "23514", "23514", "ok", "ok", "23514", "ok", "23514"
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        ),
     );
 }

@@ -312,6 +312,23 @@ pub enum UpdateMemoryEntryNoEffectReason {
     Unchanged,
 }
 
+/// The problem code of a change that the Server refuses before Admission with the status 422. No
+/// Receipt records it. The page shows one sentence for each value.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMemoryEntryRefusalCode {
+    /// The entry is a character entry, which the author does not edit.
+    MemoryEntryCharacter,
+    /// The title is not one line that is not empty, or the text is empty.
+    MemoryEntryInvalid,
+    /// The title or the text is above its limit.
+    MemoryEntryTooLong,
+    /// Another current entry of the type has the title.
+    MemoryEntryExists,
+    /// The Memory Index has no space for the changed line.
+    MemoryIndexFull,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateMemoryEntryConflictReason {

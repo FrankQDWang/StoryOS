@@ -143,6 +143,8 @@ export type UpdateMemoryEntryNoEffectReason = "unchanged";
 
 export type UpdateMemoryEntryConflictReason = "entry_changed" | "entry_deleted";
 
+export type UpdateMemoryEntryRefusalCode = "memory_entry_character" | "memory_entry_invalid" | "memory_entry_too_long" | "memory_entry_exists" | "memory_index_full";
+
 export type UpdateMemoryEntryEffect = { "kind": "authoritative_applied", memory_entry_id: string, version: string, memory_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: UpdateMemoryEntryNoEffectReason, } | { "kind": "conflicted", reason: UpdateMemoryEntryConflictReason, };
 
 export type UpdateMemoryEntryResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UpdateMemoryEntryEffect, };

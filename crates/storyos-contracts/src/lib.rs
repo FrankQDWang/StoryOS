@@ -204,7 +204,8 @@ pub use release1_memory_entries::{
     UPDATE_MEMORY_ENTRY_DIGEST_PROFILE, UPDATE_MEMORY_ENTRY_METHOD, UPDATE_MEMORY_ENTRY_PATH,
     UPDATE_MEMORY_ENTRY_REQUEST_SCHEMA_ID, UPDATE_MEMORY_ENTRY_RESPONSE_SCHEMA_ID,
     UpdateMemoryEntryConflictReason, UpdateMemoryEntryEffect, UpdateMemoryEntryInput,
-    UpdateMemoryEntryNoEffectReason, UpdateMemoryEntryRequest, UpdateMemoryEntryResponse,
+    UpdateMemoryEntryNoEffectReason, UpdateMemoryEntryRefusalCode, UpdateMemoryEntryRequest,
+    UpdateMemoryEntryResponse,
 };
 pub use release1_open_proposal_list::{
     LIST_CHAPTER_OPEN_PROPOSALS_METHOD, LIST_CHAPTER_OPEN_PROPOSALS_PATH,

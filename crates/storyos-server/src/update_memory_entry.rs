@@ -96,31 +96,37 @@ pub(super) async fn update_memory_entry(
 
 /// The answer to a refusal before Admission. No Receipt records it.
 fn refused(refusal: UpdateMemoryEntryRefusal) -> ApiError {
+    use contracts::UpdateMemoryEntryRefusalCode as Code;
     let (code, message) = match refusal {
         // An entry of another Project gives the same answer as an entry that does not exist.
-        UpdateMemoryEntryRefusal::EntryNotFound => return resource_unavailable(),
+        UpdateMemoryEntryRefusal::EntryNotFound
+        | UpdateMemoryEntryRefusal::Write(
+            MemoryWriteRefusal::NotFound | MemoryWriteRefusal::BackgroundPart(_),
+        ) => return resource_unavailable(),
         UpdateMemoryEntryRefusal::CharacterEntry => (
-            "memory_entry_character",
+            Code::MemoryEntryCharacter,
             "The author cannot change a character entry.",
         ),
         UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Invalid) => (
-            "memory_entry_invalid",
+            Code::MemoryEntryInvalid,
             "A title is one line that is not empty, and a text is not empty.",
         ),
         UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::TooLong) => (
-            "memory_entry_too_long",
+            Code::MemoryEntryTooLong,
             "The title or the text is above its limit.",
         ),
         UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Exists(_)) => (
-            "memory_entry_exists",
+            Code::MemoryEntryExists,
             "Another entry of this type has this title.",
         ),
         UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::IndexFull) => {
-            ("memory_index_full", "Memory is full.")
+            (Code::MemoryIndexFull, "Memory is full.")
         }
-        UpdateMemoryEntryRefusal::Write(
-            MemoryWriteRefusal::NotFound | MemoryWriteRefusal::BackgroundPart(_),
-        ) => return resource_unavailable(),
     };
-    problem(StatusCode::UNPROCESSABLE_ENTITY, code, message)
+    let code = serde_json::to_value(code).expect("a refusal code serializes");
+    problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        code.as_str().expect("a refusal code is a string"),
+        message,
+    )
 }
