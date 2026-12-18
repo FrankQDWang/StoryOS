@@ -598,3 +598,29 @@ it.each([
     ?.getAttribute("data-memory-entry-id") ?? null, unexpected: workspace.server.unexpected })
     .toEqual({ section: "instruction", marked: [], focused: null, unexpected: [] });
 });
+
+// A press on a used entry marks its exact sentence. When the text of the entry does not have the sentence now, the
+// mark is on the entry (ADR 0131).
+it("marks the sentence of a used entry, or the entry when its text does not have the sentence now", async () => {
+  const sentence = "铃声在第三章响过。";
+  const use = (id: string, entry_type: string, title: string) => ({ kind: "memory_use",
+    decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: id, entry_number: "1", entry_type, title,
+    sentence: { number: 2, text: sentence }, current: true });
+  const workspace = await openLine([{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text: `铜铃会再响。${sentence}` },
+    { ...storedEntry(LIN, "2", "character", "林舟"), text: "他不说话。" }],
+  [use(BELL, "foreshadowing", "铜铃"), use(LIN, "character", "林舟")]);
+  const marked = () => [...document.querySelectorAll(".landing-mark")].map((item) =>
+    item.hasAttribute("data-landing-sentence") ? item.textContent : item.getAttribute("data-memory-entry-id"));
+  const press = async (id: string) => {
+    lineLink(id).click();
+    await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+      .toBe(id);
+    const shown = marked();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(cardShown).toBe(false);
+    return shown;
+  };
+
+  expect({ bell: await press(BELL), lin: await press(LIN), unexpected: workspace.server.unexpected })
+    .toEqual({ bell: [sentence], lin: [LIN], unexpected: [] });
+});

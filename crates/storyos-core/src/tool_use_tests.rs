@@ -205,11 +205,13 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                 },
                 ToolUse::MemoryRead {
                     state: working,
-                    title: None
+                    title: None,
+                    entry: 1
                 },
                 ToolUse::MemoryRead {
                     state: done,
-                    title: Some("林舟".to_owned())
+                    title: Some("林舟".to_owned()),
+                    entry: 1
                 },
                 ToolUse::MemorySearch {
                     state: working,

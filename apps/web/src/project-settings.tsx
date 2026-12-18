@@ -179,7 +179,7 @@ export function ProjectSettingsCard({
       ?.scrollIntoView({ block: "nearest" });
     entry.scrollIntoView({ block: "nearest" });
     entry.focus({ preventScroll: true });
-    showLandingMarkOn(entry);
+    showLandingMarkOn(entry.querySelector<HTMLElement>("[data-landing-sentence]") ?? entry);
   }, [landing, shown, memory.entries]);
   const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean) => {
     setUnsaved((current) => {

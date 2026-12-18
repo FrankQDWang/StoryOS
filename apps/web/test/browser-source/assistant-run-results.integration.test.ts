@@ -220,6 +220,11 @@ it("shows the Memory write of a Run with no other result as its memory line, als
   });
 
 const LIN_CREATE = write("create", LIN, "character", "林舟");
+const SENTENCE = "铜铃又响了一次。";
+/** One Memory use of the answer (ADR 0131), with the sentence at `number`, or with no sentence. */
+const used = (memory_entry_id: string, entry_number: string, entry_type: string, title: string, number?: number) => ({
+  kind: "memory_use", decision_id: PROPOSAL_DECISION, memory_entry_id, entry_number, entry_type, title, current: true,
+  ...(number === undefined ? {} : { sentence: { number, text: SENTENCE } }) });
 const CITY = "018f0000-0000-7001-8000-000000000d64";
 const NEW_RAIN = "018f0000-0000-7001-8000-000000000d65";
 const BELL_TARGET = { memoryEntryId: BELL, character: false };
@@ -253,6 +258,20 @@ it.each([
   ["one character entry", [LIN_CREATE, answer], "已记住：人物 · 林舟", [], ["已记住：人物 · 林舟"], [LIN_TARGET]],
   ["one deleted entry", [remove, answer], "已删除：其他 · 旧雨", [], [], []],
   ["an entry that a later Run deleted", [{ ...create, current: false }, answer], "已记住：伏笔 · 铜铃", [], [], []],
+  ["one used entry", [used(BELL, "1", "foreshadowing", "铜铃", 2), answer], "参考了：伏笔 · 铜铃 · 第 2 句", [],
+    ["参考了：伏笔 · 铜铃 · 第 2 句"], [{ ...BELL_TARGET, sentence: SENTENCE }]],
+  ["one used character entry", [used(LIN, "2", "character", "林舟", 1), answer], "参考了：人物 · 林舟 · 档案第 1 句", [],
+    ["参考了：人物 · 林舟 · 档案第 1 句"], [{ ...LIN_TARGET, sentence: SENTENCE }]],
+  ["a used entry with no sentence", [used(BELL, "1", "foreshadowing", "铜铃"), answer], "参考了：伏笔 · 铜铃", [],
+    ["参考了：伏笔 · 铜铃"], [BELL_TARGET]],
+  ["a write and two uses", [create, used(LIN, "2", "character", "林舟", 1),
+    used(CITY, "3", "major_event", "城墙", 3), answer], "已记住 1 条，参考了 2 条记忆",
+  ["已记住：伏笔 · 铜铃", "参考了：人物 · 林舟 · 档案第 1 句", "参考了：重大事件 · 城墙 · 第 3 句"],
+  ["已记住：伏笔 · 铜铃", "参考了：人物 · 林舟 · 档案第 1 句", "参考了：重大事件 · 城墙 · 第 3 句"],
+  [BELL_TARGET, { ...LIN_TARGET, sentence: SENTENCE }, { memoryEntryId: CITY, character: false, sentence: SENTENCE }]],
+  ["two uses, one of them deleted", [used(BELL, "1", "foreshadowing", "铜铃", 2),
+    { ...used(CITY, "3", "major_event", "城墙"), current: false }, answer], "参考了 2 条记忆",
+  ["伏笔 · 铜铃 · 第 2 句", "重大事件 · 城墙"], ["伏笔 · 铜铃 · 第 2 句"], [{ ...BELL_TARGET, sentence: SENTENCE }]],
   ["no write", [answer], undefined, [], [], []],
 ])("shows the memory line of an answer with %s, and each entry opens the settings card", async (_, results, line,
   lines, names, opened) => {
@@ -367,7 +386,7 @@ async function renderTurns(earlier: { run_id: string; status: string }, current:
     snapshotId: "018f0000-0000-7001-8000-000000000d53", runId: current.run_id, ...at(times[1]),
     history: [{ requestId: "018f0000-0000-7001-8000-000000000d54", chapterId: CHAPTER, conversationId: CONVERSATION,
       runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: earlier.status, ...at(times[0]),
-      ...(result === undefined ? {} : { result }) }] });
+      ...(result === undefined ? {} : { result }) }] }, () => undefined);
   Object.assign(panel.host.style, { width: "390px", height: "640px" });
   const turns = () => [panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`),
     panel.host.querySelector("[data-assistant-current-run]")];
@@ -420,6 +439,57 @@ it("scrolls the open list of the memory line into view", async () => {
       const list = turn().querySelector<HTMLElement>("[data-memory-line] ul")!;
       await expect.poll(() => list.getBoundingClientRect().bottom <= view.getBoundingClientRect().bottom + 1)
         .toBe(true);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// The sentence of a used entry shows at hover and at keyboard focus, at the left of the panel, and takes no focus.
+it("shows the sentence of a used entry in a small card at the left of the panel", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d68", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d69", [used(BELL, "1", "foreshadowing", "铜铃", 2),
+    answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    try {
+      const link = () => panel.turns()[1]!.querySelector<HTMLElement>(`button[data-memory-line-entry="${BELL}"]`);
+      await expect.poll(link).not.toBeNull();
+      const card = () => document.querySelector<HTMLElement>("[data-memory-line-sentence]");
+      const aside = panel.host.querySelector(".agent-panel") ?? panel.host;
+      await userEvent.hover(link()!);
+      await expect.poll(() => card()?.textContent).toBe(SENTENCE);
+      const hovered = { left: card()!.getBoundingClientRect().right <= aside.getBoundingClientRect().left,
+        focus: document.activeElement === card() };
+      await userEvent.unhover(link()!);
+      await expect.poll(card).toBeNull();
+      await act(async () => link()!.focus());
+      const focused = card()?.textContent;
+      await act(async () => link()!.blur());
+
+      expect({ hovered, focused, after: card() }).toEqual({ hovered: { left: true, focus: false }, focused: SENTENCE,
+        after: null });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// After the Run settles, the step of a read of an entry that the answer used is in the memory line (ADR 0131).
+it("folds no step line of a read of an entry that the answer used", async () => {
+  const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", entry_number: "1" },
+    { kind: "memory_read", state: "done", title: "林舟", entry_number: "2" }] };
+  const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "1", "foreshadowing", "铜铃", 2),
+    answer]), ...reads };
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([run], { message: "铜铃响了几次？",
+      correlationId: "018f0000-0000-7001-8000-000000000d6b", idempotencyKey: "018f0000-0000-7001-8000-000000000d6c",
+      snapshotId: "018f0000-0000-7001-8000-000000000d6d", runId: run.run_id }, () => undefined);
+    try {
+      const turn = () => panel.host.querySelector("[data-assistant-current-run]");
+      await expect.poll(() => turn()?.querySelector("[data-memory-line]")).not.toBeNull();
+      expect([turn()?.querySelector("[data-assistant-steps]")?.textContent, shownResults(turn())])
+        .toEqual(["做了 1 步", ["查看了记忆「林舟」", ANSWER, "参考了：伏笔 · 铜铃 · 第 2 句"]]);
     } finally {
       await panel.remove();
     }

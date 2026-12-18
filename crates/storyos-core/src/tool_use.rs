@@ -50,10 +50,11 @@ pub enum ToolUse {
         question: String,
         passages: Option<u32>,
     },
-    /// `title` is the title of the entry at the time of the read.
+    /// `title` is the title of the entry at the time of the read, and `entry` its number.
     MemoryRead {
         state: ToolUseState,
         title: Option<String>,
+        entry: i64,
     },
     MemorySearch {
         state: ToolUseState,
@@ -151,8 +152,9 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
             question,
             passages: done(result, |text| header_number(text, "passages"))?,
         },
-        ToolIntake::ReadMemoryEntry { .. } => ToolUse::MemoryRead {
+        ToolIntake::ReadMemoryEntry { entry } => ToolUse::MemoryRead {
             state,
+            entry,
             title: done(result, |text| {
                 let title = text.lines().find_map(|line| line.strip_prefix("title: "));
                 title.map(str::to_owned)

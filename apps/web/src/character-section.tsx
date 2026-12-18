@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import type { MemoryEntryInspect, MemoryEntryIntentInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { EMPTY_SENTENCE, EntryDelete, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE } from "./memory-section.tsx";
+import { EMPTY_SENTENCE, EntryDelete, EntryText, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE } from "./memory-section.tsx";
 import type { SettingsSectionProps } from "./project-settings.tsx";
 
 /** The author approved the placeholder and the heading with the sketch of the page on 2026-11-22. */
@@ -115,7 +115,7 @@ export function CharacterSection({ scope, memory, landing }: SettingsSectionProp
                 {index === 0 ? <OriginLine entry={entry} projectId={scope.project_id} /> : null}
                 <Flag entry={entry} projectId={scope.project_id} />
                 {index === 0 ? <h4>{FILE_HEADING}</h4> : null}
-                <p className="memory-entry-text">{entry.text}</p>
+                <EntryText entry={entry} landing={landing} />
               </div>
             ))}
             {intent === undefined ? null : <IntentBlocks intent={intent} />}

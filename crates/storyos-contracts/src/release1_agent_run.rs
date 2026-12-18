@@ -589,8 +589,33 @@ pub enum AgentRunResultInspect {
         title: String,
         current: bool,
     },
+    /// One Memory Entry that the final answer used, from the list `used_memory` of the `finish`
+    /// call after the Host check: an entry that the Run saw, with the type and the title of the
+    /// version that it saw. `sentence` is the sentence of the row and its place in the text that
+    /// the Run read; a row whose sentence is not in that text has none. `current` is true when the
+    /// entry exists at the read (ADR 0131).
+    MemoryUse {
+        decision_id: String,
+        memory_entry_id: String,
+        entry_number: String,
+        entry_type: MemoryEntryTypeInspect,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sentence: Option<UsedSentenceInspect>,
+        current: bool,
+    },
     /// The final answer text of a completed Run. A final answer with no text is no result.
     Answer { decision_id: String, text: String },
+}
+
+/// One sentence of the text of a Memory Entry that an answer used: the sentence and its place,
+/// from 1, in the text that the Run read.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UsedSentenceInspect {
+    pub number: u32,
+    pub text: String,
 }
 
 /// The action of one `write_memory` call.

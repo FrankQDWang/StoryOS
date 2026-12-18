@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import type { ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { usedEntries } from "./memory-writes.ts";
 import { FoldSymbol } from "./ui-symbols.tsx";
 
 /** The host of each URL of a `web_fetch` call, or the URL when it is not valid. */
@@ -49,7 +50,10 @@ export function ToolUseList({ run }: { run: ShownRun }) {
   const [open, setOpen] = useState(false);
   const list = useId();
   const settled = settledRun(run);
-  const uses = (run.tool_uses ?? []).filter((use) => !settled || use.state === "done");
+  // After the Run settles, the read of an entry that the answer used is in the memory line (ADR 0131).
+  const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.entryNumber) : []);
+  const uses = (run.tool_uses ?? []).filter((use) => !settled || (use.state === "done"
+    && !(use.kind === "memory_read" && use.entry_number !== undefined && used.has(use.entry_number))));
   if (uses.length === 0) return null;
   const lines = <ul className="assistant-skill-uses" id={list} aria-label="助手的步骤" data-assistant-tool-uses=""
     hidden={settled && !open}>

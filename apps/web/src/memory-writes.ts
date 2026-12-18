@@ -2,6 +2,8 @@ import type {
   AgentRunResultInspect, MemoryEntryTypeInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+// The module of the facts of the memory line of an answer (ADR 0130, ADR 0131).
+
 /** The effect of a Run on one Memory Entry: it made the entry, changed it, or deleted it. */
 export type Effect = "create" | "change" | "delete";
 
@@ -51,4 +53,35 @@ export function countParts(entries: readonly WrittenEntry[]): string[] {
     const count = entries.filter((entry) => entry.effect === effect).length;
     return count === 0 ? [] : [`${EFFECT_WORDS[effect]} ${count} 条`];
   });
+}
+
+/** True for a result that the memory line shows, and not the answer: a Memory write or a Memory use. */
+export const memoryResult = (result: AgentRunResultInspect) => result.kind === "memory_write"
+  || result.kind === "memory_use";
+
+/** One Memory Entry that the final answer used (ADR 0131), with the sentence of the row. */
+export type UsedEntry = {
+  memoryEntryId: string;
+  entryNumber: string;
+  entryType: MemoryEntryTypeInspect;
+  title: string;
+  sentence?: { number: number; text: string };
+  current: boolean;
+};
+
+/** The entries that the final answer used, one for each entry, in the order of the list of the model. */
+export function usedEntries(results: readonly AgentRunResultInspect[]): UsedEntry[] {
+  const entries = new Map<string, UsedEntry>();
+  for (const result of results) {
+    if (result.kind !== "memory_use" || entries.has(result.memory_entry_id)) continue;
+    entries.set(result.memory_entry_id, { memoryEntryId: result.memory_entry_id, entryNumber: result.entry_number,
+      entryType: result.entry_type, title: result.title, current: result.current,
+      ...(result.sentence === undefined ? {} : { sentence: result.sentence }) });
+  }
+  return [...entries.values()];
+}
+
+/** The parts of the count of the memory line: each effect of the writes, then the used entries. */
+export function lineParts(written: readonly WrittenEntry[], used: readonly UsedEntry[]): string[] {
+  return [...countParts(written), ...used.length === 0 ? [] : [`参考了 ${used.length} 条记忆`]];
 }

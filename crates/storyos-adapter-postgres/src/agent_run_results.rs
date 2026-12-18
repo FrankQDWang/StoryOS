@@ -106,6 +106,7 @@ pub(crate) async fn hydrate(
         )),
         AgentRunResultInspect::ResearchArtifact { .. }
         | AgentRunResultInspect::MemoryWrite { .. }
+        | AgentRunResultInspect::MemoryUse { .. }
         | AgentRunResultInspect::Answer { .. } => None,
     });
     crate::create_agent_run::in_statement_order(crate::statement_cache::together(proposals).await)

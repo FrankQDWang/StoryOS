@@ -26,6 +26,7 @@ use crate::release1_agent_run::{
     ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
     RunPreviewInspect, SkillPackageReference, SourceAvailability, TokenCountingProfileInspect,
     ToolCallInspect, ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
+    UsedSentenceInspect,
 };
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_project_activity::ProjectActivityKind;
@@ -179,6 +180,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         OptionalDecisionInspect::decl,
         AgentRunResultInspect::decl,
         MemoryWriteActionInspect::decl,
+        UsedSentenceInspect::decl,
         SkillUseInspect::decl,
         ToolUseInspect::decl,
         ToolUseStateInspect::decl,

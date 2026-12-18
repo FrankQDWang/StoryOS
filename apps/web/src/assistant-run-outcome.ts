@@ -2,7 +2,7 @@ import type {
   AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ListResearchSourcesResponse, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { writtenEntries } from "./memory-writes.ts";
+import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
 
 /**
  * The data of a Run that the panel shows. A Run read has it, and each Run of a Conversation read has it, so the panel
@@ -97,11 +97,13 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
 /**
  * Each result of a settled Run in the order in which the model made them (ADR 0091). `undefined` for a
  * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision. Memory writes
- * that leave no place in the memory line, as a create and a delete of one entry, are no result (ADR 0130).
+ * that leave no place in the memory line, as a create and a delete of one entry, are no result (ADR 0130). A Memory use
+ * is a result of the memory line (ADR 0131).
  */
 export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
   const results = run.results ?? [];
-  const shown = results.some((result) => result.kind !== "memory_write") || writtenEntries(results).length > 0;
+  const shown = results.some((result) => !memoryResult(result)) || writtenEntries(results).length > 0
+    || usedEntries(results).length > 0;
   return settledRun(run) && run.decision.kind !== "execution_refused" && shown ? results : undefined;
 }
 
