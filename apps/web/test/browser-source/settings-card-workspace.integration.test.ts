@@ -600,25 +600,36 @@ it.each([
 ])("gives a click with $name on a Project row to the browser while a delete waits", async ({ init }) => {
   const id = conversationSource.memory_entry_id;
   let remove!: ReturnType<typeof holdDelete>;
-  await workspaceWithOtherProject([conversationSource], (server) => { remove = holdDelete(server, id); });
-  await deleteAndClose();
-  await userEvent.click(document.querySelector("[data-project-menu]")!);
-  await expect.poll(() => document.querySelector(`[data-project-choice="${OTHER}"]`)).not.toBeNull();
-  const row = document.querySelector<HTMLElement>(`[data-project-choice="${OTHER}"]`)!;
-  // The last listener reads the result of the page, and then stops the browser, so that no tab opens.
-  let given: boolean | undefined;
-  const read = (event: Event) => {
-    given = !event.defaultPrevented;
-    event.preventDefault();
-  };
-  addEventListener("click", read);
+  const workspace = await workspaceWithOtherProject([conversationSource], (server) => {
+    remove = holdDelete(server, id);
+  });
+  // A held switch would load the other Project after the delete; the test stops that load, and counts it.
+  const pages = stopPageLoads([`/projects/${OTHER}`]);
   try {
-    row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+    await deleteAndClose();
+    await userEvent.click(document.querySelector("[data-project-menu]")!);
+    await expect.poll(() => document.querySelector(`[data-project-choice="${OTHER}"]`)).not.toBeNull();
+    const row = document.querySelector<HTMLElement>(`[data-project-choice="${OTHER}"]`)!;
+    // The last listener reads the result of the page, and then stops the browser, so that no tab opens.
+    let given: boolean | undefined;
+    const read = (event: Event) => {
+      given = !event.defaultPrevented;
+      event.preventDefault();
+    };
+    addEventListener("click", read);
+    try {
+      row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+    } finally {
+      removeEventListener("click", read);
+    }
+    remove.give(deleteApplied(id));
+    await expect.poll(() => workspace.server.answered.includes(`DELETE ${P}/memory-entries/${id}`)).toBe(true);
+    // A page load that must not come has no condition to wait for: the test waits 100 ms.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect([given, menuShown(), pages.loads]).toEqual([true, true, []]);
   } finally {
-    removeEventListener("click", read);
+    pages.end();
   }
-  remove.give(deleteApplied(id));
-  expect([given, menuShown()]).toEqual([true, true]);
 });
 
 const SETTINGS = `${WORKSPACE}/settings`;
