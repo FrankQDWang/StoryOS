@@ -843,4 +843,4 @@ pub use selection_reference::{
 mod assemble_candidate_context;
 pub use assemble_candidate_context::{ProposalCandidateTarget, assemble_candidate_context};
 mod used_memory;
-pub use used_memory::{UsedMemoryRow, sentence_number, sentences};
+pub use used_memory::{UsedMemoryRow, used_sentence};

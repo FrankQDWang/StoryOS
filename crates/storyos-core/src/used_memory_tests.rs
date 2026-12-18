@@ -1,66 +1,52 @@
-use super::{sentence_number, sentences};
+use super::{sentences, used_sentence};
 
 #[test]
-fn a_sentence_ends_at_an_end_mark_or_a_line_break() {
-    let text = "雾港在海湾最北端，一年有两百多天起雾。镇上只有一条公路！冬天封路吗？\n没有句号的一行\n  最后一句。";
+fn a_sentence_ends_at_its_end_marks_and_the_closing_marks_after_them_or_at_a_line_break() {
+    let text = "你说什么？！他喊。周伯说：“灯还亮着。”他没有回头。\n第二行没有句号\n\"好！\"她说。《雾港》）";
     assert_eq!(
-        (
-            sentences(text),
-            sentence_number(text, " 镇上只有一条公路！ "),
-            sentence_number(text, "没有句号的一行"),
-            sentence_number(text, "最后一句。"),
-        ),
-        (
-            vec![
-                "雾港在海湾最北端，一年有两百多天起雾。",
-                "镇上只有一条公路！",
-                "冬天封路吗？",
-                "没有句号的一行",
-                "最后一句。",
-            ],
-            Some(2),
-            Some(4),
-            Some(5),
-        )
+        sentences(text),
+        vec![
+            "你说什么？！",
+            "他喊。",
+            "周伯说：“灯还亮着。”",
+            "他没有回头。",
+            "第二行没有句号",
+            "\"好！\"",
+            "她说。",
+            "《雾港》）",
+        ]
     );
 }
 
+/// A sentence of the model names a sentence of the Host that is equal to it, or equal to it with
+/// no closing marks at its end. The result is the sentence of the Host.
 #[test]
-fn a_part_of_a_sentence_or_two_sentences_have_no_place() {
-    let text = "她左耳听力不好。别人说话时她总侧过右脸。";
+fn a_sentence_of_the_model_names_one_sentence_of_the_host() {
+    let text = "你说什么？！他喊。周伯说：“灯还亮着。”他没有回头。\n第二行没有句号";
     assert_eq!(
         [
-            "她左耳听力不好",
-            "她左耳听力不好。别人说话时她总侧过右脸。",
-            "左耳听力不好。",
-            "",
+            " 他喊。 ",
+            "周伯说：“灯还亮着。",
+            "周伯说：“灯还亮着。”",
+            "第二行没有句号",
+            "你说什么？！",
+            "你说什么？",
+            "他喊",
+            "他喊。周伯说：“灯还亮着。”",
+            "  ",
         ]
-        .map(|sentence| sentence_number(text, sentence)),
-        [None, None, None, None]
-    );
-}
-
-#[test]
-fn the_closing_quotation_marks_stay_with_their_sentence() {
-    let text = "周伯说：“灯还亮着。”他没有回头。“你听见了吗？”\n第二行没有句号\n“好！”她说。";
-    assert_eq!(
-        (
-            sentences(text),
-            sentence_number(text, "周伯说：“灯还亮着。”"),
-            sentence_number(text, "第二行没有句号"),
-        ),
-        (
-            vec![
-                "周伯说：“灯还亮着。”",
-                "他没有回头。",
-                "“你听见了吗？”",
-                "第二行没有句号",
-                "“好！”",
-                "她说。",
-            ],
-            Some(1),
-            Some(4),
-        )
+        .map(|sentence| used_sentence(text, sentence)),
+        [
+            Some((2, "他喊。")),
+            Some((3, "周伯说：“灯还亮着。”")),
+            Some((3, "周伯说：“灯还亮着。”")),
+            Some((5, "第二行没有句号")),
+            Some((1, "你说什么？！")),
+            None,
+            None,
+            None,
+            None,
+        ]
     );
 }
 
@@ -89,6 +75,7 @@ fn the_finish_call_of_a_run_of_the_author_requires_a_list_of_strict_rows() {
                 json!({"answer": "好。", "used_memory": [{"entry": 2, "sentence": "x", "page": 1}]})
             ),
             author(json!({"answer": "好。", "used_memory": [{"entry": 2, "sentence": "x\u{0}"}]})),
+            author(json!({"answer": "好。", "used_memory": [[2, "铃声在第三章。"]]})),
             FINISH_TOOL_SPEC.intake(&json!({"answer": "好。"})),
             FINISH_TOOL_SPEC.intake(&json!({"answer": "好。", "used_memory": []})),
         ),
@@ -101,6 +88,7 @@ fn the_finish_call_of_a_run_of_the_author_requires_a_list_of_strict_rows() {
                 answer: "好。".to_owned(),
                 used_memory: Some(vec![row()])
             }),
+            Err(IntakeRefusal::Malformed),
             Err(IntakeRefusal::Malformed),
             Err(IntakeRefusal::Malformed),
             Err(IntakeRefusal::Malformed),

@@ -1,7 +1,7 @@
 //! The Memory uses of the final answer of a Run (ADR 0131): the Host check of each row against
-//! the facts of the Run, the place of a sentence in the text that the Run read, the present
-//! state of an entry, a search result, and a stored `finish` call with no list. Test prefixes
-//! `1e8`, `238`, `268`, `2a8`, `2b8`, and `308`.
+//! the facts of the Run, the sentence of the Host and its place in the text that the Run read
+//! last, one use for each entry, the present state of an entry, and a stored `finish` call with
+//! no list. Test prefixes `1e8`, `238`, `268`, `2a8`, `2b8`, and `308`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -100,23 +100,27 @@ fn used(rows: &Value) -> String {
     format!("SCRIPT:used_memory {rows}")
 }
 
-/// A row stays when the Run saw its entry: a read gives the number of its sentence, and the
-/// Memory Index alone gives the entry with no number. A row of an entry that the Run did not see
-/// goes, and so does a row of an unknown number. A later delete changes only the present state.
+/// A row stays when the Run read its entry, with the sentence of the Host and its number when the
+/// text that the Run read has the sentence of the row, and when the entry was current at the pin,
+/// with no sentence. A row of an entry after the pin goes, and so does a row of an unknown number.
+/// One result for each entry: the first row with a found sentence. A later delete changes only the
+/// present state.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn each_row_of_an_entry_that_the_run_saw_stays_with_the_place_of_its_sentence() {
+async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_id) = project(&store, &admin, "1e8").await;
     let rows = json!([
-        {"entry": 2, "sentence": " “铃声在第三章。” "},
-        {"entry": 2, "sentence": "铃声在第三章"},
+        {"entry": 2, "sentence": "不在文中。"},
+        {"entry": 2, "sentence": " “铃声在第三章。 "},
+        {"entry": 2, "sentence": "铜铃会再响。"},
+        {"entry": 3, "sentence": "他不说话。"},
         {"entry": 1, "sentence": "路上没有人。"},
         {"entry": 4, "sentence": "后来写的。"},
         {"entry": 9, "sentence": "没有这一条。"},
     ]);
-    let message = format!("SCRIPT:read_memory_entry 2\n{}", used(&rows));
+    let message = format!("SCRIPT:read_memory_entry 2,3\n{}", used(&rows));
     let run_id = admitted(
         &store,
         &scope,
@@ -127,7 +131,7 @@ async fn each_row_of_an_entry_that_the_run_saw_stays_with_the_place_of_its_sente
     )
     .await;
     complete(&store, &admin, &scope, &run_id).await;
-    // The entry 4 comes after the pin of the Run, and the Run did not read or search it.
+    // The entry 4 comes after the pin of the Run, and the Run did not read it.
     write_versions(
         &admin,
         &scope,
@@ -146,32 +150,30 @@ async fn each_row_of_an_entry_that_the_run_saw_stays_with_the_place_of_its_sente
         (before, uses(&store, &admin, &scope, &run_id).await),
         (
             json!([
-                [2, "foreshadowing", "铜铃", " “铃声在第三章。” ", 2, true],
-                [2, "foreshadowing", "铜铃", "铃声在第三章", null, true],
-                [1, "other", "旧雨", "路上没有人。", null, true],
+                [2, "foreshadowing", "铜铃", "“铃声在第三章。”", 2, true],
+                [3, "character", "林舟", "他不说话。", 1, true],
+                [1, "other", "旧雨", null, null, true],
             ]),
             json!([
-                [2, "foreshadowing", "铜铃", " “铃声在第三章。” ", 2, true],
-                [2, "foreshadowing", "铜铃", "铃声在第三章", null, true],
-                [1, "other", "旧雨", "路上没有人。", null, false],
+                [2, "foreshadowing", "铜铃", "“铃声在第三章。”", 2, true],
+                [3, "character", "林舟", "他不说话。", 1, true],
+                [1, "other", "旧雨", null, null, false],
             ])
         )
     );
 }
 
-/// An entry that a search result of the Run lists stays. The fake has no Run that writes an
-/// entry and then searches it, so the test gives the stored search result the line of an entry
-/// that came after the pin.
+/// Two reads of two versions of one entry: the use has the title and the sentence of the version
+/// that the Run read last. The fake reads one version in one response, so the test gives the
+/// later read the next version, as a read after a change of the entry gives it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_entry_of_a_search_result_of_the_run_stays() {
+async fn the_version_that_the_run_read_last_gives_the_title_and_the_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_id) = project(&store, &admin, "268").await;
-    let message = format!(
-        "SCRIPT:search_memory 铃\n{}",
-        used(&json!([{"entry": 4, "sentence": "新的一句。"}]))
-    );
+    let rows = json!([{"entry": 2, "sentence": "铃声在第五章。"}]);
+    let message = format!("SCRIPT:read_memory_entry 2,2\n{}", used(&rows));
     let run_id = admitted(
         &store,
         &scope,
@@ -182,28 +184,37 @@ async fn an_entry_of_a_search_result_of_the_run_stays() {
     )
     .await;
     complete(&store, &admin, &scope, &run_id).await;
+    let first = uses(&store, &admin, &scope, &run_id).await;
     write_versions(
         &admin,
         &scope,
-        &[(4, 1, 4, "current", "other", "新", "新的一句。")],
+        &[(
+            2,
+            2,
+            6,
+            "current",
+            "foreshadowing",
+            "铜铃声",
+            "铃声在第五章。",
+        )],
     )
     .await;
-    let unseen = uses(&store, &admin, &scope, &run_id).await;
     admin
         .execute(
-            r#"UPDATE storyos.tool_calls
-                  SET result_text = result_text || E'\n{"description":"新的一句。","id":4,"matched":["text"],"title":"新"}'
-                WHERE run_id = $1::text::uuid AND function_name = 'search_memory'"#,
+            "UPDATE storyos.memory_entry_reads AS read SET version = 2
+               FROM storyos.tool_calls AS call
+              WHERE call.tool_call_id = read.tool_call_id AND read.run_id = $1::text::uuid
+                AND call.call_position = 1",
             &[&run_id],
         )
         .await
         .unwrap();
 
     assert_eq!(
-        (unseen, uses(&store, &admin, &scope, &run_id).await),
+        (first, uses(&store, &admin, &scope, &run_id).await),
         (
-            json!([]),
-            json!([[4, "other", "新", "新的一句。", null, true]])
+            json!([[2, "foreshadowing", "铜铃", null, null, true]]),
+            json!([[2, "foreshadowing", "铜铃声", "铃声在第五章。", 1, true]])
         )
     );
 }

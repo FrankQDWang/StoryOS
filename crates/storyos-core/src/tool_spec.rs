@@ -290,7 +290,7 @@ struct FinishArguments {
 #[serde(deny_unknown_fields)]
 struct AuthorFinishArguments {
     answer: String,
-    used_memory: Vec<crate::UsedMemoryRow>,
+    used_memory: Vec<Value>,
 }
 
 /// The strict JSON Schema of the arguments of an exact search (`search_manuscript` and
@@ -379,7 +379,15 @@ impl ToolSpec {
                         used_memory,
                     } = AuthorFinishArguments::deserialize(arguments)
                         .map_err(|_| IntakeRefusal::Malformed)?;
-                    (answer, Some(used_memory))
+                    // Serde also takes a list for a struct, so each row must be an object.
+                    let rows = (used_memory.into_iter())
+                        .map(|row| match row.is_object() {
+                            true => serde_json::from_value::<crate::UsedMemoryRow>(row)
+                                .map_err(|_| IntakeRefusal::Malformed),
+                            false => Err(IntakeRefusal::Malformed),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    (answer, Some(rows))
                 } else {
                     let FinishArguments { answer } = FinishArguments::deserialize(arguments)
                         .map_err(|_| IntakeRefusal::Malformed)?;
