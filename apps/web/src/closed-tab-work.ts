@@ -6,7 +6,8 @@ import { lockSessionForScan, lockStoredEditorSession, releaseEditorSession } fro
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { examinePartition, sessionTransferTarget, version5SessionIds } from "./journal-version-5-upgrade.ts";
 import {
-  earlierJournalKey, partitionMarkKey, partitionSeenKey, recoveryPrefix, type EarlierJournalText,
+  earlierJournalKey, openProposalKey, partitionMarkKey, partitionSeenKey, recoveryPrefix, type EarlierJournalText,
+  type OpenProposalText,
 } from "./local-recovery-record.ts";
 
 /**
@@ -113,7 +114,7 @@ export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, 
       if (examined === undefined) continue;
       if (ownPartition(partitionId, revisions) && await partitionSeen(database, partitionId)
         && chapterId !== undefined && await baseChapter(database, partitionId) === chapterId
-        && (examined.authorWork || await decisionWork(database, partitionId, false))) {
+        && (examined.authorWork || await partitionDecisionWork(database, partitionId) === "open")) {
         takeable.push({ partitionId, texts: examined.texts, newest: await newestRecord(database, partitionId),
           editor_session_id, journal_partition_id: partitionId });
       } else {
@@ -170,7 +171,7 @@ async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImp
   if (await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
     .getKey(partitionMarkKey(partitionId))) !== undefined) return false;
   const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
-  return examined !== undefined && (examined.authorWork || await decisionWork(database, partitionId, false));
+  return examined !== undefined && (examined.authorWork || await partitionDecisionWork(database, partitionId) === "open");
 }
 
 /**
@@ -241,29 +242,37 @@ async function partitionSeen(database: IDBDatabase, partitionId: string): Promis
 
 /** Tells if the partition has a decision flight, an unresolved Withdrawal, or a retained recovery row. */
 export async function partitionHasDecisionWork(database: IDBDatabase, partitionId: string): Promise<boolean> {
-  return decisionWork(database, partitionId, true);
+  return await partitionDecisionWork(database, partitionId) !== "none";
 }
 
-/** The decision work that a take-over can send: a decision flight or an unresolved Withdrawal. */
-async function decisionWork(database: IDBDatabase, partitionId: string, withRecovery: boolean): Promise<boolean> {
+/**
+ * The decision work of a partition, in one read: `open` for a decision flight or an unresolved Withdrawal that a
+ * take-over can send, `recovery` when it has only rows of local recovery, and `none`.
+ */
+export async function partitionDecisionWork(database: IDBDatabase, partitionId: string):
+  Promise<"open" | "recovery" | "none"> {
   const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
   const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
     `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
   const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
-    rows("rejection:"), rows("withdraw:"), withRecovery ? rows(recoveryPrefix) : []]) as [unknown[], unknown[],
+    rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
     { settlement?: unknown }[], unknown[]];
-  return acceptances.length + rejections.length + retained.length > 0
-    || withdrawals.some((row) => row.settlement === "unresolved");
+  if (acceptances.length + rejections.length > 0 || withdrawals.some((row) => row.settlement === "unresolved")) {
+    return "open";
+  }
+  return retained.length > 0 ? "recovery" : "none";
 }
 
 /**
- * Ends a copy to a new Session in one transaction: the stored partition gets the mark `left` with the new Session, and
- * the mark `copying` of the new partition goes. A stop before it keeps the stored Session with no mark.
+ * Ends a copy to a new Session in one transaction: the stored partition gets the mark `left` with the new Session, the
+ * mark `copying` of the new partition goes, and the text that the copy did not send goes to local recovery (`kept`). A
+ * stop before it keeps the stored Session with no mark.
  */
 export async function endSessionCopy(database: IDBDatabase, storedPartitionId: string,
-  to: { editor_session_id: string; journal_partition_id: string }): Promise<void> {
+  to: { editor_session_id: string; journal_partition_id: string }, kept: readonly OpenProposalText[] = []): Promise<void> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
+  for (const text of kept) metadata.put({ key: openProposalKey(text), value: text });
   metadata.put({ key: partitionMarkKey(storedPartitionId), value: { by: "left", to } satisfies PartitionMark });
   metadata.delete(partitionMarkKey(to.journal_partition_id));
   await transactionResult(transaction);

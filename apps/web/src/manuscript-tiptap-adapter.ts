@@ -457,8 +457,9 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
       const { key } = event;
-      // A deletion key with no modifier deletes here. The keymap of TipTap deletes for a key with a modifier, and the
-      // page for another key (`beforeinput`).
+      // After the check, each deletion key deletes a select-all here. A deletion key with no modifier also deletes a
+      // selection here, or joins into an empty first Block. Else the keymap of TipTap deletes, and the page deletes for a
+      // key that the keymap does not have (`beforeinput`).
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       const enter = key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey;
       const deletion = deletionKey(view, event);

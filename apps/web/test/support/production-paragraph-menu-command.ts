@@ -18,10 +18,13 @@ const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
 const TEXTS = ["One.", "Two.", "Three.", "Four."];
 
 /**
- * A new Project with the Blocks `TEXTS` and a removal candidate on the third Block, through the real Server and Worker.
- * `edits` gets each Author Edit of the page.
+ * A new Project with the Blocks `TEXTS` and a removal candidate on the third Block, or a change candidate with
+ * `propose_block`, through the real Server and Worker. `edits` gets each Author Edit of the page. With `unread`, the
+ * reads of the open Proposals of the page get no answer until the test calls `answerReads`, so the page does not show
+ * the candidate.
  */
-async function openRemovalCandidate(context: BrowserContext, origin: string, title: string) {
+async function openRemovalCandidate(context: BrowserContext, origin: string, title: string,
+  { script = "remove_block", unread = false }: { script?: "remove_block" | "propose_block"; unread?: boolean } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await page.goto(origin);
@@ -71,8 +74,16 @@ async function openRemovalCandidate(context: BrowserContext, origin: string, tit
   await expect.poll(chapterBlocks).toEqual(TEXTS);
   await page.locator(SAVED).waitFor();
   const third = (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks[2]!.manuscript_block_id;
+  let answerReads = () => {};
+  if (unread) {
+    const answered = new Promise<void>((resolve) => { answerReads = resolve; });
+    await page.route((url) => /\/(open-proposals|proposals\/[^/]+)$/.test(url.pathname), async (route) => {
+      if (route.request().method() === "GET") await answered;
+      await route.continue();
+    });
+  }
   await page.locator('[data-assistant-availability="available"]').waitFor();
-  await page.locator('[name="assistant-message"]').fill(`Remove paragraph 3 SCRIPT:remove_block ${third}`);
+  await page.locator('[name="assistant-message"]').fill(`Change paragraph 3 SCRIPT:${script} ${third}`);
   await page.locator(".composer button.send-button").click();
   const run = () => admitted as CreateAgentRunResponse | undefined;
   await expect.poll(() => run()?.effect.kind).toBe("admitted");
@@ -83,10 +94,11 @@ async function openRemovalCandidate(context: BrowserContext, origin: string, tit
     await runStoryOSWorker({ repositoryRoot, workerBinary: join(repositoryRoot, "target/release-package/storyos-worker"),
       args: ["--once"] });
   }
-  await expect(page.locator(".block-proposal-removal")).toHaveCount(1);
+  assert.equal((await getAgentRun({ ...options, runId })).status, "completed");
+  await expect(page.locator(".block-proposal")).toHaveCount(unread ? 0 : 1);
   await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
     WHERE project_id='${projectId}'::uuid`);
-  return { page, projectId, edits, chapterBlocks, blocks: page.locator("[data-manuscript-editor] > p") };
+  return { page, projectId, edits, chapterBlocks, blocks: page.locator("[data-manuscript-editor] > p"), answerReads };
 }
 
 /**
@@ -176,4 +188,79 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
   expect({ effects: effects(), shown: await blocks.allTextContents() })
     .toEqual({ effects: ["authoritative_applied"], shown: typed });
   await page.close();
+}
+
+/**
+ * A letter in a paragraph with an open candidate that the page did not read, with the real Server, for a removal
+ * candidate and a change candidate (ADR 0135). The Server refuses the Author Edit with `proposal_head_present`. The page
+ * catches up: it shows the stored text and the card, the letter is in 本地恢复内容, and the save state is 已保存, not
+ * 需要处理. After 拒绝 a letter in that paragraph is stored, and the recovery row stays after a Chapter switch.
+ */
+export async function verifyProductionCandidateConflict(context: BrowserContext, origin: string) {
+  for (const script of ["remove_block", "propose_block"] as const) {
+    const { page, projectId, edits, chapterBlocks, blocks, answerReads } = await openRemovalCandidate(context, origin,
+      "Candidate conflict", { script, unread: true });
+    const card = page.locator(".block-proposal");
+    const kept = page.locator("[data-local-recovery] article");
+    const typedFrom = edits.length;
+    const refused = page.waitForResponse((response) => response.request().method() === "POST"
+      && response.url().endsWith("/author-edits"));
+    await blocks.nth(2).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("x");
+    await refused.catch(async (error: unknown) => {
+      throw new Error(`No Author Edit: ${JSON.stringify({ shown: await blocks.allTextContents(),
+        cards: await card.count(), sentence: await page.locator("[data-proposal-input-refused]").allTextContents() })}`,
+      { cause: error });
+    });
+    answerReads();
+    await expect(card).toHaveCount(1);
+    await page.locator(SAVED).waitFor();
+    const effects = () => (edits as { body: ApplyAuthorEditResponse | null }[]).map((edit) =>
+      edit.body?.effect.kind === "conflicted" ? `conflicted ${edit.body.effect.reason}` : edit.body?.effect.kind);
+    expect({ effects: effects().slice(typedFrom), shown: await blocks.allTextContents(), stored: await chapterBlocks(),
+      kept: await kept.locator("p").first().textContent(), text: await kept.locator("[data-local-recovery-text]")
+        .allTextContents(), attention: await page.getByText("需要处理").count(),
+      editable: await page.locator(EDITABLE).count() }).toEqual({ effects: ["conflicted proposal_head_present"],
+      shown: TEXTS, stored: TEXTS, kept: "正文修改 · 这段有待处理的建议，未写入正文", text: ["Three.x"], attention: 0,
+      editable: 1 });
+
+    // The next edit in another paragraph is stored while the candidate is open.
+    const nextFrom = edits.length;
+    await blocks.nth(1).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("z");
+    await expect.poll(chapterBlocks).toEqual(["One.", "Two.z", "Three.", "Four."]);
+    await page.locator(SAVED).waitFor();
+    expect(effects().slice(nextFrom)).toEqual(["authoritative_applied"]);
+
+    const rejected = page.waitForResponse((response) => response.request().method() === "POST"
+      && response.url().endsWith("/rejections"));
+    await card.locator("button[data-proposal-reject]").click();
+    assert.equal((await rejected).status(), 200);
+    await expect(card).toHaveCount(0);
+    await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
+      WHERE project_id='${projectId}'::uuid`);
+    edits.length = 0;
+    await blocks.nth(2).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("y");
+    const typed = ["One.", "Two.z", "Three.y", "Four."];
+    await expect.poll(chapterBlocks).toEqual(typed);
+    await page.locator(SAVED).waitFor();
+    expect(effects()).toEqual(["authoritative_applied"]);
+
+    // A Chapter switch after the recovery: the row stays.
+    await page.locator("[data-add-chapter]").click();
+    await page.locator('[data-chapter-placement="append"]').click();
+    await page.locator('input[name="chapter-title"]').fill("Chapter B");
+    await page.locator('input[name="chapter-title"]').press("Enter");
+    await page.locator("li[data-chapter-id]").filter({ hasText: "Chapter B" }).locator("button[data-chapter-id]").click();
+    await expect(page.locator(".editor-panel h2", { hasText: "Chapter B" })).toHaveCount(1);
+    await page.locator("li[data-chapter-id]").filter({ hasText: "Chapter A" }).locator("button[data-chapter-id]").click();
+    await expect(page.locator(".editor-panel h2", { hasText: "Chapter A" })).toHaveCount(1);
+    await expect(blocks).toHaveText(typed);
+    await expect(kept.locator("[data-local-recovery-text]")).toHaveText(["Three.x"]);
+    await page.close();
+  }
 }
