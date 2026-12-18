@@ -152,7 +152,7 @@ async fn read_facts(
                         to_char({LAST_CHANGE} AT TIME ZONE 'UTC', '{TIME_FORM}'),
                         flag_reason, flag_source::text,
                         to_char(recorded_at AT TIME ZONE 'UTC', '{TIME_FORM}'),
-                        cause ->> 'kind' = 'author_edit'
+                        cause ->> 'kind' IS NOT DISTINCT FROM 'author_edit'
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
