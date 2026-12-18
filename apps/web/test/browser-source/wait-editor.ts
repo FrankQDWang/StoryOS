@@ -1,6 +1,7 @@
 /** The editor of the wait tests: a fake Server that can refuse a Challenge with 429 and hold a request. */
 import type {
   DigestValue,
+  FirstLine,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
@@ -75,8 +76,16 @@ export async function openWaitEditor(options: {
   /** The crypto of the writing controller. */
   cryptoImpl?: Crypto;
   submitGroup?: typeof submitOnePendingAuthorEdit;
+  /** The first line of the Block of the base. */
+  firstLine?: FirstLine;
 }) {
   const scenario = createBrowserScenario();
+  const firstLine = options.firstLine;
+  if (firstLine !== undefined) {
+    for (const revision of [scenario.chapter.chapter.current_revision, scenario.session.base_snapshot.materialized_revision]) {
+      revision.blocks = revision.blocks.map((block) => ({ ...block, first_line: firstLine }));
+    }
+  }
   let head = REVISION;
   let body = scenario.session.base_snapshot.materialized_revision.body;
   let canonicalSession: GetEditorSessionResponse = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };

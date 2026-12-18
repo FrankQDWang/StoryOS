@@ -113,6 +113,20 @@ test("a reference disappears when its text is deleted, and a replaced block stop
     [[reference(SECOND!, 2, 4, NEXT), true]]);
 });
 
+test("a replacement of all of the document that changes only a first line keeps the tracking", () => {
+  const project = scope();
+  const tracked = new Set<string>();
+  const before = state("雨夜。", "船夫在等着。");
+  addDraftReferences(project, [entry(reference(SECOND!, 2, 4))], tracked);
+  const flush = schema.nodeFromJSON({ type: "doc", content: [
+    { type: "paragraph", attrs: { id: FIRST }, content: [{ type: "text", text: "雨夜。" }] },
+    { type: "paragraph", attrs: { id: SECOND, firstLine: "flush" }, content: [{ type: "text", text: "船夫在等着。" }] },
+  ] });
+  trackDraftReferences(project, CHAPTER, tracked, before.tr.replaceWith(0, before.doc.content.size, flush.content), tree);
+  assert.deepEqual({ tracked: tracked.size, moved: draftEntries(project).map((item) => item.moved) },
+    { tracked: 1, moved: [true] });
+});
+
 const [PROPOSAL, OPERATION, CANDIDATE_REVISION, NEXT_CANDIDATE] = [id("b06"), id("b07"), id("b08"), id("b09")];
 
 /** 雨夜。 / [雨停了。], with a block candidate for the first block. */

@@ -69,6 +69,30 @@ it("rebuilds a unit of join, replace, and retype (删除段落 on the first Bloc
 });
 
 // The first owner of the selection is the Block of the candidate, so the confirmation is refused as a whole (ADR 0125).
+it("keeps the first line of the base and of a first-line edit after a reload before the save", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const second = "018f0000-0000-7001-8000-0000002365e2";
+  // One group, as the unit of 删除段落 above: the Journal holds a new group until the earlier one settles.
+  const group = { inputOrigin: "deletion" as const, undoGroupId: "018f0000-0000-7001-8000-0000002365e1" };
+  const append = async (previous: ManuscriptParagraph[], next: ManuscriptParagraph[], createdAt: string) =>
+    appendAuthorEdit(test.workspace, { ...captureManuscriptChange(previous, next)!, ...group, createdAt });
+  try {
+    const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
+    const split: ManuscriptParagraph[] = [{ ...base[0]!, text: "Ba" },
+      { manuscript_block_id: second, block_kind: "paragraph", text: "se" }];
+    const flush: ManuscriptParagraph[] = [split[0]!, { ...split[1]!, first_line: "flush" }];
+    const typed: ManuscriptParagraph[] = [split[0]!, { ...flush[1]!, text: "se!" }];
+    await append(base, split, "2026-08-15T08:00:00.000Z");
+    await append(split, flush, "2026-08-15T08:00:00.001Z");
+    const projection = await append(flush, typed, "2026-08-15T08:00:00.002Z");
+    const reopened = await test.reopen();
+    expect({ appended: projection.blocks, rebuilt: (await rebuildPendingProjection(reopened)).blocks })
+      .toEqual({ appended: typed, rebuilt: typed });
+  } finally {
+    await test.close();
+  }
+});
+
 it("refuses one Tiptap IME intent over a crossing selection from the Block of a candidate and ignores cancellation", async () => {
   const test = await openJournalAppendTestWorkspace();
   const host = document.createElement("div");

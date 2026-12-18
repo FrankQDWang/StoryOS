@@ -318,6 +318,23 @@ it("retires the settled candidate follower groups of a Chapter that the tree lis
 
 // A Proposal Revision leaves the Chapter as it is, so a no_effect Chapter run after a candidate run of a wait takes
 // its head from the group before the candidate group (review of PR 2244).
+it("keeps the first line of a lone paragraph in the input of a wait after a reload", async () => {
+  // The run after the frozen group starts from a checkpoint of the text, which keeps the first line (ADR 0126).
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES, firstLine: "flush" });
+  try {
+    const { flushed } = await typeDuringWait(editor);
+    const reopened = await editor.open();
+    const rebuilt = await rebuildPendingProjection(reopened);
+    reopened.database.close();
+    editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+    await flushed;
+    expect({ body: rebuilt.body, firstLines: rebuilt.blocks.map((block) => block.first_line) })
+      .toEqual({ body: "Base!?xy", firstLines: ["flush"] });
+  } finally {
+    await editor.close();
+  }
+});
+
 it("resolves a no_effect Chapter run that follows a candidate run of a wait", async () => {
   const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
   try {

@@ -36,6 +36,7 @@ it("opens a listed empty Project from getProject, not from the list payload", as
         schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014",
         project_scope: { owner_user_id: OWNER, project_id: EMPTY_PROJECT },
+        paragraph_first_line: "indented",
         project: { project_id: EMPTY_PROJECT, title: "Authoritative Empty", open: { kind: "empty" } },
       });
     }
@@ -108,6 +109,7 @@ function twoProjectServer() {
       if (status !== 200) return jsonResponse({ code: "unavailable" }, status);
       return jsonResponse({ schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199204", project_scope: scope(projectId),
+        paragraph_first_line: "indented",
         project: { project_id: projectId, title: TITLES[projectId], open: { kind: "empty" } } });
     });
     routes.set(`GET ${P}/manuscript/tree`, async () => {
