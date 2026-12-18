@@ -12,8 +12,8 @@ use axum::{Json, Router, routing};
 use secrecy::{ExposeSecret, SecretString};
 use storyos_adapter_postgres::{PostgresProjectReader, StorageActivationProofError};
 use storyos_application::{
-    DiagnosticField as _, ProjectCommandChallengeError, ProjectId,
-    ProjectScope as ApplicationScope, SqlState, UserId, open_project,
+    DiagnosticField as _, OpenedProject, ProjectCommandChallengeError, ProjectId,
+    ProjectScope as ApplicationScope, SqlState, UserId, first_line_to_wire, open_project,
 };
 use storyos_contracts as contracts;
 use uuid::Uuid;
@@ -653,7 +653,10 @@ async fn get_project(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    let Some(project) = open_project(&reader, &scope)
+    let Some(OpenedProject {
+        project,
+        paragraph_first_line,
+    }) = open_project(&reader, &scope)
         .await
         .map_err(service_unavailable)?
     else {
@@ -673,6 +676,7 @@ async fn get_project(
                 None => contracts::ProjectOpenState::Empty,
             },
         },
+        paragraph_first_line: first_line_to_wire(paragraph_first_line),
     }))
 }
 
@@ -1007,6 +1011,7 @@ fn contract_chapter_revision(
                     }
                 },
                 text: block.text,
+                first_line: block.first_line.map(first_line_to_wire),
             })
             .collect(),
     }

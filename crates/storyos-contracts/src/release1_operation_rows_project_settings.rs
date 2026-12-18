@@ -42,7 +42,7 @@ pub(super) const UPDATE_PROJECT_ROW: OperationRow = OperationRow {
         OperationCatalog::new("project:update", Owner::Release, Binding::PROJECT_COMMAND)
             .activity(&[ProjectActivityKind::ProjectUpdated], &[]),
     ),
-    summary: "Rename, archive, or restore one exact Project",
+    summary: "Rename, archive, or restore one exact Project, or change its default first line",
     headers: Headers::COMMAND,
     schemas: SchemaSources::new(
         SchemaSource::typed(

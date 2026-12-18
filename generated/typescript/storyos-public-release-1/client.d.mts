@@ -7,7 +7,9 @@ export type ControlledProject = { project_id: string, title: string, open: Proje
 
 export type ManuscriptBlockKind = "paragraph" | "heading";
 
-export type ManuscriptBlock = { manuscript_block_id: string, block_kind: ManuscriptBlockKind, text: string, };
+export type FirstLine = "indented" | "flush";
+
+export type ManuscriptBlock = { manuscript_block_id: string, block_kind: ManuscriptBlockKind, text: string, first_line?: FirstLine, };
 
 export type AuthoritativeChapterRevision = { revision_id: string, body: string, blocks: Array<ManuscriptBlock>, };
 
@@ -39,9 +41,9 @@ export type ProjectListItem = { project_scope: ProjectScope, title: string, revi
 
 export type ListProjectsResponse = { schema_id: string, correlation_id: string, owner_user_id: string, projects: Array<ProjectListItem>, };
 
-export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, };
+export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, paragraph_first_line: FirstLine, };
 
-export type UpdateProjectInput = { title: string, archived?: boolean, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type UpdateProjectInput = { title: string, archived?: boolean, paragraph_first_line?: FirstLine, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type UpdateProjectRequest = { command_schema: string, update_project_input: UpdateProjectInput, };
 
@@ -241,7 +243,7 @@ export type SetCurrentChapterEffect = { "kind": "authoritative_applied", current
 
 export type SetCurrentChapterResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: SetCurrentChapterEffect, };
 
-export type AuthorEditPrimitive = { "kind": "replace_selection", from: number, to: number, text: string, } | { "kind": "replace_block_selection", manuscript_block_id: string, from: number, to: number, text: string, } | { "kind": "split_block", manuscript_block_id: string, offset: number, new_manuscript_block_id: string, } | { "kind": "join_blocks", left_manuscript_block_id: string, right_manuscript_block_id: string, } | { "kind": "move_block", manuscript_block_id: string, to_index: number, } | { "kind": "retype_block", manuscript_block_id: string, block_kind: ManuscriptBlockKind, };
+export type AuthorEditPrimitive = { "kind": "replace_selection", from: number, to: number, text: string, } | { "kind": "replace_block_selection", manuscript_block_id: string, from: number, to: number, text: string, } | { "kind": "split_block", manuscript_block_id: string, offset: number, new_manuscript_block_id: string, } | { "kind": "join_blocks", left_manuscript_block_id: string, right_manuscript_block_id: string, } | { "kind": "move_block", manuscript_block_id: string, to_index: number, } | { "kind": "retype_block", manuscript_block_id: string, block_kind: ManuscriptBlockKind, } | { "kind": "set_first_line", manuscript_block_id: string, first_line: FirstLine, };
 
 export type SelectionSnapshot = { coordinate_profile: string, from: number, to: number, };
 

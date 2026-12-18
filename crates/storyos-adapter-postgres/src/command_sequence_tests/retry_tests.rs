@@ -51,6 +51,7 @@ async fn an_exact_retry_ignores_a_later_canonical_snapshot_at_the_same_position(
         title: "Renamed".to_owned(),
         expected_revision: 1,
         listing: None,
+        paragraph_first_line: None,
     };
     let rename = issued(
         &store,

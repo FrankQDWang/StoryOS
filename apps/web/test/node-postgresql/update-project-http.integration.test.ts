@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import { getChapter, getProject, listProjects } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createEditorSession, digestCreateEditorSession, getChapter, getProject, listProjects,
+} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { CreateEditorSessionRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { BINDING, challenged, prepare, sendAuthorEdit } from "../support/acceptance.ts";
 import { TestServer, UUID_V7, assertForeignRefused, createProject, createStory, freshNamespace, id, problemOf,
   serverForFile, waitForSettledKey,
 } from "../support/http-harness.ts";
@@ -89,6 +92,79 @@ test("updateProject archives and restores a Project that listProjects marks, and
     effects: ["authoritative_applied", "no_effect", "authoritative_applied"],
     replay: { response: archived.response, body: archived.body },
     nullFlag: { status: 422, code: "invalid_request_shape" },
+  });
+});
+
+test("updateProject changes the default first line that getProject gives, and refuses a null default", async () => {
+  const project = await createProject(server, { title: "Default Novel" });
+  type FirstLine = "indented" | "flush" | null;
+  const change = (paragraphFirstLine: FirstLine, expectedProjectRevision: string): CommandInput<"updateProject"> => ({
+    request: { command_schema: "storyos.command.update-project.request.v1",
+      update_project_input: { title: "Default Novel", paragraph_first_line: paragraphFirstLine,
+        expected_project_revision: expectedProjectRevision, ...project.binding(),
+      } as CommandInput<"updateProject">["request"]["update_project_input"] } });
+  const read = async () => (await getProject({ baseUrl: project.baseUrl, projectId: project.projectId,
+    fetchImpl: project.fetchImpl })).paragraph_first_line;
+  const before = await read();
+  const flush = await project.send("updateProject", change("flush", "1"));
+  const afterFlush = await read();
+  const again = await project.send("updateProject", change("flush", "2"));
+  const stale = await project.send("updateProject", change("indented", "1"));
+  const kept = await project.send("updateProject", rename(project, "Default Novel", "2"));
+  assert.deepEqual({
+    before, afterFlush, afterStale: await read(),
+    effects: [flush, again, stale, kept].map(({ response }) => response.effect),
+    replay: await flush.command.send(),
+    nullDefault: await problemOf(project.send("updateProject", change(null, "2")))
+      .then(({ status, code }) => ({ status, code })),
+  }, {
+    before: "indented", afterFlush: "flush", afterStale: "flush",
+    effects: [
+      { kind: "authoritative_applied", title: "Default Novel", revision: "2",
+        project_activity_position: flush.response.effect.kind === "authoritative_applied"
+          ? flush.response.effect.project_activity_position : "" },
+      { kind: "no_effect", reason: "title_unchanged" },
+      { kind: "conflicted", reason: "stale_project_revision" },
+      { kind: "no_effect", reason: "title_unchanged" },
+    ],
+    replay: { response: flush.response, body: flush.body },
+    nullDefault: { status: 422, code: "invalid_request_shape" },
+  });
+});
+
+test("the first-line edit sets the first line of one paragraph, and the Chapter read gives it", async () => {
+  const prepared = await prepare(server.baseUrl, id("e2364a11"), "First Line Novel", "e2364a2");
+  const { projectId, fetchImpl, chapterId } = prepared;
+  const sessionRequest: CreateEditorSessionRequest = { command_schema: "storyos.command.create-editor-session.request.v1",
+    ...BINDING, correlation_id: id("e2364a31") };
+  const session = await challenged(server.baseUrl, fetchImpl, projectId, "POST",
+    "/api/v1/projects/{project_id}/editor-sessions", sessionRequest.command_schema,
+    await digestCreateEditorSession(sessionRequest), id("e2364a32"),
+    (antiForgery) => createEditorSession({ baseUrl: server.baseUrl, projectId, fetchImpl, idempotencyKey: id("e2364a32"),
+      antiForgery, request: sessionRequest }));
+  const context = { prepared, session };
+  const written = await sendAuthorEdit(server, context, { kind: "replace_block_selection",
+    manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
+    text: "Rain fell.Wind rose." }, { kind: "authoritative" }, "1", "e2364a40");
+  if (written.effect.kind !== "authoritative_applied") throw new Error("expected written prose");
+  const split = await sendAuthorEdit(server, context, { kind: "split_block", offset: "Rain fell.".length,
+    manuscript_block_id: written.effect.authoritative_revision.blocks[0]!.manuscript_block_id,
+    new_manuscript_block_id: id("e2364a50") }, { kind: "authoritative" }, "2", "e2364a41");
+  if (split.effect.kind !== "authoritative_applied") throw new Error("expected two paragraphs");
+  const [first, second] = split.effect.authoritative_revision.blocks;
+  const set = await sendAuthorEdit(server, context, { kind: "set_first_line",
+    manuscript_block_id: second!.manuscript_block_id, first_line: "flush" }, { kind: "authoritative" }, "3", "e2364a42");
+  const chapter = (await getChapter({ baseUrl: server.baseUrl, projectId, chapterId, fetchImpl })).chapter;
+  assert.deepEqual({
+    effect: set.effect.kind,
+    blocks: chapter.current_revision.blocks,
+  }, {
+    effect: "authoritative_applied",
+    blocks: [
+      { manuscript_block_id: first!.manuscript_block_id, block_kind: "paragraph", text: "Rain fell." },
+      { manuscript_block_id: second!.manuscript_block_id, block_kind: "paragraph", text: "Wind rose.",
+        first_line: "flush" },
+    ],
   });
 });
 

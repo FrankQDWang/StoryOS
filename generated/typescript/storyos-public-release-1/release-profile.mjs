@@ -37,10 +37,10 @@ export const RELEASE_1_PROTOCOL_PROFILE = Object.freeze({
     "server_contract_revision": "storyos.server.release-1.v7",
     "worker_contract_revision": "storyos.worker.release-1.v6",
     "generated_client_revision": "storyos.typescript-client.release-1.v34",
-    "openapi_digest": "sha256:4a33d4b0d31ce2f325c4e06b2dd61e3a9875d1007700848dec933c541c7c92b6",
-    "json_schema_catalog_digest": "sha256:2bf8dc18b0517ced72febe3b75bb63e33760d831623b8c472effb5579135889d",
-    "typescript_artifact_digest": "sha256:02e0a5dffc232ad60292249a6c3e9567b303c8d27c6be5bdd0ef52e4672088c2",
-    "fixture_corpus_digest": "sha256:865ae9189b3dbb582c076f4a4e027606548e8d4351b7298224e3fb17af1bc006",
+    "openapi_digest": "sha256:d747070bd4092b983d83a2d58cb8029b1828a24af2fe52e9f3b276b34f3562f9",
+    "json_schema_catalog_digest": "sha256:b2fa35939d1ac28ef35615b19053be3c8d77152f5f3c7de4d0522b2bf9b06133",
+    "typescript_artifact_digest": "sha256:894ede4f1ea1e399b97eff0558c750bf3ec1a20a5497f05d0b5ce2c769051499",
+    "fixture_corpus_digest": "sha256:b54e8f82abe31c2b5785e53750940f1b2710049d1150797aecf27d58e48a6201",
     "activity_profile": "storyos.project-activity.v1",
     "limit_profile_revision": "storyos.foundation.absolute.v1"
   }

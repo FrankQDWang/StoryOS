@@ -6,6 +6,7 @@ fn block(id: &str, text: &str) -> ManuscriptBlock {
         manuscript_block_id: id.to_owned(),
         block_kind: ManuscriptBlockKind::Paragraph,
         text: text.to_owned(),
+        first_line: None,
     }
 }
 
@@ -67,6 +68,43 @@ fn a_removed_block_leaves_the_chapter_and_a_chapter_keeps_one_block() {
             pairs(&[("a", "")]),
             pairs(&[("a", "")]),
             pairs(&[("a", "A."), ("b", ""), ("c", "C.")]),
+        ]
+    );
+}
+
+/// An Acceptance does not change a first line (ADR 0126): the target keeps its value, a new part
+/// of the candidate has none, and a candidate with no text keeps the value of its Block.
+#[test]
+fn an_accepted_candidate_keeps_the_first_line_of_its_target_and_a_new_part_has_none() {
+    use crate::FirstLine;
+    let flush = |id: &str, text: &str| ManuscriptBlock {
+        first_line: Some(FirstLine::Flush),
+        ..block(id, text)
+    };
+    let chapter = [flush("a", "A."), block("b", "B."), flush("c", "C.")];
+    let mut next = 0;
+    let first_lines = accepted_chapter_blocks(
+        &chapter,
+        |id| match id {
+            "a" => Some(AcceptedChange::Replacement("One.\nTwo.")),
+            "c" => Some(AcceptedChange::Replacement("")),
+            _ => None,
+        },
+        || {
+            next += 1;
+            format!("new-{next}")
+        },
+    )
+    .into_iter()
+    .map(|block| (block.manuscript_block_id, block.text, block.first_line))
+    .collect::<Vec<_>>();
+    assert_eq!(
+        first_lines,
+        vec![
+            ("a".to_owned(), "One.".to_owned(), Some(FirstLine::Flush)),
+            ("new-1".to_owned(), "Two.".to_owned(), None),
+            ("b".to_owned(), "B.".to_owned(), None),
+            ("c".to_owned(), String::new(), Some(FirstLine::Flush)),
         ]
     );
 }

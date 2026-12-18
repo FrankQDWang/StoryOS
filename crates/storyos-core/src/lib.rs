@@ -264,7 +264,7 @@ pub use load_skill::{
     skill_load_result,
 };
 pub use manuscript_payload::{
-    ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, COORDINATE_VERSION,
+    ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, COORDINATE_VERSION, FirstLine,
     MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock, ManuscriptBlockKind, ManuscriptPayload,
     VersionedTargetOwnership, apply_versioned_author_edit, chapter_display_body,
     upgrade_legacy_manuscript,
@@ -590,6 +590,10 @@ pub enum AuthorEditPrimitive {
     RetypeBlock {
         manuscript_block_id: String,
         block_kind: crate::ManuscriptBlockKind,
+    },
+    SetFirstLine {
+        manuscript_block_id: String,
+        first_line: crate::FirstLine,
     },
 }
 

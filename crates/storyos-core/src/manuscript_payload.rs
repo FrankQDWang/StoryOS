@@ -21,6 +21,9 @@ pub struct ManuscriptBlock {
     pub manuscript_block_id: String,
     pub block_kind: ManuscriptBlockKind,
     pub text: String,
+    // Only a paragraph has a first line. With no value, the paragraph follows the default of the
+    // Project (ADR 0126).
+    pub first_line: Option<FirstLine>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -28,6 +31,13 @@ pub struct ManuscriptBlock {
 pub enum ManuscriptBlockKind {
     Paragraph,
     Heading,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FirstLine {
+    Indented,
+    Flush,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,6 +72,7 @@ pub fn upgrade_legacy_manuscript(text: &str, manuscript_block_id: &str) -> Manus
             manuscript_block_id: manuscript_block_id.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: text.to_owned(),
+            first_line: None,
         }],
     }
 }
@@ -242,6 +253,10 @@ fn apply_primitive(
             manuscript_block_id,
             block_kind,
         } => retype_block(payload, manuscript_block_id, block_kind),
+        AuthorEditPrimitive::SetFirstLine {
+            manuscript_block_id,
+            first_line,
+        } => set_first_line(payload, manuscript_block_id, *first_line),
         AuthorEditPrimitive::ReplaceSelection { .. } => {
             Err(AuthorEditRefusal::UnsupportedIntentShape)
         }
@@ -280,6 +295,7 @@ fn split_block(
             manuscript_block_id: new_manuscript_block_id.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: right_text,
+            first_line: None,
         },
     );
     Ok(())
@@ -356,6 +372,26 @@ fn retype_block(
     else {
         return Err(AuthorEditRefusal::InvalidSelection);
     };
+    if block.block_kind != *block_kind {
+        // A paragraph that becomes a small heading loses its first line, and a paragraph that
+        // comes back follows the default of the Project.
+        block.first_line = None;
+    }
     block.block_kind = block_kind.clone();
+    Ok(())
+}
+
+fn set_first_line(
+    payload: &mut ManuscriptPayload,
+    manuscript_block_id: &str,
+    first_line: FirstLine,
+) -> Result<(), AuthorEditRefusal> {
+    let Some(block) = payload.blocks.iter_mut().find(|block| {
+        block.manuscript_block_id == manuscript_block_id
+            && block.block_kind == ManuscriptBlockKind::Paragraph
+    }) else {
+        return Err(AuthorEditRefusal::InvalidSelection);
+    };
+    block.first_line = Some(first_line);
     Ok(())
 }

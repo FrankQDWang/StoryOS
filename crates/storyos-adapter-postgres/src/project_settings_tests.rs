@@ -91,6 +91,7 @@ async fn update_project_renames_archives_and_restores_only_its_own_project() {
                 title: title.to_owned(),
                 expected_revision,
                 listing,
+                paragraph_first_line: None,
             })
             .collect::<Vec<_>>()
     };

@@ -155,6 +155,27 @@
             "block_kind"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "first_line": {
+              "$ref": "#/$defs/FirstLine"
+            },
+            "kind": {
+              "const": "set_first_line",
+              "type": "string"
+            },
+            "manuscript_block_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "manuscript_block_id",
+            "first_line"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -201,6 +222,13 @@
         "selection_snapshot"
       ],
       "type": "object"
+    },
+    "FirstLine": {
+      "enum": [
+        "indented",
+        "flush"
+      ],
+      "type": "string"
     },
     "ManuscriptBlockKind": {
       "enum": [

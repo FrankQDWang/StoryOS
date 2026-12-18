@@ -42,6 +42,9 @@ pub(super) async fn update_project(
                         ProjectListing::Listed
                     }
                 }),
+                paragraph_first_line: input
+                    .paragraph_first_line
+                    .map(storyos_application::first_line_from_wire),
             })
         },
     )

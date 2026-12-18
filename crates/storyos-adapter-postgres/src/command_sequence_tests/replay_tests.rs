@@ -197,6 +197,7 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             title: title.to_owned(),
             expected_revision,
             listing: None,
+            paragraph_first_line: None,
         };
         let call = issued(&store, &scope, suffix, &UPDATE_PROJECT, input).await;
         let outcome = replayed_outcome(
@@ -572,6 +573,7 @@ async fn an_exact_retry_after_a_later_settlement_returns_the_captured_project() 
             title: title.to_owned(),
             expected_revision,
             listing: None,
+            paragraph_first_line: None,
         };
         let call = issued(&store, &scope, suffix, &UPDATE_PROJECT, input).await;
         let settled = store.update_project(&call.envelope, &call.input).await;
