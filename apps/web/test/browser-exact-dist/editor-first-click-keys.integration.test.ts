@@ -282,6 +282,18 @@ it("removes a selection from the start of a block into a later block with Backsp
     stored: [{ ...first, text: "己" }] });
 });
 
+/**
+ * Makes the paragraph `block` flush with Backspace at its start. Backspace at the start of an indented paragraph makes
+ * it flush, and only the next Backspace joins (ADR 0126).
+ */
+async function makeFlush(frame: HTMLIFrameElement, block: number) {
+  const typed = savedRevision(frame);
+  await applyTrustedInput({ operation: "click_block_start", block, key: "backspace" });
+  await waitSaved(appRoot(frame), typed);
+  expect(manuscriptEditor(appRoot(frame), applicationWindow(frame)).querySelectorAll(":scope > :is(p, h1)")[block]
+    ?.getAttribute("data-first-line")).toBe("flush");
+}
+
 // The default join of the editor removes an empty first block, and the next block keeps its identity. The first block
 // must keep its identity and kind (#2021, ADR 0017).
 it.each([
@@ -303,6 +315,7 @@ it.each([
     await applyTrustedInput({ operation: "click_block_start", block: 0, key: "retype_block" });
     await waitSaved(root(), typed);
   }
+  if (key === "backspace") await makeFlush(frame, block);
   const blocks = () => storedBlocks(frame, projectId, chapterA);
   const [first, second, third] = await blocks();
   expect([first?.block_kind, first?.text, second?.text, third?.text]).toEqual([kind, "", "一甲", "二乙"]);
@@ -322,7 +335,10 @@ it.each([
   const undone = await waitSaved(root(), joined);
   expect(await blocks()).toEqual([first, second, third]);
 
-  // The typed text after the key shows that the caret is at the start of 一甲.
+  // The typed text after the key shows that the caret is at the start of 一甲. In the frame of 300 x 150 px, the
+  // status line at the bottom of the panel covers the last lines, so the Block of the click goes to the middle first.
+  manuscriptEditor(root(), applicationWindow(frame)).querySelectorAll(":scope > :is(p, h1)")[block]
+    ?.scrollIntoView({ block: "center" });
   await clickBlockAndPress(frame, "start", block, key);
   const again = await waitSaved(root(), undone);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
@@ -342,6 +358,7 @@ it.each([
   const projectId = await openProjectWithChapters(frame, "Editor empty middle block", ["Chapter A"]);
   const chapterA = chapterButton(appRoot(frame), "Chapter A")?.getAttribute("data-chapter-id") ?? "";
   await typeParagraphs(frame, ["一甲", "", "二乙"]);
+  if (key === "backspace") await makeFlush(frame, block);
   const typed = savedRevision(frame);
   await recordFrameRequests({ action: "start" });
   await applyTrustedInput({ operation: "click_block_start", block, key });

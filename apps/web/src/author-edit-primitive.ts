@@ -92,6 +92,16 @@ export function applyAuthorEditPrimitive(
       throw new Error("Local Edit Journal reconstruction failed");
     }
     block.block_kind = primitive.block_kind;
+    // A small heading has no first line, and a retype back to a paragraph gives none (ADR 0126).
+    if (primitive.block_kind === "heading") delete block.first_line;
+    return;
+  }
+  if (primitive.kind === "set_first_line") {
+    const block = blocks.find((item) => item.manuscript_block_id === primitive.manuscript_block_id);
+    if (block === undefined || block.block_kind !== "paragraph") {
+      throw new Error("Local Edit Journal reconstruction failed");
+    }
+    block.first_line = primitive.first_line;
     return;
   }
   throw new Error("Local Edit Journal reconstruction failed");

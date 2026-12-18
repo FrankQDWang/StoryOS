@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { act, createElement, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
+import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
@@ -67,6 +68,26 @@ it("rebuilds a unit of join, replace, and retype (删除段落 on the first Bloc
     await test.close();
   }
 });
+
+it("keeps the first line of a first-line edit over the first line of the base after a reload before the save",
+  async () => {
+    const test = await openJournalAppendTestWorkspace("indented");
+    try {
+      const base = test.workspace.session.base_snapshot.materialized_revision.blocks as ManuscriptParagraph[];
+      const flush: ManuscriptParagraph[] = [{ ...base[0]!, first_line: "flush" }];
+      // A first-line edit is a hard boundary: it has its own group, and the editor freezes it at once.
+      const projection = await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(base, flush)!,
+        inputOrigin: "set_first_line", undoGroupId: "018f0000-0000-7001-8000-0000002365e1",
+        createdAt: "2026-08-15T08:00:00.000Z" });
+      const group = await freezeOneIntentSubmission(test.workspace, crypto);
+      const reopened = await test.reopen();
+      expect({ base: base[0]!.first_line, appended: projection.blocks, group: group.ordered_coverage.length,
+        rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({ base: "indented", appended: flush,
+        group: 1, rebuilt: flush });
+    } finally {
+      await test.close();
+    }
+  });
 
 // The first owner of the selection is the Block of the candidate, so the confirmation is refused as a whole (ADR 0125).
 it("refuses one Tiptap IME intent over a crossing selection from the Block of a candidate and ignores cancellation", async () => {

@@ -66,6 +66,17 @@
   text-indent: 2em;
 }
 
+/*
+ * A paragraph shows its own first line, or the default of the Project when it has none (ADR 0126). A candidate shows the
+ * first line of its target Block, and a candidate of a small heading has none.
+ */
+.manuscript-editor > p[data-first-line="flush"],
+.manuscript-editor[data-paragraph-first-line="flush"] > p:not([data-first-line="indented"]),
+.manuscript-editor .block-proposal:is([data-first-line="flush"], [data-first-line="none"]) .block-proposal-text,
+.manuscript-editor[data-paragraph-first-line="flush"] .block-proposal:not([data-first-line]) .block-proposal-text {
+  text-indent: 0;
+}
+
 .manuscript-editor .block-proposal {
   margin: 0 0 1em;
   color: var(--ink);

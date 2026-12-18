@@ -6,14 +6,15 @@ import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { useComposerPort, type ComposerPort } from "./composer-port.ts";
 import { followEditorPlace } from "./editor-place.ts";
-import { blockEdit, MAC, pageBlock, type BlockEditKind } from "./manuscript-tiptap-adapter.ts";
+import { blockEdit, MAC, pageBlock, shownFirstLine, type BlockEditKind } from "./manuscript-tiptap-adapter.ts";
 import { markBlock } from "./marked-block.ts";
 import { Menu, type MenuGroup, type MenuRow } from "./menu.tsx";
 import { selectedEntries, type EditorReferenceSource } from "./selection-reference-control.tsx";
 import { addDraftReferences, draftCanAdd, useReferenceDraft } from "./selection-reference-draft.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import {
-  BodyTextSymbol, ConversationSymbol, DeleteSymbol, HandleSymbol, HeadingSymbol, MoveDownSymbol, MoveUpSymbol,
+  BodyTextSymbol, ConversationSymbol, DeleteSymbol, HandleSymbol, HeadingSymbol, IndentedSymbol, MoveDownSymbol,
+  MoveUpSymbol,
 } from "./ui-symbols.tsx";
 import "./paragraph-handle.css";
 
@@ -118,10 +119,15 @@ function menuOf(editor: Editor, block: Block, chat: Chat) {
       addDraftReferences(source.scope, entries, chat.tracked);
       chat.port?.reveal();
     } };
+  // One row of the first line of a paragraph, with the check when it shows indented: a press gives the other form.
+  const indented = shownFirstLine(editor.state, node) === "indented";
+  const firstLine: MenuRow[] = heading ? []
+    : [{ ...edit(indented ? "flush" : "indented", "首行空两格", <IndentedSymbol />), key: "first-line", checked: indented,
+      alone: true, data: { "data-paragraph-action": "first-line" } }];
   const groups: MenuGroup[] = [
     { heading: `${heading ? "小标题" : "正文"} · ${chapterCharacterCount([node.textContent])} 字`,
       rows: [edit("retype", heading ? "改成正文" : "改成小标题", heading ? <BodyTextSymbol /> : <HeadingSymbol />,
-        KEYS.retype)] },
+        KEYS.retype), ...firstLine] },
     { rows: [edit("up", "上移", <MoveUpSymbol />, KEYS.up), edit("down", "下移", <MoveDownSymbol />, KEYS.down)] },
     { rows: [toChat] },
   ];

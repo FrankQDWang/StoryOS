@@ -319,7 +319,8 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
       const slice = (list: typeof blocks) => {
         const first = list.findIndex((block) => block.manuscript_block_id === reference.start.manuscript_block_id);
         const last = list.findIndex((block) => block.manuscript_block_id === reference.end.manuscript_block_id);
-        return first < 0 || last < first ? undefined : JSON.stringify(list.slice(first, last + 1));
+        return first < 0 || last < first ? undefined : JSON.stringify(list.slice(first, last + 1)
+          .map(({ manuscript_block_id, block_kind, text }) => [manuscript_block_id, block_kind, text]));
       };
       const kept = before !== undefined && slice(before) !== undefined && slice(before) === slice(blocks);
       if (!kept) tracked.delete(entry.key);
