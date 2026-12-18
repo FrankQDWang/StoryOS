@@ -3,14 +3,14 @@ import { expect, it } from "vitest";
 import type { AcceptProposalRequest, RejectProposalOperationsRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { SECOND_BLOCK, openTwoBlockWorkspace, proposalTransport, renderTab, withActEnvironment, type Proposal }
+import { SECOND_BLOCK, openBlocksWorkspace, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
 import { BLOCK, jsonResponse } from "./scenario.ts";
 
 const JOINED_OPERATION = "018f0000-0000-7001-8000-000000000b09";
 
 // ADR 0071: a grown Proposal has one Operation on each of the two Blocks and the atomic bundle policy.
-function grownProposal(workspace: Awaited<ReturnType<typeof openTwoBlockWorkspace>>["workspace"]): Proposal {
+function grownProposal(workspace: Awaited<ReturnType<typeof openBlocksWorkspace>>["workspace"]): Proposal {
   const [first] = proposalFixture.proposal.operations;
   return { ...proposalFixture.proposal, chapter_id: workspace.session.base_snapshot.chapter_id, manuscript_block_id: BLOCK,
     base_authoritative_revision_id: workspace.openedProjection.authoritative_revision_id, bundle_policy: "atomic",
@@ -24,7 +24,7 @@ it.each([
   ["reject", "/rejections", (body: string) =>
     (JSON.parse(body) as RejectProposalOperationsRequest).reject_proposal_operations_input.selected_pending_operation_ids],
 ] as const)("shows each part of a grown Proposal at its Block, and %s on one part selects all parts", async (control, route, selected) => {
-  const test = await openTwoBlockWorkspace();
+  const test = await openBlocksWorkspace();
   const proposal = grownProposal(test.workspace);
   const decisions: string[] = [];
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
@@ -55,7 +55,7 @@ it.each([
 });
 
 it("rejects all parts of a grown Proposal from the Reject control of a part whose Block is not in the Chapter Head", async () => {
-  const test = await openTwoBlockWorkspace();
+  const test = await openBlocksWorkspace();
   const grown = grownProposal(test.workspace);
   const proposal = { ...grown, operations: [grown.operations[0]!,
     { ...grown.operations[1]!, manuscript_block_id: "018f0000-0000-7001-8000-000000000e09" }] };
