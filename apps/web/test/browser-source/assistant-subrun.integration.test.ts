@@ -465,6 +465,32 @@ it("keeps the focus in the drawer after a click on its text", async () => {
   }
 });
 
+// A modal card above the drawer, as the settings card that a failed save opens again, has the keys: Tab moves in the
+// card, and Esc does not close the drawer below it.
+it("does nothing with a key while a modal card is open above the drawer", async () => {
+  const subrun = id(0x2e);
+  const shown = await renderPanel(RUNS[8]!, [read("completed", { subruns: [entry(0x2e, "completed")] })],
+    { records: { [subrun]: [record(subrun, "completed", 1, [], "灯在渡口。")] } });
+  const card = document.createElement("dialog");
+  card.innerHTML = '<button type="button">离开</button><button type="button">留下</button>';
+  try {
+    await shown.click(shown.cards()[0]);
+    document.body.append(card);
+    card.showModal();
+    const [leave, stay] = [...card.querySelectorAll("button")];
+    leave!.focus();
+    await userEvent.tab();
+    const tabbed = document.activeElement === stay;
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => card.open).toBe(false);
+    expect({ tabbed, drawer: shown.drawer() !== null, unexpected: shown.unexpected })
+      .toEqual({ tabbed: true, drawer: true, unexpected: [] });
+  } finally {
+    card.remove();
+    await shown.panel.close();
+  }
+});
+
 // After a failed read, the last record stays, and the drawer reads again after 1 s. A Run answer during the wait starts
 // no read: the read again takes it.
 it("keeps the last record after a read that fails with the status 503, and reads again after 1 s after a Run answer",

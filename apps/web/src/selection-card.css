@@ -18,8 +18,5 @@
 .selection-card-field input::placeholder { color: var(--faint); }
 /* The border of the box shows the focus, as in the composer. */
 .selection-card-field input:focus-visible { outline: 0; }
-.selection-card-field .send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--surface); cursor: pointer; }
-.selection-card-field .send-button:hover { background: var(--accent-hover); }
-.selection-card-field .send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
 /* The selected text while the focus is in the card. */
 ::highlight(selection-card) { background-color: var(--selection); }
