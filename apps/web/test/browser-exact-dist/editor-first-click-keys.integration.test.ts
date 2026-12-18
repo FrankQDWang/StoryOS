@@ -335,7 +335,10 @@ it.each([
   const undone = await waitSaved(root(), joined);
   expect(await blocks()).toEqual([first, second, third]);
 
-  // The typed text after the key shows that the caret is at the start of 一甲.
+  // The typed text after the key shows that the caret is at the start of 一甲. In the frame of 300 x 150 px, the
+  // status line at the bottom of the panel covers the last lines, so the Block of the click goes to the middle first.
+  manuscriptEditor(root(), applicationWindow(frame)).querySelectorAll(":scope > :is(p, h1)")[block]
+    ?.scrollIntoView({ block: "center" });
   await clickBlockAndPress(frame, "start", block, key);
   const again = await waitSaved(root(), undone);
   await applyTrustedInput({ operation: "insert_text", text: "!" });
