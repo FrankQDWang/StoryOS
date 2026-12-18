@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
-import { ACTIVITY, P, openWorkspace, sha256, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { OWNER, PROJECT, REVISION, createAppliedActivityEvent, jsonResponse } from "./scenario.ts";
+import { PROJECT_CHANGED_SENTENCE } from "../../src/project-change.ts";
+import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { ACTIVITY, CHALLENGE, P, openWorkspace, sha256, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER, OWNER, PROJECT, REVISION, createAppliedActivityEvent, jsonResponse } from "./scenario.ts";
+import { cardShown } from "./settings-card-host.ts";
 
 // The section 正文 of the settings card: the default first line of the paragraphs of the Project (ADR 0126,
 // docs/design/ui-standards.md, "Settings card"). A press shows in the manuscript at the click (ADR 0123).
@@ -18,8 +22,18 @@ beforeEach(() => {
 afterEach(() => { history.replaceState(null, "", startAddress); });
 
 type Server = Awaited<ReturnType<typeof openWorkspace>>["server"];
-/** Serves the reads of the settings card, and gives each Update Project the next answer of `answers`. */
-function settingsRoutes(server: Server, answers: Promise<Response>[], bodies: unknown[]) {
+type Fault = "refused" | "unreachable";
+type Sent = { title: string; paragraph_first_line?: string; expected_project_revision: string; key: string | null };
+
+/**
+ * A model of the Project of the Server for the Update Project commands of the page: it applies a command at the current
+ * revision, and it answers each other command with a conflict. `faults` gives the next answers that are a refusal of
+ * the Server (status 503) or no answer, before the command applies. A promise in `holds` holds the next answer.
+ */
+function projectModel(server: Server) {
+  // `open` is the number of commands that have no answer or fault yet. `start` is the number of requests before the
+  // first press of the test.
+  const model = { sent: [] as Sent[], faults: [] as Fault[], holds: [] as Promise<void>[], open: 0, start: 0 };
   server.assistance = true;
   server.routes.set(`GET ${P}/instruction`, () => jsonResponse({
     schema_id: "storyos.query.project-instruction.response.v1", correlation_id: "018f0000-0000-7001-8000-0000002365a1",
@@ -27,24 +41,41 @@ function settingsRoutes(server: Server, answers: Promise<Response>[], bodies: un
       revision: "1", text: "" } }));
   server.routes.set(`GET ${P}/memory-entries`, () => jsonResponse({ schema_id: "storyos.query.memory-entries.response.v1",
     correlation_id: "018f0000-0000-7001-8000-0000002365a3", project_scope: SCOPE, entries: [] }));
-  server.routes.set(UPDATE, (init) => {
-    bodies.push((JSON.parse(String(init?.body)) as { update_project_input: unknown }).update_project_input);
-    return answers.shift()!;
+  server.routes.set(UPDATE, async (init) => {
+    const input = (JSON.parse(String(init?.body)) as { update_project_input: Omit<Sent, "key"> }).update_project_input;
+    model.sent.push({ title: input.title, ...(input.paragraph_first_line === undefined ? {}
+      : { paragraph_first_line: input.paragraph_first_line }), expected_project_revision: input.expected_project_revision,
+    key: new Headers(init?.headers).get("idempotency-key") });
+    model.open += 1;
+    try {
+      return await modelAnswer(input);
+    } finally {
+      model.open -= 1;
+    }
   });
-}
-
-/** The answer of the Server to an Update Project that ends with `end`. */
-function answer(end: "applied" | "conflicted" | "failure", revision = "2"): Response {
-  if (end === "failure") {
-    return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
-      message: "The Project store is unavailable." }, 503);
-  }
-  const effect = end === "conflicted" ? { kind: "conflicted", reason: "stale_project_revision" }
-    : { ...updateProjectFixture.effect, title: "Project A", revision };
-  return jsonResponse({ ...updateProjectFixture, project_scope: SCOPE,
-    receipt: { ...updateProjectFixture.receipt, project_scope: SCOPE,
-      result: end === "applied" ? "authoritative_applied" : "conflicted" },
-    project: { project_id: PROJECT, title: "Project A", open: { kind: "current_chapter" } }, effect });
+  const modelAnswer = async (input: Omit<Sent, "key">) => {
+    await model.holds.shift();
+    const fault = model.faults.shift();
+    if (fault === "unreachable") throw new TypeError("Failed to fetch");
+    if (fault === "refused") {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+        message: "The Project store is unavailable." }, 503);
+    }
+    const applied = input.expected_project_revision === String(server.projectRevision);
+    if (applied) {
+      server.projectTitle = input.title;
+      if (input.paragraph_first_line !== undefined) server.firstLine = input.paragraph_first_line as FirstLine;
+      server.projectRevision += 1;
+    }
+    const effect = applied ? { ...updateProjectFixture.effect, title: server.projectTitle,
+      revision: String(server.projectRevision) } : { kind: "conflicted", reason: "stale_project_revision" };
+    return jsonResponse({ ...updateProjectFixture, project_scope: SCOPE,
+      receipt: { ...updateProjectFixture.receipt, project_scope: SCOPE,
+        result: applied ? "authoritative_applied" : "conflicted" },
+      project: { project_id: PROJECT, title: server.projectTitle, open: { kind: "current_chapter",
+        current_chapter_id: CHAPTER } }, effect });
+  };
+  return model;
 }
 
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
@@ -55,67 +86,217 @@ const shown = () => ({
     .map((button) => button.getAttribute("data-first-line-choice")),
   failure: document.querySelector("[data-paragraph-first-line-failure]")?.textContent,
 });
-async function openSection() {
+const heading = (root: HTMLElement) => root.querySelector(".project-heading h1")?.textContent;
+async function openSection(server: Server, model: { start: number }) {
   click("[data-project-settings-link]");
   await expect.poll(() => document.querySelector('[data-settings-item="body"]')).not.toBeNull();
   click('[data-settings-item="body"]');
+  model.start = server.requests.length;
 }
-/** An answer that the test gives later. */
-function later() {
-  let give!: (response: Response) => void;
-  return { answer: new Promise<Response>((resolve) => { give = resolve; }), give };
+/** A hold of an answer that the test ends later. */
+function hold() {
+  let end!: () => void;
+  return { held: new Promise<void>((resolve) => { end = resolve; }), end };
 }
+/** The Challenges and the Update Project commands from the first press of the test, in their order. */
+const commands = (server: Server, model: { start: number }) => server.requests.slice(model.start)
+  .filter((name) => name === UPDATE || name === CHALLENGE);
+/** Each command that started has its answer or its fault, and the page shows the result after the next frames. */
+async function settled(model: { open: number }) {
+  await expect.poll(() => model.open).toBe(0);
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+}
+/** Sends a rename of the Project from the workspace heading. */
+async function rename(root: HTMLElement, title: string) {
+  await beginTreeAction(root, "div[data-project-id]", "[data-begin-rename-project]");
+  root.querySelector<HTMLButtonElement>("[data-begin-rename-project]")!.click();
+  await expect.poll(() => root.querySelector("form[data-rename] input")).not.toBeNull();
+  const input = root.querySelector<HTMLInputElement>("form[data-rename] input")!;
+  input.value = title;
+  input.form!.requestSubmit();
+}
+const ask = (title: string, revision: string, firstLine?: string) => ({ title, expected_project_revision: revision,
+  ...(firstLine === undefined ? {} : { paragraph_first_line: firstLine }) });
+const without = ({ key: _key, ...rest }: Sent) => rest;
 
-it("shows a choice of 正文 in the manuscript at the click, keeps it after the answer, and sends the next one at the "
-  + "new revision", async () => {
-  const first = later();
-  const bodies: unknown[] = [];
-  const workspace = await openWorkspace((server) => {
-    settingsRoutes(server, [first.answer, Promise.resolve(answer("applied", "3"))], bodies);
-  });
-  await openSection();
+// A press shows in the manuscript at the click (ADR 0123). A second press while the first change waits also shows at
+// the click, and goes after the first answer at its revision (rule 6).
+it("shows each press at the click and sends a second press after the answer of the first", async () => {
+  let model!: ReturnType<typeof projectModel>;
+  const first = hold();
+  const workspace = await openWorkspace((server) => { model = projectModel(server); model.holds.push(first.held); });
+  await openSection(workspace.server, model);
   const before = shown();
   click('[data-first-line-choice="flush"]');
-  // The answer waits, so this is the page from the click to the answer.
-  await expect.poll(() => workspace.server.requests.includes(UPDATE)).toBe(true);
+  await expect.poll(() => model.sent.length).toBe(1);
   await new Promise(requestAnimationFrame);
   const clicked = shown();
-  first.give(answer("applied"));
-  await expect.poll(() => workspace.server.answered.filter((name) => name === UPDATE).length).toBe(1);
-  await new Promise(requestAnimationFrame);
-  const applied = shown();
   click('[data-first-line-choice="indented"]');
-  await expect.poll(() => workspace.server.answered.filter((name) => name === UPDATE).length).toBe(2);
   await new Promise(requestAnimationFrame);
+  const second = { shown: shown(), sent: model.sent.length };
+  first.end();
+  await expect.poll(() => model.sent.length).toBe(2);
+  await settled(model);
 
-  const ask = (firstLine: string, revision: string) => ({ title: "Project A", paragraph_first_line: firstLine,
-    expected_project_revision: revision });
-  expect({ before, clicked, applied, last: shown(), bodies, unexpected: workspace.server.unexpected }).toEqual({
+  expect({ before, clicked, second, last: shown(), sent: model.sent.map(without), server: [workspace.server.firstLine,
+    workspace.server.projectRevision], commands: commands(workspace.server, model),
+  unexpected: workspace.server.unexpected }).toEqual({
     before: { manuscript: "indented", pressed: ["indented"], failure: undefined },
     clicked: { manuscript: "flush", pressed: ["flush"], failure: undefined },
-    applied: { manuscript: "flush", pressed: ["flush"], failure: undefined },
+    second: { shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 1 },
     last: { manuscript: "indented", pressed: ["indented"], failure: undefined },
-    bodies: [expect.objectContaining(ask("flush", "1")), expect.objectContaining(ask("indented", "2"))],
+    sent: [ask("Project A", "1", "flush"), ask("Project A", "2", "indented")], server: ["indented", 3],
+    commands: [CHALLENGE, UPDATE, CHALLENGE, UPDATE], unexpected: [] });
+});
+
+// The Server refuses the command and its one retry, or the page gets no answer to both. A refusal keeps the earlier
+// choice with the sentence of 正文. With no answer, the page does not know the result. The next press of that choice
+// sends the same command with the same key, and its answer ends the sentence.
+it.each([
+  { fault: "refused" as const, sentence: "段落首行未保存。请重试。" },
+  { fault: "unreachable" as const, sentence: "无法确认是否已保存，请再试一次。" },
+])("puts the earlier choice back and shows a sentence in 正文 when the change is $fault", async ({ fault,
+  sentence }) => {
+  let model!: ReturnType<typeof projectModel>;
+  const workspace = await openWorkspace((server) => { model = projectModel(server); model.faults.push(fault, fault); });
+  await openSection(workspace.server, model);
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => shown().failure).toBe(sentence);
+  const failed = { shown: shown(), commands: commands(workspace.server, model) };
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(3);
+  await settled(model);
+
+  const keys = model.sent.map(({ key }) => key);
+  expect({ failed, last: shown(), sent: model.sent.map(without), sameKey: keys[2] === keys[0],
+    unexpected: workspace.server.unexpected }).toEqual({
+    failed: { shown: { manuscript: "indented", pressed: ["indented"], failure: sentence },
+      commands: [CHALLENGE, UPDATE, UPDATE] },
+    last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
+    sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "1", "flush")],
+    sameKey: true, unexpected: [] });
+});
+
+// Another tab renamed the Project, and the Activity event of the rename did not arrive yet. The choice names the
+// revision that the tab holds, so the Server answers with a conflict and keeps the title of the other tab. After the
+// event, the tab reads the Project, and the next choice has the title and the revision of that read.
+it("gets a conflict for a choice after a rename in another tab, and sends the title of the other tab after its "
+  + "event", async () => {
+  let model!: ReturnType<typeof projectModel>;
+  const workspace = await openWorkspace((server) => { model = projectModel(server); server.acceptEdits = true; });
+  await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
+    ?.getAttribute("data-activity-processed-through")).toBe("0");
+  workspace.server.projectTitle = "Project B";
+  workspace.server.projectRevision = 2;
+  await openSection(workspace.server, model);
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => shown().failure).toBe(PROJECT_CHANGED_SENTENCE);
+  const conflicted = { shown: shown(), heading: heading(workspace.root), server: workspace.server.projectTitle };
+  workspace.server.activity = [await projectUpdated("Project B")];
+  // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  await workspace.typeAtEnd("!");
+  await expect.poll(workspace.saveState).toBe("saved");
+  await expect.poll(() => heading(workspace.root)).toBe("Project B");
+  await openSection(workspace.server, { start: 0 });
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(2);
+  await settled(model);
+
+  expect({ conflicted, last: shown(), sent: model.sent.map(without), server: [workspace.server.projectTitle,
+    workspace.server.firstLine], unexpected: workspace.server.unexpected }).toEqual({
+    conflicted: { shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE },
+      heading: "Project A", server: "Project B" },
+    last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
+    sent: [ask("Project A", "1", "flush"), ask("Project B", "2", "flush")], server: ["Project B", "flush"],
     unexpected: [] });
 });
 
+// A rename and a choice of one tab wait for each other, so the later one names the revision of the earlier answer and
+// gets no conflict. A rename sends no first line, and a choice sends the title that the tab holds.
 it.each([
-  { end: "failure" as const, sentence: "段落首行未保存。请重试。" },
-  { end: "conflicted" as const, sentence: "项目已在别处更改，请刷新后重试。" },
-])("puts the earlier choice back and shows a sentence in 正文 when the change ends with $end", async ({ end,
-  sentence }) => {
-  const bodies: unknown[] = [];
-  const workspace = await openWorkspace((server) => { settingsRoutes(server, [Promise.resolve(answer(end))], bodies); });
-  await openSection();
+  { name: "a rename, then a choice", order: ["rename", "choice"] as const,
+    sent: [ask("Project B", "1"), ask("Project B", "2", "flush")] },
+  { name: "a choice, then a rename", order: ["choice", "rename"] as const,
+    sent: [ask("Project A", "1", "flush"), ask("Project B", "2")] },
+])("applies $name of one tab with no conflict", async ({ order, sent }) => {
+  let model!: ReturnType<typeof projectModel>;
+  const first = hold();
+  const workspace = await openWorkspace((server) => { model = projectModel(server); model.holds.push(first.held); });
+  await openSection(workspace.server, model);
+  for (const action of order) {
+    if (action === "choice") click('[data-first-line-choice="flush"]');
+    else await rename(workspace.root, "Project B");
+    await expect.poll(() => model.sent.length).toBe(1);
+  }
+  await new Promise(requestAnimationFrame);
+  const waiting = { heading: heading(workspace.root), shown: shown() };
+  first.end();
+  await expect.poll(() => model.sent.length).toBe(2);
+  await settled(model);
+
+  expect({ waiting, heading: heading(workspace.root), shown: shown(), sent: model.sent.map(without),
+    server: [workspace.server.projectTitle, workspace.server.firstLine, workspace.server.projectRevision],
+    unexpected: workspace.server.unexpected }).toEqual({
+    waiting: { heading: "Project B", shown: { manuscript: "flush", pressed: ["flush"], failure: undefined } },
+    heading: "Project B", shown: { manuscript: "flush", pressed: ["flush"], failure: undefined }, sent,
+    server: ["Project B", "flush", 3], unexpected: [] });
+});
+
+// A choice that waits after a failed rename still goes, with its own result.
+it("sends a choice that waits after a rename that fails", async () => {
+  let model!: ReturnType<typeof projectModel>;
+  const first = hold();
+  const workspace = await openWorkspace((server) => {
+    model = projectModel(server);
+    model.holds.push(first.held);
+    model.faults.push("refused", "refused");
+  });
+  await openSection(workspace.server, model);
+  await rename(workspace.root, "Project B");
+  await expect.poll(() => model.sent.length).toBe(1);
   click('[data-first-line-choice="flush"]');
-  await expect.poll(() => shown().failure).toBe(sentence);
-  expect({ shown: shown(), sent: bodies.length > 0, unexpected: workspace.server.unexpected }).toEqual({
-    shown: { manuscript: "indented", pressed: ["indented"], failure: sentence }, sent: true, unexpected: [] });
+  first.end();
+  await expect.poll(() => model.sent.length).toBe(3);
+  await settled(model);
+
+  expect({ heading: heading(workspace.root), shown: shown(),
+    renameFailure: workspace.root.querySelector("[data-rename-error]")?.textContent, sent: model.sent.map(without),
+    unexpected: workspace.server.unexpected }).toEqual({ heading: "Project A",
+    shown: { manuscript: "flush", pressed: ["flush"], failure: undefined },
+    renameFailure: undefined, sent: [ask("Project B", "1"), ask("Project B", "1"), ask("Project A", "1", "flush")],
+    unexpected: [] });
+});
+
+// A close while a change waits closes at the click. A failure of the change shows the card again at 正文 with its
+// sentence, also when the author selected another section before the close.
+it("shows the card again at 正文 after a close when the change fails", async () => {
+  let model!: ReturnType<typeof projectModel>;
+  const first = hold();
+  const workspace = await openWorkspace((server) => {
+    model = projectModel(server);
+    model.holds.push(first.held);
+    model.faults.push("refused", "refused");
+  });
+  await openSection(workspace.server, model);
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click('[data-settings-item="memory"]');
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  first.end();
+  await expect.poll(cardShown).toBe(true);
+
+  expect({ panel: document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel"),
+    shown: shown(), unexpected: workspace.server.unexpected }).toEqual({ panel: "body",
+    shown: { manuscript: "indented", pressed: ["indented"], failure: "段落首行未保存。请重试。" }, unexpected: [] });
 });
 
 /** The event of an Update Project of another tab that gives the Project the revision 2. */
-async function projectUpdated() {
-  const payload = { kind: "project_updated", title: "Project A", revision: "2" };
+async function projectUpdated(title = "Project A") {
+  const payload = { kind: "project_updated", title, revision: "2" };
   const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-0000002365b1",
     commandId: "018f0000-0000-7001-8000-0000002365b2", receiptId: "018f0000-0000-7001-8000-0000002365b3",
     correlationId: "018f0000-0000-7001-8000-0000002365b4", revisionId: REVISION,
@@ -125,20 +306,33 @@ async function projectUpdated() {
     payload_digest: { ...base.payload_digest, value_hex_lowercase: await sha256(JSON.stringify(payload)) } };
 }
 
-// The Activity event has only the title and the revision, so the tab reads the Project for the default.
-it("shows the default of another tab after the Activity event of its change", async () => {
+// The Activity event has only the title and the revision, so the tab reads the Project for the default. A read that
+// fails is owed: the next Activity read reads the Project again.
+it.each([
+  { name: "", refused: false, projectReads: 1 },
+  { name: ", after a Project read that fails", refused: true, projectReads: 2 },
+])("shows the default of another tab after the Activity event of its change$name", async ({ refused, projectReads }) => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
     ?.getAttribute("data-activity-processed-through")).toBe("0");
   workspace.server.firstLine = "flush";
+  workspace.server.projectRevision = 2;
   workspace.server.activity = [await projectUpdated()];
-  const reads = workspace.server.requests.filter((name) => name === `GET ${P}`).length;
-  const activityReads = workspace.server.requests.filter((name) => name === ACTIVITY).length;
+  if (refused) workspace.server.refuse.add(`GET ${P}`);
+  const reads = () => workspace.server.requests.filter((name) => name === `GET ${P}`).length;
+  const before = reads();
   // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.saveState).toBe("saved");
+  await expect.poll(reads).toBe(before + 1);
+  const afterFirstRead = shown().manuscript;
+  if (refused) {
+    workspace.server.refuse.delete(`GET ${P}`);
+    workspace.server.activity = [];
+    await workspace.typeAtEnd("?");
+    await expect.poll(workspace.saveState).toBe("saved");
+  }
   await expect.poll(() => shown().manuscript).toBe("flush");
-  expect({ projectReads: workspace.server.requests.filter((name) => name === `GET ${P}`).length - reads,
-    activityRead: workspace.server.requests.filter((name) => name === ACTIVITY).length > activityReads,
-    unexpected: workspace.server.unexpected }).toEqual({ projectReads: 1, activityRead: true, unexpected: [] });
+  expect({ afterFirstRead, projectReads: reads() - before, unexpected: workspace.server.unexpected })
+    .toEqual({ afterFirstRead: refused ? "indented" : "flush", projectReads, unexpected: [] });
 });

@@ -145,7 +145,10 @@ export function arrivalServer() {
     // The other Projects of the list read, and the list reads that `refuse` refused.
     refusedLists: 0,
     volumeTitle: "Volume A",
-    // The default first line of the paragraphs of the Project, which the Project read gives (ADR 0126).
+    // The title, the revision, and the default first line of the paragraphs of the Project, which the Project read and
+    // the list give (ADR 0126).
+    projectTitle: "Project A",
+    projectRevision: 1,
     firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
@@ -225,7 +228,8 @@ export function arrivalServer() {
       }
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
-        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open(),
+        projects: server.deleted ? [] : [{ project_scope: scope, title: server.projectTitle,
+          revision: String(server.projectRevision), open: open(),
           archived: false },
           ...server.otherProjects] });
     }
@@ -234,8 +238,9 @@ export function arrivalServer() {
     }
     if (name === `GET ${P}` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === `GET ${P}`) {
-      return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() },
-        paragraph_first_line: server.firstLine });
+      return jsonResponse({ ...scenario.project,
+        project: { ...scenario.project.project, title: server.projectTitle, open: open() },
+        revision: String(server.projectRevision), paragraph_first_line: server.firstLine });
     }
     const chapterId = Object.keys(texts).find((id) => name === `GET ${P}/chapters/${id}`);
     if (chapterId !== undefined) {

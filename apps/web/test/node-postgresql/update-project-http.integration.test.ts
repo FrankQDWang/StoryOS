@@ -28,6 +28,8 @@ async function openProject(project: TestProject) {
 
 test("updateProject applies, replays, refuses, and conflicts", async () => {
   const project = await createProject(server, { title: "Empty Novel" });
+  const read = () => getProject({ baseUrl: project.baseUrl, projectId: project.projectId, fetchImpl: project.fetchImpl });
+  const first = await read();
   const applied = await project.send("updateProject", rename(project, "Renamed Novel", "1"));
   const { effect, receipt } = applied.response;
   assert.equal(applied.response.schema_id, "storyos.command.update-project.response.v1");
@@ -41,6 +43,10 @@ test("updateProject applies, replays, refuses, and conflicts", async () => {
   const listed = (await listProjects({ baseUrl: project.baseUrl, fetchImpl: project.fetchImpl })).projects
     .find((item) => item.project_scope.project_id === project.projectId);
   assert.deepEqual([listed?.title, listed?.revision], ["Renamed Novel", "2"]);
+  // The Project read gives the revision of the list, with the title and the first line of the same row.
+  const renamed = await read();
+  assert.deepEqual([first.revision, renamed.revision, renamed.project.title, renamed.paragraph_first_line],
+    ["1", listed?.revision, "Renamed Novel", "indented"]);
 
   const changed = rename(project, "Changed Retry", "1");
   const { status, code } = await problemOf(applied.command.send({ request: changed.request }));

@@ -30,6 +30,7 @@ it("shows the title of a rename in another tab after a Volume creation opens the
       return jsonResponse({ schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: SCOPE,
         paragraph_first_line: "indented",
+        revision: String(state.revision),
         project: { project_id: PROJECT, title: state.title, open: { kind: "empty" } } });
     }
     if (path === `/api/v1/projects/${PROJECT}/manuscript/tree`) {

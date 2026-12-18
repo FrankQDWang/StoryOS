@@ -4,7 +4,7 @@ import type { ProjectScope } from "../../../generated/typescript/storyos-public-
 import {
   ProjectSettingsCard, projectSettingsPath, type SettingsCardHandle, type SettingsCommands, type SettingsSource,
 } from "./project-settings.tsx";
-import type { FirstLineSetting } from "./paragraph-first-line-setting.ts";
+import type { FirstLineSetting } from "./body-text-section.tsx";
 import type { ConversationOpener, OpenResult } from "./writing-assistant-panel.tsx";
 
 /** The functions of the workspace that open a source of the settings card with no page load. */

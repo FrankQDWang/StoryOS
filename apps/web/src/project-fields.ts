@@ -1,0 +1,72 @@
+import { useRef, useState } from "react";
+
+import { getProject, type FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ControlledProjectState, ProjectActivityEvent } from "./editor-types.ts";
+
+/** The title, the revision, and the default first line of the paragraphs of one Project (ADR 0126). */
+export interface ProjectFields {
+  projectId: string;
+  title: string;
+  revision: string;
+  firstLine: FirstLine;
+}
+
+/** The fields of a state that opened a Project. The open takes the three from one Project read. */
+export function fieldsOf(state: ControlledProjectState): ProjectFields | undefined {
+  return state.kind === "project-ready" || state.kind === "empty-project-ready"
+    ? { projectId: state.project.project.project_id, title: state.project.project.title, revision: state.revision,
+      firstLine: state.project.paragraph_first_line }
+    : undefined;
+}
+
+/**
+ * The one owner of the title, the revision, and the default first line of the open Project in the page. It takes the
+ * three only together, and never at an older revision than it holds:
+ * - the read of an open: `getProject` gives the three;
+ * - the answer of a Project command of the page: the effect gives the title and the revision, and the first line is the
+ *   sent one, else the held one, because the Project of a command response has no first line;
+ * - the read after an Activity event `project_updated` of another tab: `getProject` gives the three.
+ * A failed read after `project_updated` is owed: each next Activity read reads again until a read succeeds.
+ */
+export function useProjectFields(options: { baseUrl: string; fetchImpl: typeof fetch; opened: ControlledProjectState }) {
+  const held = useRef(fieldsOf(options.opened));
+  const [shown, setShown] = useState(held.current);
+  // The revision of the last `project_updated` that no read gave yet.
+  const owed = useRef<string>(undefined);
+  const reading = useRef(false);
+  const hold = (next: ProjectFields | undefined) => {
+    const now = held.current;
+    if (next !== undefined && now?.projectId === next.projectId && BigInt(next.revision) < BigInt(now.revision)) return;
+    held.current = next;
+    setShown(next);
+  };
+  const read = (projectId: string) => {
+    if (reading.current) return;
+    reading.current = true;
+    void getProject({ baseUrl: options.baseUrl, fetchImpl: options.fetchImpl, projectId }).then((answer) => {
+      if (held.current?.projectId !== projectId) return;
+      if (owed.current !== undefined && BigInt(answer.revision) >= BigInt(owed.current)) owed.current = undefined;
+      hold({ projectId, title: answer.project.title, revision: answer.revision, firstLine: answer.paragraph_first_line });
+    }).catch(() => {}).finally(() => { reading.current = false; });
+  };
+  return {
+    /** The fields that the page shows now. */
+    shown,
+    /** The fields at this moment, also before the next render. */
+    now: () => held.current,
+    /** Takes the fields of a state that the page opens. Another Project replaces them. */
+    take: (state: ControlledProjectState) => { hold(fieldsOf(state)); },
+    /** Takes the fields of the answer of a Project command of the page. */
+    answered: hold,
+    /** Reads the Project after a `project_updated` with a later revision, or at each Activity read while a read is owed. */
+    activity: (events: readonly ProjectActivityEvent[]) => {
+      const now = held.current;
+      if (now === undefined) return;
+      const revision = events.filter((event) => event.event_kind === "project_updated").at(-1)?.payload.revision;
+      if (typeof revision === "string" && BigInt(revision) > BigInt(now.revision)
+        && (owed.current === undefined || BigInt(revision) > BigInt(owed.current))) owed.current = revision;
+      if (owed.current !== undefined && BigInt(owed.current) > BigInt(now.revision)) read(now.projectId);
+      else owed.current = undefined;
+    },
+  };
+}

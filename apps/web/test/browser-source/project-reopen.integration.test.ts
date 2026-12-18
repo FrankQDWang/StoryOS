@@ -262,7 +262,9 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         projects: omitted ? [] : [{ project_scope: scope, title: state.projectTitle,
           revision: String(state.projectRevision), open: open() }] });
     }
-    if (name === PROJECT_READ) return jsonResponse({ ...scenario.project, project: project() });
+    if (name === PROJECT_READ) {
+      return jsonResponse({ ...scenario.project, project: project(), revision: String(state.projectRevision) });
+    }
     if (name === chapterRead(CHAPTER)) {
       if (state.late !== undefined) state.late.chapter = true;
       return jsonResponse(chapter(CHAPTER));
@@ -1806,8 +1808,7 @@ it("shows an applied acceptance whose response has the Editor Session state with
   await new Promise((resolve) => { metadata.oncomplete = resolve; });
   const listed = new Set([CHAPTER, CHAPTER_B]);
   const installed = await acceptedProjectState({ ...opened, editor: { ...opened.editor, listedChapters: listed } },
-    response!, { baseUrl: location.origin, fetchImpl: served, shown: { title: response!.project.title,
-      revision: opened.revision } });
+    response!);
   expect(installed?.editor.kind === "editor-ready" && installed.editor.listedChapters).toBe(listed);
 });
 

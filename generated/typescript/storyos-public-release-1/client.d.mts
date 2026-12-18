@@ -41,7 +41,7 @@ export type ProjectListItem = { project_scope: ProjectScope, title: string, revi
 
 export type ListProjectsResponse = { schema_id: string, correlation_id: string, owner_user_id: string, projects: Array<ProjectListItem>, };
 
-export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, paragraph_first_line: FirstLine, };
+export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, revision: string, paragraph_first_line: FirstLine, };
 
 export type UpdateProjectInput = { title: string, archived?: boolean, paragraph_first_line?: FirstLine, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 

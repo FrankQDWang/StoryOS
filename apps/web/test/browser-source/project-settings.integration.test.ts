@@ -35,6 +35,7 @@ const PROJECT_VIEW: GetProjectResponse = {
   correlation_id: "018f0000-0000-7001-8000-0000000a2010",
   project_scope: SCOPE,
   paragraph_first_line: "indented",
+  revision: "1",
   project: { project_id: PROJECT, title: "Settings Novel", open: { kind: "empty" } },
 };
 

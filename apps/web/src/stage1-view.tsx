@@ -9,7 +9,6 @@ import {
   createProject,
   createProjectChallenge,
   getManuscriptTree,
-  getProject,
   listProjects,
   RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -48,7 +47,8 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type Chall
 import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
-import { useParagraphFirstLineSetting } from "./paragraph-first-line-setting.ts";
+import type { FirstLineSetting } from "./body-text-section.tsx";
+import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
@@ -119,8 +119,6 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   onLocalRecoveryContinued: (state: ControlledProjectState) => void;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
-  /** The Project title and revision that the workspace holds now: from the last taken state or a settled rename. */
-  heldProject: () => { projectId: string; title: string; revision: string } | undefined;
   /** The default first line of the paragraphs, with a waiting change over it (ADR 0126). */
   paragraphFirstLine: FirstLine;
   /** The events of the Activity of the Project after the position of the tab. */
@@ -412,7 +410,7 @@ function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
-  handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
+  handOverStore, caretStore, waitingStore, placeStore, activityStore,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -1395,13 +1393,9 @@ function ProjectEditorView({
           challengeTimers={writingTimers}
           onAccepted={async (settled, accepted, removed) => {
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
-            // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on
-            // the screen (#1967). A decision with no settled response opens the Project with each check of the first open.
-            const held = heldProject();
-            const shown = held?.projectId === state.project.project.project_id ? held
-              : { title: state.project.project.title, revision: state.revision };
-            const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted,
-              { baseUrl, fetchImpl, shown });
+            // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
+            // first open.
+            const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted);
             // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
             const removalCaret = accepted?.effect.kind !== "applied" ? undefined
               : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
@@ -1924,14 +1918,6 @@ function baseOf(state: ControlledProjectState) {
     ? state.editor.session.base_snapshot.snapshot_id : undefined;
 }
 
-/** The Project, its title, its revision, and the default first line of its paragraphs, of a state that opened one. */
-function projectName(state: ControlledProjectState) {
-  return state.kind === "project-ready" || state.kind === "empty-project-ready"
-    ? { projectId: state.project.project.project_id, title: state.project.project.title, revision: state.revision,
-      firstLine: state.project.paragraph_first_line }
-    : undefined;
-}
-
 function Stage1View({
   state, baseUrl, fetchImpl, cryptoImpl, writingTimers, searchTimers, setBootState, settingsShown = false,
 }: Stage1ViewProps & { setBootState: (kind: string) => void }) {
@@ -1939,56 +1925,37 @@ function Stage1View({
   // A settled command changes the base of the open Editor Session in place, so the key of the editor part uses the
   // base of the state when the view took it. Another render of the view does not start the editor part again.
   const [takenBase, setTakenBase] = useState(() => baseOf(state));
-  // The Project title, revision, and default first line that the workspace holds: from the last taken state, a settled
-  // change, or a read after an Activity event. A change of the Project adds 1 to the revision, so a state with a lower
-  // revision is earlier and keeps the held values (#1888).
-  const held = useRef(projectName(state));
-  const [heldName, setHeldName] = useState(held.current);
-  const hold = (name: ReturnType<typeof projectName>) => { held.current = name; setHeldName(name); };
+  // The one owner of the title, the revision, and the default first line of the open Project (project-fields.ts).
+  const fields = useProjectFields({ baseUrl, fetchImpl, opened: state });
   const take = (next: ControlledProjectState) => {
     setTakenBase(baseOf(next));
-    const name = held.current;
-    // Equal also keeps them: an open takes the title from the Project read and the revision from the list read.
-    if ((next.kind === "project-ready" || next.kind === "empty-project-ready") && name !== undefined
-      && name.projectId === next.project.project.project_id && BigInt(next.revision) <= BigInt(name.revision)) {
-      setCurrent({ ...next, revision: name.revision, project: { ...next.project, paragraph_first_line: name.firstLine,
-        project: { ...next.project.project, title: name.title } } });
-      return;
-    }
-    hold(projectName(next));
+    fields.take(next);
     setCurrent(next);
   };
-  // The rename of the open Project stays through each change of the view during its wait (ADR 0123). A late answer of
-  // an earlier revision, or of another Project, changes nothing. A no-effect answer confirms the sent title at the sent
-  // revision.
-  const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
-    const name = held.current;
-    if (answer.kind === "conflicted" || name === undefined || name.projectId !== answer.projectId) return;
-    if (BigInt(answer.revision) >= BigInt(name.revision)) {
-      hold({ projectId: answer.projectId, title: answer.title, revision: answer.revision, firstLine: name.firstLine });
-    }
+  // The rename and the change of the default first line of the open Project wait for each other, and stay through each
+  // change of the view during their wait (ADR 0123). The owner takes each answer that is not a conflict.
+  const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, current: (projectId) => {
+    const now = fields.now();
+    return now?.projectId === projectId ? now : undefined;
+  }, onAnswer: (answer) => {
+    const now = fields.now();
+    if (answer.kind === "conflicted" || now?.projectId !== answer.projectId) return;
+    fields.answered({ projectId: answer.projectId, title: answer.title, revision: answer.revision,
+      firstLine: answer.firstLine ?? now.firstLine });
   } });
-  const openName = projectName(current);
-  const shownName = openName !== undefined && heldName?.projectId === openName.projectId ? heldName : openName;
-  // The default first line of the paragraphs (ADR 0126). An applied change holds its revision, as a rename does.
-  const firstLine = useParagraphFirstLineSetting({ baseUrl, fetchImpl, cryptoImpl, project: shownName,
-    onApplied: (answer) => {
-      const name = held.current;
-      if (name?.projectId === answer.projectId && BigInt(answer.revision) >= BigInt(name.revision)) hold(answer);
-    } });
-  // Another tab changed the Project: the event has its title and revision, and a read gives its default first line.
-  const projectActivity = (events: readonly ProjectActivityEvent[]) => {
-    const revision = events.filter((event) => event.event_kind === "project_updated").at(-1)?.payload.revision;
-    const name = held.current;
-    if (name === undefined || typeof revision !== "string" || BigInt(revision) <= BigInt(name.revision)) return;
-    void getProject({ baseUrl, fetchImpl, projectId: name.projectId }).then((read) => {
-      const now = held.current;
-      if (now?.projectId !== read.project.project_id || BigInt(revision) <= BigInt(now.revision)) return;
-      hold({ projectId: now.projectId, title: read.project.title, revision, firstLine: read.paragraph_first_line });
-    }).catch(() => {});
-  };
-  const nameOf = (open: ReturnType<typeof projectName> & object) =>
-    renames.of(heldName?.projectId === open.projectId ? heldName : open);
+  const openFields = fieldsOf(current);
+  const shownFields = fields.shown !== undefined && fields.shown.projectId === openFields?.projectId ? fields.shown
+    : openFields;
+  const change = shownFields === undefined ? undefined : renames.of(shownFields);
+  // The tree shows the failure of a rename, and the section 正文 the failure of a change of the default first line.
+  // A change of the default first line that waits does not stop a rename: the rename goes after it.
+  const name = change === undefined ? undefined : { ...change,
+    waits: change.waitsFor.some((command) => command !== "first_line"),
+    failure: change.failure?.command === "first_line" ? undefined : change.failure };
+  const firstLine: FirstLineSetting = { shown: change?.firstLine ?? "indented",
+    waits: change?.waitsFor.includes("first_line") ?? false,
+    failure: change?.failure?.command === "first_line" ? change.failure.sentence : undefined,
+    choose: (value) => { change?.chooseFirstLine(value); } };
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [unsaved, setUnsaved] = useState<UnsavedArrival>();
   const [noticeActions] = useState(() => ({ show: setUnsaved, close: () => { setUnsaved(undefined); } }));
@@ -2030,9 +1997,9 @@ function Stage1View({
     shownPath, firstLine });
   const settingsMoved = useEffectEvent(settings.moved);
   const openedFromHome = (next: ControlledProjectState) => {
-    const name = projectName(next);
-    if (name === undefined) return;
-    shownPath.current = projectPath(name.projectId);
+    const opened = fieldsOf(next);
+    if (opened === undefined) return;
+    shownPath.current = projectPath(opened.projectId);
     globalThis.history.pushState(null, "", shownPath.current);
   };
   useEffect(() => {
@@ -2085,10 +2052,9 @@ function Stage1View({
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
         onReopened={take}
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
-        name={nameOf(projectName(current)!)}
-        heldProject={() => held.current}
+        name={name!}
         paragraphFirstLine={firstLine.shown}
-        onProjectActivity={projectActivity}
+        onProjectActivity={fields.activity}
         unsavedNotice={unsavedNotice}
         startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
         settingsControl={settings.control}
@@ -2102,7 +2068,7 @@ function Stage1View({
         key={current.project.project.project_id}
         project={current.project}
         searchTimers={searchTimers}
-        name={nameOf(projectName(current)!)}
+        name={name!}
         tree={current.tree}
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
@@ -2136,7 +2102,7 @@ function Stage1View({
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
         setCurrent={(next) => { openedFromHome(next); take(next); }}
-        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(projectName(next)?.projectId); take(next); }}
+        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(fieldsOf(next)?.projectId); take(next); }}
       />
     );
   }

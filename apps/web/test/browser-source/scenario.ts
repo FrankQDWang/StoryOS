@@ -75,6 +75,7 @@ export function createBrowserScenario(): BrowserScenario {
     correlation_id: "018f0000-0000-7001-8000-000000000010",
     project_scope: { owner_user_id: OWNER, project_id: PROJECT },
     paragraph_first_line: "indented",
+    revision: "1",
     project: { project_id: PROJECT, title: "Project A", open: { kind: "current_chapter", current_chapter_id: CHAPTER } },
   };
   const chapter: GetChapterResponse = {

@@ -8,7 +8,7 @@ import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
 import { showLandingMarkOn } from "./landing-mark.ts";
-import type { FirstLineSetting } from "./paragraph-first-line-setting.ts";
+import type { FirstLineSetting } from "./body-text-section.tsx";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { useHoverName } from "./symbol-button.tsx";
 import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol, TextLinesSymbol } from "./ui-symbols.tsx";
@@ -142,7 +142,11 @@ export function ProjectSettingsCard({
   const leaveFrom = useRef<HTMLElement | null>(null);
   const navigation = useRef<HTMLElement>(null);
   const [saveWaits, setSaveWaits] = useState(false);
+  // A change of the default first line in 正文 waits.
+  const [bodyWaits, setBodyWaits] = useState(false);
+  // The failures of a save of 项目指令 and of a change in 正文, and the section of the last one.
   const [saveFailures, setSaveFailures] = useState(0);
+  const failedSection = useRef("instruction");
   // The target that waits for the commands, and the number of failures of each kind at its click.
   const [held, setHeld] = useState<{ target: HeldTarget; saves: number; deletes: number }>();
   // The section of each delete, from its click. A held target that ends with a failure shows the section of the failure.
@@ -200,7 +204,7 @@ export function ProjectSettingsCard({
     });
   }])), []);
   const hasUnsaved = unsaved.size > 0;
-  const commandWaits = saveWaits || memory.waiting;
+  const commandWaits = saveWaits || bodyWaits || memory.waiting;
   useEffect(() => { onCommands(commandWaits); }, [commandWaits]);
   const failures = saveFailures + memory.failed.length;
   const toldFailures = useRef(failures);
@@ -208,9 +212,11 @@ export function ProjectSettingsCard({
     if (failures > toldFailures.current) onFailed();
     toldFailures.current = failures;
   }, [failures]);
-  const onCommand = (state: "waiting" | "applied" | "failed") => {
-    setSaveWaits(state === "waiting");
-    if (state === "failed") setSaveFailures((count) => count + 1);
+  const onCommand = (key: string) => (state: "waiting" | "applied" | "failed") => {
+    (key === "body" ? setBodyWaits : setSaveWaits)(state === "waiting");
+    if (state !== "failed") return;
+    failedSection.current = key;
+    setSaveFailures((count) => count + 1);
   };
   const sectionMemory = (key: string): MemoryEntries => ({ ...memory, confirmDelete: (entry) => {
     deleteSections.current.set(entry.memory_entry_id, key);
@@ -231,9 +237,9 @@ export function ProjectSettingsCard({
   useEffect(() => {
     if (held === undefined || commandWaits) return;
     setHeld(undefined);
-    // At a failure, the card shows the section of the failure: the instruction section when a save failed.
+    // At a failure, the card shows the section of the failure: 项目指令 or 正文 when a command of it failed.
     const failedDelete = memory.failed.slice(held.deletes).at(-1);
-    const failedAt = saveFailures > held.saves ? "instruction"
+    const failedAt = saveFailures > held.saves ? failedSection.current
       : failedDelete === undefined ? undefined : deleteSections.current.get(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
       // An open after the close ended the close: the author reads the section of their choice.
@@ -340,7 +346,7 @@ export function ProjectSettingsCard({
               className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
-                onCommand={key === "instruction" ? onCommand : undefined} firstLine={firstLine}
+                onCommand={key === "instruction" || key === "body" ? onCommand(key) : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined} />
             </div>
           ))}

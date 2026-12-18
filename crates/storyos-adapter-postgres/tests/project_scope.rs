@@ -62,6 +62,7 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
                 title: "Project A".to_owned(),
                 current_chapter_id: Some(ChapterId::new(CHAPTER_A)),
             },
+            revision: 1,
             paragraph_first_line: FirstLine::Indented,
         })
     );
@@ -409,6 +410,7 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
                 title: "Empty Novel".to_owned(),
                 current_chapter_id: None,
             },
+            revision: 1,
             paragraph_first_line: FirstLine::Indented,
         })
     );
