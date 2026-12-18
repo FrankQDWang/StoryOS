@@ -61,9 +61,14 @@ pub(super) fn tool_uses(uses: Option<Vec<ToolUse>>) -> Option<Vec<contracts::Too
                     question,
                     passages,
                 },
-                ToolUse::MemoryRead { state: of, title } => contracts::ToolUseInspect::MemoryRead {
+                ToolUse::MemoryRead {
+                    state: of,
+                    title,
+                    memory_entry_id,
+                } => contracts::ToolUseInspect::MemoryRead {
                     state: state(of),
                     title,
+                    memory_entry_id,
                 },
                 ToolUse::MemorySearch {
                     state: of,

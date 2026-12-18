@@ -3,8 +3,9 @@
 //! Outbound Disclosure Event, and it gives the Agent no authority.
 
 use crate::{
-    ContextSourceClass, FINISH_TOOL_SPEC, HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC,
-    ModelRegistration, PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC,
+    AUTHOR_FINISH_TOOL_SPEC, ContextSourceClass, FINISH_TOOL_SPEC,
+    HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC, ModelRegistration,
+    PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC,
     READ_SKILL_RESOURCE_TOOL_SPEC, READ_TOOL_RESULT_TOOL_SPEC,
     RECORD_MEMORY_OBSERVATIONS_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC,
     SUBMIT_RESEARCH_TOOL_SPEC, ToolIntake, ToolOperation, ToolRegistrationKind, ToolResultText,
@@ -28,11 +29,12 @@ pub struct HostToolRegistration {
 /// capture, the output Tool `apply_memory_operations` of a consolidation pass (ADR 0094, ADR
 /// 0095), the output Tool `record_character_intent` of an intent pass (ADR 0101), and
 /// `update_plan` and `start_subrun` (ADR 0103). The Tools are
-/// before `finish`.
+/// before `finish`: the form of a Subrun, then the form of a Run of the author with the list
+/// `used_memory` (ADR 0131).
 /// `ExposureFacts::has_host_tool` decides which of them a RunStep declares.
 pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {
     id: "host_tools",
-    revision: "018f0000-0000-7001-8000-0000000e0108",
+    revision: "018f0000-0000-7001-8000-0000000e0109",
     kind: ToolRegistrationKind::Host,
     adapter_revision: "storyos.host-tool.v1",
     tools: &[
@@ -53,6 +55,7 @@ pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {
         &crate::UPDATE_PLAN_TOOL_SPEC,
         &crate::START_SUBRUN_TOOL_SPEC,
         &FINISH_TOOL_SPEC,
+        &AUTHOR_FINISH_TOOL_SPEC,
     ],
 };
 

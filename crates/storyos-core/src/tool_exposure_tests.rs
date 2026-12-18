@@ -112,8 +112,8 @@ fn each_other_binding_or_registration_exposes_nothing() {
 
 #[test]
 fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mapping() {
-    // A Run of the author never records Memory Observations, never applies a pass, and never
-    // records an intent.
+    // A Run of the author never records Memory Observations, never applies a pass, never
+    // records an intent, and declares its own form of `finish` (ADR 0131).
     let host = |registration: &'static crate::HostToolRegistration| ToolExposure {
         tools: registration
             .tools
@@ -124,7 +124,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
                     crate::ToolOperation::RecordMemoryObservations
                         | crate::ToolOperation::ApplyMemoryOperations
                         | crate::ToolOperation::RecordCharacterIntent
-                )
+                ) && spec.revision != crate::FINISH_TOOL_SPEC.revision
             })
             .map(|spec| ExposedTool {
                 name: spec.operation.function_name(),
@@ -159,7 +159,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
         });
         exposure
     };
-    // The current mapping and the fake tool loop mapping declare `…0e0107`. Each declares
+    // The current mapping and the fake tool loop mapping declare `…0e0109`. Each declares
     // `load_skill` and `read_skill_resource` only for a Run whose pinned catalog has a Skill (ADR
     // 0089), `read_memory_entry` and `search_memory` only for a Run whose captured settings have
     // use (ADR 0094), and `hybrid_search_manuscript` only when the search by meaning is possible
@@ -198,13 +198,13 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             HOST_TOOL_REGISTRATION.revision,
             HOST_TOOL_REGISTRATION.tools.len(),
         ),
-        ("018f0000-0000-7001-8000-0000000e0108", 17)
+        ("018f0000-0000-7001-8000-0000000e0109", 18)
     );
     let declared = host(&HOST_TOOL_REGISTRATION);
     assert_eq!(
         (
             declared.tools[4].declaration().parameters,
-            declared.tools[13].declaration().parameters,
+            declared.tools[13].declaration().parameters["required"].clone(),
         ),
         (
             json!({
@@ -224,18 +224,8 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
                 "required": ["skill", "path"],
                 "additionalProperties": false
             }),
-            json!({
-                "type": "object",
-                "properties": {
-                    "answer": {
-                        "type": "string",
-                        "description": "The complete final answer, also a question that you \
-                                        must ask."
-                    }
-                },
-                "required": ["answer"],
-                "additionalProperties": false
-            }),
+            // The wire tests give the whole schema of the `finish` call of a Run of the author.
+            json!(["answer", "used_memory"]),
         )
     );
 }
@@ -526,5 +516,53 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
                 "finish"
             ]
         ]
+    );
+}
+
+/// A Run of the author declares the `finish` call with the required list `used_memory`, and a
+/// Subrun the `finish` call with only the answer (ADR 0131). The wire tests give the whole schema
+/// of the form of a Run of the author.
+#[test]
+fn a_run_of_the_author_and_a_subrun_declare_their_own_form_of_finish() {
+    let finish = |run_kind| -> Vec<(&str, serde_json::Value)> {
+        ToolExposure::compute(&ExposureFacts {
+            memory_use: true,
+            run_kind,
+            ..exposure_facts(HOST_FAKE_TOOL_LOOP_REGISTRATION.revision)
+        })
+        .tools
+        .iter()
+        .filter(|tool| tool.name == "finish")
+        .map(|tool| (tool.spec.revision, tool.declaration().parameters))
+        .collect()
+    };
+    let [author, subrun] = [crate::AgentRunKind::Author, crate::AgentRunKind::Subrun].map(finish);
+
+    assert_eq!(
+        (
+            author
+                .iter()
+                .map(|(revision, parameters)| (*revision, parameters["required"].clone()))
+                .collect::<Vec<_>>(),
+            subrun
+        ),
+        (
+            vec![(
+                "storyos.tool.finish.v3",
+                serde_json::json!(["answer", "used_memory"])
+            )],
+            vec![(
+                "storyos.tool.finish.v2",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {"answer": {
+                        "type": "string",
+                        "description": "The complete final answer, also a question that you must ask.",
+                    }},
+                    "required": ["answer"],
+                    "additionalProperties": false,
+                })
+            )],
+        )
     );
 }

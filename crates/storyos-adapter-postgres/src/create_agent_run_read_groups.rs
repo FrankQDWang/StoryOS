@@ -212,6 +212,19 @@ pub(super) fn shown(
         &mut decision,
     );
     let answer = crate::agent_run_results::answer(status, &decision);
+    let mut call_results = reads.call_results;
+    if let Some(row) = reads.counted_answer.as_ref() {
+        let position = storyos_core::RunCallPosition {
+            decision_position: row.get(/*idx*/ 3),
+            call_position: row.get(/*idx*/ 4),
+        };
+        let decision_id: String = row.get(/*idx*/ 0);
+        call_results.extend(crate::agent_run_memory_uses::memory_uses(
+            &decision_id,
+            position,
+            row.get(/*idx*/ 5),
+        )?);
+    }
     crate::agent_run_propose_edit::public_decision(
         reads.last_proposed_edit.as_ref(),
         &mut decision,
@@ -220,7 +233,7 @@ pub(super) fn shown(
     Ok(Shown {
         decision,
         answer,
-        call_results: reads.call_results,
+        call_results,
         skill_uses: reads.skill_uses,
         tool_uses: reads.tool_uses,
         plan: reads.plan,

@@ -297,7 +297,7 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
       { question: "Which unique Chapter and paragraph numbers should I revise?", continuation: "present", targets: undefined,
         prose: ["Hello \nWorld"] });
     const questionText = question.decision.text;
-    assert.equal(question.items.some((item) => item.arguments === JSON.stringify({ answer: questionText })), true);
+    assert.equal(question.items.some((item) => item.arguments === JSON.stringify({ answer: questionText, used_memory: [] })), true);
     const conversation = { kind: "existing", conversation_id: question.conversation_id } as const;
     const first = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       "Rewrite the first paragraph of chapter 2", id(`${ns}82`), undefined, true, undefined, conversation);

@@ -166,7 +166,12 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
             }
         ])
     };
-    let finish_call = |answer: &str| call("finish", &json!({ "answer": answer }).to_string());
+    let finish_call = |answer: &str| {
+        call(
+            "finish",
+            &json!({ "answer": answer, "used_memory": [] }).to_string(),
+        )
+    };
     // The refused call and the `finish` call of RunStep 1 come before RunStep 2.
     let before = [refused(0), finish(0, false)];
     let cases = [
@@ -379,7 +384,7 @@ async fn a_successor_finish_call_reopens_the_run_for_a_retained_steering_input()
             retrieved: false,
             recovered: vec![call(
                 "finish",
-                &json!({ "answer": RECOVERED_ANSWER }).to_string(),
+                &json!({ "answer": RECOVERED_ANSWER, "used_memory": [] }).to_string(),
             )],
             creates: Mutex::new(Vec::new()),
         },

@@ -72,4 +72,4 @@
 .settings-card .landing-mark-0 { animation: landing-mark-0 1.8s ease-out; }
 .settings-card .landing-mark-1 { animation: landing-mark-1 1.8s ease-out; }
 /* The focus ring of ui-base.css, inside the box of the entry, so that the frame of a list or a file does not cut it. */
-.settings-card [data-memory-entry-id]:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+.settings-card [data-memory-entry-id]:focus-visible { border-radius: var(--radius-6); outline: 2px solid var(--muted); outline-offset: -2px; }

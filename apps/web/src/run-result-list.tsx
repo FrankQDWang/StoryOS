@@ -7,13 +7,14 @@ import type {
 import { RESEARCH_SYNTHESIS_SENTENCE, proposalSentence, type ShownRun } from "./assistant-run-outcome.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { MemoryLine } from "./memory-line.tsx";
+import { memoryResult } from "./memory-writes.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import { ResearchTurn } from "./research-turn.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
-type ShownResult = Exclude<AgentRunResultInspect, { kind: "memory_write" }>;
+type ShownResult = Exclude<AgentRunResultInspect, { kind: "memory_write" | "memory_use" }>;
 
 function resultLine(result: ShownResult): string {
   switch (result.kind) {
@@ -31,8 +32,8 @@ function resultLine(result: ShownResult): string {
  * change sentence and locations, a Research Artifact with its research turn, and the final answer text. A Run with
  * one result shows it as the decision of that kind did before. The Skills of the Run go after its first result. The
  * current turn also shows the sources of a Run with no Research Artifact after its first result, and `children` go
- * with the Research Artifact. Each of these results is a part of the answer that 复制 copies. The Memory writes are
- * one memory line after the results (ADR 0130).
+ * with the Research Artifact. Each of these results is a part of the answer that 复制 copies. The Memory writes and
+ * the Memory uses are one memory line after the results (ADR 0130, ADR 0131).
  */
 export function RunResultList({ run, results, context, history, tree, sourceChapterId, onNavigate, children }: {
   run: ShownRun;
@@ -45,8 +46,8 @@ export function RunResultList({ run, results, context, history, tree, sourceChap
   children?: ReactNode;
 }) {
   const researched = results.some(result => result.kind === "research_artifact");
-  const shown = results.filter((result): result is ShownResult => result.kind !== "memory_write");
-  // A Run with only Memory writes shows its Skills and its sources below the memory line.
+  const shown = results.filter((result): result is ShownResult => !memoryResult(result));
+  // A Run with only Memory writes and uses shows its Skills and its sources below the memory line.
   const after = shown.length > 0 ? null : <>
     <SkillUseList run={run} />
     {context !== undefined && !history ? <ResearchTurn context={context} run={run} history={history}>{children}</ResearchTurn>

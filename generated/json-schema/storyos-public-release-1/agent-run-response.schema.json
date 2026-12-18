@@ -287,6 +287,54 @@
         },
         {
           "additionalProperties": false,
+          "description": "One Memory Entry that the final answer used, from the list `used_memory` of the `finish`\ncall after the Host check, with the type and the title of the version that the Run read\nlast or of the version at its Memory pin. `sentence` is the sentence of that read text that\nthe row named, and `sentence_number` its place: the two come together, or none of the two.\n`current` is true when the entry exists at the read (ADR 0131).",
+          "properties": {
+            "current": {
+              "type": "boolean"
+            },
+            "decision_id": {
+              "type": "string"
+            },
+            "entry_type": {
+              "$ref": "#/$defs/MemoryEntryTypeInspect"
+            },
+            "kind": {
+              "const": "memory_use",
+              "type": "string"
+            },
+            "memory_entry_id": {
+              "type": "string"
+            },
+            "sentence": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sentence_number": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "memory_entry_id",
+            "entry_type",
+            "title",
+            "current"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The final answer text of a completed Run. A final answer with no text is no result.",
           "properties": {
             "decision_id": {
@@ -2681,11 +2729,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "A `read_memory_entry` call. The title is the title at the time of the read.",
+          "description": "A `read_memory_entry` call. The title is the title at the time of the read, and the entry\nis the entry that the read gave.",
           "properties": {
             "kind": {
               "const": "memory_read",
               "type": "string"
+            },
+            "memory_entry_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "state": {
               "$ref": "#/$defs/ToolUseStateInspect"

@@ -12,7 +12,7 @@ use crate::shared_tests::model_gateway::claim_run;
 /// "Keep it." (ADR 0111).
 pub(crate) fn stored_finish(reference: &str) -> String {
     let body = format!(
-        r#"{{"id":"{reference}","status":"completed","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\"}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
+        r#"{{"id":"{reference}","status":"completed","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\",\"used_memory\":[]}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
     );
     format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",

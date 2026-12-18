@@ -589,6 +589,24 @@ pub enum AgentRunResultInspect {
         title: String,
         current: bool,
     },
+    /// One Memory Entry that the final answer used, from the list `used_memory` of the `finish`
+    /// call after the Host check, with the type and the title of the version that the Run read
+    /// last or of the version at its Memory pin. `sentence` is the sentence of that read text that
+    /// the row named, and `sentence_number` its place: the two come together, or none of the two.
+    /// `current` is true when the entry exists at the read (ADR 0131).
+    MemoryUse {
+        decision_id: String,
+        memory_entry_id: String,
+        entry_type: MemoryEntryTypeInspect,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sentence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sentence_number: Option<u32>,
+        current: bool,
+    },
     /// The final answer text of a completed Run. A final answer with no text is no result.
     Answer { decision_id: String, text: String },
 }
