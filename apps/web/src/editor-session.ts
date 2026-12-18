@@ -22,6 +22,7 @@ import type {
   EditorState,
   EditorWorkspace,
   JournalPartition,
+  JournalSubmissionGroup,
   ProjectReadyState,
 } from "./editor-types.ts";
 import { queryLostOutcome, sessionWithState } from "./author-edit-submission.ts";
@@ -34,7 +35,7 @@ import {
   rebuildPendingProjection,
   validateJournalSnapshot,
 } from "./local-edit-journal.ts";
-import { blocksOnCurrent, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent,
+import { blocksOnCurrent, candidateConflict, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent,
   type EarlierBaseText } from "./earlier-base-catch-up.ts";
 import { paragraphsEqual } from "./manuscript-doc.ts";
 import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
@@ -45,8 +46,8 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  clientRevisions, endSessionCopy, endTakeOver, partitionRevisions, partitionHasDecisionWork, partitionHasOpenDecisions, takeOverClosedTab,
-  takeStoredSession, type PartitionMark, type TakeOver,
+  clientRevisions, endSessionCopy, endTakeOver, partitionDecisionWork, partitionRevisions, partitionHasDecisionWork,
+  takeOverClosedTab, takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
 import { closedByRemoval, partitionMarkKey, partitionSeenKey, retainedRecoverySequences, type OpenProposalText }
   from "./local-recovery-record.ts";
@@ -661,19 +662,34 @@ function chapterAtSessionBase(chapter: GetChapterResponse, value: unknown): GetC
 
 /** The workspace of the stored Editor Session. A deletion moves its Server base (ADR 0107), so it has the Journal base. */
 async function storedWorkspace(database: IDBDatabase, value: unknown, scope: ProjectScope,
-  profile: Release1ProtocolProfile, cryptoImpl: Crypto): Promise<EditorWorkspace> {
+  profile: Release1ProtocolProfile, cryptoImpl: Crypto): Promise<EditorWorkspace>;
+async function storedWorkspace(database: IDBDatabase, value: unknown, scope: ProjectScope,
+  profile: Release1ProtocolProfile, cryptoImpl: Crypto, withGroups: true):
+  Promise<EditorWorkspace & { groups: JournalSubmissionGroup[] }>;
+/**
+ * `withGroups` also reads the submission groups of the partition, in the same transaction, for the check of an open
+ * candidate (ADR 0135). That check then reads the whole Journal only for a partition with such a group.
+ */
+async function storedWorkspace(database: IDBDatabase, value: unknown, scope: ProjectScope,
+  profile: Release1ProtocolProfile, cryptoImpl: Crypto, withGroups = false):
+  Promise<EditorWorkspace & { groups?: JournalSubmissionGroup[] }> {
   const served = value as GetEditorSessionResponse;
   const partition = partitionFrom(served, scope, profile);
-  const stored = (await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
-    .get(`active_base:${partition.journal_partition_id}`)) as { value?: GetEditorSessionResponse["base_snapshot"] }
-    | undefined)?.value;
+  const transaction = database.transaction(withGroups ? ["metadata", "submission_groups"] : "metadata", "readonly");
+  const [storedValue, groups] = await Promise.all([requestResult(transaction.objectStore("metadata")
+    .get(`active_base:${partition.journal_partition_id}`)), withGroups
+    ? requestResult(transaction.objectStore("submission_groups").index("working_partition")
+      .getAll(partition.journal_partition_id)) as Promise<JournalSubmissionGroup[]>
+    : undefined]);
+  const stored = (storedValue as { value?: GetEditorSessionResponse["base_snapshot"] } | undefined)?.value;
   // The Journal then has the earlier base, which the check of its rows uses. Another earlier base is corrupt, and the
   // check counts it as open work.
   const moved = stored !== undefined && boundedU64(stored.project_activity_position)
     && boundedU64(served.base_snapshot.project_activity_position)
     && BigInt(stored.project_activity_position) < BigInt(served.base_snapshot.project_activity_position);
   const session = moved ? { ...served, base_snapshot: stored } : served;
-  return { database, partition, session, cryptoImpl, maxJsonStringUtf8Bytes: profile.max_json_string_utf8_bytes };
+  return { database, partition, session, cryptoImpl, maxJsonStringUtf8Bytes: profile.max_json_string_utf8_bytes,
+    ...groups === undefined ? {} : { groups } };
 }
 
 /**
@@ -699,11 +715,12 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   | undefined> {
   const base = workspace.session.base_snapshot;
   if (base.chapter_id !== chapterId) return undefined;
+  const decisions = await partitionDecisionWork(workspace.database, workspace.partition.journal_partition_id);
+  if (decisions === "open") return undefined;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const refused = candidateConflicts(snapshot, base.chapter_id);
   // A row of a recovery that ended is not open work for the catch-up of an open candidate (ADR 0135).
-  if (await (refused.length > 0 ? partitionHasOpenDecisions : partitionHasDecisionWork)(workspace.database,
-    workspace.partition.journal_partition_id)) return undefined;
+  if (decisions === "recovery" && refused.length === 0) return undefined;
   const revisedCandidate = new Set(snapshot.groups.flatMap((group) => group.settlement.kind
     === "zero_authority_receipt_settled" && group.settlement.effect.kind === "proposal_revised"
     ? group.ordered_coverage.map((item) => item.local_intent_sequence) : []));
@@ -743,10 +760,14 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
     journal_submission_group_id: refused[0]!.journal_submission_group_id, ...run })) };
 }
 
-/** True when an open candidate stopped a group with open work of the Chapter of the Session (ADR 0135). */
-async function hasCandidateConflict(workspace: EditorWorkspace): Promise<boolean> {
-  return candidateConflicts(await readJournalSnapshot(workspace), workspace.session.base_snapshot.chapter_id)
-    .length > 0;
+/**
+ * True when an open candidate stopped a group with open work of the Chapter of the Session (ADR 0135). `groups`, from
+ * the read of the stored Session, decides first, so a partition with no such group needs no read of the Journal.
+ */
+async function hasCandidateConflict(workspace: EditorWorkspace, groups: readonly JournalSubmissionGroup[]):
+  Promise<boolean> {
+  return groups.some(candidateConflict) && candidateConflicts(await readJournalSnapshot(workspace),
+    workspace.session.base_snapshot.chapter_id).length > 0;
 }
 
 /** A `fetch` that `signal` stops: its request ends, and its promise is refused. */
@@ -816,7 +837,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   // up, the check uses the base of the Journal. Else a command of this Session moved its base, as a Chapter switch or
   // an Author Edit with a lost response does, and the check uses the Server base (ADR 0105).
   const stored = start.kind === "started" && start.active
-    ? await storedWorkspace(start.database, start.sessionValue, scope, profile, cryptoImpl).catch(() => undefined)
+    ? await storedWorkspace(start.database, start.sessionValue, scope, profile, cryptoImpl, true)
+      .catch(() => undefined)
     : undefined;
   const server = start.kind === "started" ? (start.sessionValue as GetEditorSessionResponse | null)?.base_snapshot
     : undefined;
@@ -827,7 +849,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   // Such a conflict starts the catch-up also at the same Revision (ADR 0135).
   if (start.kind === "started" && start.active
     && (baseIsNotChapter(journalBound ? stored!.session : start.sessionValue, chapter)
-      || stored !== undefined && await hasCandidateConflict(stored).catch(() => false))) {
+      || stored !== undefined && await hasCandidateConflict(stored, stored.groups).catch(() => false))) {
     // When the text does not fit in one Author Edit, the stored Session stays with the base of its Journal, so the
     // records keep their base and the recovery shows them.
     if (journalBound) start = { ...start, sessionValue: stored!.session };
