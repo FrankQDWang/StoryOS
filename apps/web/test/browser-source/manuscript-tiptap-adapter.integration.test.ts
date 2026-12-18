@@ -303,6 +303,24 @@ function plainText(current: Editor, type: "paste" | "drop", text: string) {
     dataTransfer: data, clientX: box.right - 1, clientY: box.top + box.height / 2 }));
 }
 
+// ADR 0136: the editor asks the Arriving Chapter (ADR 0105) before the limit of one Author Edit, so an input that the
+// Chapter refuses tells no limit.
+it.each([{ accepts: false, told: [] }, { accepts: true, told: [true] }])("tells the limit of one Author Edit for a paste "
+  + "of 2,001 primitives only when the Chapter takes the input: $accepts", ({ accepts, told }) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const limits: boolean[] = [];
+  const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
+    extensions: storyosManuscriptExtensions(BLOCK_ID, undefined, undefined, undefined, () => accepts, undefined,
+      (exceeded) => { limits.push(exceeded); }),
+    content: manuscriptJson(BLOCK_ID, "Hello") });
+  editor = current;
+  current.commands.setTextSelection(6);
+  plainText(current, "paste", "\n雨".repeat(2000));
+  expect({ text: readManuscriptParagraphs(current.state.doc)?.map((block) => block.text), limits })
+    .toEqual({ text: ["Hello"], limits: told });
+});
+
 // #2382: a paste that keeps the text of the first block and makes new paragraphs after it. The text after the
 // selection goes to the last new paragraph. "new" is a block that the paste made.
 it.each([
