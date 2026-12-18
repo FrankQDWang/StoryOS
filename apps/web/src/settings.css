@@ -62,7 +62,7 @@
 .character-columns.memory-columns { grid-template-columns: 208px minmax(0, 1fr); }
 .memory-list ul { flex: 1 1 auto; margin-top: 0; padding-bottom: 20px; }
 /* The foot of a list after 删除 (ADR 0133): 已删除。 or 已删除 N 条。 with 撤销, or 已恢复。 */
-.settings-section .memory-foot { display: flex; flex: none; align-items: center; gap: 8px; min-height: 30px; margin: 0 0 16px; padding: 10px 0 0 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.settings-section .memory-foot { display: flex; flex: none; align-items: center; gap: 8px; min-height: 30px; margin: auto 0 16px; padding: 10px 0 0 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .settings-section .memory-foot span { flex: 1; min-width: 0; }
 .settings-section .memory-foot button { display: inline-block; flex: none; width: auto; height: 28px; background: var(--fill); color: var(--ink); text-align: center; }
 .settings-section .memory-list-group { margin: 0; padding: 14px 12px 4px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
@@ -78,8 +78,9 @@
 .memory-file [data-memory-entry-flag="flagged"] p { margin: 0; }
 .memory-file [data-memory-entry-flag="flagged"] a { color: var(--muted); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .memory-file .memory-entry-text { margin: 16px 0 0; color: var(--ink-soft); line-height: 22px; }
-.memory-entry-buttons { display: flex; flex: none; align-items: flex-start; gap: 4px; }
-.memory-entry-buttons .memory-entry-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 320px; }
+/* 编辑 and 删除 stay together, and the sentence of a failed delete is a line below them. */
+.memory-entry-buttons { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 4px; max-width: 320px; }
+.memory-entry-buttons .memory-entry-actions { display: contents; }
 .memory-entry-buttons .memory-entry-actions p { flex-basis: 100%; margin: 0; text-align: right; }
 .memory-edit label { display: block; color: var(--muted); font-size: var(--text-12); }
 .memory-edit input, .memory-edit textarea { display: block; width: 100%; margin: 6px 0 16px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-8); outline: 0; background: var(--fill); color: var(--ink); font-size: var(--text-13); line-height: 22px; }
