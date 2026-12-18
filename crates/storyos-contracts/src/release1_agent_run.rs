@@ -578,15 +578,15 @@ pub enum AgentRunResultInspect {
         research_artifact_id: String,
     },
     /// The Memory Entry change that one settled `write_memory` call wrote, with the entry, its
-    /// type, and the title of the version that it wrote (ADR 0094). The entry identity is the
-    /// target of a link and does not show; the result has no entry text (ADR 0130).
+    /// type, and the title of the version that it wrote (ADR 0094). `current` is true when the
+    /// entry exists at the read. The entry identity is the target of a link and does not show;
+    /// the result has no entry text (ADR 0130).
     MemoryWrite {
         decision_id: String,
         action: MemoryWriteActionInspect,
         memory_entry_id: String,
         entry_type: MemoryEntryTypeInspect,
         title: String,
-        /// True when the entry exists at the read: no later version deleted it.
         current: bool,
     },
     /// The final answer text of a completed Run. A final answer with no text is no result.

@@ -246,13 +246,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the entry, its\ntype, and the title of the version that it wrote (ADR 0094). The entry identity is the\ntarget of a link and does not show; the result has no entry text (ADR 0130).",
+          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the entry, its\ntype, and the title of the version that it wrote (ADR 0094). `current` is true when the\nentry exists at the read. The entry identity is the target of a link and does not show;\nthe result has no entry text (ADR 0130).",
           "properties": {
             "action": {
               "$ref": "#/$defs/MemoryWriteActionInspect"
             },
             "current": {
-              "description": "True when the entry exists at the read: no later version deleted it.",
               "type": "boolean"
             },
             "decision_id": {
