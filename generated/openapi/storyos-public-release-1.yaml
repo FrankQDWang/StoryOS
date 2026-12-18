@@ -267,7 +267,7 @@ paths:
           description: Service unavailable
     patch:
       operationId: updateProject
-      summary: Rename, archive, or restore one exact Project
+      summary: Rename, archive, or restore one exact Project, or change its default first line
       parameters:
         - name: project_id
           in: path

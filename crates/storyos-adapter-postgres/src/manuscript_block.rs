@@ -83,11 +83,13 @@ fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
             "heading" => ManuscriptBlockKind::Heading,
             _ => return None,
         };
-        let first_line = match block.get("first_line") {
-            None => None,
-            Some(_) if kind != ManuscriptBlockKind::Paragraph => return None,
-            Some(value) => Some(first_line_from_text(value.as_str()?)?),
-        };
+        // The reader takes each text that it took before ADR 0126: a first line that is not a
+        // known value on a paragraph reads as no value.
+        let first_line = block
+            .get("first_line")
+            .and_then(serde_json::Value::as_str)
+            .and_then(first_line_from_text)
+            .filter(|_| kind == ManuscriptBlockKind::Paragraph);
         blocks.push(ManuscriptBlock {
             manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),
             block_kind: kind,

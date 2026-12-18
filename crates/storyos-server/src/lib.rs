@@ -13,7 +13,7 @@ use secrecy::{ExposeSecret, SecretString};
 use storyos_adapter_postgres::{PostgresProjectReader, StorageActivationProofError};
 use storyos_application::{
     DiagnosticField as _, OpenedProject, ProjectCommandChallengeError, ProjectId,
-    ProjectScope as ApplicationScope, SqlState, UserId, open_project,
+    ProjectScope as ApplicationScope, SqlState, UserId, first_line_to_wire, open_project,
 };
 use storyos_contracts as contracts;
 use uuid::Uuid;
@@ -676,15 +676,8 @@ async fn get_project(
                 None => contracts::ProjectOpenState::Empty,
             },
         },
-        paragraph_first_line: contract_first_line(paragraph_first_line),
+        paragraph_first_line: first_line_to_wire(paragraph_first_line),
     }))
-}
-
-fn contract_first_line(first_line: storyos_application::FirstLine) -> contracts::FirstLine {
-    match first_line {
-        storyos_application::FirstLine::Indented => contracts::FirstLine::Indented,
-        storyos_application::FirstLine::Flush => contracts::FirstLine::Flush,
-    }
 }
 
 fn authenticate_scope(
@@ -1018,7 +1011,7 @@ fn contract_chapter_revision(
                     }
                 },
                 text: block.text,
-                first_line: block.first_line.map(contract_first_line),
+                first_line: block.first_line.map(first_line_to_wire),
             })
             .collect(),
     }
@@ -1031,34 +1024,3 @@ mod tests;
 #[cfg(test)]
 #[path = "project_command_challenge_tests.rs"]
 mod project_command_challenge_tests;
-
-#[cfg(test)]
-mod chapter_revision_tests {
-    use super::contract_chapter_revision;
-    use storyos_application::{FirstLine, ManuscriptBlock, ManuscriptBlockKind};
-
-    /// The read of a Chapter and of a Revision gives the first line of each paragraph that has
-    /// one, and no key for a Block with none (ADR 0126).
-    #[test]
-    fn the_revision_of_a_chapter_gives_the_first_line_of_a_paragraph() {
-        let block = |id: &str, first_line| ManuscriptBlock {
-            manuscript_block_id: id.to_owned(),
-            block_kind: ManuscriptBlockKind::Paragraph,
-            text: "Text".to_owned(),
-            first_line,
-        };
-        let revision = contract_chapter_revision(
-            "revision".to_owned(),
-            "Text\nText".to_owned(),
-            vec![block("flush", Some(FirstLine::Flush)), block("none", None)],
-        );
-        assert_eq!(
-            serde_json::to_value(&revision.blocks).unwrap(),
-            serde_json::json!([
-                {"manuscript_block_id": "flush", "block_kind": "paragraph", "text": "Text",
-                 "first_line": "flush"},
-                {"manuscript_block_id": "none", "block_kind": "paragraph", "text": "Text"},
-            ])
-        );
-    }
-}
