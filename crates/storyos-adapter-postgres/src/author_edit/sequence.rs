@@ -7,7 +7,7 @@ use storyos_application::{
     ProjectCommandError,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{AuthorEditApplied, ManuscriptBlock, TransitionOutcome};
+use storyos_core::{AuthorEditApplied, StoredChapter, TransitionOutcome};
 use uuid::Uuid;
 
 use super::profile::{
@@ -92,7 +92,7 @@ pub(crate) struct AuthorEditZeroEffect {
 pub(crate) struct AuthorEditPlan {
     kind: AuthorEditSelector,
     current_revision_id: String,
-    successor_blocks: Option<Vec<ManuscriptBlock>>,
+    successor: Option<StoredChapter>,
     proposal_context: Option<ProposalEditContext>,
 }
 
@@ -261,7 +261,7 @@ impl ProjectCommand for AuthorEdit<'_> {
         let current_body: String = row.get(/*idx*/ 1);
         let ClassifiedAuthorEdit {
             result,
-            successor_blocks,
+            successor,
             proposal_context,
         } = classify_author_edit(client, command, &current_revision_id, current_body).await?;
         let heads = ReceiptHeads {
@@ -286,7 +286,7 @@ impl ProjectCommand for AuthorEdit<'_> {
                     AuthorEditPlan {
                         kind,
                         current_revision_id: current_revision_id.clone(),
-                        successor_blocks,
+                        successor,
                         proposal_context,
                     },
                 ))
@@ -361,10 +361,10 @@ impl ProjectCommand for AuthorEdit<'_> {
         let profile = match applied {
             AuthorEditApplied::AuthoritativeApplied { .. } => {
                 // Only the Block path applies an authoritative edit, and it gives the Blocks.
-                let blocks = plan
-                    .successor_blocks
-                    .ok_or(ProjectCommandError::BindingConflict)?;
-                let payload = crate::manuscript_block::persist_canonical_bytes(&blocks);
+                let StoredChapter {
+                    blocks,
+                    bytes: payload,
+                } = plan.successor.ok_or(ProjectCommandError::BindingConflict)?;
                 let members = RevisionMembers::Blocks(blocks);
                 AuthorEditWrite::Revision(Box::new(RevisionWrite {
                     effect: AuthorEditEffect {

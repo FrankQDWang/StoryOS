@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{
     ACCEPT_PROPOSAL, accept_proposal, accept_proposal_call, acceptable_proposal,
-    advance_chapter_head, seed_condition,
+    acceptable_proposal_with, advance_chapter_head, seed_condition,
 };
 use crate::shared_tests::command_sequence_damaged_evidence::{ReplayError, damaged_replay};
 use crate::shared_tests::command_sequence_replay::move_to_earlier_base;
@@ -134,5 +134,61 @@ async fn an_earlier_base_acceptance_reads_the_condition_and_the_blocks_of_the_he
             )),
             Err(AcceptProposalRefusal::MissingTarget),
         ]
+    );
+}
+
+/// ADR 0136: an Acceptance whose Chapter is larger than the store holds is a refusal of the Core,
+/// not a store fault. It writes no Revision, and its Operation stays pending.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_acceptance_whose_chapter_is_larger_than_the_store_holds_writes_no_revision() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let candidate = "a".repeat(storyos_core::CHAPTER_STORED_MAX_BYTES + 1);
+    let (scope, input, _chapter_a_head) =
+        acceptable_proposal_with(&store, &admin, 0x29a0, &candidate).await;
+    let state = || async {
+        let row = admin
+            .query_one(
+                "SELECT (SELECT count(*) FROM storyos.authoritative_revisions
+                          WHERE project_id = $1::text::uuid),
+                        (SELECT current_revision_id::text FROM storyos.authoritative_heads
+                          WHERE project_id = $1::text::uuid AND current_revision_id = $2::text::uuid),
+                        (SELECT resolution FROM storyos.proposal_operations
+                          WHERE operation_id = $3::text::uuid)",
+                &[
+                    &scope.project_id.as_ref(),
+                    &input.expected_authoritative_revision_id,
+                    &input.selected_operation_ids[0],
+                ],
+            )
+            .await
+            .unwrap();
+        (
+            row.get::<_, i64>(0),
+            row.get::<_, Option<String>>(1),
+            row.get::<_, String>(2),
+        )
+    };
+    let before = state().await;
+    let call = issued(&store, &scope, 0x29a9, &ACCEPT_PROPOSAL, input.clone()).await;
+    let outcome = accept_proposal(&store, &call).await.unwrap().outcome;
+
+    assert_eq!(
+        (
+            matches!(
+                outcome,
+                TransitionOutcome::Refused(AcceptProposalRefusal::ChapterTooLarge)
+            ),
+            state().await
+        ),
+        (
+            true,
+            (
+                before.0,
+                Some(input.expected_authoritative_revision_id.clone()),
+                "pending".to_owned()
+            )
+        )
     );
 }

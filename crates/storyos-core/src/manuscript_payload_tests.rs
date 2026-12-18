@@ -701,6 +701,144 @@ fn a_versioned_range_replacement_with_the_same_text_has_no_effect() {
     );
 }
 
+fn block(id: &str, kind: ManuscriptBlockKind, text: &str) -> ManuscriptBlock {
+    ManuscriptBlock {
+        manuscript_block_id: id.to_owned(),
+        block_kind: kind,
+        text: text.to_owned(),
+        first_line: None,
+    }
+}
+
+/// The bound of the Web Client (`chapterBound` of `author-edit-limit.ts`): the bytes of each text
+/// as JSON writes it, 128 bytes for each Block, and 128 bytes for the Chapter.
+fn web_client_bound(blocks: &[ManuscriptBlock]) -> usize {
+    blocks
+        .iter()
+        .map(|block| serde_json::to_string(&block.text).unwrap().len() + 128)
+        .sum::<usize>()
+        + 128
+}
+
+// The store gives each Block a UUID identity, so the fields of one Block are below 128 bytes, and
+// the bound of the Web Client is not smaller than the stored form (ADR 0136).
+#[test]
+fn the_bound_of_the_web_client_is_not_smaller_than_the_stored_form() {
+    let id = |index: usize| format!("018f0000-0000-7001-8000-{index:012x}");
+    let versioned = r#"{"format":"storyos.manuscript-payload.v1","schema_version":1,"coordinate_version":1,"blocks":[]}"#;
+    let chapters = [
+        vec![],
+        vec![block(
+            &id(1),
+            ManuscriptBlockKind::Paragraph,
+            "雨\"夜\u{1}\\",
+        )],
+        vec![block(&id(1), ManuscriptBlockKind::Paragraph, versioned)],
+        vec![block(
+            &id(1),
+            ManuscriptBlockKind::Paragraph,
+            &format!(" {versioned}"),
+        )],
+        vec![block(&id(1), ManuscriptBlockKind::Heading, "渡口")],
+        (0..2000)
+            .map(|index| block(&id(index), ManuscriptBlockKind::Paragraph, ""))
+            .collect(),
+        (0..2000)
+            .map(|index| block(&id(index), ManuscriptBlockKind::Heading, "\u{2028}😀"))
+            .collect(),
+        // The longest fields of a Block: a paragraph with a first line (ADR 0126).
+        (0..2000)
+            .map(|index| ManuscriptBlock {
+                first_line: Some(FirstLine::Indented),
+                ..block(&id(index), ManuscriptBlockKind::Paragraph, "")
+            })
+            .collect(),
+    ];
+    for blocks in chapters {
+        assert!(
+            stored_chapter_payload(&blocks).len() <= web_client_bound(&blocks),
+            "{} Blocks",
+            blocks.len()
+        );
+    }
+}
+
+#[test]
+fn an_author_edit_whose_chapter_is_larger_than_the_store_holds_is_refused() {
+    let at_limit = |extra: usize| {
+        let mut command = versioned_command();
+        let start =
+            stored_chapter_payload(&[block("block-1", ManuscriptBlockKind::Paragraph, "A😀B\n雨")])
+                .len();
+        let AuthorEditPrimitive::ReplaceBlockSelection { text, .. } =
+            &mut command.author_edit_units[0].normalized_primitives[0]
+        else {
+            panic!("versioned command must target one block")
+        };
+        // "😀" (4 bytes) leaves, and the new text fills the store to the limit and `extra` more bytes.
+        *text = "a".repeat(CHAPTER_STORED_MAX_BYTES - start + 4 + extra);
+        apply_stored_author_edit(&command)
+    };
+    assert!(matches!(at_limit(0), TransitionOutcome::Applied(stored)
+        if stored.bytes.len() == CHAPTER_STORED_MAX_BYTES
+            && stored.bytes == stored_chapter_payload(&stored.blocks)));
+    assert_eq!(
+        at_limit(1),
+        TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge)
+    );
+}
+
+// The identity of a new Block has no length limit in the request, so the size rule counts it.
+#[test]
+fn a_long_identity_of_a_new_block_counts_in_the_size_of_the_chapter() {
+    let mut command = versioned_command();
+    command.author_edit_units[0].normalized_primitives = vec![AuthorEditPrimitive::SplitBlock {
+        manuscript_block_id: "block-1".to_owned(),
+        offset: 1,
+        new_manuscript_block_id: "b".repeat(CHAPTER_STORED_MAX_BYTES),
+    }];
+    command.author_edit_units[0].selection_snapshot.from = 1;
+    command.author_edit_units[0].selection_snapshot.to = 1;
+    assert!(matches!(
+        apply_versioned_author_edit(&command),
+        TransitionOutcome::Applied(_)
+    ));
+    assert_eq!(
+        apply_stored_author_edit(&command),
+        TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge)
+    );
+}
+
+#[test]
+fn the_store_holds_a_chapter_of_the_limit_and_not_one_byte_more() {
+    let blocks = |extra: usize| {
+        let head = block("block-1", ManuscriptBlockKind::Paragraph, "雨夜。");
+        let empty = stored_chapter_payload(&[
+            head.clone(),
+            block("block-2", ManuscriptBlockKind::Paragraph, ""),
+        ]);
+        // JSON writes a double quote in 2 bytes.
+        let quotes = "\"".repeat((CHAPTER_STORED_MAX_BYTES - empty.len()) / 2);
+        let fill = CHAPTER_STORED_MAX_BYTES - empty.len() - quotes.len() * 2 + extra;
+        vec![
+            head,
+            block(
+                "block-2",
+                ManuscriptBlockKind::Paragraph,
+                &format!("{quotes}{}", "a".repeat(fill)),
+            ),
+        ]
+    };
+    assert_eq!(
+        [0, 1].map(|extra| stored_chapter(blocks(extra)).map(|stored| stored.bytes.len())),
+        [Some(CHAPTER_STORED_MAX_BYTES), None]
+    );
+    assert_eq!(
+        held_by_store("a".repeat(CHAPTER_STORED_MAX_BYTES + 1)),
+        None
+    );
+}
+
 fn first_line_payload() -> ManuscriptPayload {
     let mut payload = two_paragraphs();
     payload.blocks[0].first_line = Some(FirstLine::Flush);

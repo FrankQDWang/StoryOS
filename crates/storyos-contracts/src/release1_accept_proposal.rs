@@ -99,6 +99,7 @@ pub enum AcceptProposalRefusalReason {
     MissingRequiredDependencies,
     IncompleteBundleClosure,
     MissingTarget,
+    ChapterTooLarge,
 }
 
 /// How an applied Acceptance found its target on the Chapter Head.

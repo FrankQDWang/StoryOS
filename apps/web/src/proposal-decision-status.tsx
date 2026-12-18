@@ -8,7 +8,8 @@ export type AcceptanceRefusalStatus = { revisionId: string; reason: AcceptPropos
 
 function refusalText(refusal: AcceptanceRefusalStatus): string {
   return refusal.reason === "missing_target" ? "目标段落已不在本章中，接受未生效。拒绝会关闭此候选。"
-    : `${refusal.earlier ? "上次" : "此次"}接受已被拒绝，候选文字仍保留。`;
+    : refusal.reason === "chapter_too_large" ? "这一章已经太长，这次接受没有执行，候选文字仍保留。请把一部分内容放到新的一章。"
+      : `${refusal.earlier ? "上次" : "此次"}接受已被拒绝，候选文字仍保留。`;
 }
 
 /** The status while a decision waits after a 429 of its Command Challenge (#2188). */
@@ -80,7 +81,9 @@ export function ProposalDecisionStatus({
                 ? !acceptanceChecked ? "正在同步正文。"
                   : decisionMessage?.includes("请刷新") ? decisionMessage : undefined
                 : proposal === undefined ? decisionMessage
-                  : [recoveryStatus(proposal, posture)
+                  // The size refusal of this Acceptance shows before an earlier recovery state (ADR 0136).
+                  : [(acceptanceRefusal?.reason === "chapter_too_large" && !acceptanceRefusal.earlier
+                    ? refusalText(acceptanceRefusal) : undefined) ?? recoveryStatus(proposal, posture)
                     ?? (acceptanceRefusal === undefined ? undefined : refusalText(acceptanceRefusal)), refusedClick]
                     .filter((part) => part !== undefined).join("") || undefined);
   if (message === undefined) return null;

@@ -8,6 +8,9 @@ use crate::{
 
 pub const MANUSCRIPT_SCHEMA_VERSION: u32 = 1;
 pub const COORDINATE_VERSION: u32 = 1;
+pub const VERSIONED_PAYLOAD_FORMAT: &str = "storyos.manuscript-payload.v1";
+/// The largest stored form of one Chapter, in bytes. The store refuses a larger payload (ADR 0136).
+pub const CHAPTER_STORED_MAX_BYTES: usize = 1_048_576;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptPayload {
@@ -130,6 +133,129 @@ pub fn apply_versioned_author_edit(
     } else {
         TransitionOutcome::Applied(payload)
     }
+}
+
+/// A Chapter in the stored form, which the store holds (ADR 0136).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredChapter {
+    pub blocks: Vec<ManuscriptBlock>,
+    pub bytes: String,
+}
+
+pub type StoredAuthorEditOutcome =
+    TransitionOutcome<StoredChapter, AuthorEditNoEffect, AuthorEditConflict, AuthorEditRefusal>;
+
+/// `apply_versioned_author_edit` with the size rule of the store: an applied edit gives its
+/// Chapter in the stored form, and a Chapter that the store does not hold is a refusal.
+pub fn apply_stored_author_edit(command: &ApplyVersionedAuthorEdit) -> StoredAuthorEditOutcome {
+    match apply_versioned_author_edit(command) {
+        TransitionOutcome::Applied(payload) => stored_chapter(payload.blocks).map_or(
+            TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge),
+            TransitionOutcome::Applied,
+        ),
+        TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
+        TransitionOutcome::Conflicted(reason) => TransitionOutcome::Conflicted(reason),
+        TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
+    }
+}
+
+/// The stored form of the Chapter of `blocks`. One paragraph keeps its raw text when the reader
+/// cannot take that text as a versioned payload (`parse_versioned_payload`).
+pub fn stored_chapter_payload(blocks: &[ManuscriptBlock]) -> String {
+    // A paragraph with a first line needs the versioned form: raw text has no place for it.
+    let only_plain_paragraphs = blocks.iter().all(|block| {
+        block.block_kind == ManuscriptBlockKind::Paragraph && block.first_line.is_none()
+    });
+    let text = blocks.first().map_or("", |block| block.text.as_str());
+    if blocks.len() <= 1 && only_plain_paragraphs && parse_versioned_payload(text).is_none() {
+        return text.to_owned();
+    }
+    serde_json::json!({
+        "format": VERSIONED_PAYLOAD_FORMAT,
+        "schema_version": 1,
+        "coordinate_version": 1,
+        "blocks": blocks.iter().map(|block| {
+            let mut encoded = serde_json::json!({
+                "manuscript_block_id": block.manuscript_block_id,
+                "block_kind": match block.block_kind {
+                    ManuscriptBlockKind::Paragraph => "paragraph",
+                    ManuscriptBlockKind::Heading => "heading",
+                },
+                "text": block.text,
+            });
+            // A Block with no first line has no key, so a payload of before ADR 0126 keeps its bytes.
+            if let Some(first_line) = block.first_line {
+                encoded["first_line"] = serde_json::json!(first_line_text(first_line));
+            }
+            encoded
+        }).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// The stored text of a first line, in a payload and in the default of a Project (ADR 0126).
+pub fn first_line_text(first_line: FirstLine) -> &'static str {
+    match first_line {
+        FirstLine::Indented => "indented",
+        FirstLine::Flush => "flush",
+    }
+}
+
+pub fn first_line_from_text(text: &str) -> Option<FirstLine> {
+    match text {
+        "indented" => Some(FirstLine::Indented),
+        "flush" => Some(FirstLine::Flush),
+        _ => None,
+    }
+}
+
+/// The Chapter of `blocks` in its stored form, or `None` when the store does not hold it
+/// (ADR 0136). This is the one size rule of the Author Edit and the Acceptance: it encodes the
+/// Chapter one time, with the real length of each text and each Block identity.
+pub fn stored_chapter(blocks: Vec<ManuscriptBlock>) -> Option<StoredChapter> {
+    let bytes = held_by_store(stored_chapter_payload(&blocks))?;
+    Some(StoredChapter { blocks, bytes })
+}
+
+/// `bytes`, or `None` when the store does not hold a Chapter of that stored form.
+pub fn held_by_store(bytes: String) -> Option<String> {
+    (bytes.len() <= CHAPTER_STORED_MAX_BYTES).then_some(bytes)
+}
+
+/// The Blocks of a versioned payload, or `None` when `body` is not one.
+pub fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    if value.get("format")?.as_str()? != VERSIONED_PAYLOAD_FORMAT {
+        return None;
+    }
+    if value.get("schema_version")?.as_u64()? != 1
+        || value.get("coordinate_version")?.as_u64()? != 1
+    {
+        return None;
+    }
+    let encoded = value.get("blocks")?.as_array()?;
+    let mut blocks = Vec::with_capacity(encoded.len());
+    for block in encoded {
+        let kind = match block.get("block_kind")?.as_str()? {
+            "paragraph" => ManuscriptBlockKind::Paragraph,
+            "heading" => ManuscriptBlockKind::Heading,
+            _ => return None,
+        };
+        // The reader takes each text that it took before ADR 0126: a first line that is not a
+        // known value on a paragraph reads as no value.
+        let first_line = block
+            .get("first_line")
+            .and_then(serde_json::Value::as_str)
+            .and_then(first_line_from_text)
+            .filter(|_| kind == ManuscriptBlockKind::Paragraph);
+        blocks.push(ManuscriptBlock {
+            manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),
+            block_kind: kind,
+            text: block.get("text")?.as_str()?.to_owned(),
+            first_line,
+        });
+    }
+    Some(blocks)
 }
 
 /// Flatten current Block texts for the Chapter body wire field.

@@ -1096,6 +1096,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
       limitBody = nextBody;
     }
     expect(await intentCount(workspace.database)).toBe(240);
+    // One Author Edit has at most 240 units, so the 241st record waits until the group of the run settles (ADR 0136).
     await expect(appendAuthorEdit(workspace, {
       from: limitBody.length,
       to: limitBody.length,
@@ -1104,7 +1105,7 @@ it("keeps the bounded IndexedDB Journal valid through batching and settlement", 
       inputOrigin: "typing",
       undoGroupId: limitUndoGroupId,
       createdAt: "2026-08-15T09:00:00.240Z",
-    })).rejects.toThrow(/limit failed/);
+    })).rejects.toThrow(/requires prior group settlement/);
     const challengeCountBeforeLimitFreeze = challengeRequests.length;
     // Count Journal validation separately from the frozen request and coverage hashes.
     let journalDigestCalls = 0;

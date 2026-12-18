@@ -110,7 +110,7 @@ fn used(rows: &Value) -> String {
 async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id) = project(&store, &admin, "328").await;
+    let (scope, chapter_id) = project(&store, &admin, "400").await;
     let rows = json!([
         {"entry": 2, "sentence": "不在文中。"},
         {"entry": 2, "sentence": " “铃声在第三章。 "},
@@ -125,7 +125,7 @@ async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
         &store,
         &scope,
         &chapter_id,
-        "330",
+        "402",
         &message,
         ConversationSelection::New,
     )
@@ -171,14 +171,14 @@ async fn each_entry_that_the_run_read_or_had_at_its_pin_gives_one_use() {
 async fn the_version_that_the_run_read_last_gives_the_title_and_the_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id) = project(&store, &admin, "348").await;
+    let (scope, chapter_id) = project(&store, &admin, "404").await;
     let rows = json!([{"entry": 2, "sentence": "铃声在第五章。"}]);
     let message = format!("SCRIPT:read_memory_entry 2,2\n{}", used(&rows));
     let run_id = admitted(
         &store,
         &scope,
         &chapter_id,
-        "368",
+        "406",
         &message,
         ConversationSelection::New,
     )
