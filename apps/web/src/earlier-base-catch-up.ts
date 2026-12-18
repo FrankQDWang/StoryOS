@@ -1,4 +1,3 @@
-import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS } from "./local-edit-journal.ts";
 import { captureManuscriptChange, paragraphsEqual } from "./manuscript-doc.ts";
 import type { CapturedManuscriptEdit, ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
@@ -192,8 +191,7 @@ export function blocksOnCurrent(text: EarlierBaseText, current: readonly Manuscr
  * Gives the edits from the current blocks to `result` in the form that the editor captures. The Journal records them
  * as one replacement of the author, so they go in one Author Edit with one Revision and one Author Undo. A changed block
  * with the blocks after it that the result adds or removes is one replacement, as a paste is, and so is a run of new
- * blocks. The result is `undefined` when a change has no Author Edit form, or when the edits are more than one Author
- * Edit can have.
+ * blocks. The result is `undefined` when a change has no Author Edit form. `catchUpLimit` measures the steps.
  */
 export function stepsOnCurrent(current: readonly ManuscriptParagraph[], result: readonly ManuscriptParagraph[])
   : CapturedManuscriptEdit[] | undefined {
@@ -272,10 +270,5 @@ export function stepsOnCurrent(current: readonly ManuscriptParagraph[], result: 
     }
     if (!step(now.slice(0, at))) return undefined;
   }
-  // The Server counts the primitives of all steps of one Author Edit.
-  if (!paragraphsEqual(now, result) || steps.length > AUTHOR_EDIT_MAX_UNITS || steps.reduce((count, edit) =>
-    count + (edit.kind === "contiguous_replacement" ? edit.primitives.length : 1), 0) > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) {
-    return undefined;
-  }
-  return steps;
+  return paragraphsEqual(now, result) ? steps : undefined;
 }

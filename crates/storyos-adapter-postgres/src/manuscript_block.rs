@@ -1,61 +1,11 @@
 use crate::statement_cache::GenericClient;
-use storyos_core::{
-    FirstLine, ManuscriptBlock, ManuscriptBlockKind, chapter_display_body,
-    upgrade_legacy_manuscript,
-};
+use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
 use uuid::Uuid;
 
-const VERSIONED_PAYLOAD_FORMAT: &str = "storyos.manuscript-payload.v1";
-
-/// The stored text of a Chapter. One paragraph keeps its raw text when the reader cannot take
-/// that text as a versioned payload (`blocks_from_stored_payload`).
-pub(crate) fn persist_canonical_bytes(blocks: &[ManuscriptBlock]) -> String {
-    // A paragraph with a first line needs the versioned form: raw text has no place for it.
-    let only_plain_paragraphs = blocks.iter().all(|block| {
-        block.block_kind == ManuscriptBlockKind::Paragraph && block.first_line.is_none()
-    });
-    let text = blocks.first().map_or("", |block| block.text.as_str());
-    if blocks.len() <= 1 && only_plain_paragraphs && parse_versioned_payload(text).is_none() {
-        return text.to_owned();
-    }
-    serde_json::json!({
-        "format": VERSIONED_PAYLOAD_FORMAT,
-        "schema_version": 1,
-        "coordinate_version": 1,
-        "blocks": blocks.iter().map(|block| {
-            let mut encoded = serde_json::json!({
-                "manuscript_block_id": block.manuscript_block_id,
-                "block_kind": match block.block_kind {
-                    ManuscriptBlockKind::Paragraph => "paragraph",
-                    ManuscriptBlockKind::Heading => "heading",
-                },
-                "text": block.text,
-            });
-            // A Block with no first line has no key, so a payload of before ADR 0126 keeps its bytes.
-            if let Some(first_line) = block.first_line {
-                encoded["first_line"] = serde_json::json!(first_line_text(first_line));
-            }
-            encoded
-        }).collect::<Vec<_>>(),
-    })
-    .to_string()
-}
-
-/// The stored text of a first line, in a payload and in the default of a Project (ADR 0126).
-pub(crate) fn first_line_text(first_line: FirstLine) -> &'static str {
-    match first_line {
-        FirstLine::Indented => "indented",
-        FirstLine::Flush => "flush",
-    }
-}
-
-pub(crate) fn first_line_from_text(text: &str) -> Option<FirstLine> {
-    match text {
-        "indented" => Some(FirstLine::Indented),
-        "flush" => Some(FirstLine::Flush),
-        _ => None,
-    }
-}
+/// The stored text of a Chapter (`stored_chapter_payload` of the Core, ADR 0136).
+#[cfg(test)]
+pub(crate) use storyos_core::stored_chapter_payload as persist_canonical_bytes;
+pub(crate) use storyos_core::{first_line_from_text, first_line_text, parse_versioned_payload};
 
 pub(crate) fn display_body_from_stored(stored: &str, blocks: &[ManuscriptBlock]) -> String {
     if blocks.is_empty() {
@@ -63,41 +13,6 @@ pub(crate) fn display_body_from_stored(stored: &str, blocks: &[ManuscriptBlock])
     } else {
         chapter_display_body(blocks)
     }
-}
-
-fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
-    let value: serde_json::Value = serde_json::from_str(body).ok()?;
-    if value.get("format")?.as_str()? != VERSIONED_PAYLOAD_FORMAT {
-        return None;
-    }
-    if value.get("schema_version")?.as_u64()? != 1
-        || value.get("coordinate_version")?.as_u64()? != 1
-    {
-        return None;
-    }
-    let encoded = value.get("blocks")?.as_array()?;
-    let mut blocks = Vec::with_capacity(encoded.len());
-    for block in encoded {
-        let kind = match block.get("block_kind")?.as_str()? {
-            "paragraph" => ManuscriptBlockKind::Paragraph,
-            "heading" => ManuscriptBlockKind::Heading,
-            _ => return None,
-        };
-        // The reader takes each text that it took before ADR 0126: a first line that is not a
-        // known value on a paragraph reads as no value.
-        let first_line = block
-            .get("first_line")
-            .and_then(serde_json::Value::as_str)
-            .and_then(first_line_from_text)
-            .filter(|_| kind == ManuscriptBlockKind::Paragraph);
-        blocks.push(ManuscriptBlock {
-            manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),
-            block_kind: kind,
-            text: block.get("text")?.as_str()?.to_owned(),
-            first_line,
-        });
-    }
-    Some(blocks)
 }
 
 pub(crate) async fn insert_paragraph_block(

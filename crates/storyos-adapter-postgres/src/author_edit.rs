@@ -4,9 +4,9 @@ use storyos_application::{
 };
 use storyos_core::{
     ApplyAuthorEdit, ApplyAuthorEditOutcome, ApplyVersionedAuthorEdit, AuthorEditApplied,
-    AuthorEditPrimitive, COORDINATE_VERSION, MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock,
-    ManuscriptPayload, TransitionOutcome, VersionedTargetOwnership,
-    apply_author_edit as apply_core_author_edit, apply_versioned_author_edit, chapter_display_body,
+    AuthorEditPrimitive, COORDINATE_VERSION, MANUSCRIPT_SCHEMA_VERSION, ManuscriptPayload,
+    StoredChapter, TransitionOutcome, VersionedTargetOwnership,
+    apply_author_edit as apply_core_author_edit, apply_stored_author_edit, chapter_display_body,
 };
 
 use super::*;
@@ -27,7 +27,7 @@ pub(crate) use sequence::{AuthorEdit, AuthorEditFailure};
 #[derive(Debug)]
 pub(crate) struct ClassifiedAuthorEdit {
     pub result: ApplyAuthorEditOutcome,
-    pub successor_blocks: Option<Vec<ManuscriptBlock>>,
+    pub successor: Option<StoredChapter>,
     pub proposal_context: Option<super::author_edit_proposal::ProposalEditContext>,
 }
 
@@ -227,7 +227,7 @@ async fn classify_author_edit(
         };
         return Ok(ClassifiedAuthorEdit {
             result,
-            successor_blocks: None,
+            successor: None,
             proposal_context: None,
         });
     }
@@ -248,7 +248,7 @@ async fn classify_author_edit(
                 observed_ownership_partition: command.observed_ownership_partition.clone(),
                 author_edit_units: command.author_edit_units.clone(),
             }),
-            successor_blocks: None,
+            successor: None,
             proposal_context: loaded.context,
         });
     }
@@ -263,7 +263,7 @@ async fn classify_author_edit(
     .await
     .map_err(author_edit_database_error)?;
     Ok(
-        match apply_versioned_author_edit(&ApplyVersionedAuthorEdit {
+        match apply_stored_author_edit(&ApplyVersionedAuthorEdit {
             chapter_id: command.chapter_id.clone(),
             current_authoritative_revision_id: current_revision_id.to_owned(),
             current_payload: ManuscriptPayload {
@@ -281,26 +281,26 @@ async fn classify_author_edit(
             observed_ownership_partition: command.observed_ownership_partition.clone(),
             author_edit_units: command.author_edit_units.clone(),
         }) {
-            TransitionOutcome::Applied(payload) => ClassifiedAuthorEdit {
+            TransitionOutcome::Applied(stored) => ClassifiedAuthorEdit {
                 result: TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-                    body: chapter_display_body(&payload.blocks),
+                    body: chapter_display_body(&stored.blocks),
                 }),
-                successor_blocks: Some(payload.blocks),
+                successor: Some(stored),
                 proposal_context: None,
             },
             TransitionOutcome::Conflicted(reason) => ClassifiedAuthorEdit {
                 result: TransitionOutcome::Conflicted(reason),
-                successor_blocks: None,
+                successor: None,
                 proposal_context: None,
             },
             TransitionOutcome::NoEffect(reason) => ClassifiedAuthorEdit {
                 result: TransitionOutcome::NoEffect(reason),
-                successor_blocks: None,
+                successor: None,
                 proposal_context: None,
             },
             TransitionOutcome::Refused(reason) => ClassifiedAuthorEdit {
                 result: TransitionOutcome::Refused(reason),
-                successor_blocks: None,
+                successor: None,
                 proposal_context: None,
             },
         },

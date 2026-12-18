@@ -261,6 +261,7 @@ pub enum AuthorEditRefusalReason {
     UnsupportedIntentShape,
     InvalidSelection,
     TargetMismatch,
+    ChapterTooLarge,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

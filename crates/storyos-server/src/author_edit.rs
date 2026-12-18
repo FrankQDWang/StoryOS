@@ -274,6 +274,9 @@ pub(super) fn author_edit_response(
                     storyos_core::AuthorEditRefusal::TargetMismatch => {
                         contracts::AuthorEditRefusalReason::TargetMismatch
                     }
+                    storyos_core::AuthorEditRefusal::ChapterTooLarge => {
+                        contracts::AuthorEditRefusalReason::ChapterTooLarge
+                    }
                 },
             },
         ),

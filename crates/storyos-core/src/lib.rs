@@ -265,10 +265,12 @@ pub use load_skill::{
     skill_load_result,
 };
 pub use manuscript_payload::{
-    ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, COORDINATE_VERSION, FirstLine,
-    MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock, ManuscriptBlockKind, ManuscriptPayload,
-    VersionedTargetOwnership, apply_versioned_author_edit, chapter_display_body,
-    upgrade_legacy_manuscript,
+    ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, CHAPTER_STORED_MAX_BYTES,
+    COORDINATE_VERSION, FirstLine, MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock, ManuscriptBlockKind,
+    ManuscriptPayload, StoredAuthorEditOutcome, StoredChapter, VERSIONED_PAYLOAD_FORMAT,
+    VersionedTargetOwnership, apply_stored_author_edit, apply_versioned_author_edit,
+    chapter_display_body, first_line_from_text, first_line_text, held_by_store,
+    parse_versioned_payload, stored_chapter, stored_chapter_payload, upgrade_legacy_manuscript,
 };
 pub use memory_capture::{
     CaptureAdmissionFacts, CaptureEnd, CaptureInputKind, CaptureReferences, CaptureRefusal,
@@ -650,6 +652,8 @@ pub enum AuthorEditRefusal {
     UnsupportedIntentShape,
     InvalidSelection,
     TargetMismatch,
+    /// The stored form of the Chapter after the edit is larger than the store holds (ADR 0136).
+    ChapterTooLarge,
 }
 
 transition_outcome::reason_codes!(AuthorEditNoEffect {
@@ -664,6 +668,7 @@ transition_outcome::reason_codes!(AuthorEditRefusal {
     UnsupportedIntentShape => "unsupported_intent_shape",
     InvalidSelection => "invalid_selection",
     TargetMismatch => "target_mismatch",
+    ChapterTooLarge => "chapter_too_large",
 });
 
 pub const UTF16_COORDINATE_PROFILE: &str = "storyos.editor.utf16-code-unit.v1";

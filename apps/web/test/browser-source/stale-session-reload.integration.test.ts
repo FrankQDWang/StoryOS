@@ -293,6 +293,8 @@ it("keeps the stored Editor Session with the base of its Journal at a load when 
     for (const [index, next] of steps.slice(1).entries()) {
       await appendAuthorEdit(workspace, { ...captureManuscriptChange(steps[index]!, next)!, inputOrigin: "selection_replacement",
         undoGroupId: UNDO_GROUP, createdAt: "2026-08-15T08:00:00.000Z" });
+      // One Author Edit cannot have both records, so the second one follows the group of the first (ADR 0136).
+      if (index === 0) await freezeOneIntentSubmission(workspace);
     }
   }, { base: revision(REVISION), later: revision(LATER_REVISION) });
   const bases = async () => (await journalRows("metadata") as { key: string; value: { snapshot_id?: string } }[])
@@ -402,4 +404,38 @@ it.each([
   expect({ session: next.session.editor_session.editor_session_id, requests: server.requests,
     kept: (await readLocalRecovery(next)).map((item) => item.text).sort() }).toEqual({ session: NEW_SESSION,
     requests: [NEW_SESSION_READ], kept: ["Base!", ...earlier].sort() });
+});
+
+// #2389: two records of the stored Session, each below the size limit, become one catch-up above it, so the stored
+// Session stays with the base of its Journal. 1,998 new paragraphs of 130 characters make a Chapter that the store
+// holds and a request above the limit; two texts of 400,000 quotes make a Chapter above the limit of the store.
+it.each([
+  { name: "a request above the limit", paragraphs: 999, text: "字".repeat(130) },
+  { name: "a Chapter above the limit", paragraphs: 0, text: "\"".repeat(400_000) },
+])("keeps the stored Editor Session at a load when the catch-up has $name", async ({ paragraphs, text }) => {
+  const [first, second] = ["018f0000-0000-7001-8000-000000000a46", "018f0000-0000-7001-8000-000000000a47"];
+  const base = [{ manuscript_block_id: first, block_kind: "paragraph" as const, text: "雨夜。" },
+    { manuscript_block_id: second, block_kind: "paragraph" as const, text: "渡口。" }];
+  const revisions = { base: { revision_id: REVISION, body: "雨夜。\n渡口。", blocks: base },
+    later: chapterRevision(LATER_REVISION, "雨夜，风起。", first) };
+  const added = (part: number) => Array.from({ length: paragraphs }, (_, index) => ({ text,
+    manuscript_block_id: `018f0000-0000-7001-8000-2389${(part * 1000 + index).toString(16).padStart(8, "0")}`,
+    block_kind: "paragraph" as const }));
+  const steps = paragraphs === 0
+    ? [base, [{ ...base[0]!, text }, base[1]!], [{ ...base[0]!, text }, { ...base[1]!, text }]]
+    : [base, [...base, ...added(0)], [...base, ...added(0), ...added(1)]];
+  const server = await prepare(undefined, false, async (workspace) => {
+    for (const index of [0, 1]) {
+      await appendAuthorEdit(workspace, { ...captureManuscriptChange(steps[index]!, steps[index + 1]!)!,
+        inputOrigin: "typing", undoGroupId: UNDO_GROUP,
+        createdAt: index === 0 ? "2026-08-15T08:00:00.000Z" : "2026-08-15T08:00:05.000Z" });
+      // Each record goes as its own request, below the size limit, but neither went out.
+      await freezeOneIntentSubmission(workspace);
+    }
+  }, revisions);
+
+  const state = await load(server);
+
+  expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests })
+    .toEqual({ kind: "editor-read-only-recovery", stored: SESSION, requests: [SESSION_READ] });
 });
