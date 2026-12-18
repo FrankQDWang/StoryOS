@@ -223,6 +223,7 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         Edit::MinLength(1),
         &[
             "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
+            "/$defs/AgentRunResultInspect/oneOf/3/properties/title",
             "/$defs/ToolUseInspect/oneOf/1/properties/query",
             "/$defs/ToolUseInspect/oneOf/2/properties/question",
             "/$defs/PlanStepInspect/properties/text",
@@ -232,11 +233,18 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     ),
     Patch(
         Edit::MaxLength(30),
-        &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
+            "/$defs/AgentRunResultInspect/oneOf/3/properties/title",
+        ],
     ),
     Patch(
         UUID,
-        &["/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id"],
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id",
+            "/$defs/AgentRunResultInspect/oneOf/3/properties/memory_entry_id",
+            "/$defs/ToolUseInspect/oneOf/3/properties/memory_entry_id",
+        ],
     ),
     Patch(
         Edit::MaxLength(512),

@@ -172,6 +172,8 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
       opener.current = link;
       rounds.current += 1;
       setTarget({ ...entry, round: rounds.current });
+      // A card that is mounted takes the open now; a new card takes its target at the mount.
+      handle.current?.openAt({ ...entry, round: rounds.current });
       if (!wanted.current) show(true);
     },
     sources,
