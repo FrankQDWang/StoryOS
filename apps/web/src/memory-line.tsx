@@ -53,7 +53,7 @@ export function MemoryLine({ results, onOpen }: {
 }) {
   const [open, setOpen] = useState(false);
   // The sentence that the card shows, and the line that it describes.
-  const [said, setSaid] = useState<{ text: string; line: string; element: HTMLElement }>();
+  const [said, setSaid] = useState<{ text: string; line: string; element: HTMLElement; focus: boolean }>();
   const list = useId();
   const cardId = useId();
   const shownList = useRef<HTMLUListElement>(null);
@@ -61,22 +61,32 @@ export function MemoryLine({ results, onOpen }: {
   // At the end of a long conversation, the open list comes into view.
   useEffect(() => { if (open) shownList.current?.scrollIntoView({ block: "nearest" }); }, [open]);
   // The card is at the left of the panel, so that it covers no other line, beside its line and in the window. It
-  // takes no focus. Esc and a scroll close it, as they close the name of a symbol button.
+  // takes no focus. Esc and a scroll close it, as they close the name of a symbol button. The scroll that keyboard
+  // focus makes to show its line comes before the next animation frame, so the card of a focus listens from then.
   useLayoutEffect(() => {
     const shownCard = card.current;
     if (said === undefined || shownCard === null) return;
-    const box = said.element.getBoundingClientRect();
-    const panel = said.element.closest(".agent-panel")?.getBoundingClientRect() ?? box;
-    const height = shownCard.offsetHeight;
-    const bottom = document.documentElement.clientHeight - height - 12;
-    shownCard.style.left = `${Math.max(8, panel.left - 8 - shownCard.offsetWidth)}px`;
-    shownCard.style.top = `${Math.max(12, Math.min(box.top + box.height / 2 - height / 2, bottom))}px`;
+    const place = () => {
+      const box = said.element.getBoundingClientRect();
+      const panel = said.element.closest(".agent-panel")?.getBoundingClientRect() ?? box;
+      const height = shownCard.offsetHeight;
+      const bottom = document.documentElement.clientHeight - height - 12;
+      shownCard.style.left = `${Math.max(8, panel.left - 8 - shownCard.offsetWidth)}px`;
+      shownCard.style.top = `${Math.max(12, Math.min(box.top + box.height / 2 - height / 2, bottom))}px`;
+    };
     const close = (event: Event) => {
       if (event.type === "scroll" || (event as KeyboardEvent).key === "Escape") setSaid(undefined);
     };
-    globalThis.addEventListener("scroll", close, true);
+    const listen = () => {
+      place();
+      globalThis.addEventListener("scroll", close, true);
+    };
+    place();
     globalThis.addEventListener("keydown", close, true);
+    const frame = said.focus ? requestAnimationFrame(listen) : undefined;
+    if (frame === undefined) listen();
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
       globalThis.removeEventListener("scroll", close, true);
       globalThis.removeEventListener("keydown", close, true);
     };
@@ -85,17 +95,18 @@ export function MemoryLine({ results, onOpen }: {
   if (shown.length === 0) return null;
   const say = (line: Line) => {
     if (line.sentence === undefined) return {};
-    const show = (event: { currentTarget: HTMLElement }) => setSaid({ text: line.sentence!,
-      line: `${line.verb}:${line.memoryEntryId}`, element: event.currentTarget });
-    return { onPointerEnter: show, onFocus: show, onPointerLeave: () => setSaid(undefined),
+    const show = (focus: boolean) => (event: { currentTarget: HTMLElement }) => setSaid({ text: line.sentence!,
+      line: `${line.verb}:${line.memoryEntryId}`, element: event.currentTarget, focus });
+    return { onPointerEnter: show(false), onFocus: show(true), onPointerLeave: () => setSaid(undefined),
       onBlur: () => setSaid(undefined),
       "aria-describedby": said?.line === `${line.verb}:${line.memoryEntryId}` ? cardId : undefined };
   };
   const link = (line: Line, text: ReactNode, className?: string) => {
     if (!line.current || onOpen === undefined) {
-      // A deleted entry with a sentence takes the keyboard focus for its card, and it has no press.
+      // A deleted entry with a sentence takes the keyboard focus for its card, and it has no press: a screen reader
+      // reads it as a disabled button with the sentence as its description.
       return <span className={className} data-memory-line-entry="" {...say(line)}
-        {...line.sentence === undefined ? {} : { tabIndex: 0 }}>{text}</span>;
+        {...line.sentence === undefined ? {} : { tabIndex: 0, role: "button", "aria-disabled": true }}>{text}</span>;
     }
     return <button type="button" className={className} data-memory-line-entry={line.memoryEntryId} {...say(line)}
       onClick={(event) => {

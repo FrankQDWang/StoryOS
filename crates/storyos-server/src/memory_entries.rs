@@ -39,7 +39,10 @@ pub(super) async fn list_memory_entries(
                 title: entry.title,
                 description: entry.description,
                 text: entry.text,
-                origin: origin(entry.origin),
+                origin: match entry.author_edit {
+                    true => contracts::MemoryEntryOriginInspect::AuthorEdit,
+                    false => origin(entry.origin),
+                },
                 source: entry.source.map(source),
                 changed_at: entry.changed_at,
                 flag: entry.flag.map(|flag| contracts::MemoryEntryFlagInspect {

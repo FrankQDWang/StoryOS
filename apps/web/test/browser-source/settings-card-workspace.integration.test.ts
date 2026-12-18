@@ -1,6 +1,6 @@
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
@@ -625,25 +625,69 @@ it("marks the sentence of a used entry, or the entry when its text does not have
     .toEqual({ bell: [sentence], lin: [LIN], unexpected: [] });
 });
 
-// The marked sentence of a long entry comes into view, and the focus stays on the entry (ADR 0131).
+// The author changed a used entry after the Run (ADR 0132): its text does not have the sentence now, so the mark is on
+// the entry.
+it("marks the entry when the author changed its text after the Run", async () => {
+  const sentence = "铃声在第三章响过。";
+  const entries = [{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text: `铜铃会再响。${sentence}` }];
+  const workspace = await openLine(entries, [{ kind: "memory_use", decision_id: "018f0000-0000-7001-8000-0000000a2114",
+    memory_entry_id: BELL, entry_type: "foreshadowing", title: "铜铃", sentence, sentence_number: 2, current: true }],
+  (server) => server.routes.set(`PUT ${P}/memory-entries/${BELL}`, () => {
+    entries[0] = { ...entries[0]!, version: "2", text: "铜铃不会再响。", origin: "author_edit" };
+    return jsonResponse({ schema_id: "storyos.command.update-memory-entry.response.v1",
+      correlation_id: "018f0000-0000-7001-8000-0000000a2116", project_scope: SCOPE, effect: {
+        kind: "authoritative_applied", memory_entry_id: BELL, version: "2", memory_revision: "9",
+        project_activity_position: "7" } });
+  }));
+  const marked = () => [...document.querySelectorAll(".landing-mark")].map((item) =>
+    item.hasAttribute("data-landing-sentence") ? item.textContent : item.getAttribute("data-memory-entry-id"));
+  const open = async () => {
+    lineLink(BELL).click();
+    await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+      .toBe(BELL);
+    return marked();
+  };
+  const before = await open();
+  click("[data-memory-edit]");
+  await expect.poll(() => document.querySelector("[data-memory-edit-text]")).not.toBeNull();
+  typeInto(document.querySelector<HTMLTextAreaElement>("[data-memory-edit-text]")!, "铜铃不会再响。");
+  click("[data-memory-save]");
+  await expect.poll(() => document.querySelector(`[data-memory-entry-id="${BELL}"] .memory-entry-text`)?.textContent)
+    .toBe("铜铃不会再响。");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+
+  expect({ before, after: await open(), origin: document.querySelector("[data-memory-entry-origin]")?.textContent,
+    unexpected: workspace.server.unexpected }).toEqual({ before: [sentence], after: [BELL], origin: "你改过的",
+    unexpected: [] });
+});
+
+// The marked sentence of a long entry comes into view near the middle of the entry, and the focus stays on the entry
+// (ADR 0131).
 it("scrolls the marked sentence of a long entry into view and keeps the focus on the entry", async () => {
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
   await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
-  const sentence = "最后一句在这里。";
-  const text = `${Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 行。`).join("\n")}\n${sentence}`;
+  const sentence = "这一句在中间。";
+  const lines = (from: number) => Array.from({ length: 40 }, (_, index) => `第 ${from + index} 行。`).join("\n");
+  const text = `${lines(1)}\n${sentence}\n${lines(42)}`;
+  const { width, height } = { width: innerWidth, height: innerHeight };
+  await page.viewport(1440, 860);
   try {
     await openLine([{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text }], [{ kind: "memory_use",
       decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: BELL, entry_type: "foreshadowing",
-      title: "铜铃", sentence, sentence_number: 61, current: true }]);
+      title: "铜铃", sentence, sentence_number: 41, current: true }]);
     lineLink(BELL).click();
     await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
       .toBe(BELL);
     const mark = document.querySelector<HTMLElement>("[data-landing-sentence]")!;
-    const view = document.querySelector<HTMLElement>('[data-settings-panel="memory"]')!.getBoundingClientRect();
+    const view = document.querySelector<HTMLElement>("[data-memory-file]")!.getBoundingClientRect();
     const box = mark.getBoundingClientRect();
-    expect([mark.textContent, box.top >= view.top && box.bottom <= view.bottom]).toEqual([sentence, true]);
+    const middle = (top: number, bottom: number) => (top + bottom) / 2;
+    expect([mark.textContent, box.top >= view.top && box.bottom <= view.bottom,
+      Math.abs(middle(box.top, box.bottom) - middle(view.top, view.bottom)) <= box.height]).toEqual([sentence, true, true]);
   } finally {
     styles.remove();
+    await page.viewport(width, height);
   }
 });
 

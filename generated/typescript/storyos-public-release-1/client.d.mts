@@ -107,7 +107,7 @@ export type UpdateProjectInstructionResponse = { schema_id: string, correlation_
 
 export type MemoryEntryTypeInspect = "writing_preference" | "foreshadowing" | "character" | "relationship" | "major_event" | "other";
 
-export type MemoryEntryOriginInspect = "author_request" | "conversation" | "chapter";
+export type MemoryEntryOriginInspect = "author_request" | "author_edit" | "conversation" | "chapter";
 
 export type MemorySourceAvailability = "available" | "unavailable";
 

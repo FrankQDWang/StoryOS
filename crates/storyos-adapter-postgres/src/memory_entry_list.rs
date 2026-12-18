@@ -114,6 +114,7 @@ impl MemoryEntryReader for PostgresProjectReader {
                     text: row.get(6),
                     origin: MemoryEntryOrigin::parse(row.get(7))
                         .ok_or_else(|| damaged("A Memory Entry origin is invalid"))?,
+                    author_edit: row.get(13),
                     source: source(row.get(8)),
                     changed_at: row.get(9),
                     flag,
@@ -150,7 +151,8 @@ async fn read_facts(
                         title, description, text, origin, (source_references -> 0)::text,
                         to_char({LAST_CHANGE} AT TIME ZONE 'UTC', '{TIME_FORM}'),
                         flag_reason, flag_source::text,
-                        to_char(recorded_at AT TIME ZONE 'UTC', '{TIME_FORM}')
+                        to_char(recorded_at AT TIME ZONE 'UTC', '{TIME_FORM}'),
+                        cause ->> 'kind' = 'author_edit'
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid

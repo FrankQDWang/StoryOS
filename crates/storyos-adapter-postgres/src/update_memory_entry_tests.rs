@@ -67,13 +67,16 @@ async fn update(
     }
 }
 
-/// The title and the description of each entry that the memory page lists in the Project of
-/// `scope`.
-async fn listed(store: &PostgresProjectReader, scope: &ProjectScope) -> Vec<(String, String)> {
+/// The title, the description, and the mark of a change of the author of each entry that the
+/// memory page lists in the Project of `scope`.
+async fn listed(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+) -> Vec<(String, String, bool)> {
     let entries = list_memory_entries(store, scope).await.unwrap().unwrap();
     entries
         .into_iter()
-        .map(|entry| (entry.title, entry.description))
+        .map(|entry| (entry.title, entry.description, entry.author_edit))
         .collect()
 }
 
@@ -239,9 +242,9 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
                 "4 1 4 current author_request 桥 述。 文。 seed null null",
             ]),
             vec![
-                ("阿青".to_owned(), "述。".to_owned()),
-                ("渡口的桥".to_owned(), "桥在渡口 下游。".to_owned()),
-                ("桥".to_owned(), "述。".to_owned()),
+                ("阿青".to_owned(), "述。".to_owned(), false),
+                ("渡口的桥".to_owned(), "桥在渡口 下游。".to_owned(), true),
+                ("桥".to_owned(), "述。".to_owned(), false),
             ],
             lines,
             before,
@@ -399,7 +402,7 @@ async fn a_use_of_the_entry_keeps_the_sentence_of_the_version_that_the_run_read(
         (
             true,
             vec![json!(["渡口", "船在桥下。", 2, true])],
-            vec![("渡口的桥".to_owned(), "桥在渡口上游。".to_owned())],
+            vec![("渡口的桥".to_owned(), "桥在渡口上游。".to_owned(), true)],
         )
     );
 }

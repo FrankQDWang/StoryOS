@@ -21,3 +21,4 @@ Migration 0013 adds the command kind and the Activity kind to the closed lists. 
 
 - The Project Export Archive keeps the new version with its origin and its cause, as each other version.
 - A deleted entry stays deleted: the page cannot bring it back with this command.
+- The list read gives the origin `author_edit` for a current version that this command made (from its cause), so the page shows 你改过的 also after a reload. The stored origin stays `author_request`.

@@ -280,7 +280,7 @@ impl MemoryWriteRefusal {
 }
 
 /// The title that a write keeps: the title with no white space at its two ends.
-pub fn memory_title(title: &str) -> &str {
+pub(crate) fn memory_title(title: &str) -> &str {
     title.trim()
 }
 

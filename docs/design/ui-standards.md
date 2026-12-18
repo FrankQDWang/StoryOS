@@ -187,6 +187,13 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence.
 
+### Memory page
+
+- 记忆 has the layout of 人物: at the left a list of 208 px with the titles below their type names, in the order of the Memory Index; at the right the selected entry. The first entry is selected. The list scrolls alone, with the fade of the standard at an edge that has more.
+- The entry has its title, the origin line, 编辑 and 删除 at the right of the title, 可能已过时 with its reason when it has a flag, and its text. The origin line is one item and the time: the source as a link, 你让助手记住的 as a link to its Conversation, or 你改过的 as text with no link. The time has the form of the time of an answer (2 天前), with the full date and time at hover.
+- 编辑 changes the entry in place into 标题, 内容, 取消, and 保存, with the focus at the end of the text. 保存 is disabled while the title or the text is empty, and it sends both with no white space at their two ends. The entry shows the change at the click, with 你改过的 and no 可能已过时. A refusal or a failure opens the fields again with the text of the author and one sentence. When the entry changed on the Server, the sentence says so, the present entry shows below the fields, and the next 保存 goes against it.
+- Text that is not saved asks with the question card 这条记忆有未保存的修改 (确定离开吗？, 离开, 留下) before the choice of another entry, the choice of another section, and a close of the card.
+
 ## Other pages
 
 The home page, the page of a deleted Project, the recovery panels, the Subrun drawer, and the question before a Project Deletion use the base values and the common parts. Their content does not change.

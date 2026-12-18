@@ -24,22 +24,24 @@ test("updateMemoryEntry refuses before Admission with the code of each refusal",
   assert.deepEqual([elsewhere.status, elsewhere.code], [404, "resource_unavailable"]);
   assert.ok(!elsewhere.body.includes(USER_A));
 
-  const cases: [string, string, UpdateMemoryEntryRefusalCode][] = [
-    [" ", "文。", "memory_entry_invalid"],
-    // PostgreSQL cannot keep U+0000, so the Server refuses it before it writes the request.
-    ["渡\u0000口", "文。", "memory_entry_invalid"],
-    ["渡口", "文\u0000。", "memory_entry_invalid"],
-    ["渡口", "长".repeat(601), "memory_entry_too_long"],
+  const cases: [string, string, string, UpdateMemoryEntryRefusalCode][] = [
+    ["1", " ", "文。", "memory_entry_invalid"],
+    // PostgreSQL cannot keep U+0000, so the Server refuses it before it writes the request, also with a version
+    // that would give a conflict.
+    ["1", "渡\u0000口", "文。", "memory_entry_invalid"],
+    ["1", "渡口", "文\u0000。", "memory_entry_invalid"],
+    ["5", "渡\u0000口", "文。", "memory_entry_invalid"],
+    ["1", "渡口", "长".repeat(601), "memory_entry_too_long"],
     // The seeded entry 2 has the title 阿青 and the same type.
-    ["阿青", "文。", "memory_entry_exists"],
+    ["1", "阿青", "文。", "memory_entry_exists"],
   ];
   const refused = [];
-  for (const [title, text] of cases) {
-    const problem = await problemOf(story.send("updateMemoryEntry", updateMemoryEntryInput(story, entry, "1", title,
-      text)));
+  for (const [version, title, text] of cases) {
+    const problem = await problemOf(story.send("updateMemoryEntry", updateMemoryEntryInput(story, entry, version,
+      title, text)));
     refused.push([problem.status, problem.code]);
   }
-  assert.deepEqual(refused, cases.map(([, , code]) => [422, code]));
+  assert.deepEqual(refused, cases.map(([, , , code]) => [422, code]));
 });
 
 test("updateMemoryEntry applies with the canonical identity and an exact retry replays", async () => {

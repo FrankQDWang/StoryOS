@@ -1,8 +1,9 @@
 import type { Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { relativeTime } from "../../src/relative-time.ts";
 import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
@@ -15,8 +16,9 @@ const CONVERSATION = "018f0000-0000-7001-8000-0000000d2002";
 const CHAPTER = "018f0000-0000-7001-8000-0000000d2003";
 const MARKUP = "<b>他看灯。</b>\nhttps://example.com/lamp";
 
+const idOf = (number: number) => `018f0000-0000-7001-8000-0000000d21${String(number).padStart(2, "0")}`;
 function entry(number: number, fields: Partial<MemoryEntryInspect>): MemoryEntryInspect {
-  return { memory_entry_id: `018f0000-0000-7001-8000-0000000d21${String(number).padStart(2, "0")}`,
+  return { memory_entry_id: idOf(number),
     entry_number: String(number), version: "1", entry_type: "other", title: `条目${number}`,
     description: `描述${number}。`, text: `内容${number}。`, origin: "author_request",
     source: { kind: "conversation", conversation_id: CONVERSATION, availability: "available" },
@@ -46,10 +48,11 @@ function held() {
 type Sent = { method: string; path: string; key: string | null; nonce: string | null; body: unknown };
 
 /**
- * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, and whose answer to each
- * delete is the next item of `deletes`.
+ * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, whose answer to each
+ * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`.
  */
-function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = []) {
+function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = [],
+  updates: (Answer | Promise<Answer>)[] = []) {
   const paths: string[] = [];
   const sent: Sent[] = [];
   // The number of deletes whose answer the fake gave.
@@ -71,6 +74,12 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       const nonce = nonces.get(key)!;
       return jsonResponse({ nonce, expires_at: "2026-11-17T12:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
+    }
+    if (path.startsWith(`${MEMORY}/`) && method === "PUT") {
+      const answer = await updates.shift();
+      if (answer === undefined) throw new Error("no update answer");
+      if (answer instanceof Error) throw answer;
+      return answer;
     }
     if (path.startsWith(`${MEMORY}/`) && method === "DELETE") {
       const answer = await deletes.shift();
@@ -126,17 +135,28 @@ async function settingsPage(fetchImpl: typeof fetch) {
 }
 
 const section = () => document.querySelector<HTMLElement>("[data-memory-section]");
-const titles = () => [...document.querySelectorAll("[data-memory-entry] h4")].map((title) => title.textContent);
-/** The controls and the sentence of the entry `number`. */
+/** The titles of the list of 记忆. */
+const titles = () => [...document.querySelectorAll("[data-memory-item]")].map((title) => title.textContent);
+/** The controls and the sentence of the entry `number`, when it is the selected entry. */
 const actions = (number: number) => [...document.querySelectorAll(
   `[data-memory-entry="${number}"] [data-memory-entry-actions] > *`)].map((element) => element.textContent);
-const press = (number: number, control: string) => document.querySelector<HTMLButtonElement>(
-  `[data-memory-entry="${number}"] [data-memory-${control}]`)!.click();
+/** Selects the entry `number` in the list, and waits until it shows at the right. */
+async function choose(number: number) {
+  if (document.querySelector(`[data-memory-entry="${number}"]`) !== null) return;
+  document.querySelector<HTMLButtonElement>(`[data-memory-item="${number}"]`)!.click();
+  await expect.poll(() => document.querySelector(`[data-memory-entry="${number}"]`)).not.toBeNull();
+}
+async function press(number: number, control: string) {
+  await choose(number);
+  document.querySelector<HTMLButtonElement>(`[data-memory-entry="${number}"] [data-memory-${control}]`)!.click();
+}
+/** The time of the origin line of an entry that changed at `time`. */
+const shortTime = (time: string) => relativeTime(new Date(time), new Date());
 /** Presses "删除" of the entry `number`, waits for the confirm step, and presses "确认删除". */
 async function confirmDelete(number: number) {
-  press(number, "delete");
+  await press(number, "delete");
   await expect.poll(() => actions(number).slice(0, 2)).toEqual(["确认删除", "取消"]);
-  press(number, "delete-confirm");
+  await press(number, "delete-confirm");
 }
 /** Waits until the page sent `count` deletes. An entry leaves the list at the click (ADR 0123), before its delete. */
 const deletesSent = (server: { sent: Sent[] }, count: number) => expect.poll(() =>
@@ -150,47 +170,56 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it("shows each entry in the group of its type with its text, its origin line, and its time", async () => {
-  await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
-  await expect.poll(() => document.querySelectorAll("[data-memory-entry]").length).toBe(4);
-  const headings = [...document.querySelectorAll(".settings-section > h2")].map((heading) => heading.textContent);
-  expect(headings).toEqual(["项目指令", "记忆", "人物"]);
-  const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-  const shown = [...section()!.querySelectorAll<HTMLElement>("[data-memory-group]")].map((group) => [
-    group.querySelector("h3")?.textContent,
-    [...group.querySelectorAll<HTMLElement>("[data-memory-entry]")].map((item) => ({
-      title: item.querySelector("h4")?.textContent,
-      text: item.querySelector(".memory-entry-text")?.textContent,
-      origin: item.querySelector("[data-memory-entry-origin]")?.textContent,
-      originKind: item.querySelector("[data-memory-entry-origin]")?.getAttribute("data-memory-entry-origin"),
-      links: [...item.querySelectorAll("a")].map((link) => link.getAttribute("href")),
-      time: item.querySelector("time")?.textContent,
-    })),
-  ]);
-  const at = (day: number) => time.format(new Date(`2026-11-1${day}T08:30:00.000Z`));
-  expect(shown).toEqual([
-    ["写作偏好", [{ title: "语气", text: "克制。\n不用感叹号。", origin: "你让助手记住的", originKind: "conversation",
-      links: [`/projects/${PROJECT}?conversation=${CONVERSATION}`], time: at(4) }]],
-    ["关系", [
-      { title: "林舟", text: MARKUP, origin: "来自对话来源已不可用", originKind: "unavailable", links: [],
-        time: at(2) },
-      { title: "阿青", text: "内容3。", origin: "来自章节《渡口》", originKind: "chapter",
-        links: [`/projects/${PROJECT}?chapter=${CHAPTER}`], time: at(3) },
-    ]],
-    ["其他", [{ title: "旧事", text: "内容1。", origin: "来源已不可用", originKind: "unavailable", links: [],
-      time: at(1) }]],
-  ]);
-  // The text is data: the markup is text, and the address in it is not a link.
-  expect(section()!.querySelector("b")).toBeNull();
-  // Each entry has only its delete control, and the place of the conflict flag is empty.
-  for (const item of document.querySelectorAll("[data-memory-entry]")) {
-    expect([...item.querySelectorAll("input, textarea, select, button")].map((control) => control.textContent))
-      .toEqual(["删除"]);
-    expect(item.querySelector("[data-memory-entry-flag]")?.childNodes.length).toBe(0);
-  }
-});
+/** The title, the text, the origin, the links, the time, and the controls of the entry at the right. */
+function shownEntry() {
+  const item = document.querySelector<HTMLElement>("[data-memory-file] [data-memory-entry]")!;
+  return { title: item.querySelector("h3")?.textContent, text: item.querySelector(".memory-entry-text")?.textContent,
+    origin: item.querySelector("[data-memory-entry-origin]")?.textContent,
+    originKind: item.querySelector("[data-memory-entry-origin]")?.getAttribute("data-memory-entry-origin"),
+    links: [...item.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+    time: item.querySelector("time")?.textContent,
+    controls: [...item.querySelectorAll("input, textarea, select, button")].map((control) => control.textContent) };
+}
 
-it("shows 可能已过时, the reason, the source, and the sentence on a flagged entry, with no other control", async () => {
+it("lists each entry below the name of its type, and shows the selected entry with its origin line and its time",
+  async () => {
+    await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
+    await expect.poll(titles).toEqual(["语气", "林舟", "阿青", "旧事"]);
+    const headings = [...document.querySelectorAll(".settings-section > h2")].map((heading) => heading.textContent);
+    expect(headings).toEqual(["项目指令", "记忆", "人物"]);
+    expect([...section()!.querySelectorAll("[data-memory-list] > li")].map((item) =>
+      item.hasAttribute("data-memory-group") ? `# ${item.textContent}` : item.textContent)).toEqual(
+      ["# 写作偏好", "语气", "# 关系", "林舟", "阿青", "# 其他", "旧事"]);
+    // The first entry is selected.
+    const chosen = () => document.querySelector('[data-memory-item][aria-current="true"]')?.textContent;
+    expect(chosen()).toBe("语气");
+    const shown = [];
+    for (const number of [4, 2, 3, 1]) {
+      await choose(number);
+      shown.push(shownEntry());
+    }
+    const at = (day: number) => shortTime(`2026-11-1${day}T08:30:00.000Z`);
+    expect([chosen(), shown]).toEqual(["旧事", [
+      { title: "语气", text: "克制。\n不用感叹号。", origin: "你让助手记住的", originKind: "conversation",
+        links: [`/projects/${PROJECT}?conversation=${CONVERSATION}`], time: at(4), controls: ["编辑", "删除"] },
+      { title: "林舟", text: MARKUP, origin: "来自对话来源已不可用", originKind: "unavailable", links: [], time: at(2),
+        controls: ["编辑", "删除"] },
+      { title: "阿青", text: "内容3。", origin: "来自章节《渡口》", originKind: "chapter",
+        links: [`/projects/${PROJECT}?chapter=${CHAPTER}`], time: at(3), controls: ["编辑", "删除"] },
+      { title: "旧事", text: "内容1。", origin: "来源已不可用", originKind: "unavailable", links: [], time: at(1),
+        controls: ["编辑", "删除"] },
+    ]]);
+    // The text is data: the markup is text, and the address in it is not a link. The place of the flag is empty.
+    expect(section()!.querySelector("b")).toBeNull();
+    await choose(2);
+    expect(section()!.querySelector("[data-memory-entry-flag]")?.childNodes.length).toBe(0);
+    // The full time shows at hover.
+    await userEvent.hover(section()!.querySelector<HTMLElement>("[data-memory-entry] time")!);
+    await expect.poll(() => document.querySelector("[data-hover-name]")?.textContent).toBe(new Intl.DateTimeFormat("zh-CN",
+      { dateStyle: "long", timeStyle: "short" }).format(new Date("2026-11-12T08:30:00.000Z")));
+  });
+
+it("shows 可能已过时, the reason, the source, and the sentence on a flagged entry", async () => {
   const flag = (source: NonNullable<MemoryEntryInspect["source"]>) =>
     ({ reason: "第三章说桥在下游。", source, flagged_at: "2026-11-17T09:00:00.000Z" });
   const flagged = [
@@ -199,20 +228,22 @@ it("shows 可能已过时, the reason, the source, and the sentence on a flagged
     entry(3, { flag: flag({ kind: "chapter", chapter_id: CHAPTER, title: null, availability: "unavailable" }) }),
   ];
   await settingsPage(fakeServer([listed(flagged)]).fetchImpl);
-  await expect.poll(() => document.querySelectorAll("[data-memory-entry-flag=flagged]").length).toBe(3);
-  const shown = [...document.querySelectorAll<HTMLElement>("[data-memory-entry]")].map((item) => {
-    const place = item.querySelector("h4 + [data-memory-entry-flag]");
+  await expect.poll(titles).toEqual(["条目1", "条目2", "条目3"]);
+  const shown = [];
+  for (const number of [1, 2, 3]) {
+    await choose(number);
+    const item = document.querySelector<HTMLElement>("[data-memory-entry]")!;
+    const place = item.querySelector("[data-memory-entry-flag=flagged]");
     const source = place?.querySelector("[data-memory-flag-source]");
-    return [[...place?.querySelectorAll("p") ?? []].map((line) => line.textContent),
+    shown.push([[...place?.querySelectorAll("p") ?? []].map((line) => line.textContent),
       source?.getAttribute("data-memory-flag-source"), source?.getAttribute("href") ?? null,
-      item.querySelector(".memory-entry-text")?.textContent,
-      [...item.querySelectorAll("input, textarea, select, button")].map((control) => control.textContent)];
-  });
+      item.querySelector(".memory-entry-text")?.textContent, shownEntry().controls]);
+  }
   const lines = (source: string) => ["可能已过时 第三章说桥在下游。", source, "可以在对话中告诉助手哪个是对的，或删除这条记忆。"];
   expect(shown).toEqual([
-    [lines("来自章节《渡口》"), "chapter", `/projects/${PROJECT}?chapter=${CHAPTER}`, "内容1。", ["删除"]],
-    [lines("来自对话"), "conversation", `/projects/${PROJECT}?conversation=${CONVERSATION}`, "内容2。", ["删除"]],
-    [lines("来源已不可用"), "unavailable", null, "内容3。", ["删除"]],
+    [lines("来自章节《渡口》"), "chapter", `/projects/${PROJECT}?chapter=${CHAPTER}`, "内容1。", ["编辑", "删除"]],
+    [lines("来自对话"), "conversation", `/projects/${PROJECT}?conversation=${CONVERSATION}`, "内容2。", ["编辑", "删除"]],
+    [lines("来源已不可用"), "unavailable", null, "内容3。", ["编辑", "删除"]],
   ]);
 });
 
@@ -220,10 +251,11 @@ it("asks one time before a delete, and 取消 restores the control and sends not
   const server = fakeServer([listed(ENTRIES)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  press(4, "delete");
+  await press(4, "delete");
   await expect.poll(() => actions(4)).toEqual(["确认删除", "取消"]);
+  await choose(2);
   expect(actions(2)).toEqual(["删除"]);
-  press(4, "delete-cancel");
+  await press(4, "delete-cancel");
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   expect([server.sent, titles()]).toEqual([[], ["语气", "林舟", "阿青", "旧事"]]);
 });
@@ -302,16 +334,19 @@ it("keeps the step and the key of each entry apart when the author deletes two e
   await confirmDelete(4);
   await expect.poll(() => server.sent.filter((item) => item.method === "DELETE").length).toBe(1);
   // While the delete of entry 4 is sent, the entry is not in the list, and "删除" of entry 2 changes only entry 2.
-  press(2, "delete");
+  await press(2, "delete");
   await expect.poll(() => actions(2)).toEqual(["确认删除", "取消"]);
   expect([actions(4), titles()]).toEqual([[], ["林舟", "阿青", "旧事"]]);
+  // The failure selects its entry.
   failure.give(new TypeError("Failed to fetch"));
   await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
+  await choose(2);
   expect(actions(2)).toEqual(["确认删除", "取消"]);
   // The applied delete of entry 2 does not remove the delete intent of entry 4.
-  press(2, "delete-confirm");
+  await press(2, "delete-confirm");
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
   await deletesSent(server, 2);
+  await choose(4);
   expect(actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   await confirmDelete(4);
   await expect.poll(titles).toEqual(["阿青", "旧事"]);
@@ -338,6 +373,7 @@ it("does not show again a deleted entry when an earlier read gives it later", as
   await expect.poll(() => server.answered.deletes).toBe(2);
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
   reread.give(listed(changed));
+  await choose(4);
   await expect.poll(() => document.querySelector('[data-memory-entry="4"] .memory-entry-text')?.textContent)
     .toBe("克制。");
   expect([titles(), actions(4)]).toEqual([["语气", "阿青", "旧事"], ["删除", "这条记忆已经改变，没有删除。"]]);
@@ -400,7 +436,7 @@ it("shows the name of each type in the order of the query, and no group 人物",
   const types = ["writing_preference", "foreshadowing", "character", "relationship", "major_event", "other"] as const;
   await settingsPage(fakeServer([listed(types.map((entryType, index) => entry(index + 1, { entry_type: entryType })))])
     .fetchImpl);
-  await expect.poll(() => [...document.querySelectorAll("[data-memory-group] > h3")].map((name) => name.textContent))
+  await expect.poll(() => [...document.querySelectorAll("[data-memory-group]")].map((name) => name.textContent))
     .toEqual(["写作偏好", "伏笔", "关系", "重大事件", "其他"]);
   expect(titles()).toEqual(["条目1", "条目2", "条目4", "条目5", "条目6"]);
 });
@@ -431,8 +467,7 @@ it("reads again after a failed read, and the Project Instruction section stays u
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
   await expect.poll(sectionText).toEqual(["无法读取记忆，请稍后再试。", "重新读取"]);
   document.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
-  await expect.poll(() => [...document.querySelectorAll("[data-memory-entry] h4")].map((title) => title.textContent))
-    .toEqual(["语气"]);
+  await expect.poll(titles).toEqual(["语气"]);
   expect(server.paths.filter((path) => path === MEMORY).length).toBe(3);
 });
 
@@ -502,7 +537,6 @@ it("shows the file 档案 with the entry of the author first, its flag, and only
       character(7, "林舟", { origin: "author_request", text: "他怕水。", flag,
         source: { kind: "conversation", conversation_id: CONVERSATION, availability: "available" } })]);
     await expect.poll(fileEntries).toEqual(["7", "5"]);
-    const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
     const file = document.querySelector<HTMLElement>("[data-character-file]")!;
     expect([...file.querySelectorAll("h3, h4")].map((heading) => heading.textContent)).toEqual(["林舟", "档案"]);
     expect([...file.querySelectorAll<HTMLElement>("[data-character-entry]")].map((item) => ({
@@ -514,9 +548,9 @@ it("shows the file 档案 with the entry of the author first, its flag, and only
     }))).toEqual([
       { flag: ["可能已过时 第三章说他会说话。", "来自章节《渡口》", "可以在对话中告诉助手哪个是对的，或删除这条记忆。"], text: "他怕水。",
         origin: "你让助手记住的", links: [`/projects/${PROJECT}?conversation=${CONVERSATION}`,
-          `/projects/${PROJECT}?chapter=${CHAPTER}`], time: time.format(new Date("2026-11-17T08:30:00.000Z")) },
+          `/projects/${PROJECT}?chapter=${CHAPTER}`], time: shortTime("2026-11-17T08:30:00.000Z") },
       { flag: [], text: "他看灯。", origin: "来自章节《渡口》", links: [`/projects/${PROJECT}?chapter=${CHAPTER}`],
-        time: time.format(new Date("2026-11-15T08:30:00.000Z")) },
+        time: shortTime("2026-11-15T08:30:00.000Z") },
     ]);
     // The section has no control that edits an entry, that starts a pass, or that answers a question.
     expect([...characters()!.querySelectorAll("input, textarea, select, button")].map((control) =>
@@ -1020,6 +1054,7 @@ it("holds a link that the author clicks during a delete, then asks, and 留下 f
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
   await deletesSent(server, 1);
+  await choose(3);
   document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
   const waiting = { events: [...events], question: leaveQuestion() };
   document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
@@ -1033,3 +1068,195 @@ it("holds a link that the author clicks during a delete, then asks, and 留下 f
     waiting: { events: [], question: null }, events: [], titles: ["林舟", "阿青", "旧事"], focused: "instruction",
     requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
 });
+
+// 编辑 of an entry (ADR 0132).
+const updated = (effect: Record<string, unknown>) => jsonResponse({
+  schema_id: "storyos.command.update-memory-entry.response.v1", correlation_id: "018f0000-0000-7001-8000-0000000d2014",
+  project_scope: SCOPE, effect });
+const changedTo = (version: string) => updated({ kind: "authoritative_applied",
+  memory_entry_id: ENTRIES[0]!.memory_entry_id, version, memory_revision: "9", project_activity_position: "7" });
+const refusal = (code: string, status = 422) => jsonResponse({ schema_id: "storyos.problem.v1", code,
+  message: "Refused." }, status);
+/** The fields of the change, its sentence, and the present entry below them. */
+function fields() {
+  const form = document.querySelector<HTMLElement>("[data-memory-edit-form]");
+  if (form === null) return null;
+  return { title: form.querySelector<HTMLInputElement>("[data-memory-edit-title]")!.value,
+    text: form.querySelector<HTMLTextAreaElement>("[data-memory-edit-text]")!.value,
+    save: form.querySelector<HTMLButtonElement>("[data-memory-save]")!.disabled ? "disabled" : "enabled",
+    notice: form.querySelector("[data-memory-edit-notice]")?.textContent ?? null,
+    current: form.querySelector("[data-memory-edit-current]")?.textContent ?? null };
+}
+function type(selector: string, value: string) {
+  const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+  const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+/** Opens 编辑 of the entry `number`, and types `title` and `text`. */
+async function change(number: number, title: string, text: string) {
+  await press(number, "edit");
+  await expect.poll(fields).not.toBeNull();
+  type("[data-memory-edit-title]", title);
+  type("[data-memory-edit-text]", text);
+}
+const save = () => document.querySelector<HTMLButtonElement>("[data-memory-save]")!.click();
+/** The version, the title, the text, and the idempotency key of each change that the page sent. */
+const changes = (server: { sent: Sent[] }) => server.sent.filter((item) => item.method === "PUT").map((item) => {
+  const input = (item.body as { update_memory_entry_input: { expected_version: string; title: string; text: string } })
+    .update_memory_entry_input;
+  return [item.path, input.expected_version, input.title, input.text, item.key];
+});
+
+it("shows a change at the click of 保存 as a change of the author, and the next 保存 goes against its version",
+  async () => {
+    const flag = { reason: "第三章说他很吵。", flagged_at: "2026-11-17T09:00:00.000Z",
+      source: { kind: "chapter" as const, chapter_id: CHAPTER, title: "渡口", availability: "available" as const } };
+    const answer = held();
+    const server = fakeServer([listed([{ ...ENTRIES[0]!, flag }, ...ENTRIES.slice(1)])], [],
+      [answer.answer, changedTo("3")]);
+    await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await press(4, "edit");
+    await expect.poll(fields).toEqual({ title: "语气", text: "克制。\n不用感叹号。", save: "enabled", notice: null,
+      current: null });
+    expect(document.activeElement?.hasAttribute("data-memory-edit-text")).toBe(true);
+    // 保存 is disabled while the title or the text is empty, also with only spaces.
+    type("[data-memory-edit-title]", "  ");
+    await expect.poll(() => fields()?.save).toBe("disabled");
+    type("[data-memory-edit-title]", " 语调 ");
+    type("[data-memory-edit-text]", "\n克制。 ");
+    await expect.poll(() => fields()?.save).toBe("enabled");
+    save();
+    // At the click, the entry shows the change as a change of the author, with no flag and no source link.
+    await expect.poll(() => fields()).toBeNull();
+    const shown = () => ({ ...shownEntry(), flag: document.querySelector("[data-memory-entry-flag=flagged]") !== null });
+    expect([titles(), shown()]).toEqual([["语调", "林舟", "阿青", "旧事"], { title: "语调", text: "克制。",
+      origin: "你改过的", originKind: "author_edit", links: [], time: shortTime("2026-11-14T08:30:00.000Z"),
+      controls: ["编辑", "删除"], flag: false }]);
+    answer.give(changedTo("2"));
+    await expect.poll(() => shownEntry().time).toBe("刚刚");
+    await change(4, "语调", "克制。\n短句。");
+    save();
+    await expect.poll(() => changes(server).length).toBe(2);
+    await expect.poll(() => shownEntry().text).toBe("克制。\n短句。");
+    const [first, second] = changes(server);
+    expect([changes(server).map((item) => item.slice(0, 4)), first![4] === second![4], shown().origin,
+      server.paths.filter((path) => path === MEMORY).length]).toEqual([[
+      [`${MEMORY}/${ENTRIES[0]!.memory_entry_id}`, "1", "语调", "克制。"],
+      [`${MEMORY}/${ENTRIES[0]!.memory_entry_id}`, "2", "语调", "克制。\n短句。"],
+    ], false, "你改过的", 1]);
+  });
+
+it("shows 你改过的 with no source link for a change of the author that the read gives", async () => {
+  await settingsPage(fakeServer([listed([{ ...ENTRIES[2]!, origin: "author_edit" }])]).fetchImpl);
+  await expect.poll(() => shownEntry().origin).toBe("你改过的");
+  expect([shownEntry().originKind, shownEntry().links]).toEqual(["author_edit", []]);
+});
+
+// The coordinator decided each sentence on 2026-12-18 (#2371). The fields open again with the text of the author.
+it.each([
+  { name: "memory_entry_invalid", answer: () => refusal("memory_entry_invalid"),
+    sentence: "标题只能写一行，标题和内容都不能为空。" },
+  { name: "memory_entry_too_long", answer: () => refusal("memory_entry_too_long"),
+    sentence: "标题最多 30 个字，内容最多 600 个字。" },
+  { name: "memory_entry_exists", answer: () => refusal("memory_entry_exists"),
+    sentence: "这一类里已经有同名的记忆，请换一个标题。" },
+  { name: "memory_index_full", answer: () => refusal("memory_index_full"), sentence: "记忆已经满了，请先删掉几条再保存。" },
+  { name: "memory_entry_character", answer: () => refusal("memory_entry_character"),
+    sentence: "这条记忆现在是人物档案，不能在这里编辑。" },
+  { name: "entry_deleted", answer: () => updated({ kind: "conflicted", reason: "entry_deleted" }),
+    sentence: "这条记忆已经删除，你的修改没有保存。" },
+  { name: "an entry that is not there", answer: () => refusal("resource_unavailable", 404),
+    sentence: "这条记忆已经删除，你的修改没有保存。" },
+  { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"),
+    sentence: "无法确认是否已保存，请再试一次。" },
+  { name: "an unknown refusal", answer: () => refusal("memory_entry_unknown"), sentence: "无法确认是否已保存，请再试一次。" },
+])("opens the fields again with the text of the author and one sentence after $name", async ({ answer, sentence }) => {
+  const server = fakeServer([listed(ENTRIES)], [], [answer()]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: sentence, current: null });
+  expect([titles(), server.paths.filter((path) => path === MEMORY).length]).toEqual([ALL, 1]);
+});
+
+it("sends the same idempotency key at the next 保存 after a failed request", async () => {
+  const server = fakeServer([listed(ENTRIES)], [], [new TypeError("Failed to fetch"), changedTo("2")]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(() => fields()?.notice).toBe("无法确认是否已保存，请再试一次。");
+  save();
+  await expect.poll(() => shownEntry().title).toBe("语调");
+  const [first, second] = changes(server);
+  expect([first![4], first![4] === second![4], server.sent.filter((item) => item.method === "POST").length])
+    .toEqual([expect.any(String), true, 1]);
+});
+
+it("shows the present entry below the fields after entry_changed, and the next 保存 goes against it", async () => {
+  const later = [{ ...ENTRIES[0]!, version: "2", text: "克制。" }, ...ENTRIES.slice(1)];
+  const server = fakeServer([listed(ENTRIES), listed(later)], [],
+    [updated({ kind: "conflicted", reason: "entry_changed" }), changedTo("3")]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制，短句。");
+  save();
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "enabled",
+    notice: "这条记忆有了新的内容（见下方），你的修改没有保存。", current: "语气克制。" });
+  save();
+  await expect.poll(() => changes(server).map((item) => item[1])).toEqual(["1", "2"]);
+  await expect.poll(() => shownEntry().text).toBe("克制，短句。");
+});
+
+it("asks with 这条记忆有未保存的修改 before another entry, another section, and a close drop a change", async () => {
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const card = renderSettingsCard({ scope: SCOPE, fetchImpl: fakeServer([listed(ENTRIES)]).fetchImpl });
+  roots.push(card.root);
+  await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  const question = () => leaveQuestion()?.querySelector("h2")?.textContent ?? null;
+  const item = (number: number) => document.querySelector<HTMLButtonElement>(`[data-memory-item="${number}"]`)!;
+  // 编辑 with no change does not ask.
+  await press(4, "edit");
+  await expect.poll(fields).not.toBeNull();
+  item(2).click();
+  await expect.poll(() => shownEntry().title).toBe("林舟");
+  expect([fields(), question()]).toEqual([null, null]);
+  // Another entry: 留下 keeps the change, and 离开 drops it.
+  await change(4, "语调", "克制。");
+  await expect.poll(leavePrompt).toBe(true);
+  item(2).click();
+  await expect.poll(question).toBe("这条记忆有未保存的修改");
+  document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+  await expect.poll(question).toBeNull();
+  expect(fields()).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: null, current: null });
+  item(2).click();
+  await expect.poll(question).toBe("这条记忆有未保存的修改");
+  document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  await expect.poll(() => shownEntry().title).toBe("林舟");
+  await expect.poll(leavePrompt).toBe(false);
+  expect(fields()).toBeNull();
+  // Another section.
+  await change(2, "林舟", "他怕水。");
+  await expect.poll(leavePrompt).toBe(true);
+  document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
+  await expect.poll(question).toBe("这条记忆有未保存的修改");
+  expect(shownPanel()).toBe("memory");
+  document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  await expect.poll(shownPanel).toBe("characters");
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(shownPanel).toBe("memory");
+  expect([fields(), shownEntry().text]).toEqual([null, MARKUP]);
+  // A close.
+  await change(2, "林舟", "他怕水。");
+  await expect.poll(leavePrompt).toBe(true);
+  card.close("card");
+  await expect.poll(question).toBe("这条记忆有未保存的修改");
+  document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  await expect.poll(() => card.events).toEqual(["close card"]);
+});
+

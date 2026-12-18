@@ -26,6 +26,10 @@ export type SettingsSectionProps = {
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
   /** The entry that the card opens at. The section shows it; the card then marks it. */
   landing?: Landing | undefined;
+  /** Asks the question of the card before an action that drops the text that is not saved; 离开 runs `then`. */
+  ask?: (then: () => void) => void;
+  /** A new number drops the text that is not saved: 离开 of the question of the card. */
+  discards?: number;
 };
 
 /** An open of the card at a Memory Entry. A new round marks the entry again. */
@@ -91,7 +95,8 @@ function sourceOf(href: string): SettingsSource | undefined {
   return chapterId === null ? undefined : { kind: "chapter", chapterId };
 }
 
-type Leaving = { kind: "close"; via: SettingsClose } | { kind: "source"; source: SettingsSource };
+type Leaving = { kind: "close"; via: SettingsClose } | { kind: "source"; source: SettingsSource }
+  | { kind: "action"; then: () => void };
 type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource };
 
 /**
@@ -143,6 +148,8 @@ export function ProjectSettingsCard({
   const [section, setSection] = useState(SECTIONS[0]!.key);
   // 离开 drops the text that is not saved: the instruction section starts again with the saved text.
   const [instructionStart, setInstructionStart] = useState(0);
+  // 离开 drops the change of an entry in the memory section.
+  const [memoryDiscards, setMemoryDiscards] = useState(0);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -176,11 +183,13 @@ export function ProjectSettingsCard({
     const entry = body.current?.querySelector<HTMLElement>(
       `[data-settings-panel="${key}"] [data-memory-entry-id="${landing.memoryEntryId}"]`);
     if (entry === null || entry === undefined) return;
-    body.current?.querySelector(`[data-settings-panel="${key}"] [aria-current="true"][data-character-name]`)
-      ?.scrollIntoView({ block: "nearest" });
-    // The marked sentence comes into view, and the focus stays on its entry.
+    body.current?.querySelector(`[data-settings-panel="${key}"] [aria-current="true"]:is([data-character-name],
+      [data-memory-item])`)?.scrollIntoView({ block: "nearest" });
+    // The marked sentence comes into view near the middle of the visible part, and the focus stays on its entry.
     const mark = entry.querySelector<HTMLElement>("[data-landing-sentence]") ?? entry;
-    mark.scrollIntoView({ block: "nearest" });
+    const view = mark.closest(".character-file")?.getBoundingClientRect();
+    const place = mark.getBoundingClientRect();
+    if (view === undefined || place.top < view.top || place.bottom > view.bottom) mark.scrollIntoView({ block: "center" });
     entry.focus({ preventScroll: true });
     showLandingMarkOn(mark);
   }, [landing, shown, memory.entries]);
@@ -210,7 +219,14 @@ export function ProjectSettingsCard({
     return memory.confirmDelete(entry);
   } });
   const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, deletes: memory.failed.length });
-  const discard = () => setInstructionStart((count) => count + 1);
+  const discard = () => {
+    setInstructionStart((count) => count + 1);
+    setMemoryDiscards((count) => count + 1);
+  };
+  const ask = (then: () => void) => {
+    leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setLeaving({ kind: "action", then });
+  };
   const open = (source: SettingsSource) => {
     const result = onSource(source);
     if (!result.opened) setRefused(result.sentence);
@@ -295,6 +311,12 @@ export function ProjectSettingsCard({
       close(leaving.via);
       return;
     }
+    if (leaving.kind === "action") {
+      leaveFrom.current = null;
+      setMemoryDiscards((count) => count + 1);
+      leaving.then();
+      return;
+    }
     dropped.current = true;
     if (open(leaving.source)) {
       leaveFrom.current = null;
@@ -315,9 +337,13 @@ export function ProjectSettingsCard({
                 <button type="button" aria-current={key === section ? "true" : undefined} data-settings-item={key}
                   {...(key === section ? { "data-card-focus": "" } : {})}
                   onClick={() => {
-                    setSection(key);
-                    setRefused(undefined);
-                    endLanding();
+                    const go = () => {
+                      setSection(key);
+                      setRefused(undefined);
+                      endLanding();
+                    };
+                    // The change of an entry asks before another section shows (ADR 0132).
+                    if (key !== section && section === "memory" && unsaved.has("memory")) ask(go); else go();
                   }}><Symbol />{item}</button>
               </li>
             ))}
@@ -334,14 +360,16 @@ export function ProjectSettingsCard({
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined}
-                landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined} />
+                landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
+                {...(key === "memory" ? { ask, discards: memoryDiscards } : {})} />
             </div>
           ))}
         </div>
       </div>
     </WorkspaceCard>
     {leaving === undefined || !shown ? null : (
-      <WorkspaceCard title="项目指令有未保存的修改" className="question-card" question mark="data-settings-leave-confirm"
+      <WorkspaceCard title={unsaved.has("memory") ? "这条记忆有未保存的修改" : "项目指令有未保存的修改"}
+        className="question-card" question mark="data-settings-leave-confirm"
         opener={leaveFrom} onClose={() => stay()}
         foot={<>
           <button type="button" className="card-cancel" data-settings-leave="" onClick={leave}>离开</button>

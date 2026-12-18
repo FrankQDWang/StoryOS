@@ -142,6 +142,8 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       await page.locator('[data-settings-item="memory"]').click();
       await page.locator("[data-memory-section] [data-memory-group], [data-memory-empty]").first().waitFor();
     };
+    // 记忆 shows one entry: the journey selects it in the list (ADR 0132).
+    const choose = (number: number) => page.locator(`[data-memory-item="${number}"]`).click();
 
     // 1. The author types in Chapter A, saves a Project Instruction with the gear, and sends a message. The Run binds
     // Revision 1, and its request has the text.
@@ -170,7 +172,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       title: "铜铃", description: "师父留下的铜铃。", text: BELL })}`);
     await expect(current.locator(".memory-line-sum")).toHaveText("已记住：伏笔 · 铜铃");
     await current.locator(".memory-line-sum").click();
-    const bell = page.locator('[data-memory-group="foreshadowing"] [data-memory-entry="1"]');
+    const bell = page.locator('[data-memory-file] [data-memory-entry="1"]');
     await expect(bell).toBeFocused();
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
@@ -202,10 +204,12 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const storedRequest = await page.locator("[data-assistant-request-id]").getAttribute("data-assistant-request-id");
     assert.ok(storedRequest);
     await openSettings();
-    const pair = page.locator('[data-memory-group="relationship"] [data-memory-entry="2"]');
-    const fire = page.locator('[data-memory-group="major_event"] [data-memory-entry="3"]');
-    await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
+    const pair = page.locator('[data-memory-file] [data-memory-entry="2"]');
+    const fire = page.locator('[data-memory-file] [data-memory-entry="3"]');
+    await choose(3);
     await expect(fire.locator('a[data-memory-entry-origin="chapter"]')).toHaveText("来自章节《Chapter B》");
+    await choose(2);
+    await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
     // The link of the Conversation origin opens Conversation A in the panel. The panel shows no turn for the work. The
     // journey leaves the page only after the open ended.
     await pair.locator('a[data-memory-entry-origin="conversation"]').click();
@@ -214,6 +218,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal((await exchanges(page)).length, turns);
     // The link of the Chapter origin opens Chapter B.
     await openSettings();
+    await choose(3);
     await fire.locator('a[data-memory-entry-origin="chapter"]').click();
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
 
@@ -299,6 +304,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       WHERE project_id = '${project}'::uuid AND work_kind = 'consolidation'`);
     await workUntil("the pass of step 6", async () => await settled("memory_consolidation_passes", "true") === "2");
     await openSettings();
+    await choose(1);
     const flag = bell.locator('[data-memory-entry-flag="flagged"]');
     await expect(flag.locator("[data-memory-flag-reason]")).toHaveText(CONFLICT_REASON);
     await expect(flag.locator('a[data-memory-flag-source="chapter"]')).toHaveText("来自章节《Chapter A》");
@@ -326,8 +332,10 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(current.locator(".memory-line-sum")).toHaveText("已更新：伏笔 · 铜铃");
     assert.equal(await versions(), "1 author_request, 2 conflict_flag, 3 author_request");
     await openSettings();
+    await choose(1);
     await expect(bell.locator('[data-memory-entry-flag="flagged"]')).toHaveCount(0);
     assert.equal(await bell.locator(".memory-entry-text").textContent(), CHANGED_BELL);
+    await choose(2);
 
     // 7. The author deletes entry 2. A later capture asks for it again, statement 9 makes the Conversation row due,
     // and statement 10 makes the pass due. The pass refuses the create, and entry 2 stays deleted.

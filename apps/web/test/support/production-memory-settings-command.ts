@@ -135,7 +135,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     await page.reload();
     await page.locator('[data-settings-item="memory"]').click();
     await expect(page.locator("[data-memory-group]")).toHaveCount(1);
-    const chapterOrigin = page.locator('[data-memory-group="foreshadowing"] a[data-memory-entry-origin="chapter"]');
+    const chapterOrigin = page.locator('[data-memory-file] a[data-memory-entry-origin="chapter"]');
     await expect(chapterOrigin).toHaveText("来自章节《Chapter B》");
     assert.equal(await chapterOrigin.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
     await chapterOrigin.click();
@@ -171,7 +171,7 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     await expect(page.locator("[data-character-name]")).toHaveCount(0);
     await expect(page.locator("[data-character-empty]")).toHaveText("助手还没有记住任何人物。");
     await page.locator('[data-settings-item="memory"]').click();
-    const item = page.locator('[data-memory-group="foreshadowing"] [data-memory-entry]');
+    const item = page.locator('[data-memory-file] [data-memory-entry]');
     const secondDelete = deleted();
     await item.locator("[data-memory-delete]").click();
     await item.locator("[data-memory-delete-confirm]").click();

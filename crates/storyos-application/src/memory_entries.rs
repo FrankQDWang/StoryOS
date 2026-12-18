@@ -66,6 +66,8 @@ pub struct MemoryEntryListItem {
     pub description: String,
     pub text: String,
     pub origin: MemoryEntryOrigin,
+    /// The current version is a change of the author with `updateMemoryEntry` (ADR 0132).
+    pub author_edit: bool,
     /// `None` when the version has no source reference that decodes.
     pub source: Option<MemoryEntrySourceItem>,
     /// RFC 3339 in UTC with milliseconds.

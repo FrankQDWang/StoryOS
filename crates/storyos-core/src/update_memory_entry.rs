@@ -3,11 +3,12 @@
 
 use super::TransitionOutcome;
 use crate::transition_outcome::reason_codes;
+use crate::write_memory::memory_title;
 
 use crate::{
     CurrentMemoryEntry, LastMemoryVersion, MEMORY_DESCRIPTION_MAX_CHARS, MemoryEntryState,
     MemoryEntryType, MemoryVersionWrite, MemoryWrite, MemoryWriteAction, MemoryWriteRefusal,
-    MemoryWriter, decide_memory_write, memory_title,
+    MemoryWriter, decide_memory_write,
 };
 
 /// The facts of one change: the last version of the named entry, or `None` when the Project has
