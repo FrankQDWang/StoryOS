@@ -1092,7 +1092,7 @@ export function BlockProposalDisplay({
     // The editor of the earlier Chapter shows the Blocks of this Chapter, with its held Blocks.
     return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
-      marksLanding={false}
+      marksLanding={false} onEditLimit={editorProps.onEditLimit}
       heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
   return (

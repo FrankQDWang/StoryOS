@@ -1,15 +1,22 @@
 import { useRef, useState } from "react";
 
+import { StoryOSProtocolError, type FirstLine }
+  from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable, renameOwnedProject }
   from "./rename-project.ts";
 import { focusIsFree } from "./tree-change.ts";
 
 export const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";
+/** The sentence of a change of the default first line that the Server refused or failed with an answer. */
+export const FIRST_LINE_UNSAVED_SENTENCE = "段落首行未保存。请重试。";
 
 const UNCONFIRMED = {
   rename: "重命名未确认，标题已保留。请按 Enter 重试。",
   archive: "归档未确认。请重试。",
   restore: "恢复未确认。请重试。",
+  // The sentence of 项目指令 for a result that the page does not know.
+  first_line: "无法确认是否已保存，请再试一次。",
 } as const;
 
 export type ProjectCommand = keyof typeof UNCONFIRMED;
@@ -20,15 +27,20 @@ export interface ProjectTarget {
   title: string;
   revision: string | undefined;
   archived?: boolean | undefined;
+  /** The default first line of the paragraphs (ADR 0126), when the page knows it. */
+  firstLine?: FirstLine | undefined;
 }
 
 /** A command that the Server did not apply: its sentence, and what the author asked. */
 export interface ProjectFailure {
+  command: ProjectCommand;
   sentence: string;
   /** The title that the author typed for a rename. */
   typed?: string;
   /** The section that an archive or a restore asked for. */
   archived?: boolean;
+  /** The first line that a change of the default asked for. */
+  firstLine?: FirstLine;
   /** The focus was on nothing at the failure, so the input of a rename can take it. */
   focus: boolean;
 }
@@ -45,6 +57,8 @@ export interface ProjectAnswer {
    */
   revision: string;
   archived?: boolean;
+  /** The sent first line. A rename, an archive, and a restore send none. */
+  firstLine?: FirstLine;
 }
 
 /** What one Project shows during and after a command of the author, and the commands it can start. */
@@ -52,72 +66,182 @@ export interface ProjectChange {
   title: string;
   revision: string | undefined;
   archived: boolean | undefined;
+  firstLine: FirstLine | undefined;
   waits: boolean;
+  /** The commands that wait: the one whose answer the page waits for, and the ones after it. */
+  waitsFor: readonly ProjectCommand[];
+  /** The failure of the title or of the section, the later one when both failed. */
   failure: ProjectFailure | undefined;
+  /** The failure of the default first line. */
+  firstLineFailure: ProjectFailure | undefined;
   rename: (typed: string) => void;
   archive: () => void;
   restore: () => void;
+  /** Asks for the default first line of the paragraphs of the Project. */
+  chooseFirstLine: (value: FirstLine) => void;
   dismiss: () => void;
 }
 
+/** One action of the author on a Project: what it asks for. */
+type Asked = { command: ProjectCommand; title: string; typed?: string; archived?: boolean; firstLine?: FirstLine };
+
+/** The field of a Project that a command changes. Each field has its own failure. */
+const fieldOf = (command: ProjectCommand) => command === "rename" ? "title"
+  : command === "first_line" ? "first_line" : "archived";
+const failureKey = (projectId: string, command: ProjectCommand) => `${projectId}\n${fieldOf(command)}`;
+
+/** True when the Project `target` has what `asked` asks for, so the command would change nothing. */
+function has(target: ProjectTarget, asked: Asked): boolean {
+  return asked.command === "first_line" ? target.firstLine === asked.firstLine
+    : asked.command === "rename" ? target.title === asked.title : target.archived === asked.archived;
+}
+
 /**
- * The rename, archive, and restore of Projects (ADR 0123). The page shows the asked state from the click to the answer.
- * A failure keeps the state from before the click and gives one sentence. The owner stays through each change of the
- * view or of the row during the wait. It takes each answer in `onAnswer`.
+ * The rename, archive, restore, and change of the default first line of Projects (ADR 0123, ADR 0126). The page shows
+ * the asked state from the click to the answer. A failure keeps the state from before the click and gives one
+ * sentence. The owner stays through each change of the view or of the row during the wait. It takes each answer in
+ * `onAnswer`. The Project commands of the page have one guard: an action while a command of its Project waits shows at
+ * the click and goes after the answer, at the revision of `current`, when the Project does not have its value then
+ * (rule 6). A conflict ends the actions that wait, and each of them shows the sentence of the conflict. The title,
+ * the section, and the first line have each their own failure, and an action ends only the failure of its field.
  */
 export function useProjectChanges(options: {
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   onAnswer: (answer: ProjectAnswer) => void;
+  /** The Project as the owner holds it at this moment, after the answers that it took. */
+  current?: ((projectId: string) => ProjectTarget | undefined) | undefined;
 }) {
-  const [requests, setRequests] = useState(new Map<string, { title: string; archived?: boolean }>());
-  const [failures, setFailures] = useState(new Map<string, ProjectFailure>());
-  const sending = useRef(new Set<string>());
-  const send = (command: ProjectCommand, target: ProjectTarget, title: string, typed?: string) => {
+  const [requests, setRequests] = useState(new Map<string, Partial<Omit<Asked, "command" | "typed">> & {
+    commands: ProjectCommand[] }>());
+  // The failure of each field of each Project, by `failureKey`.
+  const [failures, setFailures] = useState(new Map<string, ProjectFailure & { order: number }>());
+  const failed = useRef(0);
+  // The action whose command waits for its answer, and the actions after it, for each Project.
+  const actions = useRef(new Map<string, Asked[]>());
+  // The asked state of all actions of the Project, the later over the earlier.
+  const showAsked = (projectId: string) => {
+    const list = actions.current.get(projectId) ?? [];
+    put(setRequests, projectId, list.length === 0 ? undefined : Object.assign({ commands: list.map(
+      (asked) => asked.command) }, ...list.map((asked) => ({
+      ...(asked.command === "rename" ? { title: asked.title } : {}),
+      ...(asked.archived === undefined ? {} : { archived: asked.archived }),
+      ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }),
+    }))));
+  };
+  const start = (asked: Asked, target: ProjectTarget) => {
     const { projectId, revision } = target;
-    if (revision === undefined || sending.current.has(projectId)) return;
-    sending.current.add(projectId);
-    const archived = command === "rename" ? undefined : command === "archive";
-    put(setRequests, projectId, { title, ...(archived === undefined ? {} : { archived }) });
-    put(setFailures, projectId);
-    const fail = (sentence: string) => {
-      put(setFailures, projectId, { sentence, ...(typed === undefined ? {} : { typed }),
-        ...(archived === undefined ? {} : { archived }), focus: focusIsFree() });
-    };
+    if (revision === undefined) return;
+    const { command } = asked;
+    put(setFailures, failureKey(projectId, command));
+    const archived = command === "rename" || command === "first_line" ? undefined : command === "archive";
+    // A change of the default first line keeps the title of the Project.
+    const title = command === "rename" ? asked.title : target.title;
+    let next: ProjectTarget = target;
+    let conflicted = false;
+    const fail = (sentence: string) => { failAt(projectId, asked, sentence); };
     void renameOwnedProject({ ...options, projectId, title, expectedProjectRevision: revision,
-      ...(archived === undefined ? {} : { archived }) })
+      ...(archived === undefined ? {} : { archived }),
+      ...(asked.firstLine === undefined ? {} : { paragraphFirstLine: asked.firstLine }) })
       .then(({ effect }) => {
-        if (effect.kind === "conflicted") fail(PROJECT_CHANGED_SENTENCE);
-        options.onAnswer({ projectId, command, kind: effect.kind, title, revision,
+        conflicted = effect.kind === "conflicted";
+        if (conflicted) fail(PROJECT_CHANGED_SENTENCE);
+        const answer = { projectId, command, kind: effect.kind, title, revision,
           ...(archived === undefined ? {} : { archived }),
-          ...(effect.kind === "authoritative_applied" ? { title: effect.title, revision: effect.revision } : {}) });
+          ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }),
+          ...(effect.kind === "authoritative_applied" ? { title: effect.title, revision: effect.revision } : {}) };
+        options.onAnswer(answer);
+        if (!conflicted) {
+          next = { ...target, title: answer.title, revision: answer.revision,
+            ...(archived === undefined ? {} : { archived }),
+            ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }) };
+        }
       })
       .catch((error: unknown) => {
-        fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : UNCONFIRMED[command]);
+        fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+          : command === "first_line" && error instanceof StoryOSProtocolError ? FIRST_LINE_UNSAVED_SENTENCE
+          : UNCONFIRMED[command]);
       })
-      .finally(() => { sending.current.delete(projectId); put(setRequests, projectId); });
+      .finally(() => {
+        const list = actions.current.get(projectId) ?? [];
+        list.shift();
+        if (conflicted) {
+          // The failure of the first action stays for its field. A dropped action of another field shows the sentence.
+          for (const dropped of list) {
+            if (fieldOf(dropped.command) !== fieldOf(command)) failAt(projectId, dropped, PROJECT_CHANGED_SENTENCE);
+          }
+          list.length = 0;
+        }
+        const now = options.current?.(projectId) ?? next;
+        // An action whose value the Project has then needs no command. It is the last wish of the author for its
+        // field, so it also ends the sentence of a failure of that field.
+        while (list.length > 0 && has(now, list[0]!)) {
+          put(setFailures, failureKey(projectId, list.shift()!.command));
+        }
+        if (list.length === 0) actions.current.delete(projectId);
+        showAsked(projectId);
+        if (list.length > 0) start(list[0]!, now);
+      });
+  };
+  const failAt = (projectId: string, asked: Asked, sentence: string) => {
+    const archived = asked.command === "archive" || asked.command === "restore" ? asked.archived : undefined;
+    failed.current += 1;
+    put(setFailures, failureKey(projectId, asked.command), { command: asked.command, sentence,
+      ...(asked.typed === undefined ? {} : { typed: asked.typed }), ...(archived === undefined ? {} : { archived }),
+      ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }), focus: focusIsFree(),
+      order: failed.current });
+  };
+  const send = (asked: Asked, target: ProjectTarget) => {
+    if (target.revision === undefined) return;
+    const list = actions.current.get(target.projectId) ?? [];
+    // A later choice of the default first line takes the place of a choice that waits and did not go yet.
+    actions.current.set(target.projectId, [...list.filter((each, index) => index === 0
+      || each.command !== "first_line" || asked.command !== "first_line"), asked]);
+    showAsked(target.projectId);
+    if (list.length === 0) start(asked, target);
   };
   return {
-    /** The Project `target` with the asked state of a waiting command over it. */
+    /** The Project `target` with the asked state of the waiting actions over it. */
     of(target: ProjectTarget): ProjectChange {
       const request = requests.get(target.projectId);
-      const failure = failures.get(target.projectId);
+      const firstLine = request?.firstLine ?? target.firstLine;
+      // The sentence of a field goes when a later read or answer shows the asked state: the Server applied it.
+      const titleFailure = failures.get(failureKey(target.projectId, "rename"));
+      const sectionFailure = failures.get(failureKey(target.projectId, "archive"));
+      const lineFailure = failures.get(failureKey(target.projectId, "first_line"));
+      const shown = [titleFailure?.typed?.trim() === target.title ? undefined : titleFailure,
+        sectionFailure?.archived === target.archived ? undefined : sectionFailure]
+        .filter((each) => each !== undefined).sort((one, other) => other.order - one.order);
       return {
         title: request?.title ?? target.title,
         revision: target.revision,
         archived: request?.archived ?? target.archived,
+        firstLine,
         waits: request !== undefined,
-        // The sentence goes when a later read shows the asked section or the typed title: the Server applied it.
-        failure: failure?.archived !== undefined && failure.archived === target.archived ? undefined
-          : failure?.typed !== undefined && failure.typed.trim() === target.title ? undefined : failure,
+        waitsFor: request?.commands ?? [],
+        failure: shown[0],
+        firstLineFailure: lineFailure?.firstLine === target.firstLine ? undefined : lineFailure,
         rename: (typed) => {
           const title = typed.trim();
-          if (title) send("rename", target, title, typed);
+          if (title) send({ command: "rename", title, typed }, target);
         },
-        archive: () => { send("archive", target, target.title); },
-        restore: () => { send("restore", target, target.title); },
-        dismiss: () => { put(setFailures, target.projectId); },
+        archive: () => { send({ command: "archive", title: target.title, archived: true }, target); },
+        restore: () => { send({ command: "restore", title: target.title, archived: false }, target); },
+        chooseFirstLine: (value) => {
+          // A press of the asked value changes nothing, and it ends the sentence of an earlier failure. The asked value
+          // is the one of the last press, also before the next render.
+          const asked = [...actions.current.get(target.projectId) ?? []].reverse().find((each) => each.command === "first_line");
+          if (value === (asked?.firstLine ?? target.firstLine)) {
+            put(setFailures, failureKey(target.projectId, "first_line"));
+            return;
+          }
+          send({ command: "first_line", title: target.title, firstLine: value }, target);
+        },
+        dismiss: () => {
+          put(setFailures, failureKey(target.projectId, "rename"));
+          put(setFailures, failureKey(target.projectId, "archive"));
+        },
       };
     },
   };

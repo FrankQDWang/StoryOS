@@ -458,7 +458,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `GET ${API}`) {
       if (changed && holdOpen !== undefined) { holdOpen.arrive(); await holdOpen.wait; }
-      return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, title: project.title, open: open() } });
+      return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, title: project.title, open: open() },
+        revision: String(project.revision) });
     }
     if (name === `POST ${API}/anti-forgery-challenges`) return gate.pass(init);
     if (name === `PATCH ${API}`) {

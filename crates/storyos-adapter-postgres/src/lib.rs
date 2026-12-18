@@ -586,7 +586,8 @@ impl ProjectReader for PostgresProjectReader {
         set_scope(&transaction, scope).await?;
         let project = transaction
             .query_opt(
-                "SELECT project_id::text, title, current_chapter_id::text, paragraph_first_line \
+                "SELECT project_id::text, title, current_chapter_id::text, paragraph_first_line, \
+                 revision::text \
                  FROM storyos.projects \
                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
                 &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
@@ -600,6 +601,10 @@ impl ProjectReader for PostgresProjectReader {
                         title: row.get(1),
                         current_chapter_id: row.get::<_, Option<String>>(2).map(ChapterId::new),
                     },
+                    revision: row
+                        .get::<_, String>(4)
+                        .parse()
+                        .map_err(ProjectReadError::unavailable)?,
                     paragraph_first_line: manuscript_block::first_line_from_text(row.get(3))
                         .ok_or_else(|| {
                             ProjectReadError::unavailable(std::io::Error::other(

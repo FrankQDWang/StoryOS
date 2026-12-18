@@ -35,6 +35,32 @@ fn request() -> contracts::ApplyAuthorEditRequest {
     }
 }
 
+/// The limit of the primitives is for all units of one Author Edit (ADR 0136).
+#[test]
+fn request_validation_counts_the_primitives_of_all_units() {
+    // A paste: one replacement and 1,998 splits that the Core can apply, and a second unit of one replacement.
+    let id = |index: u32| format!("018f0000-0000-7001-8000-{:012x}", 0x2385_0000 + index);
+    let split = |index: u32| contracts::AuthorEditPrimitive::SplitBlock {
+        manuscript_block_id: if index == 0 {
+            "018f0000-0000-7001-8000-000000000044".to_owned()
+        } else {
+            id(index - 1)
+        },
+        offset: if index == 0 { 5 } else { 0 },
+        new_manuscript_block_id: id(index),
+    };
+    let mut request = request();
+    let unit = request.author_edit_units[0].clone();
+    let mut paste = unit.clone();
+    paste.normalized_primitives.extend((0..1_998).map(split));
+    request.author_edit_units = vec![paste, unit];
+    assert!(validate_request(&request).is_ok());
+    request.author_edit_units[0]
+        .normalized_primitives
+        .push(split(1_998));
+    assert!(validate_request(&request).is_err());
+}
+
 #[test]
 fn request_validation_rejects_a_foreign_target() {
     let mut request = request();

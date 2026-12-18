@@ -287,8 +287,9 @@ fn split_block(
     let Some(byte) = utf16_offset_to_byte(&payload.blocks[index].text, offset) else {
         return Err(AuthorEditRefusal::InvalidSelection);
     };
-    let right_text = payload.blocks[index].text[byte..].to_owned();
-    payload.blocks[index].text.truncate(byte);
+    // The new Block gets only the text after the offset, and the Block keeps no capacity of that text (ADR 0136).
+    let right_text = payload.blocks[index].text.split_off(byte);
+    payload.blocks[index].text.shrink_to_fit();
     payload.blocks.insert(
         index + 1,
         ManuscriptBlock {
@@ -324,11 +325,12 @@ fn join_blocks(
     if right_index != left_index + 1 {
         return Err(AuthorEditRefusal::InvalidSelection);
     }
-    let left_utf16 = payload.blocks[left_index].text.encode_utf16().count() as u32;
-    if let Some(snapshot) = snapshot
-        && (snapshot.from != left_utf16 || snapshot.to != left_utf16)
-    {
-        return Err(AuthorEditRefusal::InvalidSelection);
+    // Only the snapshot of a unit of one join reads the length of the left Block (ADR 0136).
+    if let Some(snapshot) = snapshot {
+        let left_utf16 = payload.blocks[left_index].text.encode_utf16().count() as u32;
+        if snapshot.from != left_utf16 || snapshot.to != left_utf16 {
+            return Err(AuthorEditRefusal::InvalidSelection);
+        }
     }
     let right_text = payload.blocks[right_index].text.clone();
     payload.blocks[left_index].text.push_str(&right_text);

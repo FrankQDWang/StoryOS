@@ -272,8 +272,9 @@ export function stepsOnCurrent(current: readonly ManuscriptParagraph[], result: 
     }
     if (!step(now.slice(0, at))) return undefined;
   }
-  if (!paragraphsEqual(now, result) || steps.length > AUTHOR_EDIT_MAX_UNITS || steps.some((edit) =>
-    edit.kind === "contiguous_replacement" && edit.primitives.length > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES)) {
+  // The Server counts the primitives of all steps of one Author Edit.
+  if (!paragraphsEqual(now, result) || steps.length > AUTHOR_EDIT_MAX_UNITS || steps.reduce((count, edit) =>
+    count + (edit.kind === "contiguous_replacement" ? edit.primitives.length : 1), 0) > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) {
     return undefined;
   }
   return steps;

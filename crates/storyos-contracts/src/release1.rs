@@ -39,7 +39,8 @@ pub const APPLY_AUTHOR_EDIT_REQUEST_SCHEMA_ID: &str =
     "storyos.command.apply-author-edit.request.v2";
 pub const EDITOR_CONTRACT_REVISION: &str = "storyos.editor-contract.release-1.v3";
 pub const AUTHOR_EDIT_MAX_UNITS: usize = 240;
-pub const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES: usize = 240;
+/// The primitives of all units of one Author Edit (ADR 0136).
+pub const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES: usize = 2000;
 pub const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES: usize = 1024 * 1024;
 pub const APPLY_AUTHOR_EDIT_RESPONSE_SCHEMA_ID: &str =
     "storyos.command.apply-author-edit.response.v3";
@@ -410,6 +411,8 @@ pub struct GetProjectResponse {
     pub correlation_id: String,
     pub project_scope: ProjectScope,
     pub project: ControlledProject,
+    // The revision of the Project, as the Project list gives it. One read gives it with the title and the first line.
+    pub revision: String,
     // The first line of a paragraph with no value of its own (ADR 0126).
     pub paragraph_first_line: FirstLine,
 }

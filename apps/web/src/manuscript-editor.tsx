@@ -119,6 +119,11 @@ export interface ManuscriptEditorProps {
    * suggestions show. A pointer down, or a key in another control, before that cancels it.
    */
   acceptedCaret?: { current: BlockCaret | undefined } | undefined;
+  /**
+   * Gets true for each edit that one Author Edit cannot have, which the editor refuses, and false for each edit that it
+   * takes (ADR 0136).
+   */
+  onEditLimit?: ((exceeded: boolean) => void) | undefined;
 }
 
 /** The default first line of the paragraphs of the Project that the page shows (ADR 0126). */
@@ -165,7 +170,10 @@ export function ManuscriptEditor({
   arrival,
   initialSelection,
   acceptedCaret,
+  onEditLimit,
 }: ManuscriptEditorProps) {
+  const onEditLimitRef = useRef(onEditLimit);
+  onEditLimitRef.current = onEditLimit;
   const observedBlocksRef = useRef<ManuscriptParagraph[]>(blocks.map((block) => ({ ...block })));
   const capturedInputRef = useRef(0);
   const composingRef = useRef(false);
@@ -236,7 +244,8 @@ export function ManuscriptEditor({
         () => composingRef.current
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
         (origin) => arrivalRef.current?.accepts(origin) !== false,
-        (blockIds) => refuseInputRef.current(blockIds)),
+        (blockIds) => refuseInputRef.current(blockIds),
+        (exceeded) => onEditLimitRef.current?.(exceeded)),
     ],
     content: manuscriptBlocksJson(blocks),
     editable,
@@ -319,7 +328,7 @@ export function ManuscriptEditor({
         inputRef.current?.fail(new Error("Manuscript replacement is not a supported Block edit"));
         return;
       }
-      const origin = edit.kind === "split_block"
+      const named = edit.kind === "split_block"
         || edit.kind === "join_blocks"
         || edit.kind === "move_block"
         || edit.kind === "retype_block"
@@ -333,6 +342,13 @@ export function ManuscriptEditor({
                 primitive.kind === "replace_block_selection")?.text ?? "",
             }
             : edit);
+      // A split or a join in a replacement is a flush boundary, as Enter and a join at the edge are (#2382).
+      const structural = edit.kind === "contiguous_replacement" && (named === "typing" || named === "deletion"
+        || named === "selection_replacement")
+        ? edit.primitives.find((primitive) => primitive.kind === "split_block")?.kind
+          ?? edit.primitives.find((primitive) => primitive.kind === "join_blocks")?.kind
+        : undefined;
+      const origin = structural ?? named;
       inputRef.current?.capture(edit, origin, nextBlocks);
     },
   }, []);
