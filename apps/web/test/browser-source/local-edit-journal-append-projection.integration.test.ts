@@ -68,7 +68,8 @@ it("rebuilds a unit of join, replace, and retype (删除段落 on the first Bloc
   }
 });
 
-it("freezes one Tiptap IME intent over a crossing selection as one Chapter edit after confirmation and ignores cancellation", async () => {
+// The first owner of the selection is the Block of the candidate, so the confirmation is refused as a whole (ADR 0125).
+it("refuses one Tiptap IME intent over a crossing selection from the Block of a candidate and ignores cancellation", async () => {
   const test = await openJournalAppendTestWorkspace();
   const host = document.createElement("div");
   document.body.append(host);
@@ -85,10 +86,11 @@ it("freezes one Tiptap IME intent over a crossing selection as one Chapter edit 
   const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   try {
+    const blockId = test.workspace.openedProjection.blocks[0]!.manuscript_block_id;
     await act(async () => { root.render(createElement(ManuscriptEditor, { blocks: test.workspace.openedProjection.blocks,
-      proposals: [{ proposalId: id, operationId: id, revisionId: id, blockId: test.workspace.openedProjection.blocks[0]!.manuscript_block_id,
+      proposals: [{ proposalId: id, operationId: id, revisionId: id, blockId,
         sourceRunId: id, sourceDecisionId: id, text: "Old", eligible: true, expectedHeads: [id] }],
-      editable: true, writing })); });
+      openCandidates: [{ blockId, proposalId: id, operationId: id }], editable: true, writing })); });
     await expect.poll(() => host.querySelector(".block-proposal-text")).not.toBeNull();
     const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
     const select = () => {
@@ -97,16 +99,6 @@ it("freezes one Tiptap IME intent over a crossing selection as one Chapter edit 
       const last = surface.querySelector(".block-proposal-text")!.firstChild!;
       window.getSelection()!.setBaseAndExtent(first, 1, last, 2);
       document.dispatchEvent(new Event("selectionchange"));
-    };
-    /** The text from the start of the Chapter paragraph to a collapsed caret in it. */
-    const caret = () => {
-      const selection = window.getSelection()!;
-      const chapter = surface.querySelector("p")!;
-      if (!selection.isCollapsed || !chapter.contains(selection.anchorNode)) return undefined;
-      const range = document.createRange();
-      range.setStart(chapter, 0);
-      range.setEnd(selection.anchorNode!, selection.anchorOffset);
-      return range.toString();
     };
     select();
     const selected = window.getSelection()!.toString();
@@ -123,18 +115,12 @@ it("freezes one Tiptap IME intent over a crossing selection as one Chapter edit 
     await applyImeComposition({ text: "provisional", replacementStart: 1, replacementEnd: 8, selectionStart: 11, selectionEnd: 11 });
     expect((await readJournalSnapshot(test.workspace)).records).toEqual([]);
     await applyTrustedInput({ operation: "insert_text", text: "Complete 中文" });
-    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(1);
-    const [record] = (await readJournalSnapshot(test.workspace)).records;
-    expect(record!.input_origin).toBe("composition_confirmation");
-    // The composition replaces only the Chapter part, the part of the first owner.
-    expect({ unit: record!.author_edit_unit?.normalized_primitives, target: record!.proposal_target }).toEqual({
-      unit: [{ kind: "replace_block_selection", text: "Complete 中文", from: 1, to: 4,
-        manuscript_block_id: test.workspace.openedProjection.blocks[0]!.manuscript_block_id }], target: undefined });
-    expect(surface.querySelector("p")!.textContent).toBe("BComplete 中文");
-    expect(surface.querySelector(".block-proposal-text")!.textContent).toBe("Old");
-    // The caret stays at the end of the confirmed text, in the first owner.
-    await expect.poll(caret).toBe("BComplete 中文");
-    expect(failure).toBeUndefined();
+    await expect.poll(() => host.querySelector("[data-proposal-input-refused]")?.textContent)
+      .toBe("请先接受或拒绝。");
+    expect({ records: (await readJournalSnapshot(test.workspace)).records, requests, incomplete: writing.hasIncompleteInput(),
+      chapter: surface.querySelector("p")!.textContent, candidate: surface.querySelector(".block-proposal-text")!.textContent,
+      failure }).toEqual({ records: [], requests: 0, incomplete: false, chapter: "Base", candidate: "Old",
+      failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });

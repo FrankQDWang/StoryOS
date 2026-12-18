@@ -9,6 +9,7 @@ import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-edito
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import type { HeldBlock } from "./accepted-at-click.ts";
+import type { OpenCandidate } from "./candidate-input-rule.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
@@ -569,6 +570,13 @@ export function BlockProposalDisplay({
   const expectedHeads = reads.flatMap(({ proposal }) => proposal?.chapter_id === chapterId && proposal.closure === "open"
       && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
     ? [proposal.revision_id] : []).sort();
+  // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card.
+  const openCandidates = reads.flatMap<OpenCandidate>(({ proposal }) => proposal?.chapter_id !== chapterId
+    || proposal.closure !== "open" ? [] : proposal.operations.filter((item) => item.resolution === "pending"
+      && item.reservation_state === "unresolved" && !settledEarlier(proposal, item.operation_id)
+      && !isTakenAway(proposal, item.operation_id))
+      .map((item) => ({ blockId: item.manuscript_block_id, proposalId: proposal.proposal_id,
+        operationId: item.operation_id })));
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
@@ -1087,6 +1095,7 @@ export function BlockProposalDisplay({
             && recoveredProposalIds.length === 0 && writing?.projection.unsettled_intent_count === 0))}
         proposals={projections}
         heldBlocks={shownHeld.flatMap((item) => item.blocks)}
+        openCandidates={openCandidates}
         onCandidateSettled={(proposalId) => {
           if (typeof proposalId === "string" && proposalId.length > 0) {
             setRecoveredProposalIds((current) => current.includes(proposalId)

@@ -169,9 +169,12 @@ it("marks a word that the author types into an editable candidate and captures t
   });
 });
 
-it("computes the marks again from the two current texts when the author changes the target Block", async () => {
+// The author cannot type in the target Block (ADR 0125), but a new Revision can change it, for example the save of an
+// earlier edit of another tab.
+it("computes the marks again from the two current texts when a new Revision changes the target Block", async () => {
   const editor = openEditor(ROW_1.old, [candidate(ROW_1.new)]);
-  await typeAt(editor, "target", ROW_1.old.indexOf("母亲") + 2, "看了他一眼，");
+  const at = position(editor, "target", ROW_1.old.indexOf("母亲") + 2);
+  editor.view.dispatch(editor.state.tr.insertText("看了他一眼，", at).setMeta("storyos.hydrate", true));
   expect({ shown: shownInEditor(candidateText(editor)), target: targetBlock(editor).textContent }).toEqual({
     shown: "他站在门口，【把钥匙从左手换到右手，说】：“妈，先借我两千。”母亲看了他一眼，▏没有问为什么，▏转身进了里屋。"
       + "他听见抽屉被拉开【，又听见她在里面翻了很久。他低头去看自己的鞋尖，鞋带松了一边】。",

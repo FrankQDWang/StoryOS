@@ -12,6 +12,7 @@ import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
+import { SECOND_BLOCK, openBlocksWorkspace } from "./proposal-display-harness.ts";
 import { BLOCK, PROJECT, SESSION, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse,
   withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 
@@ -65,11 +66,12 @@ async function withActEnvironment(action: () => Promise<void>) {
   try { await action(); } finally { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previous }); }
 }
 
+// The Author Edit is in the second Block: the Block of the candidate takes no input (ADR 0125).
 it("keeps the editor editable and the caret in place while the Proposal checks run again after an Author Edit settles", async () => {
-  const test = await openJournalAppendTestWorkspace();
+  const test = await openBlocksWorkspace();
   const scenario = createBrowserScenario();
   const proposal = candidateFor(test.workspace);
-  let canonical = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
+  let canonical = { ...test.workspace.session, schema_id: "storyos.query.editor-session.response.v2" };
   let reads = 0, submissions = 0;
   let rereadStarted!: () => void, releaseReread!: (value: Proposal) => void;
   const reread = new Promise<void>((resolve) => { rereadStarted = resolve; });
@@ -89,15 +91,16 @@ it("keeps the editor editable and the caret in place while the Proposal checks r
     // Subsequent input stays in the Journal. This test monitors only the first settlement.
     if ((submissions += 1) > 1) return new Promise<Response>(() => {});
     const request = JSON.parse(String(init?.body));
-    const response = createAppliedAuthorEditResponse({ request, body: "Base!",
+    const response = createAppliedAuthorEditResponse({ request,
       commandDigest: await digestApplyAuthorEdit(request), idempotencyKey: new Headers(init?.headers).get("idempotency-key")! });
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("Base!"));
+    const revision = { revision_id: "018f0000-0000-7001-8000-000000000034", body: "Base\nSecond!",
+      blocks: canonical.base_snapshot.materialized_revision.blocks.map((item) =>
+        item.manuscript_block_id === SECOND_BLOCK ? { ...item, text: "Second!" } : item) };
+    if (response.effect.kind === "authoritative_applied") response.effect.authoritative_revision = revision;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(revision.body));
     canonical = { ...canonical, base_snapshot: { ...canonical.base_snapshot,
       snapshot_id: "018f0000-0000-7001-8000-000000000080", project_activity_position: "1",
-      authoritative_head_revision_id: response.effect.kind === "authoritative_applied"
-        ? response.effect.authoritative_revision.revision_id : "",
-      materialized_revision: { ...canonical.base_snapshot.materialized_revision, revision_id: "018f0000-0000-7001-8000-000000000034",
-        body: "Base!", blocks: canonical.base_snapshot.materialized_revision.blocks.map((item) => ({ ...item, text: "Base!" })) },
+      authoritative_head_revision_id: revision.revision_id, materialized_revision: revision,
       materialized_payload_digest: { ...canonical.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("") } } };
     return jsonResponse(response);
@@ -105,16 +108,16 @@ it("keeps the editor editable and the caret in place while the Proposal checks r
   await withActEnvironment(async () => {
     const view = await renderCandidate(test.workspace, proposal, fetchImpl);
     try {
-      const paragraph = view.surface.querySelector("p")!;
+      const paragraph = view.surface.querySelector(":scope > p:last-of-type")!;
       view.surface.focus();
-      window.getSelection()!.setBaseAndExtent(paragraph.firstChild!, 4, paragraph.firstChild!, 4);
+      window.getSelection()!.setBaseAndExtent(paragraph.firstChild!, 6, paragraph.firstChild!, 6);
       document.dispatchEvent(new Event("selectionchange"));
       await applyTrustedInput({ operation: "insert_text", text: "!" });
       await act(async () => { await view.writing.flush(); await reread; });
       await act(async () => { await new Promise((resolve) => { setTimeout(resolve); }); });
       await applyTrustedInput({ operation: "insert_text", text: "?" });
       expect({ paragraph: paragraph.textContent, candidate: view.surface.querySelector(".block-proposal-text")?.textContent })
-        .toEqual({ paragraph: "Base!?", candidate: proposal.candidate_text });
+        .toEqual({ paragraph: "Second!?", candidate: proposal.candidate_text });
 
       await act(async () => { releaseReread({ ...proposal, validation: "invalid" }); });
       await expect.poll(() => view.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent)

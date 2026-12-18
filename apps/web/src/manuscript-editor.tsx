@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
+import { openCandidatesKey, refusedBlocks, type OpenCandidate } from "./candidate-input-rule.ts";
 import { firstOwnerRange } from "./first-owner-range.ts";
 import { showLandingMark } from "./landing-mark.ts";
 
@@ -23,11 +24,12 @@ import {
   hydrateManuscriptBlocks,
   isStoryosHydrateTransaction,
   originFromTransaction,
+  pageSelection,
   storyosEditorProps,
   storyosManuscriptExtensions,
 } from "./manuscript-tiptap-adapter.ts";
 import {
-  capturedCandidateEdit, projectBlockProposals,
+  CANDIDATE_INPUT_REFUSED, capturedCandidateEdit, projectBlockProposals,
   type BlockProposalProjection,
 } from "./block-proposal-decoration.ts";
 
@@ -68,6 +70,8 @@ export interface ManuscriptEditorProps {
   proposals?: readonly BlockProposalProjection[];
   /** The Blocks of an Acceptance that show their accepted form until the install of the new state (ADR 0123). */
   heldBlocks?: readonly HeldBlock[];
+  /** The open candidates of the Chapter, also while the page draws no card. Their Blocks refuse input (ADR 0125). */
+  openCandidates?: readonly OpenCandidate[];
   editable: boolean;
   /** The writing controller of the current-writer Editor Session. */
   writing?: EditorSessionWritingController | undefined;
@@ -116,6 +120,7 @@ export interface ManuscriptEditorProps {
 }
 
 const ignoreChanges = () => () => {};
+const noCandidates: readonly OpenCandidate[] = [];
 
 function syncManuscriptSurface(
   dom: HTMLElement,
@@ -139,6 +144,7 @@ export function ManuscriptEditor({
   blocks,
   proposals = [],
   heldBlocks = [],
+  openCandidates = noCandidates,
   editable,
   writing,
   onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown, marksLanding = true,
@@ -172,6 +178,20 @@ export function ManuscriptEditor({
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
   const candidateCompositionStartRef = useRef<ProseMirrorNode | null>(null);
   const candidateCompositionBlockedRef = useRef(false);
+  // The open candidates whose Block refused an input (ADR 0125), as `proposalId:operationId`. Their cards show the reason.
+  const [refusedCards, setRefusedCards] = useState<ReadonlySet<string>>(() => new Set());
+  const refusedCardsRef = useRef(refusedCards);
+  refusedCardsRef.current = refusedCards;
+  // The count of the refusals of a card for the first time. A screen reader reads each one.
+  const [announcements, setAnnouncements] = useState(0);
+  const refuseInputRef = useRef<(blockIds: string[]) => void>(() => {});
+  const openCandidatesRef = useRef(openCandidates);
+  openCandidatesRef.current = openCandidates;
+  // A refused composition: the Blocks of its refusal, and the document and the selection of the page at its start.
+  const refusedCompositionRef = useRef<{ blockIds: string[]; doc: ProseMirrorNode; anchor: number; head: number }
+    | undefined>(undefined);
+  // The count of the ends of refused compositions. An end runs the projection and the hydrate again.
+  const [refusedCompositions, setRefusedCompositions] = useState(0);
   const candidateCompositionDirtyRef = useRef(false);
   const writingRef = useRef(writing);
   writingRef.current = writing;
@@ -206,8 +226,10 @@ export function ManuscriptEditor({
         () => onAuthorUndoRef.current(),
         (hardBoundary, candidate) => !candidateCompositionBlockedRef.current
           && writingRef.current?.canAcceptInput(hardBoundary, candidate) === true,
-        () => composingRef.current && crossingCompositionRef.current !== undefined,
-        (origin) => arrivalRef.current?.accepts(origin) !== false),
+        () => composingRef.current
+          && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
+        (origin) => arrivalRef.current?.accepts(origin) !== false,
+        (blockIds) => refuseInputRef.current(blockIds)),
     ],
     content: manuscriptBlocksJson(blocks),
     editable,
@@ -216,7 +238,7 @@ export function ManuscriptEditor({
     enablePasteRules: false,
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
-    editorProps: storyosEditorProps(firstBlockId),
+    editorProps: storyosEditorProps(firstBlockId, (blockIds) => refuseInputRef.current(blockIds)),
     onFocus() { arrivalRef.current?.focus(true); },
     onBlur() { arrivalRef.current?.focus(false); },
     onCreate({ editor: created }) {
@@ -229,6 +251,8 @@ export function ManuscriptEditor({
       syncManuscriptSurface(created.view.dom, observedBlocksRef.current);
     },
     onTransaction({ editor: current, transaction }) {
+      // The text of a refused composition stays apart until its end draws the start document again.
+      if (refusedCompositionRef.current !== undefined && !isStoryosHydrateTransaction(transaction)) return;
       arrivalRef.current?.select({ anchor: current.state.selection.anchor, head: current.state.selection.head });
       const nextBlocks = readManuscriptParagraphs(current.state.doc);
       if (nextBlocks === undefined) return;
@@ -406,6 +430,26 @@ export function ManuscriptEditor({
     editor.view.dispatch(editor.state.tr.setMeta(heldBlocksKey, heldBlocks).setMeta("addToHistory", false));
   }, [editor, heldKey]);
 
+  const openKey = JSON.stringify(openCandidates);
+  useEffect(() => {
+    if (editor === null) return;
+    editor.view.dispatch(editor.state.tr.setMeta(openCandidatesKey, openCandidates).setMeta("addToHistory", false));
+    // A card that opens again, as after an Author Undo of an Accept, shows no reason until a new refusal.
+    const open = new Set(openCandidates.map((candidate) => `${candidate.proposalId}:${candidate.operationId}`));
+    setRefusedCards((current) => [...current].every((key) => open.has(key)) ? current
+      : new Set([...current].filter((key) => open.has(key))));
+  }, [editor, openKey]);
+
+  // True when the editor showed the latest jump to a Proposal (chapter-open-focus.ts).
+  const jumpShown = () => focusProposal !== undefined && proposalJumpRef.current?.focus === focusProposal
+    && proposalJumpRef.current.shown;
+  // The cards as the editor shows them: the focused look only for a shown jump, and the reason of a refused input.
+  const cardsOf = (list: readonly BlockProposalProjection[]) => list.map((proposal) => {
+    const focused = proposal.focused === true && jumpShown();
+    const inputRefused = refusedCards.has(`${proposal.proposalId}:${proposal.operationId}`);
+    return (proposal.focused ?? false) === focused && !inputRefused ? proposal
+      : { ...proposal, focused, ...(inputRefused ? { inputRefused } : {}) };
+  });
   useEffect(() => {
     // A projection during IME composition replaces the composed text. The capture at its end renders again.
     if (editor === null || editor.view.composing || composingRef.current) return;
@@ -415,10 +459,8 @@ export function ManuscriptEditor({
         && proposal.revisionId === focusProposal.revisionId && proposal.blockId === focusProposal.blockId)) {
       proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
     }
-    const shown = focusProposal !== undefined && proposalJumpRef.current?.focus === focusProposal
-      && proposalJumpRef.current.shown;
-    projectBlockProposals(editor, shown ? proposals
-      : proposals.map((proposal) => proposal.focused === true ? { ...proposal, focused: false } : proposal));
+    const shown = jumpShown();
+    projectBlockProposals(editor, cardsOf(proposals));
     if (!editable) { focusedProposalRef.current = undefined; return; }
     const caret = acceptedCaretRef.current;
     acceptedCaretRef.current = undefined;
@@ -431,7 +473,8 @@ export function ManuscriptEditor({
       });
     }
     // A jump that landed keeps its mark, and the view follows its candidate until a later act of the author.
-    if (!shown || focusProposal === placedFocusRef.current || jumpEnded(focusProposal)) return;
+    if (!shown || focusProposal === undefined || focusProposal === placedFocusRef.current
+      || jumpEnded(focusProposal)) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
         || node.attrs.operationId !== focusProposal.operationId || node.attrs.revisionId !== focusProposal.revisionId
@@ -458,7 +501,7 @@ export function ManuscriptEditor({
         candidate.scrollIntoView({ block: "nearest" });
       }
     });
-  }, [editor, proposals, focusProposal, editable, marksLanding]);
+  }, [editor, proposals, focusProposal, editable, marksLanding, refusedCards, refusedCompositions]);
 
   useEffect(() => {
     if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;
@@ -546,38 +589,55 @@ export function ManuscriptEditor({
       && !paragraphsEqual(rendered, blocks) && written?.projection.save_state === "saved"
       && written.projection.unsettled_intent_count === 0))) {
       hydrateManuscriptBlocks(editor, blocks);
-      projectBlockProposals(editor, proposals);
+      projectBlockProposals(editor, cardsOf(proposals));
     }
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);
   }, [blocks.map((block) =>
     `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}:${block.text}`).join(" "),
-    written?.projection.save_state, editor]);
+    written?.projection.save_state, editor, refusedCompositions]);
 
   useEffect(() => {
     const sink = arrival ?? writing;
     if (editor === null || sink === undefined) return;
     const { dom } = editor.view;
     const onCompositionStart = (): void => {
+      const { doc } = editor.state;
+      // The editor reads the selection of the page after the start of the composition (#2019).
+      const made = pageSelection(editor.view) ?? editor.state.selection;
+      const { from, to, anchor, head } = made;
       composingRef.current = true;
-      const { from, to, anchor, head } = editor.state.selection;
-      const range = firstOwnerRange(editor.state.doc, from, to);
-      const crossing = range.from !== from || range.to !== to;
+      sink.setComposing(true);
+      // A refused composition is open input until its end, which draws the start document again (ADR 0125).
+      const refused = refusedBlocks(editor.state, { from, to });
+      refusedCompositionRef.current = refused.length > 0 ? { blockIds: refused, doc, anchor, head } : undefined;
+      const range = firstOwnerRange(doc, from, to);
+      const crossing = refused.length === 0 && (range.from !== from || range.to !== to);
       crossingCompositionRef.current = crossing ? { ...range, anchor, head } : undefined;
-      crossingCompositionStartRef.current = crossing ? editor.state.doc : null;
-      const parent = editor.state.selection.$from.parent;
-      const candidateSelected = !crossing
+      crossingCompositionStartRef.current = crossing ? doc : null;
+      const parent = made.$from.parent;
+      const candidateSelected = refused.length === 0 && !crossing
         && parent.type.name === "blockProposal";
       candidateCompositionBlockedRef.current = candidateSelected && !sink.canAcceptInput(true,
         { proposalId: String(parent.attrs.proposalId), operationId: String(parent.attrs.operationId) });
       candidateCompositionStartRef.current = candidateSelected
-        && !candidateCompositionBlockedRef.current ? editor.state.doc : null;
+        && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;
-      sink.setComposing(true);
     };
     const onCompositionEnd = (event: CompositionEvent): void => {
       composingRef.current = false;
+      const refused = refusedCompositionRef.current;
+      refusedCompositionRef.current = undefined;
+      if (refused !== undefined) {
+        const restored = editor.state.tr.replaceWith(0, editor.state.doc.content.size, refused.doc.content);
+        editor.view.dispatch(restored.setSelection(TextSelection.create(restored.doc, refused.anchor, refused.head))
+          .setMeta("storyos.hydrate", true));
+        sink.setComposing(false);
+        refuseInputRef.current(refused.blockIds);
+        setRefusedCompositions((count) => count + 1);
+        return;
+      }
       sink.setComposing(false);
       const candidateStart = candidateCompositionStartRef.current;
       candidateCompositionStartRef.current = null;
@@ -645,9 +705,25 @@ export function ManuscriptEditor({
   }, [editor, writing, arrival]);
 
   if (editor === null) return null;
+  refuseInputRef.current = (blockIds) => {
+    const keys = openCandidatesRef.current.filter((candidate) => blockIds.includes(candidate.blockId))
+      .map((candidate) => `${candidate.proposalId}:${candidate.operationId}`);
+    // A refusal can come in a transaction filter, so the cards change after it.
+    queueMicrotask(() => {
+      const current = refusedCardsRef.current;
+      if (keys.every((key) => current.has(key))) return;
+      refusedCardsRef.current = new Set([...current, ...keys]);
+      setRefusedCards(refusedCardsRef.current);
+      setAnnouncements((count) => count + 1);
+    });
+  };
   return <>
     <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
+    {/* A live region with no status role keeps one status line on the page; each announcement has a new text. */}
+    <p className="editor-announcement" aria-live="polite" aria-atomic="true">
+      {announcements === 0 ? "" : `${CANDIDATE_INPUT_REFUSED}${announcements % 2 === 0 ? "\u00A0" : ""}`}
+    </p>
     {referenceSource === undefined ? null
       : <SelectionCard editor={editor} source={referenceSource} tracked={trackedReferencesRef.current}
         onShown={setCardShown} />}

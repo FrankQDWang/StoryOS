@@ -18,16 +18,14 @@ const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
 const TEXTS = ["One.", "Two.", "Three.", "Four."];
 
 /**
- * The paragraph menu and its keys next to an open candidate, with the real Server. An Author Edit that names a Block with
- * an open candidate gets `conflicted` with `proposal_head_present`, so its row is disabled and its key does nothing:
- * 上移, ⌘↑, and ⌘⌥1 of that Block, and 删除段落 of the Block after it. A move names the later Block of the two, so 下移 of
- * that Block names the Block after it: the Server applies it, and the candidate stays.
+ * A new Project with the Blocks `TEXTS` and a removal candidate on the third Block, through the real Server and Worker.
+ * `edits` gets each Author Edit of the page.
  */
-export async function verifyProductionParagraphMenu(context: BrowserContext, origin: string) {
+async function openRemovalCandidate(context: BrowserContext, origin: string, title: string) {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await page.goto(origin);
-  const projectId = await openEmptyProjectPage(page, origin, `Paragraph menu ${id()}`);
+  const projectId = await openEmptyProjectPage(page, origin, `${title} ${id()}`);
   const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
   const request: UpdateProjectAssistanceRequest = { command_schema: "storyos.command.update-project-assistance.request.v1",
     update_project_assistance_input: { availability: "available", expected_assistance_revision: "0",
@@ -88,7 +86,17 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
   await expect(page.locator(".block-proposal-removal")).toHaveCount(1);
   await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
     WHERE project_id='${projectId}'::uuid`);
-  const blocks = page.locator("[data-manuscript-editor] > p");
+  return { page, projectId, edits, chapterBlocks, blocks: page.locator("[data-manuscript-editor] > p") };
+}
+
+/**
+ * The paragraph menu and its keys next to an open candidate, with the real Server. An Author Edit that names a Block with
+ * an open candidate gets `conflicted` with `proposal_head_present`, so its row is disabled and its key does nothing:
+ * 上移, ⌘↑, and ⌘⌥1 of that Block, and 删除段落 of the Block after it. A move names the later Block of the two, so 下移 of
+ * that Block names the Block after it: the Server applies it, and the candidate stays.
+ */
+export async function verifyProductionParagraphMenu(context: BrowserContext, origin: string) {
+  const { page, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Paragraph menu");
   const rowsOf = async (index: number) => {
     await blocks.nth(index).hover();
     await page.locator("[data-paragraph-handle]").click();
@@ -117,5 +125,55 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
   expect({ effects, shown: await blocks.allTextContents(),
     struck: await page.locator("[data-manuscript-editor] > p.block-proposal-removal-target").allTextContents() })
     .toEqual({ effects: ["authoritative_applied"], shown: moved, struck: ["Three."] });
+  await page.close();
+}
+
+/**
+ * A letter in a paragraph with an open candidate, with the real Server (ADR 0125): the editor sends no Author Edit, the
+ * save state stays 已保存 (not 需要处理), and the card shows the reason. After 拒绝 a letter in that paragraph is stored.
+ */
+export async function verifyProductionCandidateInput(context: BrowserContext, origin: string) {
+  const { page, projectId, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate input");
+  const card = page.locator(".block-proposal-removal");
+  // The save of a letter in another paragraph waits, so the page draws no card when the author types in the paragraph
+  // of the candidate (#2358).
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/manuscript/author-edits", async (route) => { await held; await route.continue(); });
+  const typedFrom = edits.length;
+  await blocks.nth(1).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("y");
+  await expect(card).toHaveCount(0);
+  await blocks.nth(2).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  const during = await blocks.allTextContents();
+  release();
+  await expect(card.locator("[data-proposal-input-refused]")).toHaveText("请先接受或拒绝。");
+  await page.locator(SAVED).waitFor();
+  await page.unroute("**/manuscript/author-edits");
+  const saved = ["One.", "Two.y", "Three.", "Four."];
+  const effects = () => (edits as { body: ApplyAuthorEditResponse | null }[]).map((edit) => edit.body?.effect.kind);
+  expect({ during, effects: effects().slice(typedFrom), shown: await blocks.allTextContents(), stored: await chapterBlocks(),
+    cards: await card.count(), attention: await page.getByText("需要处理").count() })
+    .toEqual({ during: saved, effects: ["authoritative_applied"], shown: saved, stored: saved, cards: 1, attention: 0 });
+
+  const rejected = page.waitForResponse((response) => response.request().method() === "POST"
+    && response.url().endsWith("/rejections"));
+  await card.locator("button[data-proposal-reject]").click();
+  assert.equal((await rejected).status(), 200);
+  await expect(card).toHaveCount(0);
+  await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
+    WHERE project_id='${projectId}'::uuid`);
+  edits.length = 0;
+  await blocks.nth(2).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  const typed = ["One.", "Two.y", "Three.x", "Four."];
+  await expect.poll(chapterBlocks).toEqual(typed);
+  await page.locator(SAVED).waitFor();
+  expect({ effects: effects(), shown: await blocks.allTextContents() })
+    .toEqual({ effects: ["authoritative_applied"], shown: typed });
   await page.close();
 }
