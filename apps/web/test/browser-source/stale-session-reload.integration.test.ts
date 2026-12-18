@@ -7,6 +7,7 @@ import { freezeOneIntentSubmission, openEditorWorkspace, submitOnePendingAuthorE
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
+import { removedChapterKey, type RemovedChapterText } from "../../src/local-recovery-record.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import { commitProtectedTransportSend } from "../../src/protected-transport-capsule.ts";
 import {
@@ -75,6 +76,7 @@ const RESULTS = {
     current_authoritative_revision_id: REVISION }, head: REVISION },
   ownership_changed: { effect: { kind: "conflicted", reason: "ownership_changed",
     current_authoritative_revision_id: REVISION }, head: REVISION },
+  target_mismatch: { effect: { kind: "refused", reason: "target_mismatch" }, head: REVISION },
 } as const;
 
 async function fakeServer(edit?: Result, { base, later, created: at } = REVISIONS) {
@@ -332,6 +334,8 @@ it("keeps the stored Editor Session and its input on the base of the Session at 
 
 // Each case leaves work in the Journal of the stored Session that the catch-up cannot put on the current Chapter.
 it.each([
+  ["an Author Edit that conflicted for another reason", "ownership_changed", submitted],
+  ["an Author Edit that the Server refused", "target_mismatch", submitted],
   ["Proposal candidate input that no group revised", undefined, async (workspace: EditorReadyState) => {
     await appendAuthorEdit(workspace, { kind: "candidate_selection", target: { proposal_id: PROPOSAL,
       operation_id: OPERATION, revision_id: PROPOSAL_REVISION, manuscript_block_id: BLOCK },
@@ -357,22 +361,33 @@ it.each([
   expect(await journalRows("intents")).toEqual(records);
 });
 
-// ADR 0135: an open candidate, or a change of ownership, stopped the Author Edit of a tab that did not show the card.
-// The Block that the edit names keeps the Server text, and the text of the tab for it goes to local recovery.
+/** A recovery row of the removal of another Chapter at the prefix of the partition, with no closed record. */
+const removedChapterRow = async (workspace: EditorReadyState, server: Awaited<ReturnType<typeof fakeServer>>) => {
+  const value = { disposition: "retained_from_removed_chapter", format_version: 1,
+    project_scope: workspace.partition.project_scope, journal_partition_id: workspace.partition.journal_partition_id,
+    chapter_id: PROPOSAL, closed_through_sequence: 0, text: "旧章。" } satisfies RemovedChapterText;
+  await requestResult(workspace.database.transaction("metadata", "readwrite").objectStore("metadata")
+    .put({ key: removedChapterKey(value), value }));
+  await submitted(workspace, server);
+};
+
+// ADR 0135: an open candidate stopped the Author Edit of a tab that did not show the card. The Block that the edit
+// names keeps the Server text, and the text of the tab for it goes to local recovery.
 it.each([
-  ["an open candidate, at a later Revision", "proposal_head_present", REVISIONS, LATER_BODY],
-  ["an open candidate, at the same Revision", "proposal_head_present",
-    { base: REVISIONS.base, later: REVISIONS.base }, "Base"],
-  ["a change of ownership", "ownership_changed", REVISIONS, LATER_BODY],
+  ["at a later Revision", REVISIONS, LATER_BODY, submitted, []],
+  ["at the same Revision", { base: REVISIONS.base, later: REVISIONS.base }, "Base", submitted, []],
+  ["with a recovery row of a removed Chapter at the prefix of the partition", REVISIONS, LATER_BODY, removedChapterRow,
+    ["旧章。"]],
 ] as const)("opens a new Editor Session with the Server text of the Block and keeps the text of the tab in local "
-  + "recovery at a load when %s stopped its Author Edit", async (_, edit, revisions, text) => {
-  const server = await prepare(edit, false, submitted, revisions);
+  + "recovery at a load when an open candidate stopped its Author Edit, %s", async (_, revisions, text, leave,
+  earlier) => {
+  const server = await prepare("proposal_head_present", false, leave, revisions);
   const records = await journalRows("intents");
 
   const state = await load(server);
 
   requireEditorReady(state);
-  const kept = await readLocalRecovery(state);
+  const kept = (await readLocalRecovery(state)).filter((item) => item.disposition === "retained_from_open_proposal");
   expect({ session: state.session.editor_session.editor_session_id, stored: sessionStorage.getItem(ACTIVE_KEY),
     requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
     records: (await journalRows("intents")).length - records.length,
@@ -385,6 +400,6 @@ it.each([
   const next = await load(server);
   requireEditorReady(next);
   expect({ session: next.session.editor_session.editor_session_id, requests: server.requests,
-    kept: (await readLocalRecovery(next)).map((item) => item.text) }).toEqual({ session: NEW_SESSION,
-    requests: [NEW_SESSION_READ], kept: ["Base!"] });
+    kept: (await readLocalRecovery(next)).map((item) => item.text).sort() }).toEqual({ session: NEW_SESSION,
+    requests: [NEW_SESSION_READ], kept: ["Base!", ...earlier].sort() });
 });

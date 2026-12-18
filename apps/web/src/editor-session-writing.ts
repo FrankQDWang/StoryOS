@@ -1,6 +1,6 @@
 import { submitOnePendingAuthorEdit } from "./author-edit-submission.ts";
 import { createChallengeAdmissionWait, type TimerHandle } from "./challenge-admission-wait.ts";
-import { ownershipConflict } from "./earlier-base-catch-up.ts";
+import { candidateConflicts } from "./earlier-base-catch-up.ts";
 import { collectEligibleJournalPayload } from "./journal-payload-collection.ts";
 import {
   AUTHOR_EDIT_BATCH_IDLE_MS,
@@ -142,12 +142,13 @@ async function candidateOutcome(workspace: EditorWorkspace, key: string)
 
 /**
  * True when a group of the partition settled with `stale_authoritative_head`, so the base is earlier than the Server,
- * or when an open candidate stopped a Chapter edit group (ADR 0135).
+ * or when an open candidate stopped a Chapter edit group with open work of the Chapter of the Session (ADR 0135).
  */
 async function hasEarlierBase(workspace: EditorWorkspace): Promise<boolean> {
-  return (await readJournalSnapshot(workspace)).groups.some((group) => ownershipConflict(group) !== undefined
-    || group.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "conflicted"
-    && group.settlement.effect.reason === "stale_authoritative_head");
+  const snapshot = await readJournalSnapshot(workspace);
+  return candidateConflicts(snapshot, workspace.session.base_snapshot.chapter_id).length > 0
+    || snapshot.groups.some((group) => group.settlement.kind === "zero_authority_receipt_settled"
+      && group.settlement.effect.kind === "conflicted" && group.settlement.effect.reason === "stale_authoritative_head");
 }
 
 export function createEditorSessionWritingController({

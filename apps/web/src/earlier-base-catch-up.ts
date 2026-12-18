@@ -1,7 +1,8 @@
 import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS } from "./local-edit-journal.ts";
 import { captureManuscriptChange, paragraphsEqual } from "./manuscript-doc.ts";
 import type { CapturedManuscriptEdit, ManuscriptParagraph } from "./manuscript-doc.ts";
-import type { JournalIntentRecord, JournalSubmissionGroup } from "./editor-types.ts";
+import type { JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
+import { closedByRemoval, retainedRecoverySequences } from "./local-recovery-record.ts";
 import type { AuthorEditPrimitive }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -49,17 +50,23 @@ function movedBlocks(base: readonly ManuscriptParagraph[], shown: readonly Manus
     block.manuscript_block_id));
 }
 
-/**
- * The reason of a conflict of a Chapter edit group that an open candidate or a change of ownership gave, or
- * `undefined`. The catch-up puts the text of such a group on the current Chapter (ADR 0135). A candidate group keeps its
- * recovery.
- */
-export function ownershipConflict(group: JournalSubmissionGroup)
-  : "proposal_head_present" | "ownership_changed" | undefined {
+/** True for a Chapter edit group that an open candidate stopped. A candidate group keeps its recovery. */
+export function candidateConflict(group: JournalSubmissionGroup): boolean {
   const { settlement } = group;
-  if (group.frozen_request_body.proposal_target != null || settlement.kind !== "zero_authority_receipt_settled"
-    || settlement.effect.kind !== "conflicted" || settlement.effect.reason === "stale_authoritative_head") return undefined;
-  return settlement.effect.reason;
+  return group.frozen_request_body.proposal_target == null && settlement.kind === "zero_authority_receipt_settled"
+    && settlement.effect.kind === "conflicted" && settlement.effect.reason === "proposal_head_present";
+}
+
+/**
+ * The groups with open work of the Chapter `chapterId` that an open candidate stopped. A group whose records the author
+ * retained for manual re-entry, or that the removal of its Chapter closed, has no open work.
+ */
+export function candidateConflicts(snapshot: Pick<JournalSnapshot, "groups" | "localRecovery" | "removedChapters">,
+  chapterId: string): JournalSubmissionGroup[] {
+  const retained = retainedRecoverySequences(snapshot);
+  return snapshot.groups.filter((group) => candidateConflict(group) && group.frozen_request_body.chapter_id === chapterId
+    && !group.ordered_coverage.every(({ local_intent_sequence: sequence }) => retained.has(sequence)
+      || closedByRemoval(snapshot, chapterId, sequence)));
 }
 
 const primitiveBlocks = (primitive: AuthorEditPrimitive): string[] => primitive.kind === "split_block"
@@ -67,75 +74,51 @@ const primitiveBlocks = (primitive: AuthorEditPrimitive): string[] => primitive.
   : primitive.kind === "join_blocks" ? [primitive.left_manuscript_block_id, primitive.right_manuscript_block_id]
     : primitive.kind === "replace_selection" ? [] : [primitive.manuscript_block_id];
 
-/**
- * The Blocks that keep their Server text at the catch-up: each Block that a group with `ownershipConflict` names, and
- * each Block of a later record that names one of them, in the order of the records. The Blocks come from the edits, so
- * a tab that did not read the candidate gets the same result, and the text that goes again names no Block that stopped
- * it, so the catch-up ends. The result is `undefined` when such a group or record has no edit units.
- */
-export function withheldBlockIds(groups: readonly JournalSubmissionGroup[],
-  records: readonly JournalIntentRecord[]): Set<string> | undefined {
-  const withheld = new Set<string>();
-  const refused = groups.filter((group) => ownershipConflict(group) !== undefined);
-  for (const group of refused) {
-    if (group.payload_collection !== undefined) return undefined;
-    for (const unit of group.frozen_request_body.author_edit_units) {
-      for (const primitive of unit.normalized_primitives) for (const id of primitiveBlocks(primitive)) withheld.add(id);
-    }
-  }
-  const first = Math.min(...refused.map((group) => group.covered_sequence_range.last));
-  for (const record of [...records].sort((left, right) => left.local_intent_sequence - right.local_intent_sequence)) {
-    if (record.local_intent_sequence <= first || refused.some((group) => group.ordered_coverage.some((item) =>
-      item.local_intent_sequence === record.local_intent_sequence))) continue;
-    if (record.author_edit_unit === undefined) return undefined;
-    const named = record.author_edit_unit.normalized_primitives.flatMap(primitiveBlocks);
-    if (named.some((id) => withheld.has(id))) for (const id of named) withheld.add(id);
-  }
-  return withheld;
+/** The Blocks that the edits of `groups` name, or `undefined` when the Journal collected the payload of one of them. */
+export function namedBlockIds(groups: readonly JournalSubmissionGroup[]): Set<string> | undefined {
+  if (groups.some((group) => group.payload_collection !== undefined)) return undefined;
+  return new Set(groups.flatMap((group) => group.frozen_request_body.author_edit_units.flatMap((unit) =>
+    unit.normalized_primitives.flatMap(primitiveBlocks))));
 }
 
-/** The text that a tab shows in place of adjacent Blocks that an open candidate keeps on the Server (ADR 0135). */
-export interface WithheldRun {
+/** The text that the tab showed in place of the Server text of a Block or of adjacent Blocks (ADR 0135). */
+export interface KeptRun {
   /** The first Block of the run in the text of the tab. */
   readonly manuscript_block_id: string;
   readonly text: string;
 }
 
 /**
- * Gives `text` with the base text of each Block of `withheld`, and the runs of adjacent Blocks of `withheld` in the
- * text of the tab. A Block of `withheld` that the base has goes back to its place in the base, after the nearest earlier
- * block of the base that the result has. Another Block of `withheld` goes. A run with no change from the base gives no
- * text.
+ * The text of a tab that an open candidate stopped (ADR 0135). When the tab has the Blocks of its base (the same IDs,
+ * kinds, and order), each Block of `refused` gets the base text, and each such Block with other text in the tab is a
+ * run; the other changed Blocks stay, so they go again. Else no text goes again: the result is the base, and each run of
+ * adjacent Blocks that are new or have other text in the tab is a run.
  */
-export function withholdBlocks(text: EarlierBaseText, withheld: ReadonlySet<string>)
-  : { text: EarlierBaseText; runs: WithheldRun[] } {
+export function keepCandidateText(text: EarlierBaseText, refused: ReadonlySet<string>)
+  : { text: EarlierBaseText; runs: KeptRun[] } {
   const base = new Map(text.base.map((block) => [block.manuscript_block_id, block]));
-  const runs: WithheldRun[] = [];
+  const sameBlocks = text.base.length === text.shown.length && text.base.every((block, index) =>
+    block.manuscript_block_id === text.shown[index]!.manuscript_block_id && kind(block) === kind(text.shown[index]!));
+  if (sameBlocks) {
+    const kept = text.shown.filter((block) => refused.has(block.manuscript_block_id)
+      && block.text !== base.get(block.manuscript_block_id)!.text);
+    return { text: { base: text.base, shown: text.shown.map((block) =>
+      copy(refused.has(block.manuscript_block_id) ? base.get(block.manuscript_block_id)! : block)) },
+    runs: kept.map((block) => ({ manuscript_block_id: block.manuscript_block_id, text: block.text })) };
+  }
+  const runs: KeptRun[] = [];
   let run: ManuscriptParagraph[] = [];
-  const end = () => {
-    if (run.some((block) => base.get(block.manuscript_block_id) === undefined
-      || !same(base.get(block.manuscript_block_id)!, block))) {
-      runs.push({ manuscript_block_id: run[0]!.manuscript_block_id, text: run.map((block) => block.text).join("\n") });
+  for (const block of [...text.shown, undefined]) {
+    if (block !== undefined && base.get(block.manuscript_block_id)?.text !== block.text) {
+      run.push(block);
+      continue;
+    }
+    if (run.length > 0) {
+      runs.push({ manuscript_block_id: run[0]!.manuscript_block_id, text: run.map((item) => item.text).join("\n") });
     }
     run = [];
-  };
-  for (const block of text.shown) {
-    if (withheld.has(block.manuscript_block_id)) run.push(block);
-    else end();
   }
-  end();
-  const shown = text.shown.filter((block) => !withheld.has(block.manuscript_block_id)).map(copy);
-  let at = 0;
-  for (const block of text.base) {
-    if (withheld.has(block.manuscript_block_id)) {
-      shown.splice(at, 0, copy(block));
-      at += 1;
-    } else {
-      const index = shown.findIndex((item) => item.manuscript_block_id === block.manuscript_block_id);
-      if (index !== -1) at = index + 1;
-    }
-  }
-  return { text: { base: text.base, shown }, runs };
+  return { text: { base: text.base, shown: text.base.map(copy) }, runs };
 }
 
 /**

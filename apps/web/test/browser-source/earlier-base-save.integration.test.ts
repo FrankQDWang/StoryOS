@@ -61,8 +61,8 @@ function gate() {
  * A fake Server of one Project. The Chapter starts at the base Revision, and `writeInOtherTab` gives it a later
  * Revision of another tab. An Author Edit on an earlier Revision gets `stale_authoritative_head` when `gates.edit`
  * opens. An Author Edit that names a Block of `candidates` gets `proposal_head_present` when `gates.edit` opens, and
- * then `onRefusal` runs. With `ownership`, the next Author Edit gets `ownership_changed` when `gates.edit` opens. Another Author Edit on the
- * current Revision gets no response, so the test sees that it went out. The first creation gives the Editor Session on
+ * then `onRefusal` runs. Another Author Edit on the current Revision applies the first Revision of `stores`, or gets no
+ * response when `stores` is empty, so the test sees that it went out. The first creation gives the Editor Session on
  * the base, each later one a new Editor Session on the current Revision. A Project read
  * waits for `gates.project` when the test gives it. It records each request, and it records and throws on each request
  * that it does not serve.
@@ -72,7 +72,8 @@ function fakeServer() {
   const unexpected: string[] = [];
   const gates: { project?: Promise<void>; edit?: Promise<void> } = {};
   const candidates = new Set<string>();
-  const conflicts = { ownership: false, onRefusal: () => {} };
+  const conflicts = { onRefusal: () => {} };
+  const stores: Revision[] = [];
   const bodies: Record<string, unknown>[] = [];
   const world = { head: BASE, position: 0 };
   // One Editor Session response for each Editor Session and base, so a read gives the response of the creation.
@@ -156,10 +157,24 @@ function fakeServer() {
       bodies.push(request);
       const named = JSON.stringify(request.author_edit_units);
       const refused = [...candidates].some((blockId) => named.includes(blockId));
-      const reason = refused ? "proposal_head_present" : conflicts.ownership ? "ownership_changed"
+      const reason = refused ? "proposal_head_present"
         : request.expected_authoritative_revision_id === world.head.revision_id ? undefined : "stale_authoritative_head";
-      if (reason === undefined) return new Promise<Response>(() => {});
-      conflicts.ownership = false;
+      const next = reason === undefined ? stores.shift() : undefined;
+      if (reason === undefined && next === undefined) return new Promise<Response>(() => {});
+      if (next !== undefined) {
+        world.head = next;
+        world.position += 1;
+        const answer = { ...createAppliedAuthorEditResponse({ request,
+          commandDigest: await digestApplyAuthorEdit(request as never),
+          idempotencyKey: requestHeaders(init).get("idempotency-key")!,
+          priorRevisionId: request.expected_authoritative_revision_id as string,
+          authoritativeRevisionId: next.revision_id, projectActivityPosition: String(world.position) }),
+        schema_id: "storyos.command.apply-author-edit.response.v3" };
+        const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } =
+          await session(request.editor_session_id as string, next, world.position);
+        return jsonResponse({ ...answer, effect: { ...answer.effect, authoritative_revision: next },
+          editor_session_state: { ...state, author_undo_frontier_sequence: String(world.position) } });
+      }
       await gates.edit;
       if (refused) conflicts.onRefusal();
       const answer = createAppliedAuthorEditResponse({ request, commandDigest: await digestApplyAuthorEdit(request as never),
@@ -178,7 +193,7 @@ function fakeServer() {
     world.head = LATER;
     world.position += 1;
   };
-  return { fetchImpl, requests, unexpected, gates, writeInOtherTab, candidates, conflicts, bodies };
+  return { fetchImpl, requests, unexpected, gates, writeInOtherTab, candidates, conflicts, bodies, stores };
 }
 
 /** Timers that never fire, so the input of the tab stays unsent until the test starts a Chapter switch. */
@@ -318,8 +333,9 @@ const named = (server: ReturnType<typeof fakeServer>) => server.bodies.map((body
         ? "second" : "new", primitive.text ?? null])));
 
 it("keeps the Server text of the paragraph of a candidate that the tab did not read, keeps the letter in local "
-  + "recovery, and sends a later letter in another paragraph again", async () => {
+  + "recovery, and stores a later letter in another paragraph that goes again", async () => {
   const server = fakeServer();
+  server.stores.push(revision("018f0000-0000-7001-8000-000000000a67", "雨夜。", "渡口。人"));
   const edit = gate();
   const { timers, fire } = manualTimers();
   await withView(server, async (root) => {
@@ -338,13 +354,16 @@ it("keeps the Server text of the paragraph of a candidate that the tab did not r
       save: "saving", failure: "", stored: NEW_SESSION });
     await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。无"]]);
     await sent(server, fire, 2);
+    await expect.poll(() => shown(root)).toEqual({ text: "雨夜。\n渡口。人", editable: true, save: "saved", failure: "",
+      stored: NEW_SESSION });
     expect({ named: named(server), alert: root.querySelector('[role="alert"]')?.textContent ?? "",
       unexpected: server.unexpected }).toEqual({ named: [[["replace_block_selection", "first", "无"]],
       [["replace_block_selection", "second", "人"]]], alert: "", unexpected: [] });
   }, timers);
 });
 
-it("keeps Enter in the paragraph of the candidate and a letter in the new paragraph in one recovery row", async () => {
+it("sends nothing again after Enter in the paragraph of the candidate, and keeps the new paragraph and the next one "
+  + "in one recovery row", async () => {
   const server = fakeServer();
   const edit = gate();
   const { timers, fire } = manualTimers();
@@ -362,11 +381,11 @@ it("keeps Enter in the paragraph of the candidate and a letter in the new paragr
 
     edit.open();
 
-    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。人", editable: true,
-      save: "saving", failure: "", stored: NEW_SESSION });
-    await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。\n无"]]);
-    await sent(server, fire, 2);
-    expect(named(server).at(-1)).toEqual([["replace_block_selection", "second", "人"]]);
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
+      save: "saved", failure: "", stored: NEW_SESSION });
+    await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "无\n渡口。人"]]);
+    fire();
+    expect({ edits: count(server, AUTHOR_EDIT), unexpected: server.unexpected }).toEqual({ edits: 1, unexpected: [] });
   }, timers);
 });
 
@@ -393,27 +412,35 @@ it("catches up one more time, with no loop, when an open candidate also stops th
       await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
         save: "saved", failure: "", stored: THIRD_SESSION });
       await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。无"], [OPEN_PROPOSAL_ROW, "渡口。人"]]);
-      // The third Editor Session sends nothing.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // The third Editor Session has no input to send.
+      fire();
       expect({ edits: count(server, AUTHOR_EDIT), creations: count(server, `POST /api/v1/projects/${PROJECT}/editor-sessions`),
         unexpected: server.unexpected }).toEqual({ edits: 2, creations: 3, unexpected: [] });
     }, timers);
   });
 
-it("keeps the Server text of the paragraph and the letter in local recovery when a change of ownership stops its save",
-  async () => {
-    const server = fakeServer();
-    const { timers, fire } = manualTimers();
-    await withView(server, async (root) => {
-      server.conflicts.ownership = true;
-      await typeIn(1, "人");
-      await expect.poll(() => unsettled(root)).toBe("1");
-      fire();
+it("sends nothing again after a join with the paragraph of the candidate that the tab held during the save, and keeps "
+  + "the joined text in one recovery row", async () => {
+  const server = fakeServer();
+  const edit = gate();
+  const { timers, fire } = manualTimers();
+  await withView(server, async (root) => {
+    server.candidates.add(FIRST);
+    server.gates.edit = edit.opened;
+    await typeIn(0, "无");
+    await expect.poll(() => unsettled(root)).toBe("1");
+    fire();
+    await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(1);
+    await applyTrustedInput({ operation: "click_block_start", block: 1 });
+    await applyTrustedInput({ operation: "backspace" });
+    await expect.poll(() => manuscriptBody(manuscriptEditor(root, window))).toBe("雨夜。无渡口。");
 
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
-        save: "saved", failure: "", stored: NEW_SESSION });
-      await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "渡口。人"]]);
-      expect({ edits: count(server, AUTHOR_EDIT), unexpected: server.unexpected }).toEqual({ edits: 1,
-        unexpected: [] });
-    }, timers);
-  });
+    edit.open();
+
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
+      save: "saved", failure: "", stored: NEW_SESSION });
+    await expect.poll(() => kept(root)).toEqual([[OPEN_PROPOSAL_ROW, "雨夜。无渡口。"]]);
+    fire();
+    expect({ edits: count(server, AUTHOR_EDIT), unexpected: server.unexpected }).toEqual({ edits: 1, unexpected: [] });
+  }, timers);
+});

@@ -245,6 +245,11 @@ export async function partitionHasDecisionWork(database: IDBDatabase, partitionI
   return decisionWork(database, partitionId, true);
 }
 
+/** True when the partition has a decision flight or an unresolved Withdrawal. A row of local recovery does not count. */
+export async function partitionHasOpenDecisions(database: IDBDatabase, partitionId: string): Promise<boolean> {
+  return decisionWork(database, partitionId, false);
+}
+
 /** The decision work that a take-over can send: a decision flight or an unresolved Withdrawal. */
 async function decisionWork(database: IDBDatabase, partitionId: string, withRecovery: boolean): Promise<boolean> {
   const metadata = database.transaction("metadata", "readonly").objectStore("metadata");

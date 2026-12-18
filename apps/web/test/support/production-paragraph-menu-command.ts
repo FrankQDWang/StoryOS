@@ -225,6 +225,15 @@ export async function verifyProductionCandidateConflict(context: BrowserContext,
       shown: TEXTS, stored: TEXTS, kept: "正文修改 · 这段有待处理的建议，未写入正文", text: ["Three.x"], attention: 0,
       editable: 1 });
 
+    // The next edit in another paragraph is stored while the candidate is open.
+    const nextFrom = edits.length;
+    await blocks.nth(1).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("z");
+    await expect.poll(chapterBlocks).toEqual(["One.", "Two.z", "Three.", "Four."]);
+    await page.locator(SAVED).waitFor();
+    expect(effects().slice(nextFrom)).toEqual(["authoritative_applied"]);
+
     const rejected = page.waitForResponse((response) => response.request().method() === "POST"
       && response.url().endsWith("/rejections"));
     await card.locator("button[data-proposal-reject]").click();
@@ -236,7 +245,7 @@ export async function verifyProductionCandidateConflict(context: BrowserContext,
     await blocks.nth(2).click();
     await page.keyboard.press("End");
     await page.keyboard.type("y");
-    const typed = ["One.", "Two.", "Three.y", "Four."];
+    const typed = ["One.", "Two.z", "Three.y", "Four."];
     await expect.poll(chapterBlocks).toEqual(typed);
     await page.locator(SAVED).waitFor();
     expect(effects()).toEqual(["authoritative_applied"]);
@@ -251,7 +260,7 @@ export async function verifyProductionCandidateConflict(context: BrowserContext,
     await page.locator("li[data-chapter-id]").filter({ hasText: "Chapter A" }).locator("button[data-chapter-id]").click();
     await expect(page.locator(".editor-panel h2", { hasText: "Chapter A" })).toHaveCount(1);
     await expect(blocks).toHaveText(typed);
-    expect(await kept.locator("[data-local-recovery-text]").allTextContents()).toEqual(["Three.x"]);
+    await expect(kept.locator("[data-local-recovery-text]")).toHaveText(["Three.x"]);
     await page.close();
   }
 }

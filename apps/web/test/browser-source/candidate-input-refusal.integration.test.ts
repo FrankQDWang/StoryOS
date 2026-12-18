@@ -40,13 +40,16 @@ type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Re
   writing: () => Writing; failures: unknown[]; workspace: EditorReadyState };
 
 /**
- * Opens the Chapter `Base` / `Second` with the candidate of `kind` on `Base`, or on `Second` for `target` 1, and runs
+ * Opens the Chapter `Base` / `Second` with the candidate of `kind` on `Base`, or on `Second` for `target` 1, in a
+ * Proposal of `proposalKind`, and runs
  * `check`. The fake Server answers the reads of the Proposal and each challenge, and it holds each Author Edit. `routes`
  * gets each request other than the reads.
  */
-async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0) {
+async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0,
+  proposalKind = "block_edit") {
   const test = await openBlocksWorkspace();
-  const proposal = proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!.manuscript_block_id);
+  const proposal = { ...proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!
+    .manuscript_block_id), kind: proposalKind };
   const routes: string[] = [];
   const edits: Record<string, unknown>[] = [];
   const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
@@ -413,6 +416,19 @@ it("refuses a letter in an empty paragraph and in a small heading with an open c
   }
   expect(results).toEqual({ "an empty paragraph": ["", "乙。"], "a small heading": ["甲", "乙。"],
     "Backspace at the start": ["甲。", "乙。"] });
+});
+
+// The Server counts a Proposal that is not a Block edit as a head of each Author Edit of its Chapter (ADR 0135).
+it("refuses a letter in each paragraph of the Chapter of an open Reversal Proposal, with the reason on its card",
+  async () => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, [1, 6]);
+    const before = shown(tab);
+    await letter();
+    await sentenceShown(tab);
+    expect({ shown: { ...shown(tab), sentence: before.sentence }, routes: tab.routes })
+      .toEqual({ shown: before, routes: [] });
+  }, 0, "reversal");
 });
 
 /** A card with 接受, 拒绝, and 复制 on the first Block. */

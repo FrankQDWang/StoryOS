@@ -570,13 +570,22 @@ export function BlockProposalDisplay({
   const expectedHeads = reads.flatMap(({ proposal }) => proposal?.chapter_id === chapterId && proposal.closure === "open"
       && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
     ? [proposal.revision_id] : []).sort();
-  // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card.
-  const openCandidates = reads.flatMap<OpenCandidate>(({ proposal }) => proposal?.chapter_id !== chapterId
-    || proposal.closure !== "open" ? [] : proposal.operations.filter((item) => item.resolution === "pending"
+  // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
+  // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
+  // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0135).
+  const openCandidates = reads.flatMap<OpenCandidate>(({ proposal }) => {
+    if (proposal?.chapter_id !== chapterId || proposal.closure !== "open") return [];
+    const pending = proposal.operations.filter((item) => item.resolution === "pending"
       && item.reservation_state === "unresolved" && !settledEarlier(proposal, item.operation_id)
-      && !isTakenAway(proposal, item.operation_id))
-      .map((item) => ({ blockId: item.manuscript_block_id, proposalId: proposal.proposal_id,
-        operationId: item.operation_id })));
+      && !isTakenAway(proposal, item.operation_id));
+    const candidate = (blockId: string, operationId: string) => ({ blockId, proposalId: proposal.proposal_id,
+      operationId });
+    if (proposal.kind === "block_edit" || pending.length === 0) {
+      return pending.map((item) => candidate(item.manuscript_block_id, item.operation_id));
+    }
+    return editorProps.blocks.map(({ manuscript_block_id: blockId }) => candidate(blockId, (pending.find((item) =>
+      item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
+  });
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
