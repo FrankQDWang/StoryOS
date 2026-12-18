@@ -1481,10 +1481,10 @@ async function persistAuthorEditUnit(
     .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence);
   const priorRecord = openRun.at(-1);
   // A record joins a run only when one Author Edit can have the run with it (ADR 0136), so that each group of the
-  // freeze is one whole run.
+  // freeze is one whole run. A record whose payload a group collected is in no later request.
   const heads = (edit.candidate?.expectedProposalHeads ?? base.proposal_head_revision_ids).length;
   const runFits = (run: readonly JournalIntentRecord[]) =>
-    authorEditFits([...run.map((record) => record.author_edit_unit!), authorEditUnit], heads);
+    authorEditFits([...run.flatMap((record) => record.author_edit_unit ?? []), authorEditUnit], heads);
   const adjacentElapsed = priorRecord
     ? Date.parse(createdAt) - Date.parse(priorRecord.created_at)
     : 0;

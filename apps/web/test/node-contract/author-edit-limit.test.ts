@@ -86,9 +86,13 @@ test.each([
   { source: "an input into a candidate with 800 heads", known: 800, heads: 800, candidate: true },
   { source: "a head that the page does not know", known: 0, heads: 1, candidate: true },
 ])("the bound of a request is not smaller than the request of $source", ({ known, heads, candidate }) => {
-  const units = [...LARGEST_UNITS, ...Array.from({ length: 234 }, () => LARGEST_UNITS[0]!)];
-  const sent = request(units, heads, candidate);
-  assert.ok(bytes(sent) <= authorEditRequestBound(units, known), `${bytes(sent)}`);
+  // 240 units of each kind, and one unit of 2,000 splits, the longest primitive.
+  const splits: AuthorEditUnit = { ...LARGEST_UNITS[1]!, normalized_primitives: Array.from({ length: 2000 },
+    () => LARGEST_UNITS[1]!.normalized_primitives[0]!) };
+  for (const units of [[...LARGEST_UNITS, ...Array.from({ length: 234 }, () => LARGEST_UNITS[0]!)], [splits]]) {
+    const sent = request(units, heads, candidate);
+    assert.ok(bytes(sent) <= authorEditRequestBound(units, known), `${bytes(sent)}`);
+  }
 });
 
 test("the fields outside the units are below 2 KiB, and the rest of the room holds about 800 heads", () => {

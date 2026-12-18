@@ -168,8 +168,8 @@ it("refuses a paste that makes the Chapter larger than the store holds", async (
     .toEqual({ alert: undefined, last: `${before.paragraphs.at(-1)}!` });
 });
 
-// #2389: two inputs of one Undo group whose request is above the size limit together go as two Author Edits. The
-// second one waits until the Server answered the first one, and an Undo then compensates the second one.
+// #2389: two typed inputs whose request is above the size limit together go as two Author Edits. The second one waits
+// until the Server answered the first one, and then it is its own Undo step, so an Undo compensates only the second.
 it("saves two inputs above the size limit together as two Author Edits, and an Undo compensates the second",
   async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.undoEdits = true; });
@@ -186,7 +186,7 @@ it("saves two inputs above the size limit together as two Author Edits, and an U
       unit.normalized_primitives.map((primitive) => primitive.text?.length)) }));
   expect({ lengths: page(workspace).paragraphs.map((text) => text?.length), texts: requests.map(({ texts }) => texts),
     groups: new Set(requests.map(({ group }) => group)).size })
-    .toEqual({ lengths: [4 + 2 * part.length], texts: [[[part.length]], [[part.length]]], groups: 1 });
+    .toEqual({ lengths: [4 + 2 * part.length], texts: [[[part.length]], [[part.length]]], groups: 2 });
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   await expect.poll(() => page(workspace).paragraphs.map((text) => text?.length), LARGE).toEqual([4 + part.length]);
   await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");

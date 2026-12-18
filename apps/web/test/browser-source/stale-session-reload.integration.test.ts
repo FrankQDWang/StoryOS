@@ -293,6 +293,8 @@ it("keeps the stored Editor Session with the base of its Journal at a load when 
     for (const [index, next] of steps.slice(1).entries()) {
       await appendAuthorEdit(workspace, { ...captureManuscriptChange(steps[index]!, next)!, inputOrigin: "selection_replacement",
         undoGroupId: UNDO_GROUP, createdAt: "2026-08-15T08:00:00.000Z" });
+      // One Author Edit cannot have both records, so the second one follows the group of the first (ADR 0136).
+      if (index === 0) await freezeOneIntentSubmission(workspace);
     }
   }, { base: revision(REVISION), later: revision(LATER_REVISION) });
   const bases = async () => (await journalRows("metadata") as { key: string; value: { snapshot_id?: string } }[])

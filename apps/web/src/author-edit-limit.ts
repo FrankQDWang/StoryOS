@@ -17,10 +17,12 @@ export const CHAPTER_STORED_MAX_BYTES = 1024 * 1024;
 export const AUTHOR_EDIT_REQUEST_ROOM_BYTES = 32 * 1024;
 /** One head of an open Proposal that the page knows: a UUID in quotes, and a comma. */
 export const PROPOSAL_HEAD_BYTES = 39;
-/** The fields of one unit apart from its primitives, with two numbers of 16 digits. */
-const UNIT_ROOM_BYTES = 256;
-/** The fields of one primitive apart from its text, with two UUIDs and two numbers of 16 digits. */
-const PRIMITIVE_ROOM_BYTES = 256;
+/**
+ * The fields of one unit apart from its primitives, and of one primitive apart from its text: each is below 176 bytes
+ * with UUID identities and numbers of 16 digits (the test "the bound of a request is not smaller than the request").
+ */
+const UNIT_ROOM_BYTES = 192;
+const PRIMITIVE_ROOM_BYTES = 192;
 /** The fields of one Block of the stored Chapter apart from its text, and the fields of the Chapter (see the Core). */
 const CHAPTER_BLOCK_ROOM_BYTES = 128;
 const CHAPTER_ROOM_BYTES = 128;
