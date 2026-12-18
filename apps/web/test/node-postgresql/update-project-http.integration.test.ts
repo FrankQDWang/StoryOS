@@ -5,10 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import { createEditorSession, digestCreateEditorSession, getChapter, getProject, listProjects,
-} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { CreateEditorSessionRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { BINDING, challenged, prepare, sendAuthorEdit } from "../support/acceptance.ts";
+import { getChapter, getProject, listProjects } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TestServer, UUID_V7, assertForeignRefused, createProject, createStory, freshNamespace, id, problemOf,
   serverForFile, waitForSettledKey,
 } from "../support/http-harness.ts";
@@ -129,42 +126,6 @@ test("updateProject changes the default first line that getProject gives, and re
     ],
     replay: { response: flush.response, body: flush.body },
     nullDefault: { status: 422, code: "invalid_request_shape" },
-  });
-});
-
-test("the first-line edit sets the first line of one paragraph, and the Chapter read gives it", async () => {
-  const prepared = await prepare(server.baseUrl, id("e2364a11"), "First Line Novel", "e2364a2");
-  const { projectId, fetchImpl, chapterId } = prepared;
-  const sessionRequest: CreateEditorSessionRequest = { command_schema: "storyos.command.create-editor-session.request.v1",
-    ...BINDING, correlation_id: id("e2364a31") };
-  const session = await challenged(server.baseUrl, fetchImpl, projectId, "POST",
-    "/api/v1/projects/{project_id}/editor-sessions", sessionRequest.command_schema,
-    await digestCreateEditorSession(sessionRequest), id("e2364a32"),
-    (antiForgery) => createEditorSession({ baseUrl: server.baseUrl, projectId, fetchImpl, idempotencyKey: id("e2364a32"),
-      antiForgery, request: sessionRequest }));
-  const context = { prepared, session };
-  const written = await sendAuthorEdit(server, context, { kind: "replace_block_selection",
-    manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
-    text: "Rain fell.Wind rose." }, { kind: "authoritative" }, "1", "e2364a40");
-  if (written.effect.kind !== "authoritative_applied") throw new Error("expected written prose");
-  const split = await sendAuthorEdit(server, context, { kind: "split_block", offset: "Rain fell.".length,
-    manuscript_block_id: written.effect.authoritative_revision.blocks[0]!.manuscript_block_id,
-    new_manuscript_block_id: id("e2364a50") }, { kind: "authoritative" }, "2", "e2364a41");
-  if (split.effect.kind !== "authoritative_applied") throw new Error("expected two paragraphs");
-  const [first, second] = split.effect.authoritative_revision.blocks;
-  const set = await sendAuthorEdit(server, context, { kind: "set_first_line",
-    manuscript_block_id: second!.manuscript_block_id, first_line: "flush" }, { kind: "authoritative" }, "3", "e2364a42");
-  const chapter = (await getChapter({ baseUrl: server.baseUrl, projectId, chapterId, fetchImpl })).chapter;
-  assert.deepEqual({
-    effect: set.effect.kind,
-    blocks: chapter.current_revision.blocks,
-  }, {
-    effect: "authoritative_applied",
-    blocks: [
-      { manuscript_block_id: first!.manuscript_block_id, block_kind: "paragraph", text: "Rain fell." },
-      { manuscript_block_id: second!.manuscript_block_id, block_kind: "paragraph", text: "Wind rose.",
-        first_line: "flush" },
-    ],
   });
 });
 

@@ -21,7 +21,7 @@ export type ImeCompositionRequest = { readonly operation: "cancel" } | {
   readonly text: string;
 }
 
-type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
+type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste" | "tab"
   | "move_block_up" | "move_block_down" | "retype_block" | "paragraph_menu" | "select_all" | "undo_latest_author_action";
 
 /**
@@ -193,7 +193,7 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
 
 function trustedKey(value: unknown): TrustedKey {
   if (value === "backspace" || value === "cut" || value === "delete"
-    || value === "enter" || value === "paste"
+    || value === "enter" || value === "paste" || value === "tab"
     || value === "move_block_up" || value === "move_block_down"
     || value === "retype_block" || value === "paragraph_menu" || value === "select_all"
     || value === "undo_latest_author_action") {

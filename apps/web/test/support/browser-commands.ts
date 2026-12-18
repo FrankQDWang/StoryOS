@@ -91,6 +91,7 @@ const trustedKeys = {
   delete: "Delete",
   enter: "Enter",
   paste: `${modifier}+V`,
+  tab: "Tab",
   move_block_up: `${modifier}+ArrowUp`,
   move_block_down: `${modifier}+ArrowDown`,
   retype_block: `${modifier}+Alt+1`,

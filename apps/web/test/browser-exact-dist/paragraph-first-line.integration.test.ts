@@ -1,0 +1,91 @@
+import { afterEach, expect, it } from "vitest";
+
+import { getChapter, getProject } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd, manuscriptEditor } from "../support/manuscript-surface.ts";
+import {
+  appRoot,
+  applicationWindow,
+  chapterButton,
+  closeApplicationFrame,
+  openApplicationFrame,
+  openProjectWithChapters,
+  reloadProject,
+  typeIntoCurrent,
+  waitSaved,
+} from "../support/exact-dist-frame.ts";
+
+afterEach(async () => {
+  await closeApplicationFrame();
+  await updateClientSessionCookie({ action: "clear" });
+  document.body.replaceChildren();
+});
+
+function savedRevision(frame: HTMLIFrameElement): string {
+  return appRoot(frame).querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id") ?? "";
+}
+
+/** Clicks at the start of the paragraph `block`, presses `key`, and waits for the new saved revision. */
+async function press(frame: HTMLIFrameElement, block: number, key: "backspace" | "tab"): Promise<void> {
+  const before = savedRevision(frame);
+  await applyTrustedInput({ operation: "click_block_start", block, key });
+  await waitSaved(appRoot(frame), before);
+}
+
+/** The default of the editor, and the first line of each paragraph: its own value and the indent that it shows. */
+function shown(frame: HTMLIFrameElement) {
+  const realm = applicationWindow(frame);
+  const editor = manuscriptEditor(appRoot(frame), realm);
+  return { default: editor.getAttribute("data-paragraph-first-line"),
+    paragraphs: [...editor.querySelectorAll(":scope > p")].map((paragraph) => [paragraph.getAttribute("data-first-line"),
+      realm.getComputedStyle(paragraph).textIndent === "0px" ? "flush" : "indented"]) };
+}
+
+/** The default of the Project and the first line of each stored Block, as the Server gives them. */
+async function stored(frame: HTMLIFrameElement, projectId: string, chapterId: string) {
+  const realm = applicationWindow(frame);
+  const options = { baseUrl: realm.location.origin, projectId, fetchImpl: realm.fetch.bind(realm) };
+  const [project, chapter] = await Promise.all([getProject(options), getChapter({ ...options, chapterId })]);
+  return { default: project.paragraph_first_line,
+    blocks: chapter.chapter.current_revision.blocks.map(({ text, first_line }) => [text, first_line ?? null]) };
+}
+
+// ADR 0126: Backspace and Tab at the start of a paragraph give it a first line of its own. The default of the Project
+// in the section 正文 changes each paragraph with no value of its own, and the Server stores the two.
+it("keeps the first line of a paragraph after a reload and a change of the default of the Project", {
+  timeout: 120_000,
+}, async () => {
+  const frame = await openApplicationFrame("Paragraph first line");
+  const projectId = await openProjectWithChapters(frame, "Paragraph first line", ["Chapter A"]);
+  const chapterId = chapterButton(appRoot(frame), "Chapter A")?.getAttribute("data-chapter-id") ?? "";
+  focusManuscriptEnd(manuscriptEditor(appRoot(frame), applicationWindow(frame)), applicationWindow(frame));
+  await typeIntoCurrent(frame, "一甲");
+  for (const [index, text] of ["二乙", "三丙"].entries()) {
+    await applyTrustedInput({ operation: "enter" });
+    await typeIntoCurrent(frame, text, ["一甲", "二乙", "三丙"].slice(0, index + 2).join("\n"));
+  }
+  await press(frame, 0, "backspace");
+  await press(frame, 1, "backspace");
+  await press(frame, 1, "tab");
+  const typed = shown(frame);
+
+  await reloadProject(frame, projectId);
+  const reloaded = shown(frame);
+  appRoot(frame).querySelector<HTMLElement>("[data-project-settings-link]")!.click();
+  await expect.poll(() => appRoot(frame).querySelector('[data-settings-item="body"]')).not.toBe(null);
+  appRoot(frame).querySelector<HTMLElement>('[data-settings-item="body"]')!.click();
+  await expect.poll(() => appRoot(frame).querySelector('[data-paragraph-first-line="flush"]')).not.toBe(null);
+  appRoot(frame).querySelector<HTMLElement>('[data-paragraph-first-line="flush"]')!.click();
+  const clicked = shown(frame);
+  await expect.poll(async () => (await stored(frame, projectId, chapterId)).default, { timeout: 10_000 })
+    .toBe("flush");
+
+  await reloadProject(frame, projectId);
+  expect({ typed, reloaded, clicked, again: shown(frame), stored: await stored(frame, projectId, chapterId) }).toEqual({
+    typed: { default: "indented", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "indented"]] },
+    reloaded: { default: "indented", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "indented"]] },
+    clicked: { default: "flush", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "flush"]] },
+    again: { default: "flush", paragraphs: [["flush", "flush"], ["indented", "indented"], [null, "flush"]] },
+    stored: { default: "flush", blocks: [["一甲", "flush"], ["二乙", "indented"], ["三丙", null]] },
+  });
+});
