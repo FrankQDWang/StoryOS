@@ -40,7 +40,7 @@ export type BlockProposalProjection = {
 };
 
 /** The reason of an input that the editor refused in a paragraph with an open candidate (ADR 0125). */
-export const CANDIDATE_INPUT_REFUSED = "这段有待处理的建议。请先接受或拒绝，或直接修改候选文字。";
+export const CANDIDATE_INPUT_REFUSED = "请先接受或拒绝。";
 
 const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
@@ -301,8 +301,7 @@ export const blockProposalDecoration = TiptapNode.create({
       type: "button", class: "block-proposal-copy",
       "data-proposal-copy": node.attrs.proposalId, contenteditable: "false",
     }, "复制"]] : []),
-    // The row of the actions has a fixed height, so the sentence does not move the text. The editor gives it to a
-    // screen reader one time.
+    // A screen reader gets the sentence from the status of the editor, one time for each card.
     ...(node.attrs.inputRefused === true ? [["span", { class: "block-proposal-input-refused",
       "data-proposal-input-refused": node.attrs.proposalId, "aria-hidden": "true" }, CANDIDATE_INPUT_REFUSED]] : [])]];
   },

@@ -12,7 +12,7 @@ import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { SECOND_BLOCK, openTwoBlockWorkspace } from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, openBlocksWorkspace } from "./proposal-display-harness.ts";
 import { BLOCK, PROJECT, SESSION, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse,
   withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 
@@ -68,7 +68,7 @@ async function withActEnvironment(action: () => Promise<void>) {
 
 // The Author Edit is in the second Block: the Block of the candidate takes no input (ADR 0125).
 it("keeps the editor editable and the caret in place while the Proposal checks run again after an Author Edit settles", async () => {
-  const test = await openTwoBlockWorkspace();
+  const test = await openBlocksWorkspace();
   const scenario = createBrowserScenario();
   const proposal = candidateFor(test.workspace);
   let canonical = { ...test.workspace.session, schema_id: "storyos.query.editor-session.response.v2" };

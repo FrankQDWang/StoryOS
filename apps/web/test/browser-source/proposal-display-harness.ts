@@ -113,14 +113,14 @@ export async function stored(workspace: EditorReadyState): Promise<string[]> {
 export const SECOND_BLOCK = "018f0000-0000-7001-8000-0000000000b2";
 export const THIRD_BLOCK = "018f0000-0000-7001-8000-0000000000b3";
 
-// A Chapter with two Blocks, or with a third Block `Third`, and the writer workspace of its editor session.
-export async function openTwoBlockWorkspace(third = false) {
+// A Chapter with the Blocks `Base` and `Second`, or with a third Block `Third`, and the writer workspace of its session.
+export async function openBlocksWorkspace(count: 2 | 3 = 2) {
   const scenario = createBrowserScenario();
   const blocks = [
     { manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" },
     { manuscript_block_id: SECOND_BLOCK, block_kind: "paragraph" as const, text: "Second" },
-    ...third ? [{ manuscript_block_id: THIRD_BLOCK, block_kind: "paragraph" as const, text: "Third" }] : [],
-  ];
+    { manuscript_block_id: THIRD_BLOCK, block_kind: "paragraph" as const, text: "Third" },
+  ].slice(0, count);
   const revision = { ...scenario.chapter.chapter.current_revision, body: blocks.map(({ text }) => text).join("\n"),
     blocks };
   scenario.chapter.chapter.current_revision = revision;

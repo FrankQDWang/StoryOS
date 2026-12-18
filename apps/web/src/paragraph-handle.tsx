@@ -100,12 +100,12 @@ function menuOf(editor: Editor, block: Block, chat: Chat) {
   const heading = node.type.name === "heading";
   const edit = (kind: BlockEditKind, label: string, symbol: ReactNode, keys?: string): MenuRow => ({ key: kind, label,
     symbol, ...keys === undefined ? {} : { keys }, data: { "data-paragraph-action": kind },
-    disabled: blockEdit(editor.state, kind, position, caretIn(editor.state, position)) === undefined,
+    disabled: (blockEdit(editor.state, kind, position, caretIn(editor.state, position))?.refused.length ?? 1) > 0,
     onChoose: () => {
       const now = blockOfId(view.state.doc, id);
-      const transaction = now === undefined ? undefined
+      const edit = now === undefined ? undefined
         : blockEdit(view.state, kind, now.position, caretIn(view.state, now.position));
-      if (transaction !== undefined) view.dispatch(transaction);
+      if (edit !== undefined && edit.refused.length === 0) view.dispatch(edit.transaction);
     } });
   const { source } = chat;
   const entries = source === undefined ? []

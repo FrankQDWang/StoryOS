@@ -86,10 +86,11 @@ it("refuses one Tiptap IME intent over a crossing selection from the Block of a 
   const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   try {
+    const blockId = test.workspace.openedProjection.blocks[0]!.manuscript_block_id;
     await act(async () => { root.render(createElement(ManuscriptEditor, { blocks: test.workspace.openedProjection.blocks,
-      proposals: [{ proposalId: id, operationId: id, revisionId: id, blockId: test.workspace.openedProjection.blocks[0]!.manuscript_block_id,
+      proposals: [{ proposalId: id, operationId: id, revisionId: id, blockId,
         sourceRunId: id, sourceDecisionId: id, text: "Old", eligible: true, expectedHeads: [id] }],
-      editable: true, writing })); });
+      openCandidates: [{ blockId, proposalId: id, operationId: id }], editable: true, writing })); });
     await expect.poll(() => host.querySelector(".block-proposal-text")).not.toBeNull();
     const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
     const select = () => {
@@ -115,7 +116,7 @@ it("refuses one Tiptap IME intent over a crossing selection from the Block of a 
     expect((await readJournalSnapshot(test.workspace)).records).toEqual([]);
     await applyTrustedInput({ operation: "insert_text", text: "Complete 中文" });
     await expect.poll(() => host.querySelector("[data-proposal-input-refused]")?.textContent)
-      .toBe("这段有待处理的建议。请先接受或拒绝，或直接修改候选文字。");
+      .toBe("请先接受或拒绝。");
     expect({ records: (await readJournalSnapshot(test.workspace)).records, requests, incomplete: writing.hasIncompleteInput(),
       chapter: surface.querySelector("p")!.textContent, candidate: surface.querySelector(".block-proposal-text")!.textContent,
       failure }).toEqual({ records: [], requests: 0, incomplete: false, chapter: "Base", candidate: "Old",

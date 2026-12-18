@@ -135,20 +135,28 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
 export async function verifyProductionCandidateInput(context: BrowserContext, origin: string) {
   const { page, projectId, edits, chapterBlocks, blocks } = await openRemovalCandidate(context, origin, "Candidate input");
   const card = page.locator(".block-proposal-removal");
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() === "POST") requests.push(new URL(request.url()).pathname.split("/").slice(-1)[0]!);
-  });
+  // The save of a letter in another paragraph waits, so the page draws no card when the author types in the paragraph
+  // of the candidate (#2358).
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/manuscript/author-edits", async (route) => { await held; await route.continue(); });
+  await blocks.nth(1).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("y");
+  await expect(card).toHaveCount(0);
   await blocks.nth(2).click();
   await page.keyboard.press("End");
   await page.keyboard.type("x");
-  await expect(card.locator("[data-proposal-input-refused]"))
-    .toHaveText("这段有待处理的建议。请先接受或拒绝，或直接修改候选文字。");
-  await page.waitForLoadState("networkidle");
-  expect({ requests, shown: await blocks.allTextContents(), stored: await chapterBlocks(), cards: await card.count(),
-    state: await page.locator("[data-save-state]").getAttribute("data-save-state"),
-    attention: await page.getByText("需要处理").count() })
-    .toEqual({ requests: [], shown: TEXTS, stored: TEXTS, cards: 1, state: "saved", attention: 0 });
+  const during = await blocks.allTextContents();
+  release();
+  await expect(card.locator("[data-proposal-input-refused]")).toHaveText("请先接受或拒绝。");
+  await page.locator(SAVED).waitFor();
+  await page.unroute("**/manuscript/author-edits");
+  const saved = ["One.", "Two.y", "Three.", "Four."];
+  const effects = () => (edits as { body: ApplyAuthorEditResponse | null }[]).map((edit) => edit.body?.effect.kind);
+  expect({ during, effects: effects(), shown: await blocks.allTextContents(), stored: await chapterBlocks(),
+    cards: await card.count(), attention: await page.getByText("需要处理").count() })
+    .toEqual({ during: saved, effects: ["authoritative_applied"], shown: saved, stored: saved, cards: 1, attention: 0 });
 
   const rejected = page.waitForResponse((response) => response.request().method() === "POST"
     && response.url().endsWith("/rejections"));
@@ -161,11 +169,10 @@ export async function verifyProductionCandidateInput(context: BrowserContext, or
   await blocks.nth(2).click();
   await page.keyboard.press("End");
   await page.keyboard.type("x");
-  const typed = ["One.", "Two.", "Three.x", "Four."];
+  const typed = ["One.", "Two.y", "Three.x", "Four."];
   await expect.poll(chapterBlocks).toEqual(typed);
   await page.locator(SAVED).waitFor();
-  const effects = (edits as { body: ApplyAuthorEditResponse | null }[]).map((edit) => edit.body?.effect.kind);
-  expect({ effects, shown: await blocks.allTextContents() })
+  expect({ effects: effects(), shown: await blocks.allTextContents() })
     .toEqual({ effects: ["authoritative_applied"], shown: typed });
   await page.close();
 }

@@ -185,21 +185,13 @@
   min-height: 40px;
 }
 
-/*
- * The reason of a refused input (ADR 0125) is in the row of the actions, so it does not move the text. In a narrow
- * manuscript it has two lines (36 px), and the row has 31 px for its content: the negative block margins keep the
- * height of the row, and the lines go into its padding. The controls keep their width.
- */
+/* The reason of a refused input (ADR 0125) is in the row of the actions, so it does not move the text. */
 .proposal-actions .block-proposal-input-refused {
-  min-width: 0;
-  margin-block: -5px;
   color: var(--muted);
+  font-family: var(--font-ui);
   font-size: var(--text-12);
   line-height: 18px;
-}
-
-.proposal-actions > button {
-  flex: none;
+  white-space: nowrap;
 }
 
 /* The status of the editor for a screen reader only. */

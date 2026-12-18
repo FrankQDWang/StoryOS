@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
+import type { OpenCandidate } from "../../src/candidate-input-rule.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import type { ProposalFocus } from "../../src/proposal-navigation.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -61,15 +62,18 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   mounted = { root, page: workspace };
   /**
    * Renders the editor with the options of the call and `change`: `source: false` gives no reference source, and
-   * `arrival` gives the sink of an Arriving Chapter, `focusProposal` a jump to a candidate, and `proposals` the
-   * candidates.
+   * `arrival` gives the sink of an Arriving Chapter, `focusProposal` a jump to a candidate, `proposals` the cards, and
+   * `openCandidates` the open candidates, by default those of the cards.
    */
   const render = (change: { editable?: boolean; source?: boolean; arrival?: ArrivalSink;
-    focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[] } = {}) =>
+    focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[]; openCandidates?: OpenCandidate[] } = {}) =>
     withActEnvironment(async () => {
+      const proposals = change.proposals ?? options.proposals ?? [];
       await act(async () => {
         root.render(createElement(ManuscriptEditor, {
-          blocks: shown, editable: change.editable ?? options.editable ?? true, proposals: change.proposals ?? options.proposals ?? [],
+          blocks: shown, editable: change.editable ?? options.editable ?? true, proposals,
+          openCandidates: change.openCandidates
+            ?? proposals.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })),
           arrival: change.arrival, focusProposal: change.focusProposal,
           referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
             revisionId: REVISION, saved: true,

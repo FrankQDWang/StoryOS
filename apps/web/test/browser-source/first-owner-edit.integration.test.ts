@@ -2,6 +2,7 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { afterEach, expect, it } from "vitest";
 
 import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
+import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
 import { readManuscriptParagraphs } from "../../src/manuscript-doc.ts";
 import {
   capturedCandidateEditFromTransaction,
@@ -32,11 +33,11 @@ const TWO: JSONContent = { type: "doc", content: [paragraph(LEFT, ...text("Hello
   { type: "blockProposal", attrs: candidate(FIRST), content: text("One") },
   { type: "blockProposal", attrs: candidate(SECOND), content: text("Two") }] };
 
-// [] / [empty candidate] / Body. The first selected character is in Body.
+// [] / [empty candidate] / Body. The first selected character of a select-all is in Body.
 const EMPTY_FIRST: JSONContent = { type: "doc", content: [{ type: "paragraph", attrs: { id: LEFT } },
   { type: "blockProposal", attrs: candidate(FIRST) }, paragraph(RIGHT, ...text("Body"))] };
 
-// [] / [Cand] / Body. The first selected character is in the candidate.
+// [] / [Cand] / Body. The first selected character of a select-all is in the candidate.
 const CANDIDATE_FIRST: JSONContent = { type: "doc", content: [{ type: "paragraph", attrs: { id: LEFT } },
   { type: "blockProposal", attrs: candidate(FIRST), content: text("Cand") }, paragraph(RIGHT, ...text("Body"))] };
 
@@ -63,6 +64,15 @@ function open(content: JSONContent, captured: string[]): Editor {
         : proposal !== undefined ? `candidate ${proposal.proposal.proposalId}` : "other");
     },
   });
+  // Each candidate of the document is open.
+  const open: { blockId: string; proposalId: string; operationId: string }[] = [];
+  editor.state.doc.forEach((node) => {
+    if (node.type.name === "blockProposal") {
+      open.push({ blockId: String(node.attrs.blockId), proposalId: String(node.attrs.proposalId),
+        operationId: String(node.attrs.operationId) });
+    }
+  });
+  editor.view.dispatch(editor.state.tr.setMeta(openCandidatesKey, open));
   return editor;
 }
 
@@ -129,28 +139,17 @@ it.each([
     selection: { anchor: caret, head: caret }, captured: [`candidate ${FIRST}`] });
 });
 
-it("refuses Backspace after a select-all whose first owner is the Block of a candidate", async () => {
-  const { selection: _selection, ...changed } = await edit(BLOCK, 3, 3, selectAllBackspace);
-  expect(changed).toEqual({ chapter: ["Hello", "World"], candidates: ["Candidate"], captured: [] });
-});
-
-
-it("Backspace after a select-all deletes the text of the first selected character after an empty candidate", async () => {
-  const { selection: _selection, ...changed } = await edit(EMPTY_FIRST, 1, 1, selectAllBackspace);
-  expect(changed).toEqual({ chapter: ["", ""], candidates: [""], captured: ["chapter replace_block_selection"] });
-});
-
-it("Backspace after a select-all that starts in a candidate deletes only the candidate text", async () => {
-  let chapterHandled: boolean | undefined;
-  const { selection: _selection, ...changed } = await edit(CANDIDATE_FIRST, 1, 1, async () => {
-    await applyTrustedInput({ operation: "select_all" });
-    // The Chapter handler does not delete a select-all that starts in a candidate.
-    chapterHandled = storyosEditorProps(LEFT).handleKeyDown(editor!.view, new KeyboardEvent("keydown", { key: "Backspace" }));
-    await applyTrustedInput({ operation: "backspace" });
+// A select-all names each Block, also when its first selected character is in a candidate.
+for (const [name, content, chapter, candidates] of [
+  ["Hello / [Candidate] / World", BLOCK, ["Hello", "World"], ["Candidate"]],
+  ["[] / [empty candidate] / Body", EMPTY_FIRST, ["", "Body"], [""]],
+  ["[] / [Cand] / Body", CANDIDATE_FIRST, ["", "Body"], ["Cand"]],
+] as const) {
+  it(`refuses Backspace after a select-all of ${name}`, async () => {
+    const { selection: _selection, ...changed } = await edit(content, 1, 1, selectAllBackspace);
+    expect(changed).toEqual({ chapter, candidates, captured: [] });
   });
-  expect({ chapterHandled, ...changed })
-    .toEqual({ chapterHandled: false, chapter: ["", "Body"], candidates: [""], captured: [`candidate ${FIRST}`] });
-});
+}
 
 it("refuses a cut from Chapter text into a candidate as a whole", async () => {
   expect(await edit(BLOCK, 3, 12, cut)).toEqual({ chapter: ["Hello", "World"], candidates: ["Candidate"],

@@ -16,7 +16,6 @@ import { markedBlock } from "./marked-block.ts";
 import {
   captureManuscriptChange,
   type CapturedManuscriptEdit,
-  namedBlockIds,
   type ManuscriptParagraph,
   manuscriptBlocksJson,
   manuscriptJson,
@@ -25,6 +24,7 @@ import {
   readManuscriptParagraphs,
 } from "./manuscript-doc.ts";
 
+import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
 
@@ -150,8 +150,8 @@ function insertNewline(view: EditorView): boolean {
 }
 
 /**
- * Replaces `from` to `to` in Chapter text with lines, as one transaction. Each line after the first starts a
- * new block. A block candidate stays after its target block, the first block, and the caret goes to the end.
+ * Replaces `from` to `to` in Chapter text with lines, as one transaction. Each line after the first starts a new block,
+ * and the caret goes to the end.
  */
 function replaceWithLinesTransaction(
   state: EditorState,
@@ -163,7 +163,6 @@ function replaceWithLinesTransaction(
   if (!isBlockNode(state.doc.resolve(from).parent.type.name) || !isBlockNode(state.doc.resolve(to).parent.type.name)
     || paragraph === undefined) return undefined;
   const transaction = state.tr.delete(from, to);
-  const head = transaction.doc.resolve(from).parent;
   let position = from;
   lines.forEach((line, index) => {
     if (index > 0) {
@@ -173,18 +172,6 @@ function replaceWithLinesTransaction(
     if (line !== "") transaction.insertText(line, position);
     position += line.length;
   });
-  const headEnd = transaction.doc.resolve(from).after(1);
-  const tailEnd = transaction.doc.resolve(position).after(1);
-  let candidatesEnd = tailEnd;
-  for (let node = transaction.doc.nodeAt(candidatesEnd); node?.type.name === "blockProposal"
-    && node.attrs.blockId === head.attrs.id; node = transaction.doc.nodeAt(candidatesEnd)) {
-    candidatesEnd += node.nodeSize;
-  }
-  if (headEnd !== tailEnd && candidatesEnd > tailEnd) {
-    const candidates = transaction.doc.slice(tailEnd, candidatesEnd).content;
-    transaction.delete(tailEnd, candidatesEnd).insert(headEnd, candidates);
-    position += candidates.size;
-  }
   return transaction.setSelection(TextSelection.create(transaction.doc, position));
 }
 
@@ -192,7 +179,7 @@ function replaceWithLinesTransaction(
  * The selection of the page, or undefined when it is not in the editor. A key that comes at once after a click can come
  * before the editor reads the new selection of the page (#1914).
  */
-function pageSelection(view: EditorView): TextSelection | undefined {
+export function pageSelection(view: EditorView): TextSelection | undefined {
   const selection = view.dom.ownerDocument.getSelection();
   const { anchorNode, focusNode } = selection ?? {};
   if (selection === null || anchorNode == null || focusNode == null
@@ -235,82 +222,26 @@ function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"):
 /** The kinds of edit of one Block: the keys ⌘⌥1, ⌘↑, and ⌘↓, and the rows of the paragraph menu. */
 export type BlockEditKind = "retype" | "up" | "down" | "delete";
 
-/** True when no open candidate of a Proposal targets the Block. */
-export function canRetypeBlock(doc: ProseMirrorNode, blockId: string): boolean {
-  let candidate = false;
-  doc.forEach((node) => {
-    if (node.type.name === "blockProposal" && node.attrs.blockId === blockId) candidate = true;
-  });
-  return !candidate;
+/** True, after a call of `refuse`, when the rule refuses the input over `range` (`refusedBlocks`). */
+function refusesInput(view: EditorView, range: InputRange, refuse?: (blockIds: string[]) => void): boolean {
+  const refused = refusedBlocks(view.state, range);
+  if (refused.length > 0) refuse?.(refused);
+  return refused.length > 0;
+}
+
+/** The selection of an input as the author made it: the selection of the page (#2019), or else of the editor. */
+function madeSelection(view: EditorView): InputRange {
+  const { from, to } = view.state.selection instanceof AllSelection ? view.state.selection
+    : pageSelection(view) ?? view.state.selection;
+  return { from, to };
 }
 
 /**
- * The one rule of each edit of the editor (ADR 0125): the Blocks with an open candidate that `edit` names. An edit that
- * names such a Block is refused: the Server counts the candidate of each Block that an Author Edit names as a Proposal
- * head that the edit must expect, and an edit of the editor expects none. The author accepts or rejects the candidate,
- * or changes the candidate text.
- */
-export function candidateBlocksOf(doc: ProseMirrorNode, edit: CapturedManuscriptEdit): string[] {
-  return [...new Set(namedBlockIds(edit))].filter((id) => !canRetypeBlock(doc, id));
-}
-
-/**
- * Narrows a selection that crosses owners to its first owner (first-owner-range.ts), but keeps a selection with text in
- * a Block with an open candidate: the rule refuses its input as a whole. True when the input must go through the
- * editor, because the selection crosses owners.
- */
-function narrowInput(view: EditorView): boolean {
-  const { doc, selection: { from, to, empty } } = view.state;
-  if (empty) return false;
-  const range = firstOwnerRange(doc, from, to);
-  if (range.from === from && range.to === to) return false;
-  // A Block with a selected character and an open candidate.
-  let candidateBlock = false;
-  doc.forEach((node, position) => {
-    if (isBlockNode(node.type.name) && Math.max(from, position + 1) < Math.min(to, position + node.nodeSize - 1)
-      && !canRetypeBlock(doc, node.attrs.id as string)) candidateBlock = true;
-  });
-  return candidateBlock || narrowToFirstOwner(view);
-}
-
-/**
- * Backspace at the start of a Block after a card, or Delete at the end of a Block before a card, is the join of the two
- * Blocks around the card. The join names the Block of the card, so the rule refuses it and shows the reason.
- */
-function joinPastCandidates(view: EditorView, key: "Backspace" | "Delete"): boolean {
-  const { doc, selection } = view.state;
-  const { $from } = selection;
-  if (!selection.empty || $from.depth !== 1 || !isBlockNode($from.parent.type.name)) return false;
-  const index = $from.index(0);
-  const step = key === "Backspace" ? -1 : 1;
-  if ((key === "Backspace" ? $from.parentOffset !== 0 : $from.parentOffset !== $from.parent.content.size)
-    || doc.maybeChild(index + step)?.type.name !== "blockProposal") return false;
-  let other = index + step;
-  while (doc.maybeChild(other)?.type.name === "blockProposal") other += step;
-  const block = doc.maybeChild(other);
-  if (block === null || !isBlockNode(block.type.name)) return false;
-  let start = 0;
-  for (let child = 0; child < other; child += 1) start += doc.child(child).nodeSize;
-  view.dispatch(key === "Backspace" ? view.state.tr.delete(start + block.nodeSize - 1, $from.pos)
-    : view.state.tr.delete($from.pos, start + 1));
-  return true;
-}
-
-/** The edit from `doc` to `next`, when it is one and names no Block with an open candidate. */
-function editWithNoCandidate(doc: ProseMirrorNode, next: ProseMirrorNode): CapturedManuscriptEdit | undefined {
-  const before = readManuscriptParagraphs(doc);
-  const after = readManuscriptParagraphs(next);
-  const edit = before === undefined || after === undefined ? undefined : captureManuscriptChange(before, after);
-  return edit !== undefined && candidateBlocksOf(doc, edit).length === 0 ? edit : undefined;
-}
-
-/**
- * The edit `kind` of the top-level Block at `position`, from `selection` or else from the selection of the editor, or
- * undefined when it has no effect or names a Block with an open candidate. The keys and the paragraph menu use this one
- * rule. A change of kind keeps the selection, and a move keeps the offset of the caret in the Block.
+ * The edit `kind` of the Block at `position` for the keys and the paragraph menu, or undefined when it has no effect.
+ * `refused` gives the Blocks with an open candidate that it names.
  */
 export function blockEdit(state: EditorState, kind: BlockEditKind, position: number, selection?: TextSelection)
-  : Transaction | undefined {
+  : { transaction: Transaction; refused: string[] } | undefined {
   const { doc } = state;
   const node = doc.nodeAt(position);
   const blocks = readManuscriptParagraphs(doc);
@@ -351,7 +282,9 @@ export function blockEdit(state: EditorState, kind: BlockEditKind, position: num
     // A structural origin, as for a move: the next letter starts its own Undo step.
     transaction.setMeta(STORYOS_ORIGIN, "join_blocks");
   }
-  return editWithNoCandidate(doc, transaction.doc) === undefined ? undefined : transaction;
+  const after = readManuscriptParagraphs(transaction.doc);
+  const edit = after === undefined ? undefined : captureManuscriptChange(blocks, after);
+  return edit === undefined ? undefined : { transaction, refused: refusedBlocks(state, undefined, edit) };
 }
 
 /** The selection of the page (#2019), the top-level position of its Block, and the position of its start. */
@@ -367,31 +300,28 @@ export function pageBlock(view: EditorView): { selection: TextSelection; positio
  * The present edit of the Block at the caret: ⌘⌥1 changes its kind, and ⌘↑ and ⌘↓ move it. The edit starts from the
  * selection of the page, so the editor does not write its earlier selection to the page.
  */
-function editCurrentBlock(view: EditorView, kind: BlockEditKind): boolean {
+function editCurrentBlock(view: EditorView, kind: BlockEditKind, refuse?: (blockIds: string[]) => void): boolean {
   const block = pageBlock(view);
-  const transaction = block === undefined ? undefined
-    : blockEdit(view.state, kind, block.position, block.selection);
-  if (transaction !== undefined) view.dispatch(transaction);
+  const edit = block === undefined ? undefined : blockEdit(view.state, kind, block.position, block.selection);
+  if (edit !== undefined && edit.refused.length > 0) refuse?.(edit.refused);
+  else if (edit !== undefined) view.dispatch(edit.transaction);
   return true;
 }
 
 /** The present edit of the kind of the current Block (⌘⌥1): a paragraph becomes a small heading, and back. */
-export function retypeCurrentBlock(view: EditorView): boolean {
-  return editCurrentBlock(view, "retype");
+export function retypeCurrentBlock(view: EditorView, refuse?: (blockIds: string[]) => void): boolean {
+  return editCurrentBlock(view, "retype", refuse);
 }
 
 export function storyosManuscriptExtensions(
   blockId: string,
   onAuthorUndo?: () => boolean,
   canAcceptCandidateInput?: (hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }) => boolean,
-  /**
-   * True while a composition is open whose end the editor settles: one over a crossing selection, and one in a Block
-   * with an open candidate (ADR 0125).
-   */
+  /** True while a composition is open whose end the editor settles: a crossing one, or a refused one (ADR 0125). */
   holdsComposition?: () => boolean,
   /** False for an input that the editor does not accept, from the origin of its transaction (ADR 0105). */
   acceptsInput?: (origin: unknown) => boolean,
-  /** Gets the Blocks with an open candidate that a refused input names (`candidateBlocksOf`). */
+  /** Gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
   onCandidateRefusal?: (blockIds: string[]) => void,
 ) {
   return [
@@ -414,7 +344,7 @@ export function storyosManuscriptExtensions(
       addKeyboardShortcuts() {
         return {
           Enter: () => {
-            narrowInput(this.editor.view);
+            narrowToFirstOwner(this.editor.view);
             if (this.editor.state.selection.$from.parent.type.name === "blockProposal") {
               return insertNewline(this.editor.view);
             }
@@ -426,9 +356,9 @@ export function storyosManuscriptExtensions(
           },
           "Shift-Enter": () => insertNewline(this.editor.view),
           // The present edit of the place of the current Block: the Block goes one place up or down.
-          "Mod-ArrowUp": () => editCurrentBlock(this.editor.view, "up"),
-          "Mod-ArrowDown": () => editCurrentBlock(this.editor.view, "down"),
-          "Mod-Alt-1": () => retypeCurrentBlock(this.editor.view),
+          "Mod-ArrowUp": () => editCurrentBlock(this.editor.view, "up", onCandidateRefusal),
+          "Mod-ArrowDown": () => editCurrentBlock(this.editor.view, "down", onCandidateRefusal),
+          "Mod-Alt-1": () => retypeCurrentBlock(this.editor.view, onCandidateRefusal),
           "Mod-b": () => true,
           "Mod-i": () => true,
           "Mod-u": () => true,
@@ -439,6 +369,7 @@ export function storyosManuscriptExtensions(
       },
       addProseMirrorPlugins() {
         return [
+          openCandidatesPlugin(),
           new Plugin({
             key: new PluginKey("storyosManuscriptAdapter"),
             filterTransaction: (transaction, state) => {
@@ -457,13 +388,13 @@ export function storyosManuscriptExtensions(
               const edit = captureManuscriptChange(previous, next);
               if (edit !== undefined) {
                 if (acceptsInput?.(transaction.getMeta(STORYOS_ORIGIN)) === false) return false;
-                const refused = candidateBlocksOf(state.doc, edit);
+                const refused = refusedBlocks(state, undefined, edit);
                 if (refused.length > 0) {
                   onCandidateRefusal?.(refused);
                   return false;
                 }
               }
-              // Each input narrows a crossing selection first, so a replacement that still crosses owners is refused.
+              // Each input narrows a selection from a candidate text first, so a crossing replacement is refused.
               if (replacesCrossingSelection(state, transaction)) return false;
               const candidate = capturedCandidateEdit(state.doc, transaction.doc);
               if (!candidate.valid) return false;
@@ -489,7 +420,8 @@ export function storyosManuscriptExtensions(
   ];
 }
 
-export function storyosEditorProps(blockId: string) {
+/** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
+export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
     attributes: {
       class: "manuscript-editor",
@@ -497,20 +429,26 @@ export function storyosEditorProps(blockId: string) {
       "data-manuscript-block-id": blockId,
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
+      const { key } = event;
       // A key with a modifier keeps its earlier handling, for example Shift-Delete, the cut of Windows.
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
-      if (plain && (event.key === "Enter" || event.key === "Backspace" || event.key === "Delete")) {
-        adoptPageSelection(view);
+      const enter = key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (enter || (plain && (key === "Backspace" || key === "Delete"))) {
+        const made = madeSelection(view);
+        const range = key === "Enter" ? made
+          : deletionRange(view.state.doc, made, key === "Backspace" ? "backward" : "forward");
+        if (refusesInput(view, range, refuse)) return true;
+        if (plain) adoptPageSelection(view);
       }
-      const { key } = event;
       if (key !== "Backspace" && key !== "Delete") return false;
       if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
-      narrowInput(view);
-      return plain && (deleteNonEmptySelection(view) || joinIntoEmptyFirstBlock(view, key)
-        || joinPastCandidates(view, key));
+      narrowToFirstOwner(view);
+      return plain && (deleteNonEmptySelection(view) || joinIntoEmptyFirstBlock(view, key));
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();
+      if (refusesInput(view, madeSelection(view), refuse)) return true;
+      adoptPageSelection(view);
       dispatchPlainTextReplacement(
         view,
         "paste",
@@ -527,17 +465,13 @@ export function storyosEditorProps(blockId: string) {
       const left = beside === undefined ? event.clientX
         : Math.min(Math.max(event.clientX, beside.left + 1), beside.right - 1);
       const dropPos = view.posAtCoords({ left, top: event.clientY });
-      if (above !== undefined) {
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, above)));
-      } else if (dropPos !== null) {
-        const $pos = view.state.doc.resolve(dropPos.pos);
-        if ($pos.parent.type.name === "paragraph" || $pos.parent.type.name === "heading"
-          || $pos.parent.type.name === "blockProposal") {
-          view.dispatch(view.state.tr.setSelection(
-            TextSelection.create(view.state.doc, dropPos.pos),
-          ));
-        }
+      const parent = dropPos === null ? undefined : view.state.doc.resolve(dropPos.pos).parent.type.name;
+      const target = above ?? (parent === "paragraph" || parent === "heading" || parent === "blockProposal"
+        ? dropPos?.pos : undefined);
+      if (refusesInput(view, target === undefined ? madeSelection(view) : { from: target, to: target }, refuse)) {
+        return true;
       }
+      if (target !== undefined) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target)));
       dispatchPlainTextReplacement(
         view,
         "drop",
@@ -548,13 +482,21 @@ export function storyosEditorProps(blockId: string) {
     handleDOMEvents: {
       beforeinput: (view: EditorView, event: Event) => {
         if (!(event instanceof InputEvent) || event.isComposing) return false;
-        if (event.inputType.startsWith("delete") && narrowInput(view)) {
+        const deletion = event.inputType.startsWith("delete");
+        if (!deletion && event.inputType !== "insertText") return false;
+        const made = madeSelection(view);
+        const range = !deletion ? made
+          : deletionRange(view.state.doc, made, event.inputType.includes("Forward") ? "forward" : "backward");
+        if (refusesInput(view, range, refuse)) {
+          event.preventDefault();
+          return true;
+        }
+        if (deletion && narrowToFirstOwner(view)) {
           event.preventDefault();
           view.dispatch(view.state.tr.deleteSelection());
           return true;
         }
-        if (event.inputType !== "insertText" || event.data === null) return false;
-        if (!narrowInput(view)) return false;
+        if (deletion || event.data === null || !narrowToFirstOwner(view)) return false;
         event.preventDefault();
         view.dispatch(view.state.tr.insertText(event.data));
         return true;
@@ -580,10 +522,13 @@ export function storyosEditorProps(blockId: string) {
       },
       cut: (view: EditorView, event: Event) => {
         if (!(event instanceof ClipboardEvent)) return false;
-        narrowInput(view);
+        event.preventDefault();
+        const made = madeSelection(view);
+        if (made.from !== made.to && refusesInput(view, made, refuse)) return true;
+        adoptPageSelection(view);
+        narrowToFirstOwner(view);
         const { from, to } = view.state.selection;
         event.clipboardData?.setData("text/plain", view.state.doc.textBetween(from, to, "\n"));
-        event.preventDefault();
         dispatchPlainTextReplacement(view, "cut", "");
         return true;
       },
@@ -594,18 +539,10 @@ export function storyosEditorProps(blockId: string) {
 /** Deletes a select-all and keeps the first block with its identity and kind (#2015). */
 function deleteSelectAll(view: EditorView): boolean {
   const { doc } = view.state;
-  let candidateFirst = false;
-  let textFound = false;
-  doc.descendants((node) => {
-    if (candidateFirst || textFound) return false;
-    candidateFirst = node.type.name === "blockProposal";
-    textFound = node.isText;
-    return !candidateFirst;
-  });
-  const start = !candidateFirst && isBlockNode(doc.firstChild?.type.name ?? "") ? 1 : 0;
+  const start = isBlockNode(doc.firstChild?.type.name ?? "") ? 1 : 0;
   const end = isBlockNode(doc.lastChild?.type.name ?? "") ? doc.content.size - 1 : doc.content.size;
   view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, start, end)));
-  narrowInput(view);
+  narrowToFirstOwner(view);
   const { from, to, $from, $to } = view.state.selection;
   if (from === to || !isBlockNode($from.parent.type.name) || !isBlockNode($to.parent.type.name)) return false;
   view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
@@ -644,7 +581,7 @@ function dispatchPlainTextReplacement(
 ): void {
   const previous = readManuscriptParagraphs(view.state.doc);
   if (previous === undefined) return;
-  narrowInput(view);
+  narrowToFirstOwner(view);
   const { from, to } = view.state.selection;
   const $from = view.state.doc.resolve(from);
   const $to = view.state.doc.resolve(to);

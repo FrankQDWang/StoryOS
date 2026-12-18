@@ -3,7 +3,8 @@ import type { Editor } from "@tiptap/core";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { followEditorPlace } from "./editor-place.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
-import { canRetypeBlock, retypeCurrentBlock } from "./manuscript-tiptap-adapter.ts";
+import { refusedBlocks } from "./candidate-input-rule.ts";
+import { retypeCurrentBlock } from "./manuscript-tiptap-adapter.ts";
 import { placeInWindow } from "./menu.tsx";
 import { composing } from "./composing.ts";
 import { selectedEntries, useReferenceCopy, type EditorReferenceSource } from "./selection-reference-control.tsx";
@@ -48,7 +49,7 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
   const block = $from.parent;
   // 正文 and 小标题 are only for a selection in one paragraph or small heading, because one press is one edit.
   const kind = block === $to.parent && (block.type.name === "paragraph" || block.type.name === "heading")
-    && editor.isEditable && canRetypeBlock(editor.state.doc, block.attrs.id as string) ? block.type.name : undefined;
+    && editor.isEditable && refusedBlocks(editor.state, { from, to }).length === 0 ? block.type.name : undefined;
   const start = editor.view.coordsAtPos(from, 1);
   const end = editor.view.coordsAtPos(to, -1);
   const view = editor.view.dom.closest(".editor-panel")?.getBoundingClientRect();
