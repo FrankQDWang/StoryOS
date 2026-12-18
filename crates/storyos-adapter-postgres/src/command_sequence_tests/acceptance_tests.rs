@@ -146,7 +146,7 @@ async fn an_acceptance_whose_chapter_is_larger_than_the_store_holds_writes_no_re
     let (store, admin) = stores().await;
     let candidate = "a".repeat(storyos_core::CHAPTER_STORED_MAX_BYTES + 1);
     let (scope, input, _chapter_a_head) =
-        acceptable_proposal_with(&store, &admin, 0x2380, &candidate).await;
+        acceptable_proposal_with(&store, &admin, 0x29a0, &candidate).await;
     let state = || async {
         let row = admin
             .query_one(
@@ -171,7 +171,7 @@ async fn an_acceptance_whose_chapter_is_larger_than_the_store_holds_writes_no_re
         )
     };
     let before = state().await;
-    let call = issued(&store, &scope, 0x2389, &ACCEPT_PROPOSAL, input.clone()).await;
+    let call = issued(&store, &scope, 0x29a9, &ACCEPT_PROPOSAL, input.clone()).await;
     let outcome = accept_proposal(&store, &call).await.unwrap().outcome;
 
     assert_eq!(
