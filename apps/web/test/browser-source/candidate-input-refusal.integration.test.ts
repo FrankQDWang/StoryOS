@@ -541,6 +541,35 @@ it("refuses each delete key with a modifier after ⌘A in a Chapter that starts 
     before: unknown }).before, before: (results[name] as { before: unknown }).before, routes: [], failures: [] }])));
 });
 
+// The rows of the keys of a Mac above run when the platform of the browser is a Mac.
+it("reads a Mac from the platform of the browser", () => {
+  expect(MAC).toBe(/^(Mac|iPhone|iPad|iPod)/.test(navigator.platform));
+});
+
+// On a Dvorak layout the physical H key gives the key "d", and the physical D key gives "e". The keymap reads Ctrl-d, a
+// forward deletion on a Mac, and Ctrl-e, which deletes nothing. Only the row of Ctrl-e tells a match by the key from a
+// match by the physical key: the transaction filter also refuses the join of Ctrl-d. On a Mac the keymap takes Ctrl-e
+// (the end of the line), so only the sentence tells the rows apart.
+it("reads a deletion key by its key, not by the physical key, at the end of the paragraph before a paragraph with an "
+  + "open candidate", async () => {
+  const results: Record<string, unknown> = {};
+  for (const [name, init, refused] of [["Ctrl-d on the physical H key", { key: "d", code: "KeyH" }, MAC],
+    ["Ctrl-e on the physical D key", { key: "e", code: "KeyD" }, false]] as const) {
+    await withCandidate("change", async (tab) => {
+      await select(tab.editor, [0, 4]);
+      const key = new KeyboardEvent("keydown", { ...init, ctrlKey: true, bubbles: true, cancelable: true });
+      tab.editor.dispatchEvent(key);
+      if (refused) await sentenceShown(tab);
+      else await new Promise(requestAnimationFrame);
+      results[name] = { sentence: shown(tab).sentence, paragraphs: shown(tab).paragraphs };
+    }, 1);
+  }
+  expect(results).toEqual({
+    "Ctrl-d on the physical H key": { sentence: MAC ? SENTENCE : null, paragraphs: ["Base", "Second"] },
+    "Ctrl-e on the physical D key": { sentence: null, paragraphs: ["Base", "Second"] },
+  });
+});
+
 it("takes ⌥⇧D, a letter on a Mac, at the end of the paragraph before a paragraph with an open candidate", async () => {
   await withCandidate("change", async (tab) => {
     await select(tab.editor, [0, 4]);
