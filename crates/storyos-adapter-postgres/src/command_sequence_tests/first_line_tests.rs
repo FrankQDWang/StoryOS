@@ -2,8 +2,8 @@
 //! Undo, and Accept (ADR 0126).
 
 use storyos_application::{
-    AuthorEditSettlementEffect, ChapterId, EditorSessionId, OpenChapter, ProjectReader,
-    ProjectScope, UndoLatestAuthorActionInput, open_chapter,
+    AuthorEditSettlementEffect, ChapterId, EditorSessionId, OpenChapter, ProjectScope,
+    UndoLatestAuthorActionInput, open_chapter,
 };
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, AuthorEditUnit, FirstLine, ManuscriptBlock,
@@ -21,7 +21,7 @@ use crate::shared_tests::command_sequence_secondary_operation::{
 };
 use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::command_sequence_undo::{
-    edit_in_chapter_of, issued_undo, latest_forward, session_chapter_head, undo,
+    edit_in_chapter_of, issued_undo, latest_forward, resulting_revision, session_chapter_head, undo,
 };
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
 use crate::statement_cache::Client;
@@ -243,20 +243,10 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
         panic!("the Acceptance must apply");
     };
     let accepted = read_blocks(&store, &scope, &chapter_id).await;
-    let resulting = store
-        .read_chapter(&scope, &ChapterId::new(chapter_id.clone()))
-        .await
-        .unwrap()
-        .expect("the Chapter must read")
-        .revision_id;
+    let resulting = resulting_revision(&admin, &call.envelope.ids.receipt_id).await;
     // The writer Editor Session edits the accepted Chapter, as an author who accepts in the
     // Chapter does.
-    edit_in_chapter_of(
-        &admin,
-        call.input.editor_session_id.as_ref(),
-        resulting.as_ref(),
-    )
-    .await;
+    edit_in_chapter_of(&admin, call.input.editor_session_id.as_ref(), &resulting).await;
     let undo_call = issued_undo(
         &store,
         &scope,
@@ -264,7 +254,7 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
         UndoLatestAuthorActionInput {
             editor_session_id: call.input.editor_session_id.clone(),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &scope).await,
-            expected_authoritative_revision_id: resulting.as_ref().to_owned(),
+            expected_authoritative_revision_id: resulting.clone(),
         },
     )
     .await;
