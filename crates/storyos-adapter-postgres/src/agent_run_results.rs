@@ -132,9 +132,10 @@ pub(crate) fn answer(
 }
 
 /// The change of each settled `write_memory` call of the Run, from the version row that the call
-/// wrote, with its entry, its type, and whether the entry exists now (ADR 0130). A refused call wrote no version. A version of background work can keep the source of the
-/// call from its entry, so only a version with the cause kind `author_request` is a write of the
-/// call: `write_memory` is the one writer of that cause (ADR 0091, #1692).
+/// wrote, with its entry, its type, and whether the entry exists now (ADR 0130). A refused call
+/// wrote no version. A version of background work can keep the source of the call from its
+/// entry, so only a version with the cause kind `author_request` is a write of the call:
+/// `write_memory` is the one writer of that cause (ADR 0091, #1692).
 async fn memory_writes(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

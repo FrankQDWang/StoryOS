@@ -469,47 +469,100 @@ it.each([
 });
 
 // The memory line of an answer opens each entry in the settings card (ADR 0130): at 记忆, or at 人物 with its character
-// selected, with the entry in view, the focus, and the landing mark. An entry that the settings do not have now opens
-// the section with no mark.
-it("opens the entry of a press on the memory line at its section, with the focus and the landing mark", async () => {
-  const [bell, lin, gone] = ["018f0000-0000-7001-8000-0000000a2111", "018f0000-0000-7001-8000-0000000a2112",
-    "018f0000-0000-7001-8000-0000000a2113"];
-  const stored = (id: string, number: string, entry_type: MemoryEntryInspect["entry_type"], title: string) => ({
-    ...entry(null), memory_entry_id: id, entry_number: number, entry_type, title });
-  const write = (id: string, entry_type: string, title: string) => ({ kind: "memory_write",
-    decision_id: "018f0000-0000-7001-8000-0000000a2114", action: "create", memory_entry_id: id, entry_type, title, current: true });
-  const workspace = await openWorkspace((server) => {
-    settingsRoutes(server, [stored(bell, "1", "foreshadowing", "铜铃"),
-      stored("018f0000-0000-7001-8000-0000000a2115", "2", "character", "阿禾"), stored(lin, "3", "character", "林舟")]);
-    seedRun(server, CHAPTER, []);
-    server.run = { ...server.run!, results: [write(lin, "character", "林舟"), write(bell, "foreshadowing", "铜铃"),
-      write(gone, "other", "旧雨"), { kind: "answer", decision_id: "018f0000-0000-7001-8000-0000000a2114",
-        text: "记住了。" }] };
-  });
-  await expect.poll(() => document.querySelector("[data-memory-line-count]")).not.toBeNull();
-  click("[data-memory-line-count]");
-  const link = (id: string) => document.querySelector<HTMLElement>(`button[data-memory-line-entry="${id}"]`)!;
-  /** Presses the line of `id` and gives the section, the selected name, the entry with the focus, and its mark. */
-  const open = async (id: string) => {
-    link(id).click();
-    await expect.poll(() => cardShown() && document.querySelector("[data-memory-entry-id]") !== null).toBe(true);
-    await expect.poll(() => document.activeElement?.closest("[data-project-settings]") !== null).toBe(true);
-    const focused = document.activeElement as HTMLElement;
-    const shown = { section: document.querySelector('[data-settings-item][aria-current="true"]')
-      ?.getAttribute("data-settings-item"), name: document.querySelector(
-      '[data-settings-panel]:not([hidden]) [data-character-name][aria-current="true"]')?.textContent ?? null, focused: focused.getAttribute("data-memory-entry-id")
-      ?? focused.getAttribute("data-settings-item"), marked: [...document.querySelectorAll(".landing-mark")]
-      .map((item) => item.getAttribute("data-memory-entry-id")) };
-    await userEvent.keyboard("{Escape}");
-    await expect.poll(cardShown).toBe(false);
-    return { ...shown, back: document.activeElement === link(id) };
-  };
+// selected, with the entry in view, the focus, and the landing mark.
+const [BELL, LIN, GONE] = ["018f0000-0000-7001-8000-0000000a2111", "018f0000-0000-7001-8000-0000000a2112",
+  "018f0000-0000-7001-8000-0000000a2113"];
+const storedEntry = (id: string, number: string, entry_type: MemoryEntryInspect["entry_type"], title: string) => ({
+  ...entry(null), memory_entry_id: id, entry_number: number, entry_type, title });
+const lineWrite = (id: string, entry_type: string, title: string) => ({ kind: "memory_write",
+  decision_id: "018f0000-0000-7001-8000-0000000a2114", action: "create", memory_entry_id: id, entry_type, title,
+  current: true });
+const LINE_ANSWER = { kind: "answer", decision_id: "018f0000-0000-7001-8000-0000000a2114", text: "记住了。" };
 
-  expect({ lin: await open(lin), bell: await open(bell), gone: await open(gone), unexpected: workspace.server.unexpected })
-    .toEqual({
-      lin: { section: "characters", name: "林舟", focused: lin, marked: [lin], back: true },
-      bell: { section: "memory", name: null, focused: bell, marked: [bell], back: true },
-      gone: { section: "memory", name: null, focused: "memory", marked: [], back: true },
-      unexpected: [],
+/** Opens the workspace with a settled Run whose results are `results` and the Memory Entries `entries`. */
+async function openLine(entries: MemoryEntryInspect[], results: object[], prepare: (server: Server) => void = () => {}) {
+  const workspace = await openWorkspace((server) => {
+    settingsRoutes(server, entries);
+    seedRun(server, CHAPTER, []);
+    server.run = { ...server.run!, results: [...results, LINE_ANSWER] };
+    prepare(server);
+  });
+  await expect.poll(() => document.querySelector("[data-memory-line]")).not.toBeNull();
+  document.querySelector<HTMLElement>("[data-memory-line-count]")?.click();
+  return workspace;
+}
+const lineLink = (id: string) => document.querySelector<HTMLElement>(`button[data-memory-line-entry="${id}"]`)!;
+/** The section, the selected name, the element with the focus, and the marked entries of the card. */
+const landed = () => {
+  const focused = document.activeElement as HTMLElement;
+  return { section: document.querySelector('[data-settings-item][aria-current="true"]')?.getAttribute(
+    "data-settings-item"), name: document.querySelector(
+    '[data-settings-panel]:not([hidden]) [data-character-name][aria-current="true"]')?.textContent ?? null,
+  focused: focused.getAttribute("data-memory-entry-id") ?? focused.getAttribute("data-settings-item"),
+  marked: [...document.querySelectorAll(".landing-mark")].map((item) => item.getAttribute("data-memory-entry-id")) };
+};
+/** Presses the line of `id`, and gives what the card shows when the focus is in it, and the focus after Esc. */
+async function pressLine(id: string) {
+  lineLink(id).click();
+  await expect.poll(() => cardShown() && document.querySelector("[data-memory-entry-id]") !== null).toBe(true);
+  await expect.poll(() => document.activeElement?.closest("[data-project-settings]") !== null).toBe(true);
+  const shown = landed();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+  return { ...shown, back: document.activeElement === lineLink(id) };
+}
+
+// An entry that the settings read does not have opens the section with no mark.
+it("opens the entry of a press on the memory line at its section, with the focus and the landing mark", async () => {
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃"),
+    storedEntry("018f0000-0000-7001-8000-0000000a2115", "2", "character", "阿禾"),
+    storedEntry(LIN, "3", "character", "林舟")],
+  [lineWrite(LIN, "character", "林舟"), lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(GONE, "other", "旧雨")]);
+
+  expect({ lin: await pressLine(LIN), bell: await pressLine(BELL), gone: await pressLine(GONE),
+    unexpected: workspace.server.unexpected }).toEqual({
+    lin: { section: "characters", name: "林舟", focused: LIN, marked: [LIN], back: true },
+    bell: { section: "memory", name: null, focused: BELL, marked: [BELL], back: true },
+    gone: { section: "memory", name: null, focused: "memory", marked: [], back: true },
+    unexpected: [],
+  });
+});
+
+// A later write changed the type of each entry: the card opens the section that has the entry now.
+it("opens the section of the type that the settings read gives, also when a later write changed the type", async () => {
+  const workspace = await openLine([storedEntry(BELL, "1", "character", "铜铃"), storedEntry(LIN, "2", "other", "林舟")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")]);
+
+  expect({ bell: await pressLine(BELL), lin: await pressLine(LIN), unexpected: workspace.server.unexpected }).toEqual({
+    bell: { section: "characters", name: "铜铃", focused: BELL, marked: [BELL], back: true },
+    lin: { section: "memory", name: null, focused: LIN, marked: [LIN], back: true },
+    unexpected: [],
+  });
+});
+
+// A failed read of the settings keeps the open at the entry: 重新读取 gives the entries, and the card marks the entry.
+it("marks the entry of the memory line after 重新读取 when the first read of the settings failed", async () => {
+  let reads = 0;
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")], (server) => {
+      const answer = server.routes.get(`GET ${P}/memory-entries`)!;
+      server.routes.set(`GET ${P}/memory-entries`, (...args) => {
+        reads += 1;
+        return reads === 1 ? jsonResponse({ schema_id: "storyos.problem.v1", code: "internal_error",
+          message: "Failed." }, 500) : answer(...args);
+      });
     });
+  lineLink(BELL).click();
+  await expect.poll(() => document.querySelector("[data-memory-read-failed]")).not.toBeNull();
+  const failed = landed();
+  document.querySelector<HTMLElement>("[data-memory-read-again]")!.click();
+  await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+    .toBe(BELL);
+
+  expect({ failed, after: landed(), reads, unexpected: workspace.server.unexpected }).toEqual({
+    failed: { section: "memory", name: null, focused: "memory", marked: [] },
+    after: { section: "memory", name: null, focused: BELL, marked: [BELL] },
+    reads: 2,
+    unexpected: [],
+  });
 });

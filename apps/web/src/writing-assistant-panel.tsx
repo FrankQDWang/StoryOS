@@ -6,6 +6,7 @@ import type {
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions } from "./answer-actions.tsx";
+import { MemoryLine } from "./memory-line.tsx";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { useComposerPort } from "./composer-port.ts";
@@ -543,6 +544,8 @@ export function WritingAssistantPanel({
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
+                  {exchange.run === undefined || !settledRun(exchange.run) ? null
+                    : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
               {exchange.run !== undefined && answered(exchange.run)
                 ? <AnswerActions sentAt={exchange.sentAt} now={now} newest={newestAnswer === index} /> : null}
@@ -586,7 +589,10 @@ export function WritingAssistantPanel({
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
                   {currentRun.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
-                      sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
+                      sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
+                  {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
+                  {settledRun(currentRun)
+                    ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               {currentRun !== undefined && answered(currentRun)
                 ? <AnswerActions sentAt={current.sentAt} now={now} newest={newestAnswer === "current"} /> : null}
             </section>

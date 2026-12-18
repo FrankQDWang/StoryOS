@@ -57,7 +57,7 @@ export function CharacterSection({ scope, memory, landing }: SettingsSectionProp
   if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
     setLanded(landing.round);
     const entry = entries.find((item) => item.memory_entry_id === landing.memoryEntryId);
-    if (entry !== undefined) {
+    if (entry?.entry_type === "character") {
       setChosen({ name: entry.title });
       setSearch("");
     }

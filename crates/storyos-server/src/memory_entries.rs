@@ -1,6 +1,8 @@
 //! The query `listMemoryEntries` of the settings card (ADR 0094).
 
-use storyos_application::{MemoryEntrySourceItem, list_memory_entries as list_entries};
+use storyos_application::{
+    MemoryEntrySourceItem, list_memory_entries as list_entries, memory_entry_type_inspect,
+};
 use storyos_core::MemoryEntryOrigin;
 
 use super::*;
@@ -33,7 +35,7 @@ pub(super) async fn list_memory_entries(
                 memory_entry_id: entry.memory_entry_id,
                 entry_number: entry.number.to_string(),
                 version: entry.version.to_string(),
-                entry_type: storyos_application::memory_entry_type_inspect(entry.entry_type),
+                entry_type: memory_entry_type_inspect(entry.entry_type),
                 title: entry.title,
                 description: entry.description,
                 text: entry.text,

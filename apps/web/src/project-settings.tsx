@@ -149,16 +149,24 @@ export function ProjectSettingsCard({
   const dropped = useRef(false);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
   const body = useRef<HTMLDivElement>(null);
-  // The open at an entry: the card shows its section at once, and marks the entry after the read gives it.
+  // The open at an entry: the card shows the section of the type in the result at once. The read of the settings
+  // gives the type of the entry now, which can be another, and the card marks the entry after that read.
   const [landing, setLanding] = useState<Landing & { done: boolean }>();
   if (target !== undefined && target.round !== landing?.round) {
     setLanding({ ...target, done: false });
     setSection(target.character ? "characters" : "memory");
     setRefused(undefined);
   }
-  // This effect runs after the effect of the card that gives the first focus, so the entry keeps the focus.
+  const read = landing === undefined || landing.done || typeof memory.entries !== "object" ? undefined
+    : memory.entries.find((entry) => entry.memory_entry_id === landing.memoryEntryId);
+  if (landing !== undefined && read !== undefined && (read.entry_type === "character") !== landing.character) {
+    setLanding({ ...landing, character: !landing.character });
+    setSection(landing.character ? "memory" : "characters");
+  }
+  // This effect runs after the effect of the card that gives the first focus, so the entry keeps the focus. A failed
+  // read keeps the landing until 重新读取 gives the entries.
   useEffect(() => {
-    if (landing === undefined || landing.done || !shown || memory.entries === undefined) return;
+    if (landing === undefined || landing.done || !shown || typeof memory.entries !== "object") return;
     setLanding({ ...landing, done: true });
     const key = landing.character ? "characters" : "memory";
     const entry = body.current?.querySelector<HTMLElement>(
@@ -316,7 +324,7 @@ export function ProjectSettingsCard({
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined}
-                landing={landing?.character === (key === "characters") ? landing : undefined} />
+                landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined} />
             </div>
           ))}
         </div>

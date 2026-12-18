@@ -92,8 +92,9 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
       assert.deepEqual(run.results?.map((result) => result.kind), ["memory_write", "answer"]);
       const [write] = run.results ?? [];
       assert.ok(write?.kind === "memory_write");
-      assert.deepEqual([write.action, write.entry_type, write.title], ["create", "other", title]);
-      assert.match(write.memory_entry_id, /^[0-9a-f-]{36}$/u);
+      assert.match(write.memory_entry_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+      assert.deepEqual(write, { kind: "memory_write", decision_id: write.decision_id, action: "create",
+        memory_entry_id: write.memory_entry_id, entry_type: "other", title, current: true });
       // A Memory write gives no decision kind: the public decision stays the final answer.
       assert.equal(run.decision.kind, "advisory");
     }

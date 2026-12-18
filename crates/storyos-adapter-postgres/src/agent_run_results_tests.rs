@@ -1,6 +1,7 @@
 //! The Memory writes of a Run in its results (ADR 0091, ADR 0094): the order,
 //! a refused call, a version of background work, a read of one Model Attempt, a cancel after
-//! a settled write, and a pass that flags an entry of a Run. Test prefixes `a27`, `a28`, and `fc1` to `fc6`.
+//! a settled write, a pass that flags an entry of a Run, and the present state of each entry.
+//! Test prefixes `a27`, `a28`, and `fc1` to `fc6`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

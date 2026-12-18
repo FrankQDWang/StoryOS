@@ -5,7 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import { COPY_REFUSED_SENTENCE, answerCopyText } from "../../src/answer-actions.tsx";
-import { RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
+import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -128,7 +128,7 @@ it.each([
   ["a Proposal and a final answer text", completedRun("018f0000-0000-7001-8000-000000000d31", [proposal, answer]),
     [PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a create, a Proposal, a delete, and a final answer text", WITH_WRITES,
-    [PROPOSAL_SENTENCE, LOCATION, ANSWER, "已记住 2 条"]],
+    [PROPOSAL_SENTENCE, LOCATION, ANSWER, "已记住 1 条，已删除 1 条"]],
 ])("shows each result of a Run with %s in the order of the model", async (_, run, expected) => {
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "Check the tides and revise the passage.",
@@ -220,46 +220,115 @@ it("shows the Memory write of a Run with no other result as its memory line, als
   });
 
 const LIN_CREATE = write("create", LIN, "character", "林舟");
+const CITY = "018f0000-0000-7001-8000-000000000d64";
+const NEW_RAIN = "018f0000-0000-7001-8000-000000000d65";
+const BELL_TARGET = { memoryEntryId: BELL, character: false };
+const LIN_TARGET = { memoryEntryId: LIN, character: true };
+const REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
+// Each row: the results, the line, the lines of the open list, the name of each link, and the target of each link.
 it.each([
   ["three entries, one made and changed by the Run", [create, change, LIN_CREATE, remove, answer],
-    "已记住 3 条", ["已记住伏笔 · 铜铃声", "已记住人物 · 林舟", "已删除其他 · 旧雨"],
-    [{ memoryEntryId: BELL, character: false }, { memoryEntryId: LIN, character: true }]],
+    "已记住 2 条，已删除 1 条", ["已记住伏笔 · 铜铃声", "已记住人物 · 林舟", "已删除其他 · 旧雨"],
+    ["已记住：伏笔 · 铜铃声", "已记住：人物 · 林舟"], [BELL_TARGET, LIN_TARGET]],
+  ["two deletes", [remove, write("delete", CITY, "major_event", "城墙"), answer], "已删除 2 条",
+    ["其他 · 旧雨", "重大事件 · 城墙"], [], []],
+  ["two changes", [change, write("change", CITY, "major_event", "城墙"), answer], "已更新 2 条",
+    ["伏笔 · 铜铃声", "重大事件 · 城墙"], ["伏笔 · 铜铃声", "重大事件 · 城墙"],
+    [BELL_TARGET, { memoryEntryId: CITY, character: false }]],
+  ["the three effects", [create, write("change", CITY, "major_event", "城墙"), remove, answer],
+    "已记住 1 条，已更新 1 条，已删除 1 条", ["已记住伏笔 · 铜铃", "已更新重大事件 · 城墙", "已删除其他 · 旧雨"],
+    ["已记住：伏笔 · 铜铃", "已更新：重大事件 · 城墙"], [BELL_TARGET, { memoryEntryId: CITY, character: false }]],
+  ["a delete and a create with one title", [remove, write("create", NEW_RAIN, "other", "旧雨"), answer],
+    "已记住 1 条，已删除 1 条", ["已删除其他 · 旧雨", "已记住其他 · 旧雨"], ["已记住：其他 · 旧雨"],
+    [{ memoryEntryId: NEW_RAIN, character: false }]],
   ["a change of an earlier entry and an entry that the Run made and deleted",
     [change, LIN_CREATE, write("delete", LIN, "character", "林舟"), answer], "已更新：伏笔 · 铜铃声", [],
-    [{ memoryEntryId: BELL, character: false }]],
-  ["an entry that a later Run deleted", [{ ...create, current: false }, answer], "已记住：伏笔 · 铜铃", [], []],
-  ["two entries with one action", [create, LIN_CREATE, answer], "已记住 2 条", ["伏笔 · 铜铃", "人物 · 林舟"],
-    [{ memoryEntryId: BELL, character: false }, { memoryEntryId: LIN, character: true }]],
-  ["one change", [change, answer], "已更新：伏笔 · 铜铃声", [], [{ memoryEntryId: BELL, character: false }]],
-  ["one character entry", [LIN_CREATE, answer], "已记住：人物 · 林舟", [], [{ memoryEntryId: LIN, character: true }]],
-  ["one deleted entry", [remove, answer], "已删除：其他 · 旧雨", [], []],
-  ["no write", [answer], undefined, [], []],
+    ["已更新：伏笔 · 铜铃声"], [BELL_TARGET]],
+  ["an earlier entry that the Run changed and then deleted", [change, write("delete", BELL, "foreshadowing", "铜铃声"),
+    answer], "已删除：伏笔 · 铜铃声", [], [], []],
+  ["a write that changed the type", [create, write("change", BELL, "character", "铜铃"), answer], "已记住：人物 · 铜铃",
+    [], ["已记住：人物 · 铜铃"], [{ memoryEntryId: BELL, character: true }]],
+  ["one change", [change, answer], "已更新：伏笔 · 铜铃声", [], ["已更新：伏笔 · 铜铃声"], [BELL_TARGET]],
+  ["one character entry", [LIN_CREATE, answer], "已记住：人物 · 林舟", [], ["已记住：人物 · 林舟"], [LIN_TARGET]],
+  ["one deleted entry", [remove, answer], "已删除：其他 · 旧雨", [], [], []],
+  ["an entry that a later Run deleted", [{ ...create, current: false }, answer], "已记住：伏笔 · 铜铃", [], [], []],
+  ["no write", [answer], undefined, [], [], []],
 ])("shows the memory line of an answer with %s, and each entry opens the settings card", async (_, results, line,
-  lines, opened) => {
+  lines, names, opened) => {
   const run = completedRun("018f0000-0000-7001-8000-000000000d46", results);
   await inActEnvironment(async () => {
     const targets: object[] = [];
     const panel = await renderPanel([run], { message: "记住。",
       correlationId: "018f0000-0000-7001-8000-000000000d47", idempotencyKey: "018f0000-0000-7001-8000-000000000d48",
       snapshotId: "018f0000-0000-7001-8000-000000000d49", runId: run.run_id },
-    (link, target) => { targets.push({ link: link.textContent, ...target }); });
+    (_link, target) => { targets.push(target); });
     try {
       const turn = () => panel.host.querySelector("[data-assistant-current-run]")!;
       await expect.poll(() => turn().querySelector("[data-answer-actions]")).not.toBeNull();
       const count = turn().querySelector<HTMLButtonElement>("[data-memory-line-count]");
-      const closed = [count?.getAttribute("aria-expanded"), turn().querySelector<HTMLElement>("[data-memory-line] ul")?.hidden];
+      const list = () => turn().querySelector<HTMLElement>("[data-memory-line] ul");
+      const closed = [count?.getAttribute("aria-expanded"), list()?.checkVisibility()];
       await act(async () => count?.click());
+      const opens = [count?.getAttribute("aria-expanded"), list()?.checkVisibility()];
       const shown = [...turn().querySelectorAll("[data-memory-line] li")].map((item) => item.textContent);
       // The line is after the answer and before its actions.
       const order = [...turn().querySelectorAll(".assistant-result, [data-memory-line], [data-answer-actions]")]
         .map((item) => item.className.split(" ")[0]);
       const links = [...turn().querySelectorAll<HTMLButtonElement>("button[data-memory-line-entry]")];
       await act(async () => { for (const link of links) link.click(); });
-      expect({ line: turn().querySelector(".memory-line-sum")?.textContent, closed, shown, order, targets })
-        .toEqual({ line, closed: lines.length > 0 ? ["false", true] : [undefined, undefined], shown: lines,
+      expect({ line: turn().querySelector(".memory-line-sum")?.textContent, closed, opens, shown, order,
+        names: links.map((link) => link.getAttribute("aria-label")), targets })
+        .toEqual({ line, closed: lines.length > 0 ? ["false", false] : [undefined, undefined],
+          opens: lines.length > 0 ? ["true", true] : [undefined, undefined], shown: lines,
           order: line === undefined ? ["assistant-result", "answer-actions"]
-            : ["assistant-result", "memory-line", "answer-actions"],
-          targets: opened.map((target, index) => ({ link: links[index]?.textContent, ...target })) });
+            : ["assistant-result", "memory-line", "answer-actions"], names, targets: opened });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// A write is a fact: a Run that ended with a failure sentence shows it. A Run whose writes leave no place shows what a
+// Run with no result shows (ADR 0130).
+it.each([
+  ["ended with a failure sentence", { decision: { kind: "execution_refused", capability: "destination_refused" } },
+    [create], [REFUSED_SENTENCE, "已记住：伏笔 · 铜铃"]],
+  ["made and deleted one entry and has no other result", { decision: { kind: "absent" } },
+    [create, write("delete", BELL, "foreshadowing", "铜铃")], [NO_RESULT_SENTENCE]],
+])("shows the line of a Run that %s", async (_, decision, results, expected) => {
+  const run = { ...completedRun("018f0000-0000-7001-8000-000000000d4a", results), ...decision };
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([run], { message: "记住。",
+      correlationId: "018f0000-0000-7001-8000-000000000d4b", idempotencyKey: "018f0000-0000-7001-8000-000000000d4c",
+      snapshotId: "018f0000-0000-7001-8000-000000000d4d", runId: run.run_id }, () => undefined);
+    try {
+      const turn = () => panel.host.querySelector("[data-assistant-current-run]");
+      await expect.poll(() => [...turn()?.querySelectorAll(".assistant-result, .memory-line-sum") ?? []]
+        .map((item) => item.textContent)).toEqual(expected);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// A record of the browser from before ADR 0130 keeps an earlier Run whose writes have no entry and no type. The page
+// reads that Run from the Server, and never shows a place with no type.
+it("reads an earlier Run of a stored record from before the entry identity from the Server", async () => {
+  const old = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "create", title: "铜铃" };
+  const stored = { ...completedRun("018f0000-0000-7001-8000-000000000d4e", [old, answer]) };
+  const served = completedRun(stored.run_id, [create, answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d4f", [answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([served, current], { message: "再看一遍。",
+      correlationId: "018f0000-0000-7001-8000-000000000d56", idempotencyKey: "018f0000-0000-7001-8000-000000000d57",
+      snapshotId: "018f0000-0000-7001-8000-000000000d58", runId: current.run_id,
+      history: [{ requestId: "018f0000-0000-7001-8000-000000000d59", chapterId: CHAPTER, conversationId: CONVERSATION,
+        runId: stored.run_id, run: stored, message: "记住铜铃。", status: "completed", result: ANSWER }] },
+    () => undefined);
+    try {
+      const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
+      await expect.poll(() => history()?.querySelector(".memory-line-sum")?.textContent).toBe("已记住：伏笔 · 铜铃");
+      expect(panel.host.textContent).not.toContain("undefined");
     } finally {
       await panel.remove();
     }
@@ -274,7 +343,6 @@ const LIST_COPY = "先看两处：\n\n• 开头太快\n• 结尾\n\n3. 甲\n4.
 const NOW = new Date("2026-12-10T10:00:00.000Z");
 const SENT_AT = new Date(NOW.getTime() - 5 * 60_000).toISOString();
 const CURRENT_SENT_AT = new Date(NOW.getTime() - 20_000).toISOString();
-const REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
 const FULL_TIME = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" })
   .format(new Date(SENT_AT));
 

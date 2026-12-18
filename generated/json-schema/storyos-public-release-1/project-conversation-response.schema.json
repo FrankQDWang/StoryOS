@@ -75,6 +75,7 @@
               "type": "string"
             },
             "memory_entry_id": {
+              "format": "uuid",
               "type": "string"
             },
             "title": {

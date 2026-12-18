@@ -172,22 +172,19 @@
 .assistant-steps ul { margin: 0; padding: 0 8px; list-style: none; }
 .assistant-steps li { padding: 3px 0; }
 
-/* The memory line of an answer (memory-line.tsx): one grey line below the answer, above 复制 and the time. A deleted
-   entry is a line with no link. */
+/* The memory line of an answer (memory-line.tsx): one grey line below the answer, above 复制 and the time. A line of
+   the list starts below the text of the count. An entry that does not exist has no link. */
 .memory-line { margin: 10px -8px 0; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
-.memory-line :is(button, span[data-memory-line-entry]) { display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 100%; padding: 4px 8px; border-radius: var(--radius-8); text-align: left; }
-.assistant-exchange .memory-line button { padding: 4px 8px; }
+.memory-line :is(button, [data-memory-line-entry]) { display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 100%; padding: 4px 8px; border-radius: var(--radius-8); text-align: left; }
+.memory-line li > :is(button, [data-memory-line-entry]) { width: 100%; gap: 0; padding-left: 30px; white-space: nowrap; }
 .assistant-exchange .memory-line button:hover { background: var(--fill); color: var(--ink-soft); }
 .memory-line svg { flex: none; color: var(--faint); transition: transform 140ms; }
 .memory-line [aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
 .memory-line-sum > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-line ul { margin: 0; padding: 0; list-style: none; }
-.memory-line li > * { width: 100%; gap: 0; white-space: nowrap; }
-.assistant-exchange .memory-line li > :is(button, span) { padding: 3px 8px 3px 30px; }
 .memory-line-verb { flex: none; width: 44px; }
 .memory-line-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.memory-line-place b { color: var(--ink-soft); font-weight: 400; }
-.memory-line button:hover .memory-line-place b { color: var(--ink); }
+.memory-line-title { color: var(--ink-soft); }
 
 /* 复制 and the time below an answer. They show on the newest answer, and at hover or focus on an earlier one. The
    sentence of a refused copy keeps them visible. */
