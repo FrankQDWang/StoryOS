@@ -301,7 +301,7 @@ export const blockProposalDecoration = TiptapNode.create({
       type: "button", class: "block-proposal-copy",
       "data-proposal-copy": node.attrs.proposalId, contenteditable: "false",
     }, "复制"]] : []),
-    // A screen reader gets the sentence from the status of the editor, one time for each card.
+    // A screen reader gets the sentence from the live region of the editor, one time for each card.
     ...(node.attrs.inputRefused === true ? [["span", { class: "block-proposal-input-refused",
       "data-proposal-input-refused": node.attrs.proposalId, "aria-hidden": "true" }, CANDIDATE_INPUT_REFUSED]] : [])]];
   },

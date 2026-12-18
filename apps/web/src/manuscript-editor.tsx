@@ -720,8 +720,8 @@ export function ManuscriptEditor({
   return <>
     <ParagraphRail editor={editor} />
     <EditorContent editor={editor} className="manuscript-editor-frame" />
-    {/* Each announcement has a new text, because a screen reader reads a status only when its text changes. */}
-    <p className="editor-announcement" role="status">
+    {/* A live region with no status role keeps one status line on the page; each announcement has a new text. */}
+    <p className="editor-announcement" aria-live="polite" aria-atomic="true">
       {announcements === 0 ? "" : `${CANDIDATE_INPUT_REFUSED}${announcements % 2 === 0 ? "\u00A0" : ""}`}
     </p>
     {referenceSource === undefined ? null

@@ -468,7 +468,7 @@ it("announces each card one time at its first refusal, keeps the reason while it
     ({ blockId, proposalId, operationId }));
   const view = await showEditor(blocks("甲。", "乙。", "丙。"), { proposals: [first, second] });
   try {
-    const status = view.panel.querySelector<HTMLElement>("[role=status].editor-announcement")!;
+    const status = view.panel.querySelector<HTMLElement>(".editor-announcement[aria-live=polite]")!;
     const announced: string[] = [];
     const watch = new MutationObserver(() => { announced.push(status.textContent ?? ""); });
     watch.observe(status, { childList: true, characterData: true, subtree: true });
