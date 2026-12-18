@@ -12,8 +12,8 @@ import {
 } from "./historical-acknowledgement.ts";
 import { givesKeyToComposition } from "./composing.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
-import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits }
-  from "./tree-change.ts";
+import { focusIsFree, leftField, newCreateKey, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision,
+  useSubmitThatWaits } from "./tree-change.ts";
 import {
   ChapterSymbol, CreateAboveSymbol, CreateBelowSymbol, FoldSymbol, PlusSymbol, VolumeSymbol,
 } from "./ui-symbols.tsx";
@@ -44,9 +44,11 @@ function CreateVolumeForm({
   const pending = useRef(false);
   const closed = useRef(false);
   const revisions = useCreateRevision();
+  // The form creates one Volume, so its row has one key from the first show to the answer.
+  const [key] = useState(newCreateKey);
   const send = (value: string) => {
     const title = value.trim();
-    const change = changes.begin({ kind: "create-volume", title });
+    const change = changes.begin({ kind: "create-volume", key, title });
     if (change === undefined) return false;
     const revision = revisions.take(change.revision);
     pending.current = true; onPendingChanged(true); setFailure(undefined);
@@ -74,7 +76,8 @@ function CreateVolumeForm({
     }).finally(() => { pending.current = false; onPendingChanged(false); });
     return true;
   };
-  const later = useSubmitThatWaits("create-volume", changes, send, onPendingChanged);
+  const later = useSubmitThatWaits((title) => ({ kind: "create-volume", key, title }), changes, send,
+    onPendingChanged);
   const submit = (value: string) => {
     if (!value.trim() || pending.current || closed.current) return;
     if (!changes.waits()) { send(value); return; }

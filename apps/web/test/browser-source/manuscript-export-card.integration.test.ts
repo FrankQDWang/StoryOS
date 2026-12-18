@@ -2,6 +2,7 @@ import { act } from "react";
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -13,10 +14,12 @@ import { captureDownloads } from "../support/download-capture.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
 import {
   closeOpenedChapter,
+  type TreeVolume,
   historicalProblem,
   mountApp,
   openedChapterRoute,
   recordingFetch,
+  VOLUME,
 } from "./historical-acknowledgement-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, createBrowserScenario, deleteJournal, jsonResponse, trackDatabase }
   from "./scenario.ts";
@@ -45,13 +48,17 @@ const WORKSPACE_READS: Record<string, () => Response> = {
  * Opens Chapter A of "Project A". `route` serves the export requests. Each request that no route serves goes into
  * `unexpected`. Each request goes into `answered` when the page has its answer: at the end of the read of its body, or
  * at its failure. After `arm`, the page holds each request that `holds` names until `release`. The downloads of the
- * page go into `files`, and `keys` has the idempotency key of each export command.
+ * page go into `files`, and `keys` has the idempotency key of each export command. `volumes` gives the tree of each
+ * read. `challenge` can answer a Challenge of the export in place of the Server. The page holds each request that
+ * `holdsAtMount` names from the mount.
  */
-async function exportPage(route: Route) {
+async function exportPage(route: Route, volumes?: () => Volume[], options: {
+  challenge?: () => Response | undefined; holdsAtMount?: (path: string, method: string) => boolean;
+} = {}) {
   const scenario = createBrowserScenario();
-  const chapters = [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }];
+  const chapters = volumes ?? [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }];
   const unexpected: string[] = [];
-  const { fetchImpl, methods } = recordingFetch(openedChapterRoute(scenario, "2", chapters, (method, path) => {
+  const opened = openedChapterRoute(scenario, "2", chapters, (method, path) => {
     // `manuscript_statistics.rs`: the Server gives 503 while the statistics projection is not ready.
     if (method === "GET" && path === `/api/v1/projects/${PROJECT}/manuscript/statistics`) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "projection_not_ready",
@@ -60,15 +67,28 @@ async function exportPage(route: Route) {
     const answer = path.startsWith(EXPORTS) ? route(method, path) : WORKSPACE_READS[`${method} ${path}`]?.();
     if (answer === undefined) unexpected.push(`${method} ${path}`);
     return answer;
-  }));
+  });
+  const { fetchImpl, methods } = recordingFetch(opened);
   const keys: (string | null)[] = [];
+  // The `chapter_ids` of each export command, or "each Chapter" for a command with none.
+  const selections: (string[] | "each Chapter")[] = [];
   const keyed: typeof fetch = (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path === EXPORTS && init?.method === "POST") keys.push(new Headers(init.headers).get("idempotency-key"));
+    if (challenges(path) && init?.method === "POST"
+      && String(init.body).includes(RELEASE_1_OPERATIONS.exportHumanReadableManuscript.requestSchema)) {
+      const answer = options.challenge?.();
+      if (answer !== undefined) return Promise.resolve(answer);
+    }
+    if (path === EXPORTS && init?.method === "POST") {
+      keys.push(new Headers(init.headers).get("idempotency-key"));
+      const { export_human_readable_manuscript_input: body } = JSON.parse(String(init.body)) as
+        { export_human_readable_manuscript_input: { chapter_ids?: string[] } };
+      selections.push(body.chapter_ids ?? "each Chapter");
+    }
     return fetchImpl(input, init);
   };
   // The open of the page also sends a Challenge, so the hold starts at `arm`.
-  let holds: ((path: string, method: string) => boolean) | undefined;
+  let holds: ((path: string, method: string) => boolean) | undefined = options.holdsAtMount;
   const held = heldRequests(keyed, (path, method) => holds?.(path, method) ?? false);
   const answered: string[] = [];
   const recorded: typeof fetch = async (input, init) => {
@@ -105,7 +125,7 @@ async function exportPage(route: Route) {
   };
   const files = async () => (await downloads.downloads())
     .map(({ name, bytes }) => ({ name, text: new TextDecoder().decode(bytes) }));
-  return { root: loaded.root, methods, unexpected, answered, held, keys, entry, dialog, start, cancel, card, files,
+  return { root: loaded.root, methods, unexpected, answered, held, keys, selections, entry, dialog, start, cancel, card, files,
     count: downloads.count,
     open: async () => {
       entry()?.click();
@@ -127,6 +147,8 @@ async function exportPage(route: Route) {
       await closeOpenedChapter(scenario, openDatabases);
     } };
 }
+
+type Volume = TreeVolume;
 
 // The Server admits an export with 202.
 const admitted = (exportId = EXPORT_A) => jsonResponse(JSON.parse(JSON.stringify(forProject(exportedFixture))
@@ -377,7 +399,8 @@ it("shows the grey sentence and 全部稿件 checked with the counts of the Volu
     const content = shown.dialog()?.querySelector(".workspace-card-content");
     expect({ text: content?.textContent, checked: content?.querySelectorAll("input[type=radio]:checked").length,
       radios: content?.querySelectorAll("input[type=radio]").length, unexpected: shown.unexpected })
-      .toEqual({ text: "保存为一个文本文件，下载到这台电脑。全部稿件1 卷 1 章", checked: 1, radios: 1, unexpected: [] });
+      .toEqual({ text: "保存为一个文本文件，下载到这台电脑。全部稿件1 卷 1 章选择卷和章", checked: 1, radios: 2,
+        unexpected: [] });
   } finally {
     await shown.close();
   }
@@ -385,4 +408,283 @@ it("shows the grey sentence and 全部稿件 checked with the counts of the Volu
 
 it("names the file with the Project title, with _ for each character that a file name cannot have", () => {
   expect(exportFileName("雾/尽\\时:与*月?同\"归<一>|\u0007\u009f卷")).toBe("雾_尽_时_与_月_同_归_一____卷.txt");
+});
+
+// The selection of Volumes and Chapters (#2363). The Current Chapter is Chapter A, in the second Volume.
+const C1 = "018f0000-0000-7001-8000-000000000a01";
+const C2 = "018f0000-0000-7001-8000-000000000a02";
+const C3 = "018f0000-0000-7001-8000-000000000a03";
+const chapterOf = (chapter_id: string, title: string, order: string) => ({ chapter_id, title, order });
+const VOLUMES = (): Volume[] => [
+  { volume_id: "018f0000-0000-7001-8000-000000000a11", title: "卷一", order: "1",
+    chapters: [chapterOf(C1, "第一章", "1"), chapterOf(C2, "第二章", "2")] },
+  { volume_id: VOLUME, title: "卷二", order: "2",
+    chapters: [chapterOf(CHAPTER, "Chapter A", "1"), chapterOf(C3, "第三章", "2")] },
+  { volume_id: "018f0000-0000-7001-8000-000000000a13", title: "卷三", order: "3", chapters: [] },
+];
+const inCard = <E extends Element>(selector: string) => [...document.querySelectorAll<E>(`dialog[open] ${selector}`)];
+const range = (name: "all" | "selected") => inCard<HTMLInputElement>(`[data-export-range="${name}"]`)[0]!;
+const volumeCheck = (title: string) => inCard<HTMLElement>("[data-export-volume]")
+  .find((volume) => volume.querySelector(".export-volume-row .export-check-name")?.textContent === title)
+  ?.querySelector<HTMLInputElement>(".export-volume-row input");
+const chapterCheck = (title: string) => inCard<HTMLElement>("[data-export-chapter]")
+  .find((row) => row.textContent === title)?.querySelector("input");
+const fold = (title: string) => volumeCheck(title)?.closest(".export-volume-row")
+  ?.querySelector<HTMLButtonElement>("[data-export-fold]");
+/** The list as the author sees it: each Volume, its open state and check, and each Chapter row that shows. */
+const listOf = () => inCard<HTMLElement>("[data-export-volume]").map((volume) => {
+  const check = volume.querySelector<HTMLInputElement>(".export-volume-row input")!;
+  return { title: volume.querySelector(".export-volume-row .export-check-name")?.textContent,
+    open: volume.querySelector("[data-export-fold]")?.getAttribute("aria-expanded") === "true",
+    check: check.indeterminate ? "mixed" : check.checked ? "checked" : "none",
+    chapters: [...volume.querySelectorAll<HTMLElement>("[data-export-chapter]")]
+      .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`) };
+});
+
+it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapter, with only the Current Chapter selected", async () => {
+  const shown = await exportPage(() => undefined, VOLUMES);
+  // The place of the card is CSS, so the test loads the stylesheet of the workspace.
+  const style = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve) => { style.onload = resolve; document.head.append(style); });
+  try {
+    await shown.open();
+    const top = () => document.querySelector(".export-card")?.getBoundingClientRect().top;
+    // The closed card is in the middle of the window, and the card top stays when the list opens. The layout box has
+    // no transform of the open animation.
+    const box = document.querySelector<HTMLElement>(".export-card")!;
+    const middle = Math.abs(box.offsetTop + box.offsetHeight / 2 - window.innerHeight / 2) <= 1;
+    const atOpen = { all: range("all").checked, list: listOf(), card: shown.card(), top: top(), middle };
+    range("selected").click();
+    await expect.poll(() => listOf().length).toBe(2);
+    expect({ atOpen, list: listOf(), card: shown.card(), topStays: top() === atOpen.top,
+      counts: inCard(".export-choice small")[0]?.textContent, unexpected: shown.unexpected })
+      .toEqual({
+        atOpen: { all: true, list: [], card: OPEN, top: atOpen.top, middle: true },
+        list: [{ title: "卷一", open: false, check: "none", chapters: [] },
+          { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 第三章"] }],
+        card: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
+        topStays: true,
+        // 全部稿件 counts each row of the tree, also the Volume with no Chapter.
+        counts: "3 卷 4 章",
+        unexpected: [],
+      });
+  } finally {
+    style.remove();
+    await shown.close();
+  }
+});
+
+it("selects and clears the Chapters of a Volume, reaches each row with Tab, and sends nothing with nothing selected",
+  async () => {
+    const shown = await exportPage(() => undefined, VOLUMES);
+    try {
+      await shown.open();
+      range("selected").click();
+      await expect.poll(() => listOf().length).toBe(2);
+      volumeCheck("卷二")!.click();
+      const all = { list: listOf()[1], card: shown.card() };
+      volumeCheck("卷二")!.click();
+      const none = { list: listOf()[1], card: shown.card(),
+        grey: shown.start()?.hasAttribute("data-export-empty") };
+      shown.start()?.click();
+      await act(async () => {});
+      fold("卷一")!.focus();
+      const path: (string | null | undefined)[] = [];
+      for (let step = 0; step < 6; step += 1) {
+        if (step > 0) await userEvent.keyboard("{Tab}");
+        const focused = document.activeElement;
+        path.push(focused?.getAttribute("aria-label") ?? focused?.closest("label")?.textContent);
+      }
+      await userEvent.keyboard(" ");
+      expect({ all, none, path, afterSpace: listOf()[1], card: shown.card(), selections: shown.selections,
+        unexpected: shown.unexpected })
+        .toEqual({
+          all: { list: { title: "卷二", open: true, check: "checked", chapters: ["☑ Chapter A", "☑ 第三章"] },
+            card: { sentence: "已选 2 章", button: { text: "导出", disabled: false } } },
+          none: { list: { title: "卷二", open: true, check: "none", chapters: ["☐ Chapter A", "☐ 第三章"] },
+            card: { sentence: "还没有选择", button: { text: "导出", disabled: true } }, grey: true },
+          path: ["展开 卷一", "卷一", "折叠 卷二", "卷二", "Chapter A", "第三章"],
+          afterSpace: { title: "卷二", open: true, check: "mixed", chapters: ["☐ Chapter A", "☑ 第三章"] },
+          card: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
+          selections: [],
+          unexpected: [],
+        });
+    } finally {
+      await shown.close();
+    }
+  });
+
+// Each selection is its own command: 重试 of a selection keeps its key, and another selection takes a new key.
+it("exports the selected Chapters in the order of the tree, and two selections do not share one command", async () => {
+  let posts = 0;
+  const shown = await exportPage((method, path) => {
+    if (path === EXPORTS && method === "POST") {
+      posts += 1;
+      if (posts <= 2) throw new TypeError("Failed to fetch");
+      return admitted();
+    }
+    return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
+  }, VOLUMES);
+  try {
+    await shown.open();
+    range("selected").click();
+    await expect.poll(() => listOf().length).toBe(2);
+    fold("卷一")!.click();
+    await expect.poll(() => chapterCheck("第二章")).toBeTruthy();
+    chapterCheck("第二章")!.click();
+    shown.start()?.click();
+    await expect.poll(shown.card).toEqual({ sentence: "这次没有导出成功。", button: { text: "重试", disabled: false } });
+    chapterCheck("第二章")!.click();
+    shown.start()?.click();
+    await expect.poll(shown.card).toBe("closed");
+    const [first, retried, other] = shown.keys;
+    expect({ selections: shown.selections, sameAtRetry: first === retried, newForOther: other !== first,
+      files: await shown.files(), unexpected: shown.unexpected })
+      .toEqual({ selections: [[C2, CHAPTER], [C2, CHAPTER], [CHAPTER]], sameAtRetry: true, newForOther: true,
+        files: [FILE], unexpected: [] });
+  } finally {
+    await shown.close();
+  }
+});
+
+it("keeps the card open with the sentence after a refused selection, and the list shows the tree of that moment",
+  async () => {
+    let volumes = VOLUMES();
+    let posts = 0;
+    const shown = await exportPage((method, path) => {
+      if (path !== EXPORTS || method !== "POST") return undefined;
+      posts += 1;
+      // Another tab deleted 第三章 before the command (`crates/storyos-server/src/readable_export.rs`).
+      volumes = volumes.map((volume) => ({ ...volume,
+        chapters: volume.chapters.filter((chapter) => chapter.chapter_id !== C3) }));
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "export_selection_changed",
+        message: "The selected Chapters are not the live Chapters of the Project." }, 422);
+    }, () => volumes);
+    try {
+      await shown.open();
+      range("selected").click();
+      await expect.poll(() => listOf().length).toBe(2);
+      chapterCheck("第三章")!.click();
+      shown.start()?.click();
+      await expect.poll(() => shown.card()).toEqual({ sentence: "选中的章节有变化，请重新选择。",
+        button: { text: "导出", disabled: false } });
+      await expect.poll(() => listOf()[1]?.chapters).toEqual(["☑ Chapter A"]);
+      expect({ posts, selections: shown.selections, list: listOf(), unexpected: shown.unexpected })
+        .toEqual({ posts: 1, selections: [[CHAPTER, C3]],
+          list: [{ title: "卷一", open: false, check: "none", chapters: [] },
+            { title: "卷二", open: true, check: "checked", chapters: ["☑ Chapter A"] }],
+          unexpected: [] });
+    } finally {
+      await shown.close();
+    }
+  });
+
+// A change of the choice or of the selection ends the last attempt (#2363): its sentence goes, 导出 shows, and the next
+// export is a new command. While the export waits, the choices and the list take no change.
+it("ends the last attempt at a change of the choice or of the selection, and takes no change during the export",
+  async () => {
+    let posts = 0;
+    const shown = await exportPage((method, path) => {
+      if (path === EXPORTS && method === "POST") {
+        posts += 1;
+        if (posts <= 4) throw new TypeError("Failed to fetch");
+        return admitted();
+      }
+      return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
+    }, VOLUMES);
+    const FAILED = { sentence: "这次没有导出成功。", button: { text: "重试", disabled: false } };
+    try {
+      await shown.open();
+      range("selected").click();
+      await expect.poll(() => listOf().length).toBe(2);
+      chapterCheck("第三章")!.click();
+      shown.start()?.click();
+      await expect.poll(shown.card).toEqual(FAILED);
+      range("all").click();
+      const afterChoice = shown.card();
+      range("selected").click();
+      await expect.poll(() => listOf().length).toBe(2);
+      const back = { card: shown.card(), list: listOf()[1]?.chapters };
+      shown.start()?.click();
+      await expect.poll(shown.card).toEqual(FAILED);
+      chapterCheck("第三章")!.click();
+      const afterCheck = shown.card();
+      shown.arm((path, method) => path === EXPORTS && method === "POST");
+      shown.start()?.click();
+      await expect.poll(shown.held.held).toBe(1);
+      chapterCheck("Chapter A")!.click();
+      volumeCheck("卷一")!.click();
+      range("all").click();
+      await act(async () => {});
+      const during = { card: shown.card(), list: listOf(), selected: range("selected").checked };
+      shown.held.release();
+      await expect.poll(shown.card).toBe("closed");
+      const [first, retried, second, secondRetried, last] = shown.keys;
+      expect({ afterChoice, back, afterCheck, during, selections: shown.selections,
+        keys: [first === retried, second === secondRetried, second !== first, last !== second],
+        files: await shown.files(), unexpected: shown.unexpected })
+        .toEqual({
+          afterChoice: OPEN,
+          back: { card: { sentence: "已选 2 章", button: { text: "导出", disabled: false } },
+            list: ["☑ Chapter A", "☑ 第三章"] },
+          afterCheck: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
+          during: { card: { ...EXPORTING, sentence: "已选 1 章" }, selected: true,
+            list: [{ title: "卷一", open: false, check: "none", chapters: [] },
+              { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 第三章"] }] },
+          selections: [[CHAPTER, C3], [CHAPTER, C3], [CHAPTER, C3], [CHAPTER, C3], [CHAPTER]],
+          keys: [true, true, true, true],
+          files: [FILE],
+          unexpected: [],
+        });
+    } finally {
+      await shown.close();
+    }
+  });
+
+// The card can open before the first read of the tree. The list takes its first state when it first shows with the tree.
+it("gives the list its first state when it first shows with the tree", async () => {
+  const shown = await exportPage(() => undefined, VOLUMES,
+    { holdsAtMount: (path, method) => method === "GET" && path === `/api/v1/projects/${PROJECT}/manuscript/tree` });
+  try {
+    await shown.open();
+    range("selected").click();
+    await act(async () => {});
+    const before = { list: listOf(), card: shown.card() };
+    shown.held.release();
+    await expect.poll(() => listOf().length).toBe(2);
+    expect({ before, list: listOf(), card: shown.card(), unexpected: shown.unexpected }).toEqual({
+      before: { list: [], card: { sentence: "还没有选择", button: { text: "导出", disabled: true } } },
+      list: [{ title: "卷一", open: false, check: "none", chapters: [] },
+        { title: "卷二", open: true, check: "mixed", chapters: ["☑ Chapter A", "☐ 第三章"] }],
+      card: { sentence: "已选 1 章", button: { text: "导出", disabled: false } },
+      unexpected: [],
+    });
+  } finally {
+    await shown.close();
+  }
+});
+
+// `owned-command.ts`: after a Challenge rate limit (status 429), the export waits for Retry-After and one second, and
+// sends the one retry, as the deletes do.
+it("waits after a Challenge rate limit and then exports", async () => {
+  let limited = 0;
+  const shown = await exportPage((method, path) => {
+    if (path === EXPORTS && method === "POST") return admitted();
+    return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
+  }, undefined, { challenge: () => {
+    limited += 1;
+    // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
+    return limited > 1 ? undefined : new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
+      code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
+    { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } });
+  } });
+  try {
+    await shown.open();
+    shown.start()?.click();
+    await expect.poll(shown.card, { timeout: 5_000 }).toBe("closed");
+    expect({ limited, posts: shown.keys.length, files: await shown.files(), unexpected: shown.unexpected })
+      .toEqual({ limited: 2, posts: 1, files: [FILE], unexpected: [] });
+  } finally {
+    await shown.close();
+  }
 });

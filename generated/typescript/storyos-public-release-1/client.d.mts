@@ -587,7 +587,7 @@ export type ExportProjectArchiveEffect = { "kind": "admitted", export_id: string
 
 export type ExportProjectArchiveResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, acknowledgement: ExportAcknowledgement, operation_ref: ProjectExportRef | null, project: ControlledProject, effect: ExportProjectArchiveEffect, };
 
-export type ExportHumanReadableManuscriptInput = { client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type ExportHumanReadableManuscriptInput = { chapter_ids?: Array<string>, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type ExportHumanReadableManuscriptRequest = { command_schema: string, export_human_readable_manuscript_input: ExportHumanReadableManuscriptInput, };
 

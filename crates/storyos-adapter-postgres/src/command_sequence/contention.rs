@@ -2,7 +2,7 @@
 
 use storyos_application::{
     AcceptanceRefusalReason, AgentRunControlRefusal, ArchiveExportRefusal, DiagnosticField as _,
-    ProjectCommandError, RefusableCommandError,
+    ProjectCommandError, ReadableExportSelectionChanged, RefusableCommandError,
 };
 use storyos_core::{
     CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateProjectInstructionRefusal,
@@ -94,6 +94,12 @@ impl RefusalCode for ArchiveExportRefusal {
         match self {
             Self::ArchiveBuild(_) => "archive_build",
         }
+    }
+}
+
+impl RefusalCode for ReadableExportSelectionChanged {
+    fn refusal_code(&self) -> &'static str {
+        "export_selection_changed"
     }
 }
 

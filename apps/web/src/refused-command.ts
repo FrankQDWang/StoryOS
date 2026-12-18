@@ -2,11 +2,12 @@ import { StoryOSProtocolError } from "../../../generated/typescript/storyos-publ
 
 /**
  * Whether `error` is a refusal before Admission (status 422) with the code `code`: a text above the Context item
- * limit (ADR 0052), a refused Command Challenge, or a Project with no available assistance. The Server gives each only
- * with the status 422.
+ * limit (ADR 0052), a refused Command Challenge, a Project with no available assistance, or an export selection that
+ * is not a set of live Chapters. The Server gives each only with the status 422.
  */
 export function refusedWith(error: unknown,
-  code: "instruction_over_item_limit" | "challenge_invalid" | "assistance_unavailable"): boolean {
+  code: "instruction_over_item_limit" | "challenge_invalid" | "assistance_unavailable" | "export_selection_changed",
+): boolean {
   if (!(error instanceof StoryOSProtocolError) || error.status !== 422 || typeof error.responseBody !== "string") {
     return false;
   }

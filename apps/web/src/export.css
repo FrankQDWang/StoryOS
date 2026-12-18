@@ -2,16 +2,46 @@
 .tree-footer .export-entry { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); cursor: pointer; }
 .export-entry svg { color: var(--muted); }
 .tree-footer .export-entry:hover, .tree-footer .export-entry[aria-expanded="true"] { background: var(--fill); }
-.export-card { width: 420px; }
-.export-card-note { margin: 4px 0 18px; color: var(--muted); }
-.export-choice { position: relative; display: flex; align-items: center; height: 40px; }
+.export-card { position: relative; width: 420px; }
+/* The top of the card stays at its place when the list opens. `manuscript-readable-export.tsx` gives its top. */
+.workspace-card-layer[open]:has(> .export-card) { place-items: start center; }
+/* The content box is 10 px wider at each side than the title, so the fill of a choice has room in it and the mark of a
+   choice is below the title. */
+.export-card > .workspace-card-content { margin: 0 -10px; }
+.export-card-note { margin: 4px 10px 18px; color: var(--muted); }
+.export-choice { position: relative; display: flex; align-items: center; height: 40px; padding: 0 10px; border-radius: var(--radius-8); cursor: pointer; }
+.export-choice:hover { background: var(--fill); }
 .export-choice input { position: absolute; opacity: 0; pointer-events: none; }
-.export-choice-mark { flex: none; width: 16px; height: 16px; margin-right: 10px; border: 5px solid var(--ink); border-radius: var(--radius-round); background: var(--surface); }
+.export-choice-mark { flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-right: 10px; border: 1.5px solid var(--faint); border-radius: var(--radius-round); background: var(--surface); }
+.export-choice input:checked + .export-choice-mark { border: 5px solid var(--ink); }
 .export-choice input:focus-visible + .export-choice-mark { outline: 2px solid var(--muted); outline-offset: 2px; }
 .export-choice-name { color: var(--ink); }
 .export-choice small { margin-left: auto; color: var(--muted); font-size: var(--text-12); }
 .export-card .workspace-card-foot p { flex: 1; min-width: 0; margin: 0; color: var(--ink); }
+.export-card .workspace-card-foot p[data-export-count] { color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .export-card .workspace-card-foot button { height: 34px; padding: 0 16px; }
 /* 导出 keeps its colour while it shows 正在导出…. */
 .export-card .workspace-card-foot .export-button { min-width: 76px; background: var(--accent); color: var(--surface); }
 .export-card .workspace-card-foot .export-button:not([aria-disabled="true"]):hover { background: var(--accent-hover); }
+/* With nothing selected, 导出 is grey and does nothing. */
+.export-card .workspace-card-foot .export-button[data-export-empty] { background: var(--fill); color: var(--faint); cursor: default; }
+/* The list of 选择卷和章: a Volume row stays at the top while its Chapters scroll. */
+.export-list { max-height: min(252px, 100vh - 306px); margin: 6px 10px 0; padding: 0 5px 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--assistant-panel); scrollbar-width: thin; }
+.export-row { display: flex; align-items: center; padding-right: 10px; border-radius: var(--radius-8); scroll-margin: 40px; }
+.export-row:hover { background: var(--fill); }
+/* The Volume row shows whole at the top of the list, with a band edge of 4 px below it ("Scroll"). The list has no
+   padding at the top, so no text shows above the row. */
+.export-volume-row { position: sticky; top: 0; z-index: 1; background: var(--assistant-panel); }
+.export-volume-row::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); pointer-events: none; }
+.export-chapter-row { padding-left: 50px; }
+.export-fold { display: grid; flex: none; place-items: center; width: 26px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.export-fold svg { transition: rotate .12s; }
+.export-fold[aria-expanded="true"] svg { rotate: 90deg; }
+.export-check { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; height: 32px; cursor: pointer; }
+.export-check input { position: absolute; opacity: 0; pointer-events: none; }
+.export-check-mark { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 16px; height: 16px; margin-right: 9px; border: 1.5px solid var(--faint); border-radius: var(--radius-4); background: var(--surface); color: var(--surface); }
+.export-check input:is(:checked, :indeterminate) + .export-check-mark { border-color: var(--ink); background: var(--ink); }
+.export-check input:focus-visible + .export-check-mark { outline: 2px solid var(--muted); outline-offset: 2px; }
+.export-check-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-volume-row .export-check-name { color: var(--ink); }
+.export-volume-row small { flex: none; margin-left: auto; padding-left: 8px; color: var(--muted); font-size: var(--text-12); }
