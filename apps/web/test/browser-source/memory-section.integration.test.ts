@@ -2023,7 +2023,11 @@ it("brings an entry back with the landing mark at 撤销, and the selection and 
   await expect.poll(() => [titles(), marks(4), marks(2), focused(), fields()?.title,
     document.querySelector('[data-memory-item][aria-current="true"]')?.textContent])
     .toEqual([["语气", "林舟", "阿青", "旧事"], "1", null, "edit-text", "林舟", "林舟"]);
-  expect([foot(), server.sent]).toEqual(["已恢复。", []]);
+  // After 取消 the entry of the fields stays selected.
+  document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
+  await expect.poll(fields).toBeNull();
+  expect([document.querySelector('[data-memory-item][aria-current="true"]')?.textContent, shownEntry().title, foot(),
+    server.sent]).toEqual(["林舟", "林舟", "已恢复。", []]);
 });
 
 // A read that succeeds and does not have a held entry removes it from the held list; a read that gives it as a
