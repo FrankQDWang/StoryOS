@@ -236,6 +236,38 @@ it("selects the match of a result that waits for a switch with Arrival Input aft
     .toEqual({ stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
 });
 
+// #2354: the focus of a choice is the focus at the click. A waiting selection that runs later records no new focus, so
+// a move of the focus by the page during the wait keeps the focus where it is.
+it("selects no match of a result that waits for a switch with Arrival Input when the page moves the focus to the "
+  + "composer during the wait", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
+    server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
+  });
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.limited = true;
+  workspace.server.hold(CHALLENGE);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await workspace.typeAtEnd("?");
+  workspace.server.release(CHALLENGE);
+  await expect.poll(() => workspace.waits.length).toBe(1);
+
+  (await resultIn(workspace, CHAPTER_C)).click();
+  const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+  message.focus();
+  workspace.server.acceptEdits = true;
+  workspace.waits[0]!();
+
+  await expect.poll(() => [workspace.shown().title, workspace.shown().editable]).toEqual(["Chapter C", true]);
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  expect({ selected: selected(workspace.editor()).text, composer: document.activeElement === message,
+    switches: workspace.server.switches }).toEqual({ selected: "", composer: true,
+    switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
+});
+
 it.each([
   { input: "no Arrival Input", typed: false, switches: [[CHAPTER, CHAPTER_C]] },
   { input: "Arrival Input", typed: true, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },

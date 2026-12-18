@@ -1427,16 +1427,46 @@ it.each([
     await go(message());
     server.release();
     await shows("Chapter A", 2);
-    await expect.poll(() => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`))
-      .not.toBeNull();
-    await new Promise(requestAnimationFrame);
+    // The editor of the Chapter takes input, with the candidate of the jump.
+    await expect.poll(() => [editor().getAttribute("contenteditable"), workspace.root.querySelector(
+      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`) !== null]).toEqual(["true", true]);
     await new Promise(requestAnimationFrame);
 
     const active = document.activeElement;
     expect({ editor: editor().contains(active), landed: workspace.root.querySelector(".landing-mark") !== null,
+      focused: workspace.root.querySelectorAll("[data-proposal-focused='true']").length,
       focus: active === message() ? "composer" : active === document.body ? "body" : active?.outerHTML.slice(0, 80),
       text: message().value, unexpected: server.log.unexpected })
-      .toEqual({ editor: false, landed: false, focus, text, unexpected: [] });
+      .toEqual({ editor: false, landed: false, focused: 0, focus, text, unexpected: [] });
+  });
+
+// #2354: a real press on a location leaves the focus on the link, which had it at the choice, so the editor takes the
+// caret of the candidate.
+it("gives the caret of the candidate to the editor after a real press on its location, with the focus on the link",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`)!;
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await expect.poll(() => [workspace.shown().title, server.count(SWITCH), server.inFlight()])
+      .toEqual(["Chapter B", 1, []]);
+    await userEvent.click(link());
+    const atChoice = document.activeElement === link();
+    await expect.poll(() => [workspace.shown().title, editor().getAttribute("contenteditable"), card() !== null])
+      .toEqual(["Chapter A", "true", true]);
+    await expect.poll(() => editor().contains(document.activeElement)).toBe(true);
+
+    expect({ atChoice, caret: card()?.contains(getSelection()!.anchorNode),
+      focused: card()?.getAttribute("data-proposal-focused"), unexpected: server.log.unexpected })
+      .toEqual({ atChoice: true, caret: true, focused: "true", unexpected: [] });
   });
 
 // #2343: a jump to a Proposal shows the landing mark on its candidate one time.

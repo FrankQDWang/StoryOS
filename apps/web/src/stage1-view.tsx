@@ -77,7 +77,7 @@ import { ProjectSettingsLink } from "./project-settings.tsx";
 import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
-import { chooseJump, jumpEnded } from "./chapter-open-focus.ts";
+import { chooseJump, onAuthorAct } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
@@ -500,24 +500,15 @@ function ProjectEditorView({
   // The Chapter of the latest search result, which a later action of the author in the editor does not change.
   const placeChapterRef = useRef<string | undefined>(undefined);
   const placeRef = useRef<SearchPlace | undefined>(undefined);
-  // A key, a text input, an IME composition, or a pointer press of the author after a click on a search result is a
-  // later choice of the author, so it ends the jump, also of a waiting selection (#2092). The press or the key that
-  // chooses a result sets its jump after this. A jump to a Proposal that ended before this part started gives this part
-  // no focus and no mark for it (chapter-open-focus.ts).
-  const [endedAtStart] = useState(() => jumpEnded(proposalFocus) ? proposalFocus : undefined);
-  useEffect(() => {
-    const act = (event: Event) => {
-      if (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
-      placeRef.current = undefined;
-      placeStore.current = undefined;
-      setPlace(undefined);
-      const waiting = waitingStore.current;
-      if (waiting?.place !== undefined) waitingStore.current = { ...waiting, place: undefined };
-    };
-    const kinds = ["keydown", "beforeinput", "compositionstart", "pointerdown"];
-    for (const kind of kinds) document.addEventListener(kind, act, true);
-    return () => { for (const kind of kinds) document.removeEventListener(kind, act, true); };
-  }, []);
+  // An act of the author after a click on a search result is a later choice of the author, so it ends the jump, also
+  // of a waiting selection (#2092). The press or the key that chooses a result sets its jump after this.
+  useEffect(() => onAuthorAct(() => {
+    placeRef.current = undefined;
+    placeStore.current = undefined;
+    setPlace(undefined);
+    const waiting = waitingStore.current;
+    if (waiting?.place !== undefined) waitingStore.current = { ...waiting, place: undefined };
+  }), []);
   // Each end of an arrival with no hand-over shows the Arrival Input as text that is not saved.
   const showUnsaved = (ended: ArrivalInput | undefined) => {
     if (ended?.hasInput() !== true) return;
@@ -789,7 +780,6 @@ function ProjectEditorView({
   const takesSelection = () => !structureWorks() || newestRef.current !== undefined;
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
-    if (place !== undefined) chooseJump(place);
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
@@ -1253,6 +1243,8 @@ function ProjectEditorView({
   // goes on to the Chapter of the result, as a click in the contents does. This also applies when the Chapter of the
   // result is on the screen or is the destination of the switch.
   const showPlace = (clicked: SearchPlace) => {
+    // The focus of the choice. A waiting selection runs later with the same place and records nothing.
+    chooseJump(clicked);
     proposalNavigation.sequence += 1;
     if (!structureInFlightRef.current) switchGenerationRef.current += 1;
     void selectChapter(clicked.chapterId, false, clicked);
@@ -1378,7 +1370,7 @@ function ProjectEditorView({
         authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
           && pending !== null ? pending.authoritative_revision_id
           : selectedChapter.chapter.current_revision.revision_id}
-        focusProposal={proposalFocus === endedAtStart ? undefined : proposalFocus}
+        focusProposal={proposalFocus}
         focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
         onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
         locators={proposalLocators}

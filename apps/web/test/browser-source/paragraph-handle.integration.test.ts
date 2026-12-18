@@ -7,6 +7,7 @@ import { publishComposerPort, type ComposerPort } from "../../src/composer-port.
 import type { CapturedManuscriptEdit } from "../../src/manuscript-doc.ts";
 import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
 import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
+import { baseColour } from "./base-colour.ts";
 import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
 } from "./manuscript-editor-harness.ts";
@@ -180,11 +181,7 @@ it("shows the handle and opens the menu of a Block whose rows are all disabled, 
     const shown = rows();
     const up = menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="up"]')!;
     // The one disabled look: the colour of `--faint`.
-    const faint = document.createElement("span");
-    faint.style.color = "var(--faint)";
-    document.body.append(faint);
-    const look = getComputedStyle(up).color === getComputedStyle(faint).color;
-    faint.remove();
+    const look = getComputedStyle(up).color === baseColour("--faint");
     up.click();
     await userEvent.keyboard("{Enter}");
     await frames(2);
@@ -505,3 +502,27 @@ it("gives the symbol of each row one width, so that the labels of the menu start
   }
   expect(lines).toEqual([{ symbols: [15], labels: 1 }, { symbols: [15], labels: 1 }]);
 });
+
+// #2354: an arrow key with a modifier is the key of a row, as ⌘↑ of 上移, and not a move of the highlight.
+it("moves the highlight only at an arrow key with no modifier, so ⌘↑ in the menu of the first paragraph does nothing",
+  async () => {
+    const { editor } = await showEditor(blocks("甲。", "乙。"));
+    const edits = recordEdits(editor);
+    await caretAt(editor, 1);
+    await userEvent.keyboard(slash);
+    await frames(2);
+    await expect.poll(() => menu()).not.toBeNull();
+    const active = () => menu()!.querySelector<HTMLElement>("[data-menu-row][data-active]")?.dataset.menuRow;
+    const opened = active();
+    // The highlight after each key with a modifier: ⌘↑ (Ctrl+↑), then ⌥↓.
+    const withModifier: (string | undefined)[] = [];
+    for (const key of [MAC ? "{Meta>}{ArrowUp}{/Meta}" : "{Control>}{ArrowUp}{/Control}", "{Alt>}{ArrowDown}{/Alt}"]) {
+      await userEvent.keyboard(key);
+      await frames(2);
+      withModifier.push(active());
+    }
+    await userEvent.keyboard("{ArrowDown}");
+    await frames(2);
+    expect({ opened, withModifier, plain: active(), edits: edits.length, blocks: shownBlocks(editor) }).toEqual({
+      opened: "retype", withModifier: ["retype", "retype"], plain: "down", edits: 0, blocks: ["0:p:甲。", "1:p:乙。"] });
+  });

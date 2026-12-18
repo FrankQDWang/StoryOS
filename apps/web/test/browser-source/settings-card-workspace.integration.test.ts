@@ -129,7 +129,8 @@ it.each([
     await expect.poll(() => [workspace.shown().title, workspace.server.switches]).toEqual(["Chapter B",
       [[CHAPTER, CHAPTER_B]]]);
     await expect.poll(workspace.saveState).toBe("saved");
-    await new Promise(requestAnimationFrame);
+    // The editor of the Chapter takes input.
+    await expect.poll(() => workspace.shown().editable).toBe(true);
     await new Promise(requestAnimationFrame);
 
     const active = document.activeElement;
