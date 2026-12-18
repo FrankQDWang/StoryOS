@@ -1,6 +1,5 @@
 import { act, createElement } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
@@ -8,7 +7,7 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { PAGE_TIMERS, WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -114,8 +113,13 @@ const after = async (done: () => boolean) => {
   await until(done);
   await task();
 };
-/** True when the follow waits: its timer of the wait is the only timer. */
-const inWait = () => vi.getTimerCount() === 1;
+/**
+ * The timers of the panel that wait: set by the timers of the page, and not cleared or run. A timer of another part,
+ * such as the hover name of a symbol button under the pointer of the page, is not one of them.
+ */
+const followTimers = new Set<unknown>();
+/** True when the follow waits: its timer of the wait is the only timer of the page timers. */
+const inWait = () => followTimers.size === 1;
 /** Makes the browser storage refuse each record, as a full storage does (#1696). */
 const refuseStorage = () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
   throw new DOMException("full", "QuotaExceededError");
@@ -175,16 +179,23 @@ const held = (server: () => Server): Answer => (init) => server().watch.answer(i
 
 const servers: Server[] = [];
 const panels: ReturnType<typeof openPanelHost>[] = [];
-// A symbol button starts the timer of its hover name when the pointer of the page is over it, also when an earlier file
-// left the pointer there. `inWait` counts the timers, so the pointer goes to a corner where the panel never shows.
-beforeAll(async () => {
-  const corner = document.createElement("div");
-  Object.assign(corner.style, { position: "fixed", right: "0px", bottom: "0px", width: "8px", height: "8px" });
-  document.body.append(corner);
-  await userEvent.hover(corner);
-  corner.remove();
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  followTimers.clear();
+  const { setTimeoutImpl: set, clearTimeoutImpl: clear } = PAGE_TIMERS;
+  vi.spyOn(PAGE_TIMERS, "setTimeoutImpl").mockImplementation((callback, timeout) => {
+    const timer = set(() => {
+      followTimers.delete(timer);
+      callback();
+    }, timeout);
+    followTimers.add(timer);
+    return timer;
+  });
+  vi.spyOn(PAGE_TIMERS, "clearTimeoutImpl").mockImplementation((timer) => {
+    followTimers.delete(timer);
+    clear(timer);
+  });
 });
-beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
 afterEach(async () => {
   for (const panel of panels.splice(0)) await panel.close();
   vi.useRealTimers();

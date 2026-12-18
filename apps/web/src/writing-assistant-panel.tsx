@@ -145,8 +145,8 @@ function AuthorMessages({ message, labels, skills, catalog, run, guidance }: {
 
 /** The one status word of a Run that is not settled. */
 const PROCESSING_WORDS = "正在处理…";
-/** The timers of the page. A test fakes them at the time of the call. */
-const PAGE_TIMERS = {
+/** The timers of the page. A test fakes them at the time of the call, and can count them. */
+export const PAGE_TIMERS = {
   setTimeoutImpl: (callback: () => void, timeout: number) => globalThis.setTimeout(callback, timeout),
   clearTimeoutImpl: (timer: TimerHandle) => globalThis.clearTimeout(timer),
 };
