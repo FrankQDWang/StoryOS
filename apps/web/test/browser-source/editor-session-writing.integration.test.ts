@@ -498,8 +498,7 @@ it("shows the first line of a captured edit at once, before the Journal has it",
   try {
     const base = [{ manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" }];
     const flush = [{ ...base[0]!, first_line: "flush" as const }];
-    session.writing.capture({ ...captureManuscriptChange(base, flush)!, undoGroupId: FIRST_APPEND_EDIT.undoGroupId,
-      createdAt: FIRST_APPEND_EDIT.createdAt }, "set_first_line", flush);
+    session.writing.capture(captureManuscriptChange(base, flush)!, "set_first_line", flush);
     const shown = session.writing.snapshot().projection;
     // A first-line edit is a hard boundary, so its save starts at once.
     await session.sentCount(1);

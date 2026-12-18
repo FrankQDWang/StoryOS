@@ -191,7 +191,7 @@ async function closedTab(kind: Closed) {
   if (kind === "first_line") {
     const base = [{ manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" }];
     await appendAuthorEdit(state, { ...captureManuscriptChange(base, [{ ...base[0]!, first_line: "flush" }])!,
-      inputOrigin: "set_first_line", undoGroupId: PROPOSAL, createdAt: FIRST_APPEND_EDIT.createdAt });
+      inputOrigin: "set_first_line", undoGroupId: PROPOSAL, createdAt: "2026-08-15T08:00:00.000Z" });
   } else if (kind !== "nothing" && kind !== "decision") await appendAuthorEdit(state, FIRST_APPEND_EDIT);
   if (kind === "decision") await decide(state, 1, PROPOSAL, "unsettled");
   const submit = () => submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin,
