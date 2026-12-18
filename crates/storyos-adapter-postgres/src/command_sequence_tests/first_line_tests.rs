@@ -2,12 +2,14 @@
 //! Undo, and Accept (ADR 0126).
 
 use storyos_application::{
-    AuthorEditSettlementEffect, ChapterId, EditorSessionId, OpenChapter, ProjectScope,
-    UndoLatestAuthorActionInput, open_chapter,
+    AuthorEditSettlementEffect, ChapterId, EditorSessionId, IssueProjectCommandChallenge,
+    OpenChapter, ProjectScope, UndoLatestAuthorActionInput, UpdateProjectInput,
+    VerifiedExportArchive, claim_next_archive_export, complete_archive_export,
+    get_verified_export_archive, issue_project_command_challenge, open_chapter, open_project,
 };
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, AuthorEditUnit, FirstLine, ManuscriptBlock,
-    ManuscriptBlockKind, SelectionSnapshot, TransitionOutcome,
+    ManuscriptBlockKind, SelectionSnapshot, TransitionOutcome, project_export_table_path,
 };
 
 use crate::PostgresProjectReader;
@@ -15,6 +17,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::{
     ACCEPT_PROPOSAL, accept_proposal, acceptable_proposal_with, advance_chapter_head_with,
 };
+use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_replay::move_to_earlier_base;
 use crate::shared_tests::command_sequence_secondary_operation::{
     TwoOperationProposal, one_operation_proposal,
@@ -24,6 +27,7 @@ use crate::shared_tests::command_sequence_undo::{
     edit_in_chapter_of, issued_undo, latest_forward, resulting_revision, session_chapter_head, undo,
 };
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
+use crate::shared_tests::project_archive_build::{export_command, zip_store_files};
 use crate::statement_cache::Client;
 
 /// The Blocks of a new read of one Chapter.
@@ -276,4 +280,123 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
             first_lines(&prior),
         )
     );
+}
+
+/// The Project Export Archive keeps the default of the Project and the first line of a paragraph:
+/// the rows of the archive give both back to the store.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0xf1c0).await;
+    let applied = set_first_line(&store, &proposal, /*block*/ 1, 0xf1c9, 3).await;
+    assert!(matches!(
+        applied,
+        AuthorEditSettlementEffect::AuthoritativeApplied { .. }
+    ));
+    let scope = proposal.scope.clone();
+    let project = admin
+        .query_one(
+            "SELECT title, revision::text FROM storyos.projects
+              WHERE project_id = $1::text::uuid",
+            &[&scope.project_id.as_ref()],
+        )
+        .await
+        .unwrap();
+    let change = issued(
+        &store,
+        &scope,
+        /*suffix*/ 0xf1ca,
+        &UPDATE_PROJECT,
+        UpdateProjectInput {
+            title: project.get(/*idx*/ 0),
+            expected_revision: project.get::<_, String>(/*idx*/ 1).parse().unwrap(),
+            listing: None,
+            paragraph_first_line: Some(FirstLine::Flush),
+        },
+    )
+    .await;
+    assert!(matches!(
+        store
+            .update_project(&change.envelope, &change.input)
+            .await
+            .unwrap()
+            .outcome,
+        TransitionOutcome::Applied(_)
+    ));
+    let written = read_blocks(&store, &scope, &proposal.chapter_id).await;
+
+    let (export, input) = export_command(&scope, "f7");
+    issue_project_command_challenge(
+        &store,
+        &IssueProjectCommandChallenge {
+            binding: export.challenge_binding.clone(),
+            nonce: "nonce-export-first-line".to_owned(),
+            nonce_digest: export.nonce_digest.clone(),
+            earlier_revision_nonces: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    store.export_project_archive(&export, &input).await.unwrap();
+    let claimed = claim_next_archive_export(&store)
+        .await
+        .unwrap()
+        .expect("the admitted archive must be claimable");
+    complete_archive_export(&store, &claimed).await.unwrap();
+    let VerifiedExportArchive::Ready(zip_bytes) =
+        get_verified_export_archive(&store, &scope, &input.export_id)
+            .await
+            .unwrap()
+    else {
+        panic!("Project Export must return verified ZIP bytes");
+    };
+    let files = zip_store_files(&zip_bytes);
+    let rows = |table: &str| -> String {
+        let path = project_export_table_path(table);
+        let (_, bytes) = files
+            .iter()
+            .find(|(file, _)| file == &path)
+            .unwrap_or_else(|| panic!("the archive must hold {path}"));
+        String::from_utf8(bytes.clone()).unwrap()
+    };
+
+    // The round trip: the store forgets both values, and the rows of the archive give them back.
+    let head = session_chapter_head(&admin, &proposal.editor_session_id).await;
+    admin
+        .batch_execute(&format!(
+            "UPDATE storyos.projects SET paragraph_first_line = 'indented'
+              WHERE project_id = '{project}'::uuid;
+             UPDATE storyos.projects AS project
+                SET paragraph_first_line = archived.paragraph_first_line
+               FROM jsonb_populate_recordset(NULL::storyos.projects, $archived${projects}$archived$)
+                    AS archived
+              WHERE project.project_id = archived.project_id;
+             UPDATE storyos.authoritative_payloads SET canonical_bytes = convert_to('', 'UTF8')
+              WHERE payload_id = (SELECT payload_id FROM storyos.authoritative_revisions
+                                   WHERE revision_id = '{head}'::uuid);
+             UPDATE storyos.authoritative_payloads AS payload
+                SET canonical_bytes = archived.canonical_bytes
+               FROM jsonb_populate_recordset(NULL::storyos.authoritative_payloads,
+                                             $archived${payloads}$archived$) AS archived
+              WHERE payload.payload_id = archived.payload_id;",
+            project = scope.project_id.as_ref(),
+            projects = rows("projects"),
+            payloads = rows("authoritative_payloads"),
+        ))
+        .await
+        .unwrap();
+    let opened = open_project(&store, &scope)
+        .await
+        .unwrap()
+        .expect("the Project must open");
+    assert_eq!(
+        (
+            opened.paragraph_first_line,
+            first_lines(&read_blocks(&store, &scope, &proposal.chapter_id).await),
+        ),
+        (FirstLine::Flush, first_lines(&written))
+    );
+    assert_eq!(written[1].first_line, Some(FirstLine::Flush));
 }
