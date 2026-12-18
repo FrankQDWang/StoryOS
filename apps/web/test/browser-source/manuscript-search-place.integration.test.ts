@@ -72,7 +72,7 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Two, again.", eligible: true,
     candidateEditable: true, expectedHeads: [PROPOSAL] };
   const end = { blockId: BLOCKS[0]!, offset: 4 };
-  type Act = "none" | "late" | "pointer" | "key" | "body key";
+  type Act = "none" | "late" | "pointer" | "key" | "body key" | "focus";
   const rows: { name: string; blocks: typeof two; caret?: typeof end; act: Act; earlier?: Act }[] = [
     { name: "a second open Proposal", blocks: two, caret: end, act: "none" },
     { name: "a second open Proposal after the start of input", blocks: two, caret: end, act: "late" },
@@ -82,6 +82,8 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
     { name: "a new Chapter", blocks: two, act: "none" },
     { name: "a pointer down", blocks: two, caret: end, act: "pointer" },
     { name: "a key in another control", blocks: two, caret: end, act: "key" },
+    // #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts).
+    { name: "a move of the focus to another control by the page", blocks: two, caret: end, act: "focus" },
     // The same Chapter again in the same editor part, after an earlier editor took the caret or cancelled it.
     { name: "a later editor after the caret was taken", blocks: two, caret: end, earlier: "none", act: "none" },
     { name: "a later editor after a cancel", blocks: two, caret: end, earlier: "pointer", act: "none" },
@@ -107,6 +109,7 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
         other.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
         other.blur();
       }
+      if (act_ === "focus") other.focus();
       await show(true, [second]);
       const editor = host.querySelector("[data-manuscript-editor]");
       const selection = getSelection()!;
@@ -137,6 +140,7 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
     ["a new Chapter", false, null],
     ["a pointer down", false, null],
     ["a key in another control", false, null],
+    ["a move of the focus to another control by the page", false, null],
     ["a later editor after the caret was taken", false, null],
     ["a later editor after a cancel", false, null],
   ]);

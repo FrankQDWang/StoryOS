@@ -32,6 +32,10 @@
   font-family: var(--font-serif);
   font-size: var(--text-13);
   cursor: pointer;
+  /* A long title is on one line, and the ⋯ of the row keeps its place. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tree-panel button[data-chapter-id]:hover { color: var(--ink-soft); }
@@ -41,10 +45,7 @@
   font-weight: 600;
 }
 
-.tree-panel li[data-volume-expanded="false"] > ul,
-.tree-panel li[data-volume-expanded="false"] > form[data-create-chapter] {
-  display: none;
-}
+.tree-panel li[data-volume-expanded="false"] > ul { display: none; }
 
 .tree-footer { display: flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-top: 1px solid var(--line); }
 

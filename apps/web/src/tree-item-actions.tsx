@@ -135,8 +135,8 @@ export function TreeItemActions({
             }} />
         </label>
       </form>
-    ) : kind === "volume" || onSelectChapter === undefined ? <span {...data(`${kind}-title`, "")}>{title}</span> : (
-      <button type="button" data-chapter-id={itemId} data-chapter-title
+    ) : kind === "volume" || onSelectChapter === undefined ? <span {...data(`${kind}-title`, "")} title={title}>{title}</span> : (
+      <button type="button" data-chapter-id={itemId} data-chapter-title title={title}
         aria-current={itemId === selectedChapterId} onClick={() => onSelectChapter(itemId)}
         onPointerEnter={() => onChapterPointer?.(itemId, true)}
         onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title}</button>

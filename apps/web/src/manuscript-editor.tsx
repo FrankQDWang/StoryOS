@@ -33,6 +33,7 @@ import {
 
 import type { BlockCaret } from "./accepted-removal-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
+import { jumpEnded, showsJump } from "./chapter-open-focus.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
@@ -101,7 +102,10 @@ export interface ManuscriptEditorProps {
    * stays through each change of `editable`, so a composition that ends while the editor is read-only ends in the sink.
    */
   arrival?: ArrivalSink | undefined;
-  /** The selection that the editor takes, with the focus, when it starts: the caret of the hand-over. */
+  /**
+   * The selection that the editor takes, with the focus, when it starts, as the caret of a hand-over or of a source
+   * link. It takes them only by the rule of chapter-open-focus.ts.
+   */
   initialSelection?: EditorSelection | undefined;
   /**
    * The caret of the reopen after an accepted removal (ADR 0116), one time only: the editor takes it from the holder at
@@ -160,6 +164,9 @@ export function ManuscriptEditor({
   const landedProposalRef = useRef<ProposalFocus | undefined>(undefined);
   // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
   const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
+  // The decision on the latest jump to a Proposal, at the first time that its candidate shows in this editor while it
+  // takes input (chapter-open-focus.ts). A jump that the editor does not show has no focused look.
+  const proposalJumpRef = useRef<{ focus: ProposalFocus; shown: boolean } | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
@@ -336,7 +343,7 @@ export function ManuscriptEditor({
 
   // The editor of a hand-over starts with the caret of the Arriving Chapter.
   useEffect(() => {
-    if (editor === null || initialSelection === undefined) return;
+    if (editor === null || initialSelection === undefined || !showsJump(initialSelection)) return;
     const size = editor.state.doc.content.size;
     const clamp = (position: number) => Math.max(0, Math.min(position, size));
     const { doc } = editor.state;
@@ -402,13 +409,20 @@ export function ManuscriptEditor({
   useEffect(() => {
     // A projection during IME composition replaces the composed text. The capture at its end renders again.
     if (editor === null || editor.view.composing || composingRef.current) return;
-    projectBlockProposals(editor, proposals);
+    if (editable && focusProposal !== undefined && focusProposal !== placedFocusRef.current
+      && proposalJumpRef.current?.focus !== focusProposal && proposals.some((proposal) =>
+        proposal.proposalId === focusProposal.proposalId && proposal.operationId === focusProposal.operationId
+        && proposal.revisionId === focusProposal.revisionId && proposal.blockId === focusProposal.blockId)) {
+      proposalJumpRef.current = { focus: focusProposal, shown: showsJump(focusProposal) };
+    }
+    const shown = focusProposal !== undefined && proposalJumpRef.current?.focus === focusProposal
+      && proposalJumpRef.current.shown;
+    projectBlockProposals(editor, shown ? proposals
+      : proposals.map((proposal) => proposal.focused === true ? { ...proposal, focused: false } : proposal));
     if (!editable) { focusedProposalRef.current = undefined; return; }
     const caret = acceptedCaretRef.current;
     acceptedCaretRef.current = undefined;
-    const focusFree = document.activeElement === null || document.activeElement === document.body
-      || editor.view.dom.contains(document.activeElement);
-    if (caret !== undefined && focusFree) {
+    if (caret !== undefined && showsJump()) {
       editor.state.doc.forEach((node, position) => {
         if (node.type.name === "blockProposal" || node.attrs.id !== caret.blockId) return;
         editor.view.dispatch(editor.state.tr.setSelection(
@@ -416,7 +430,8 @@ export function ManuscriptEditor({
         editor.view.focus();
       });
     }
-    if (focusProposal === undefined || focusProposal === placedFocusRef.current) return;
+    // A jump that landed keeps its mark, and the view follows its candidate until a later act of the author.
+    if (!shown || focusProposal === placedFocusRef.current || jumpEnded(focusProposal)) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
         || node.attrs.operationId !== focusProposal.operationId || node.attrs.revisionId !== focusProposal.revisionId
@@ -450,6 +465,14 @@ export function ManuscriptEditor({
     // An editor that accepts no input moves the Block of the place into view one time, and it selects the place when
     // it accepts input.
     if (!editable && revealedRef.current === focusPlace) return;
+    // A place that the editor does not show shows nothing (chapter-open-focus.ts).
+    if (!showsJump(focusPlace)) {
+      if (editable) {
+        placedRef.current = focusPlace;
+        onPlaceShown?.(focusPlace);
+      }
+      return;
+    }
     if (editable) placedRef.current = focusPlace;
     else revealedRef.current = focusPlace;
     placedFocusRef.current = focusProposal;

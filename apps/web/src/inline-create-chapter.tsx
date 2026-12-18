@@ -50,7 +50,7 @@ export function InlineCreateChapter(props: {
   const newItem = props.changes.newItem;
   const waiting = newItem?.kind === "create-chapter" ? newItem.title : later.waiting?.trim();
   if (waiting !== undefined) {
-    return <li data-new-chapter=""><button type="button" data-chapter-title>{waiting}</button></li>;
+    return <li data-new-chapter=""><button type="button" data-chapter-title title={waiting}>{waiting}</button></li>;
   }
   return <li className="inline-chapter-creation">
     <form data-create-chapter={props.volumeId} onSubmit={(event) => {

@@ -9,7 +9,7 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 ## Principles
 
 - The page is quiet, literary, warm, and spacious. It is not an IDE dashboard.
-- The page shows only what the author needs at that time. A control that has no effect at that time does not show. A row of a menu and a button with a fixed place, such as a button of a card, stay and are disabled.
+- The page shows only what the author needs at that time. A control that has no effect at that time does not show. A button with a fixed place, such as a button of a card, stays and is disabled, and so does a row of a menu ("Menu").
 - An action shows its result at the click ([ADR 0123](../adr/0123-show-an-action-of-the-author-at-the-click.md)).
 - The author asks for a control before it exists. A surface has no switch, label, or status that the author did not approve.
 - Technical receipts, JSON, identifiers, and debugging controls do not show.
@@ -76,11 +76,16 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ### Menu
 
-- A menu has `--surface`, radius 12, padding 5, and `--shadow-menu`. A row is 30 px high, radius 8, 13 px text in `--ink-soft`. The highlighted row (hover or keyboard) has `--fill`. The selected row has `--ink` and a check at the right, and no fill.
+- A menu has `--surface`, radius 12, padding 5, and `--shadow-menu`. A row is 30 px high, radius 8, 13 px text in `--ink-soft`. The highlighted row (hover or keyboard) has `--fill`. The selected row has `--ink` and a check at the right, and no fill. The symbol of a row has a box of 15 px, so the labels of the rows with a symbol start on one line.
 - A group heading has 12 px `--muted` text. A hairline separates groups. A row that deletes is alone in the last group.
 - A sentence about the rows, for example the state of a read, is a status line after the rows of its group in `--muted`, and not a row.
-- A menu opens beside its control, and the control stays marked while it is open. The page does not let a menu leave the window. A scroll that moves the control, or a hide of the control, closes the menu, and at a resize of the window the menu moves with its control, so a menu acts only on the row beside it.
-- Up, Down, Enter, and Esc work. Esc closes only the menu, and not a card or a drawer around it. A click beside the menu closes it. The focus goes back to the control.
+- A menu opens beside its control, and the control stays marked while it is open. The page does not let a menu leave the window.
+- Each row stays. A row whose action has no effect at that time, or that names a part the author cannot change now, is disabled with the one disabled look, and its key does nothing.
+- Up, Down, Enter, and Esc work. Esc closes only the menu, and not a card or a drawer around it. A click beside the menu closes it.
+- A menu of a control, as a ⋯: a scroll that moves the control, or a hide of the control, closes it, and at a resize of the window it moves with its control, so a menu acts only on the row beside it. After a choice or Esc, the focus goes back to the control, but a row that opens a field, as 重命名, gives it to the field, and a link row keeps the menu until its page load.
+- A menu at the pointer of a right click: a scroll that moves its row, a hide of the row, and a resize of the window close it. After a choice or Esc, the focus goes to the ⋯ of its row, with the same two exceptions.
+- A menu of a text field, as the Skills of the composer: it moves with its field at a scroll and at a resize, a hide of the field closes it, and the field keeps the focus.
+- The paragraph menu: it moves with its paragraph at a scroll and at a resize, and it closes when its paragraph leaves the view. After a choice or Esc, the editor gets the focus.
 
 ### Card over the workspace
 
@@ -96,7 +101,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ### Landing mark
 
-- Each jump to a text marks its target with `--mark`, which fades in 1.8 s. A jump to a candidate marks the candidate one time.
+- Each jump to a text that the editor shows marks its target with `--mark`, which fades in 1.8 s (the focus at the open of a Chapter, "Manuscript"). A jump to a candidate marks the candidate one time.
 
 ## Workspace
 
@@ -106,22 +111,23 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ## Manuscript tree
 
-- Volumes open and close, and the open Chapter is visibly selected.
+- Volumes open and close, and the open Chapter is visibly selected. A long Chapter title is on one line with an ellipsis, and the ⋯ of its row keeps its place. A cut title of a Chapter, of a Volume, and of the Chapter of a match shows in full at hover.
 - The top is one row of 40 px with a hairline, the same height as the top of the assistant. At the left is the Project title (serif 14 px, 600) with a small down arrow. At the right are the search symbol and the plus symbol.
 - The Project title opens a menu: the Projects that are not archived (the open one has a check), 全部项目, and 重命名, which edits the title in its place (Enter or blur saves, Esc gives up). A cut title shows in full at hover.
 - The plus opens 创建章, with the place in grey, for example 卷二末尾, and 创建卷.
-- The search symbol (⌘⇧F) puts a search field in the row. The tree stays until the first answer; then the matches take its place. The search is always in the whole manuscript, and the group of the open Chapter is first, with 本章. It starts after a typing pause of 200 ms and not during an IME composition. Up and Down move the highlight. Enter and a click open a match of the text in the field, and the matches stay. A later key or press of the author ends the jump to a match: the Chapter opens, and the focus stays with the author. When the Chapter opens, the editor takes the focus only when the focus is free, in the editor, or still where it was at the choice. Esc in the search field or the cross gives the tree back. ⌘⇧F does nothing in a field of the tree. When the matches come, a menu of the tree closes, and a field of the tree keeps its text. The line above the matches is N 章，N 处; 至少 N 处 when the answer has only a part of the matches; or 没有找到“…”.
+- The search symbol (⌘⇧F) puts a search field in the row. The tree stays until the first answer; then the matches take its place. The search is always in the whole manuscript, and the group of the open Chapter is first, with 本章. It starts after a typing pause of 200 ms and not during an IME composition. Up and Down move the highlight. Enter and a click open a match of the text in the field, and the matches stay. The editor selects the match by the rule of the focus at the open of a Chapter ("Manuscript"). Esc in the search field or the cross gives the tree back. ⌘⇧F does nothing in a field of the tree. When the matches come, a menu of the tree closes, and a field of the tree keeps its text. The line above the matches is N 章，N 处; 至少 N 处 when the answer has only a part of the matches; or 没有找到“…”.
 - A ⋯ button or a right click on a Chapter or a Volume opens its menu, 172 px wide, with the left edge on the ⋯ button, or at the pointer. The row stays marked. Each row of the menus of the tree has the line symbol of the sample: 在上方创建章 and 在下方创建章 a plus above or below a line, 创建章 a page, 创建卷 a box, 重命名 a pen, 上移 and 下移 arrows, a delete a bin, and 全部项目 four squares.
 - The bottom has the settings symbol and 导出稿件.
 
 ## Manuscript
 
+- Each caret or selection that the editor takes when a Chapter opens has one rule, for example of a match of the search, the location of a Proposal, a source link of the settings card, the hand-over of an Arriving Chapter, the caret of an accepted candidate, a new Chapter, and a new Project: the editor takes it, with the focus, only when the focus of the page is free, in the editor, or still on the element that had it at the choice. A later key or press of the author ends the jump of a match, of a location, or of a source link: the Chapter opens, and the focus and the selection stay where the author is. A jump that the author ended, or whose focus the editor cannot take, shows nothing: no caret, no scroll, no landing mark, and no focused look of its candidate. A jump that landed keeps its mark.
 - A sentence above the manuscript, for example 无法删除章节。 or the wait for a Chapter switch, is 12 px `--muted` text at the left edge of the manuscript text, in the free place above the title. The text does not move when it comes or goes.
 - The status line below the manuscript has the character count at the right. It shows no 已保存. 保存中 shows only when the state stays `saving` for 5 s with no applied save, also of a candidate. 需要处理, 未保存, 正在打开本章…, 正在撤销…, and the sentence of a failed synchronization show as they occur.
 - A short line for each paragraph that the text shows (also from the click of 接受) stands at the right edge, longer for a small heading, at most 24 lines: the small headings first, then paragraphs at equal steps. An empty paragraph has no line. The line of the current place is `--ink`. Hover opens a card of 232 px with the first words of each paragraph that has text, and a click goes there. The card has at most 372 px, then it scrolls. The scrollbar is a 4 px thumb that shows while the pointer is in the editor or while it scrolls.
 - Selected text opens a card of 272 px below the selection, or above it when there is no room: 正文 and 小标题 with the character count; 添加到对话; the Skills; and the field 让助手怎么改这段…, where Enter sends at once with the Selection Reference. 正文 and 小标题 show only for a selection in one paragraph or small heading, because one press is one edit and one Undo step; a selection in a candidate, over several Blocks, or in a paragraph with an open candidate has the count only. A Skill puts the Selection Reference and the Skill in the composer, and the author sends.
 - The card shows at the end of a press and after a keyboard selection, not during a drag, and it takes no focus. Tab from the selection goes into it, and Shift+Tab goes back. The send of the field goes by the composer, and the draft of the composer stays. When the card closes with text in its field, the text and its references go into the composer, so no text is lost. An action of the card whose result is in the assistant opens the collapsed panel.
-- A handle of six points shows at the left of a paragraph at hover, and ⌘/ opens its menu from the caret. The menu of 204 px has the heading 正文 · N 字 (or 小标题 · N 字) and four groups, each row with its symbol: 改成小标题 (or 改成正文); 上移 and 下移; 添加到对话; and 删除段落 alone in the last group. Each existing key shows at the right of its row. While the menu is open, its paragraph is on `--fill` with the radius 8, 6 px past its text at each side, and the text does not move. A row whose edit has no effect, or names a paragraph with an open candidate, does not show. A candidate, and a paragraph with no row, have no handle.
+- A handle of six points shows at the left of a paragraph at hover, and ⌘/ opens its menu from the caret. The menu of 204 px has the heading 正文 · N 字 (or 小标题 · N 字) and four groups, each row with its symbol: 改成小标题 (or 改成正文); 上移 and 下移; 添加到对话; and 删除段落 alone in the last group. Each existing key shows at the right of its row. While the menu is open, its paragraph is on `--fill` with the radius 8, 6 px past its text at each side, and the text does not move. Its rows with no effect ("Menu") are an edit that changes nothing, an edit that names a paragraph with an open candidate, and 添加到对话 when the draft cannot take the paragraph. Each paragraph and small heading has a handle, and a candidate has none.
 - The manuscript is plain text, so it has no bold, italic, colour, or link. An answer of the assistant shows the emphasis of its text, and the settings card has links to the sources of the Memory Entries.
 
 ## Proposal

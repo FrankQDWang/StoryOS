@@ -19,7 +19,7 @@ const TEXTS = ["One.", "Two.", "Three.", "Four."];
 
 /**
  * The paragraph menu and its keys next to an open candidate, with the real Server. An Author Edit that names a Block with
- * an open candidate gets `conflicted` with `proposal_head_present`, so its row does not show and its key does nothing:
+ * an open candidate gets `conflicted` with `proposal_head_present`, so its row is disabled and its key does nothing:
  * 上移, ⌘↑, and ⌘⌥1 of that Block, and 删除段落 of the Block after it. A move names the later Block of the two, so 下移 of
  * that Block names the Block after it: the Server applies it, and the candidate stays.
  */
@@ -92,7 +92,8 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
   const rowsOf = async (index: number) => {
     await blocks.nth(index).hover();
     await page.locator("[data-paragraph-handle]").click();
-    const rows = await page.locator("[data-paragraph-menu] .menu-label").allTextContents();
+    // The enabled rows. Each other row stays, disabled.
+    const rows = await page.locator("[data-paragraph-menu] [data-menu-row]:enabled .menu-label").allTextContents();
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-paragraph-menu]")).toHaveCount(0);
     return rows;
