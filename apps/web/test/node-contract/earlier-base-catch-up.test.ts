@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { blocksOnCurrent, stepsOnCurrent } from "../../src/earlier-base-catch-up.ts";
+import { blocksOnCurrent, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent }
+  from "../../src/earlier-base-catch-up.ts";
+import type { JournalSubmissionGroup } from "../../src/editor-types.ts";
+import type { LocalRecoveryMaterial } from "../../src/local-recovery-record.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
@@ -146,4 +149,83 @@ test("edits that are more than one Author Edit can have give no steps", () => {
   const current = Array.from({ length: 241 }, (_, index) => block(many(index), "雨夜。"));
 
   assert.equal(stepsOnCurrent(current, current.map((item) => ({ ...item, text: "雨夜，风起。" })))?.length, undefined);
+});
+
+// ADR 0135: the text that goes again when an open candidate stopped a group.
+type Primitive = JournalSubmissionGroup["frozen_request_body"]["author_edit_units"][number]["normalized_primitives"][number];
+const letterIn = (blockId: string): Primitive =>
+  ({ kind: "replace_block_selection", manuscript_block_id: blockId, from: 0, to: 0, text: "无" });
+const unit = (primitive: Primitive) => ({ normalized_primitives: [primitive], selection_snapshot: {
+  coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 0, to: 0 } });
+const REVISION = id("e10");
+const CHAPTER = id("e20");
+const group = (sequence: number, primitives: Primitive[], reason: string, body: object = {}, extra: object = {}) => ({
+  journal_submission_group_id: `group-${sequence}`, covered_sequence_range: { first: sequence, last: sequence },
+  ordered_coverage: [{ local_intent_sequence: sequence }], frozen_request_body: { chapter_id: CHAPTER,
+    proposal_target: null, author_edit_units: primitives.map(unit), ...body },
+  settlement: { kind: "zero_authority_receipt_settled", effect: { kind: "conflicted", reason,
+    current_authoritative_revision_id: REVISION } }, ...extra }) as JournalSubmissionGroup;
+
+/** The text after the catch-up of a tab that shows `shown` when the Server refused an edit of `refused`. */
+function recovered(base: ManuscriptParagraph[], shown: ManuscriptParagraph[], refused: string[]) {
+  const { text, runs } = keepCandidateText({ base, shown }, new Set(refused));
+  return { runs: runs.map((run) => [run.manuscript_block_id, run.text]),
+    server: applySteps(base, blocksOnCurrent(text, base, mint)).blocks ?? base };
+}
+
+test("a letter in the paragraph with the candidate keeps its Server text and its row, and a later letter in another "
+  + "paragraph goes again", () => {
+  assert.deepEqual(recovered([block(A, "雨夜。"), block(B, "渡口。")], [block(A, "雨夜无。"), block(B, "渡口无。")], [A]),
+    { runs: [[A, "雨夜无。"]], server: [block(A, "雨夜。"), block(B, "渡口无。")] });
+});
+
+test("a new, removed, moved, or retyped Block sends nothing again, and each run of adjacent changed Blocks has its "
+  + "row", () => {
+  const base = [block(A, "雨夜。"), block(B, "渡口。"), block(C, "天亮了。")];
+  const rows = (shown: ManuscriptParagraph[]) => recovered(base, shown, [A]);
+  assert.deepEqual({
+    // Enter in the paragraph with the candidate, and a later letter in the new paragraph.
+    enter: rows([block(A, "雨夜"), block(ADDED, "无。"), block(B, "渡口。"), block(C, "天亮了。")]),
+    // A join of the paragraph with the candidate and the next paragraph, and a later letter after it.
+    join: rows([block(A, "雨夜无。渡口。"), block(C, "天亮了无。")]),
+    // Enter in the next paragraph, and then a join with the paragraph with the candidate.
+    enterThenJoin: rows([block(A, "雨夜无。渡"), block(ADDED, "口。"), block(C, "天亮了。")]),
+    // A join of the two other paragraphs, and then a join with the paragraph with the candidate.
+    twoJoins: rows([block(A, "雨夜无。渡口。天亮了。")]),
+    // Enter in the next paragraph.
+    split: rows([block(A, "雨夜无。"), block(B, "渡"), block(ADDED, "口。"), block(C, "天亮了。")]),
+    move: rows([block(B, "渡口。"), block(A, "雨夜。"), block(C, "天亮了无。")]),
+    retype: rows([block(A, "雨夜。", "heading"), block(B, "渡口。"), block(C, "天亮了。")]),
+  }, {
+    enter: { runs: [[A, "雨夜\n无。"]], server: base },
+    join: { runs: [[A, "雨夜无。渡口。\n天亮了无。"]], server: base },
+    enterThenJoin: { runs: [[A, "雨夜无。渡\n口。"]], server: base },
+    twoJoins: { runs: [[A, "雨夜无。渡口。天亮了。"]], server: base },
+    split: { runs: [[A, "雨夜无。\n渡\n口。"]], server: base },
+    move: { runs: [[C, "天亮了无。"]], server: base },
+    retype: { runs: [], server: base },
+  });
+});
+
+test("a join of an empty paragraph with the candidate before 240 paragraphs sends nothing again", () => {
+  const base = [block(EMPTY, ""), ...Array.from({ length: 240 }, (_, index) => block(many(index), `${index}。`))];
+  const { text, runs } = keepCandidateText({ base, shown: [block(EMPTY, "0。"), ...base.slice(2)] }, new Set([EMPTY]));
+  assert.deepEqual({ runs, steps: stepsOnCurrent(base, blocksOnCurrent(text, base, mint)) },
+    { runs: [{ manuscript_block_id: EMPTY, text: "0。" }], steps: [] });
+});
+
+test("only an open Chapter edit group of the Chapter that an open candidate stopped starts the recovery, and a "
+  + "collected one names no Block", () => {
+  const refused = group(1, [letterIn(A)], "proposal_head_present");
+  const groups = [refused, group(2, [letterIn(B)], "ownership_changed"), group(3, [letterIn(B)], "target_mismatch"),
+    group(4, [letterIn(B)], "proposal_head_present", { proposal_target: { proposal_id: id("e11") } }),
+    group(5, [letterIn(B)], "proposal_head_present", { chapter_id: id("e21") }),
+    group(6, [letterIn(B)], "proposal_head_present"), group(7, [letterIn(C)], "proposal_head_present")];
+  // The author retained the group 6 for manual re-entry, and the removal of the Chapter closes each group.
+  const snapshot = { groups, localRecovery: [{ group: groups[5]! } as LocalRecoveryMaterial] };
+  const open = (removed: Record<string, number>) => candidateConflicts({ ...snapshot, removedChapters: removed }, CHAPTER)
+    .map((item) => item.journal_submission_group_id);
+  assert.deepEqual({ open: open({}), removed: open({ [CHAPTER]: 7 }), named: namedBlockIds([refused, groups[6]!]),
+    collected: namedBlockIds([{ ...refused, payload_collection: { kind: "collected", collection_fence_id: id("e12") } }]),
+  }, { open: ["group-1", "group-7"], removed: [], named: new Set([A, C]), collected: undefined });
 });

@@ -107,7 +107,7 @@ function fakeServer(applies?: Revision | Revision[]) {
   // `unavailable` names the exact requests that the Server answers with 503, and `refused` those that it answers with
   // 404, one time for each entry.
   const hooks: { beforeSwitch: (() => void)[]; beforeProjectRead: (() => void)[]; readHeadAtRequest?: boolean;
-    conflict?: "ownership_changed"; lostResponse?: boolean; outcome?: Outcome; unavailable: string[];
+    conflict?: "ownership_changed" | "proposal_head_present"; refusal?: "target_mismatch"; lostResponse?: boolean; outcome?: Outcome; unavailable: string[];
     refused: string[] } = { beforeSwitch: [], beforeProjectRead: [], unavailable: [], refused: [] };
   // The response of the applied Author Edit that did not come back, for the outcome Query.
   let lost: unknown;
@@ -258,7 +258,8 @@ function fakeServer(applies?: Revision | Revision[]) {
       keys.push(requestHeaders(init).get("idempotency-key")!);
       const expected = request.expected_authoritative_revision_id;
       const next = chain.has(expected as string) ? own[0] : undefined;
-      if (expected === world.head.revision_id && next === undefined && hooks.conflict === undefined) {
+      if (expected === world.head.revision_id && next === undefined && hooks.conflict === undefined
+        && hooks.refusal === undefined) {
         return new Promise<Response>(() => {});
       }
       const applied = next !== undefined && expected === world.head.revision_id;
@@ -289,8 +290,10 @@ function fakeServer(applies?: Revision | Revision[]) {
         return jsonResponse({ ...answer, effect: { ...answer.effect, authoritative_revision: next },
           editor_session_state: { ...state, ...frontier(position) } });
       }
-      return jsonResponse({ ...answer, effect: { kind: "conflicted", reason: hooks.conflict ?? "stale_authoritative_head",
-        current_authoritative_revision_id: head }, receipt: { ...answer.receipt, result: "conflicted",
+      const effect = hooks.refusal !== undefined ? { kind: "refused", reason: hooks.refusal }
+        : { kind: "conflicted", reason: hooks.conflict ?? "stale_authoritative_head",
+          current_authoritative_revision_id: head };
+      return jsonResponse({ ...answer, effect, receipt: { ...answer.receipt, result: effect.kind,
         prior_heads: [head], resulting_heads: [head], proposal_revision_ids: [], authoritative_revision_ids: [],
         authoritative_commit_ids: [], author_action_sequence: null } });
     }
@@ -1472,11 +1475,14 @@ it("opens the empty Project when a take-over does not open and the Project has n
 });
 
 // #1972 covers only a group with no known result or no Admission. A group with a known conflict keeps the Chapter that
-// the other tab set, as before.
-it("opens the Chapter that another tab set current at a load when the group of the tab has a known conflict",
-  async () => {
+// the other tab set, as before. A change of ownership and a refused effect have no catch-up (ADR 0135).
+it.each([
+  ["a change of ownership", { conflict: "ownership_changed" }],
+  ["a refused effect", { refusal: "target_mismatch" }],
+] as const)("opens the Chapter that another tab set current at a load when the group of the tab has %s",
+  async (_, hooks) => {
     const server = fakeServer();
-    server.hooks.conflict = "ownership_changed";
+    Object.assign(server.hooks, hooks);
     const { timers, fire } = manualTimers();
     await withView(server, async (root) => {
       await type(root, "无人");
@@ -1498,6 +1504,37 @@ it("opens the Chapter that another tab set current at a load when the group of t
       `${PROJECT_READ}/skills`, CHAPTER_B_READ, `${CHAPTER_B_READ}/open-proposals`,
       `${PROJECT_READ}/editor-sessions/${SESSION}`].sort(), switches: [], unexpected: [] });
   });
+
+
+// ADR 0135: the page closed before the catch-up after an open candidate stopped the group, so the load keeps the text
+// of its Block in local recovery.
+it("opens the Chapter that another tab set current at a load, and keeps the text of the group in local recovery, when "
+  + "an open candidate stopped the group", async () => {
+  const server = fakeServer();
+  server.hooks.conflict = "proposal_head_present";
+  const { timers, fire } = manualTimers();
+  await withView(server, async (root) => {
+    // The catch-up waits at its Project read, and the page closes.
+    server.gates.project = new Promise(() => {});
+    await type(root, "无人");
+    await expect.poll(() => unsettled(root)).toBe("1");
+    fire();
+    await expect.poll(() => shown(root).editable).toBe(false);
+  }, timers);
+  delete server.gates.project;
+  releaseEditorSession(SESSION);
+  server.setCurrentInOtherTab(CHAPTER_B);
+  const before = server.requests.length;
+
+  await withReload(server, heldTimers, async (root) => {
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: true,
+      save: "saved", failure: "", stored: NEW_SESSION });
+    await expect.poll(() => [...root.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent))
+      .toEqual(["渡口。无人"]);
+  });
+  expect({ edits: server.requests.slice(before).filter((request) => request === AUTHOR_EDIT).length,
+    switches: server.switches, unexpected: server.unexpected }).toEqual({ edits: 0, switches: [], unexpected: [] });
+});
 
 // #1972: a Set Current Chapter moves the Server base of the Session to the head of the Chapter. On a later Revision of
 // another tab, the records of the group would not bind that base, and a later load would show them as saved. So the

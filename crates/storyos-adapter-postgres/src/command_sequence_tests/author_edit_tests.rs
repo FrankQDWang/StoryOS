@@ -914,6 +914,49 @@ async fn a_versioned_edit_conflicts_on_a_reserved_block_and_applies_on_another_b
     );
 }
 
+/// An open Proposal that is not a Block edit, for example a Reversal Proposal, is a head of each
+/// Author Edit of its Chapter: a versioned edit of another Block conflicts with
+/// `proposal_head_present` and changes nothing (ADR 0135).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_open_proposal_that_is_not_a_block_edit_stops_an_edit_of_each_block() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0x9d40).await;
+    admin
+        .execute(
+            "UPDATE storyos.proposals SET kind = 'reversal' WHERE proposal_id = $1::text::uuid",
+            &[&proposal.proposal_id],
+        )
+        .await
+        .unwrap();
+    let before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
+
+    let other = edit_block(
+        &store,
+        &proposal,
+        /*block*/ 1,
+        /*suffix*/ 0x9d49,
+        /*local_intent_sequence*/ 3,
+        Vec::new(),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            other.effect,
+            chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await,
+        ),
+        (
+            AuthorEditSettlementEffect::Conflicted {
+                reason: AuthorEditConflict::ProposalHeadPresent,
+                current_authoritative_revision_id: proposal.chapter_revision_id.clone(),
+            },
+            before,
+        )
+    );
+}
+
 /// The base, the candidate, the validation, and the Validation Receipt result of the current
 /// Revision of one Proposal.
 async fn head_validation(admin: &Client, proposal_id: &str) -> [String; 4] {
