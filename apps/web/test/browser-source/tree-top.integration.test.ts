@@ -192,9 +192,11 @@ it("cuts a long Chapter title on one line at a window of 1000 px, shows it in fu
         return [at.left, at.top - row(id).getBoundingClientRect().top];
       };
       const title = row(CHAPTER_B).querySelector<HTMLButtonElement>("button[data-chapter-id]")!;
+      const volume = document.querySelector<HTMLElement>("[data-volume-title]")!;
       expect({ height: row(CHAPTER_B).getBoundingClientRect().height, cut: title.scrollWidth > title.clientWidth,
-        ellipsis: getComputedStyle(title).textOverflow, hover: title.title, more: more(CHAPTER_B) })
-        .toEqual({ height: 40, cut: true, ellipsis: "ellipsis", hover: long, more: more(CHAPTER) });
+        ellipsis: getComputedStyle(title).textOverflow, hover: title.title, more: more(CHAPTER_B),
+        volume: volume.title === volume.textContent && volume.title !== "" })
+        .toEqual({ height: 40, cut: true, ellipsis: "ellipsis", hover: long, more: more(CHAPTER), volume: true });
     } finally {
       await page.viewport(1440, 900);
     }

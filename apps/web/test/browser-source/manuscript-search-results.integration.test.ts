@@ -73,12 +73,14 @@ it("shows the Chapter title and the text around the match in each search result,
       ];
     });
     const rows = await searchFor(workspace, "星辰");
-    expect(rows.map((row) => ({ title: row.closest("[role=group]")?.querySelector("[data-search-chapter]")?.textContent,
+    // The title at hover shows a cut Chapter title in full.
+    const chapter = (row: HTMLElement) => row.closest("[role=group]")?.querySelector<HTMLElement>("[data-search-chapter]");
+    expect(rows.map((row) => ({ title: chapter(row)?.textContent?.trim(), hover: chapter(row)?.title,
       line: row.querySelector("[data-search-text]")?.textContent, marked: row.querySelector("mark")?.textContent,
       range: row.textContent.includes("第") }))).toEqual([
-      { title: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
-      { title: "Chapter B", line: "星辰其后…", marked: "星辰", range: false },
-      { title: "Chapter C", line: "开头星辰", marked: "星辰", range: false },
+      { title: "Chapter A", hover: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
+      { title: "Chapter B", hover: "Chapter B", line: "星辰其后…", marked: "星辰", range: false },
+      { title: "Chapter C", hover: "Chapter C", line: "开头星辰", marked: "星辰", range: false },
     ]);
   });
 
