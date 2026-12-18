@@ -164,9 +164,11 @@ it.each(["change", "removal"] as const)("refuses an IME composition in a paragra
 
 // A paragraph of 330 px is the text width of the workspace at 1000 px: there the sentence has two lines.
 it.each([
-  { kind: "change" as const, width: 0, lines: 1 }, { kind: "removal" as const, width: 0, lines: 1 },
-  { kind: "change" as const, width: 330, lines: 2 }, { kind: "removal" as const, width: 330, lines: 2 },
-])("shows the reason of the $kind card in 12 px muted text in its row of actions in $lines lines, with no move of the "
+  { kind: "change" as const, width: 0, lines: 1, shape: "one line" },
+  { kind: "removal" as const, width: 0, lines: 1, shape: "one line" },
+  { kind: "change" as const, width: 330, lines: 2, shape: "two lines" },
+  { kind: "removal" as const, width: 330, lines: 2, shape: "two lines" },
+])("shows the reason of the $kind card in 12 px muted text in its row of actions in $shape, with no move of the "
   + "text, for a screen reader one time, and keeps it while the card is open", async ({ kind, width, lines }) => {
   await withCandidate(kind, async ({ host, editor, writing }) => {
     if (width > 0) {
