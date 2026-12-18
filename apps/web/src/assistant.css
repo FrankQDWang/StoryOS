@@ -44,7 +44,6 @@
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
 }
 
 .assistant-exchange {

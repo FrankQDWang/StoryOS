@@ -1,5 +1,4 @@
-/** The symbols of the Web Client (docs/design/ui-standards.md). Each one uses the text colour of its control. Each line
- * shows 1.3 px wide at each size of its symbol. */
+/** The symbols of the Web Client (docs/design/ui-standards.md), in the text colour of their control. */
 
 import { CHECK, CROSS, line } from "./ui-symbols-dom.ts";
 
@@ -26,15 +25,15 @@ export const ClockSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M8 4.8V8l2.2 1.5" {...line} />
 </svg>;
 
-export const RemoveSymbol = () => <svg {...symbol} width="10" height="10">
-  <path d={CROSS} {...line} />
+export const RemoveSymbol = () => <svg {...symbol} width={CROSS.size} height={CROSS.size}>
+  <path d={CROSS.path} {...line} />
 </svg>;
 
-export const CheckSymbol = () => <svg {...symbol} width="12" height="12">
-  <path d={CHECK} {...line} />
+export const CheckSymbol = () => <svg {...symbol} width={CHECK.size} height={CHECK.size}>
+  <path d={CHECK.path} {...line} />
 </svg>;
 
-export const SettingsSymbol = () => <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+export const SettingsSymbol = () => <svg {...symbol} viewBox="0 0 20 20" width="18" height="18">
   <circle cx="10" cy="10" r="2.6" {...line} />
   <path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"
     {...line} />
@@ -65,7 +64,7 @@ export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M10 3v10" {...line} />
 </svg>;
 
-export const SearchSymbol = () => <svg viewBox="0 0 20 20" aria-hidden="true">
+export const SearchSymbol = () => <svg {...symbol} viewBox="0 0 20 20" width="15" height="15">
   <circle cx="8" cy="8" r="5.5" {...line} />
   <path d="m12 12 5 5" {...line} />
 </svg>;
@@ -80,18 +79,13 @@ export const PlusSymbol = () => <svg {...symbol} width="14" height="14">
 
 /** The cross that closes a card. */
 export const CloseSymbol = () => <svg {...symbol} width="14" height="14">
-  <path d="M4 4l8 8M12 4l-8 8" {...line} />
+  <path d={CROSS.path} {...line} />
 </svg>;
 
 /** Two sheets, one over the other: 复制. */
 export const CopySymbol = () => <svg {...symbol} width="16" height="16">
   <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" {...line} />
   <path d="M10.5 5.5V4.3a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h1.2" {...line} />
-</svg>;
-
-/** The check that takes the place of the copy symbol after a copy. */
-export const CopiedSymbol = () => <svg {...symbol} width="16" height="16">
-  <path d="M3 8.6l3.3 3.2L13 4.6" {...line} />
 </svg>;
 
 /** The arrow of a fold. It turns down when the fold is open. */

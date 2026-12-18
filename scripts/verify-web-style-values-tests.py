@@ -279,6 +279,13 @@ class WayAroundTests(unittest.TestCase):
                 self.assertIn(f"area.css:1: `opacity: {value}` gives a part opacity", css(f"opacity: {value}"))
         self.assertEqual(found({"area.css": "@keyframes fade { from { opacity: .5; } }\n"}),
                          ["area.css:1: `opacity: .5` gives a part opacity"])
+        for name in ("fill-opacity", "stroke-opacity"):
+            with self.subTest(name=name):
+                self.assertEqual(css(f"{name}: .5"), [f"area.css:1: `{name}: .5` gives a part opacity"])
+
+    def test_an_opacity_in_the_root_rule_of_the_base_file_fails(self):
+        self.assertEqual(found({"ui-base.css": ":root { --ink: #222; opacity: .5; }\n"}),
+                         ["ui-base.css:1: `opacity: .5` gives a part opacity"])
 
 
 class MessageTests(unittest.TestCase):

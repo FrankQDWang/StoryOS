@@ -34,10 +34,7 @@
   cursor: pointer;
 }
 
-.tree-panel button[data-chapter-id]:hover {
-  background: var(--fill);
-  color: var(--ink-soft);
-}
+.tree-panel button[data-chapter-id]:hover { color: var(--ink-soft); }
 
 .tree-panel button[data-chapter-id][aria-current="true"] {
   color: var(--ink);
@@ -85,7 +82,8 @@ li[data-chapter-id] { position: relative; }
 [data-create-chapter-menu], [data-chapter-menu] { opacity: 0; }
 :is(.volume-row, li[data-chapter-id]):hover :is([data-create-chapter-menu], [data-chapter-menu]), :is([data-create-chapter-menu], [data-chapter-menu]):is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
 /* The row of an open menu stays marked. */
-.tree-panel :is(li[data-chapter-id][data-menu-open], .volume-row:has(> [data-menu-open])) { background: var(--fill); }
+/* The fill of a hovered row and of a row with an open menu is on the whole row, with its ⋯. */
+.tree-panel :is(li[data-chapter-id]:hover, li[data-chapter-id][data-menu-open], .volume-row:has(> [data-menu-open])) { background: var(--fill); }
 .tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
 .tree-panel [data-rename-chapter] { padding-left: 54px; }
 .tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-13) var(--font-serif); }
@@ -104,7 +102,6 @@ li[data-chapter-id] { position: relative; }
 .tree-panel nav[hidden] { display: none; }
 .tree-search-symbol { flex: none; display: grid; margin: 0 8px; color: var(--muted); }
 .tree-top:has([name="manuscript-search-query"]:focus) .tree-search-symbol { color: var(--ink); }
-.tree-search-symbol > svg { width: 15px; height: 15px; }
 .tree-top [name="manuscript-search-query"] { flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: var(--text-13) var(--font-ui); }
 .tree-top [name="manuscript-search-query"]::placeholder { color: var(--faint); }
 /* 8 px stay free above the foot of the tree. */

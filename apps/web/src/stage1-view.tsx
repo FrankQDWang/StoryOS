@@ -203,7 +203,7 @@ function compositionEnded(typed: ArrivalInput): Promise<void> {
 /** A source link of the settings card while a structure command works, as the delete of a Chapter. */
 const CHAPTER_BUSY_SENTENCE = "现在不能打开这个章节，请等当前的章节操作完成。";
 
-const INPUT_BOUND_STOP_MESSAGE =
+export const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
 
 /** The status text for an Author Undo that the Server reports unavailable. */

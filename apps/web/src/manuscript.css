@@ -21,10 +21,10 @@
 }
 
 
-/* The sentence above the manuscript is in the free place above the title, at the left edge of the text, so the text
-   does not move when it comes or goes. */
-.manuscript-notice { position: relative; flex: none; }
-.manuscript-notice > p { position: absolute; top: 40px; right: 66px; left: 84px; margin: 0; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+/* The sentence above the manuscript has the free place above the title, so the title stays when it comes or goes. */
+.manuscript-notice { flex: none; min-height: 91px; padding-top: 28px; padding-bottom: 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.manuscript-notice > p { margin: 0; }
+.manuscript-notice + h2 { margin-top: 0; }
 
 /* The editor fills the panel, so that a click below the last block reaches it. */
 .manuscript-editor-frame {
@@ -246,14 +246,12 @@
   font-size: var(--text-12);
 }
 .editor-recovery button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
-.editor-recovery button:disabled { color: var(--faint); cursor: default; }
 .arrival-notice { flex: none; margin-bottom: 18px; }
 .arrival-notice h3 { margin: 0; font-family: var(--font-serif); font-size: var(--text-17); line-height: 1.55; font-weight: 600; color: var(--ink); }
 .arrival-notice pre { max-height: 12em; overflow-y: auto; }
 
-.manuscript-editor .block-proposal button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: var(--muted); cursor: pointer; font: var(--text-12) var(--font-ui); }
-.manuscript-editor .block-proposal button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: var(--ink); }
-.manuscript-editor .block-proposal button:disabled, [data-proposal-decision] button:disabled { color: var(--faint); cursor: default; }
+.manuscript-editor .block-proposal button, .block-proposal-unavailable button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: var(--muted); cursor: pointer; font: var(--text-12) var(--font-ui); }
+.manuscript-editor .block-proposal button:hover:not(:disabled), .block-proposal-unavailable button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: var(--ink); }
 
 /* The short lines of the paragraphs stay at the right edge while the manuscript scrolls. */
 .paragraph-rail {
@@ -330,8 +328,9 @@
 
 /* The common part "Landing mark". Two names, so that a second jump to the same Block starts the fade again. */
 .manuscript-editor .landing-mark { border-radius: var(--radius-6); }
-.manuscript-editor .landing-mark-0 { animation: landing-mark-0 1.8s ease-out; }
-.manuscript-editor .landing-mark-1 { animation: landing-mark-1 1.8s ease-out; }
+/* The text of a candidate has its own fill, so the mark is on that text, and not on the card. */
+.manuscript-editor :is(.landing-mark-0:not(.block-proposal), .landing-mark-0.block-proposal-removal, .landing-mark-0 .block-proposal-text) { animation: landing-mark-0 1.8s ease-out; }
+.manuscript-editor :is(.landing-mark-1:not(.block-proposal), .landing-mark-1.block-proposal-removal, .landing-mark-1 .block-proposal-text) { animation: landing-mark-1 1.8s ease-out; }
 /* The fade ends at the own colour of the target, so a candidate gets its fill back. */
 @keyframes landing-mark-0 { from { background-color: var(--mark); } }
 @keyframes landing-mark-1 { from { background-color: var(--mark); } }

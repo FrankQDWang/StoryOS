@@ -6,6 +6,7 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { recordPages } from "./at-click-support.ts";
 import { baseColour } from "./base-colour.ts";
+import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
@@ -49,9 +50,10 @@ function centre(element: Element): number {
 /**
  * Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve.
  * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
- * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request.
+ * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request. With
+ * `holdChallenge`, the Challenge of a command of the first Project does not end.
  */
-async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }) {
+async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }, holdChallenge = false) {
   const unexpected: string[] = [];
   const sent: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
@@ -61,6 +63,9 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
       projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
         title, revision: "1", open: { kind: "empty" }, archived: false })) })],
   ]);
+  if (holdChallenge) {
+    routes.set(`POST /api/v1/projects/${PROJECTS[0][0]}/anti-forgery-challenges`, () => new Promise<Response>(() => {}));
+  }
   if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
   if (failing !== undefined) {
     routes.set(failing.request, async () => {
@@ -181,6 +186,20 @@ it("keeps the ⋯ of a row while its menu is open, and shows its name at hover",
     name: "项目菜单" });
 });
 
+it("shows 恢复 and the delete of an archived Project as disabled while its archive waits", async () => {
+  const { root, unexpected } = await openHome(false, undefined, true);
+  const id = PROJECTS[0][0];
+  await beginTreeAction(root, `div[data-project-id="${id}"]`, "[data-archive-project]");
+  root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] [data-archive-project]`)!.click();
+  await expect.poll(() => root.querySelector(`[data-archived-project-id="${id}"]`)).not.toBeNull();
+  const row = root.querySelector(`[data-archived-project-id="${id}"]`)!.parentElement!;
+  const buttons = [row.querySelector<HTMLButtonElement>("[data-restore-project]")!,
+    row.querySelector<HTMLButtonElement>("[data-delete-project]")!];
+  await expect.poll(() => buttons.map((button) => button.disabled)).toEqual([true, true]);
+  expect({ buttons: buttons.map((button) => [getComputedStyle(button).color, getComputedStyle(button).cursor]),
+    unexpected }).toEqual({ buttons: [[FAINT, "default"], [FAINT, "default"]], unexpected: [] });
+});
+
 it("shows the title buttons and the create button as disabled while a Project opens", async () => {
   const { root, unexpected } = await openHome(true);
   const titles = [...root.querySelectorAll<HTMLButtonElement>(".project-row > button[data-project-id]")];
@@ -197,8 +216,8 @@ it("shows the title buttons and the create button as disabled while a Project op
   expect({ before, waiting: look(), unexpected }).toEqual({
     before: { titles: titles.map(() => ({ disabled: false, colour: INK, cursor: "pointer" })),
       create: { disabled: false, background: INK, colour: CANVAS, cursor: "pointer" } },
-    waiting: { titles: titles.map(() => ({ disabled: true, colour: MUTED, cursor: "default" })),
-      create: { disabled: true, background: HOVER, colour: FAINT, cursor: "default" } },
+    waiting: { titles: titles.map(() => ({ disabled: true, colour: FAINT, cursor: "default" })),
+      create: { disabled: true, background: INK, colour: FAINT, cursor: "default" } },
     unexpected: [],
   });
 });

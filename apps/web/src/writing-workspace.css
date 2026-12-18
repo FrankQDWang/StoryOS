@@ -1,5 +1,4 @@
-/* The styles of the workspace, in the cascade order. index.html and the browser-source tests link this file. The
-   module of a common part imports its own file, for example menu.css. */
+/* The styles of the workspace in the cascade order; a common part, such as menu.tsx, imports its own file. */
 @import "./ui-base.css";
 @import "./scroll.css";
 @import "./workspace.css";

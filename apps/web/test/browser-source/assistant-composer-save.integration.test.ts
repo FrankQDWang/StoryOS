@@ -108,6 +108,8 @@ async function openPanel(save: Save, { steer = "retained", held = false }: { ste
         project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUN } });
     }
     if (route === "pause") {
+      // As on the Server (`pause_agent_run.rs`), the Run is paused after the command.
+      status = "paused";
       return jsonResponse({ ...pauseFixture, project_scope: scope, receipt: { ...pauseFixture.receipt,
         project_scope: scope }, effect: { ...pauseFixture.effect, run_id: RUN } });
     }

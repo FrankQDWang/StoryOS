@@ -2,8 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-/** The common part "Landing mark" (docs/design/ui-standards.md): the target of a jump fades from `--mark`. The time of
- * the fade is in manuscript.css, and the mark goes at the end of its animation. */
+/** The common part "Landing mark" (docs/design/ui-standards.md). The mark goes at the end of its fade. */
 interface Landing { position: number; round: number }
 
 const landingKey = new PluginKey<{ round: number; marks: DecorationSet }>("storyos-landing-mark");

@@ -1,5 +1,5 @@
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
@@ -13,6 +13,7 @@ import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Pr
   from "./proposal-display-harness.ts";
 import { chapterRevision, jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import { baseColour } from "./base-colour.ts";
 
 const EARLIER_BASE = "018f0000-0000-7001-8000-000000000e01";
 const CONDITION = "018f0000-0000-7001-8000-000000000e02";
@@ -691,6 +692,12 @@ it("shows a removal Operation as its struck Block and a card with the sentence, 
 });
 
 it("keeps Reject of a removal whose target left the Chapter after the Acceptance of the other Operation", async () => {
+  // With the style of the workspace, this Reject has the look of each decision button.
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve) => { styles.onload = resolve; });
+  document.head.append(styles);
+  await loaded;
+  onTestFinished(() => styles.remove());
   const test = await openJournalAppendTestWorkspace();
   const base = candidateFor(test.workspace);
   const first = base.operations[0]!;
@@ -705,8 +712,11 @@ it("keeps Reject of a removal whose target left the Chapter after the Acceptance
     const surface = () => shown.tab.host.querySelector(`[data-proposal-unavailable="${proposal.proposal_id}"]`);
     try {
       await expect.poll(() => surface()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("拒绝");
-      expect({ text: surface()?.firstChild?.textContent, failures: shown.tab.failures })
-        .toEqual({ text: "候选文字暂不可用，请检查当前章节和正文。", failures: [] });
+      const reject = getComputedStyle(surface()!.querySelector("button[data-proposal-reject]")!);
+      expect({ text: surface()?.firstChild?.textContent, failures: shown.tab.failures,
+        look: [reject.borderTopWidth, reject.backgroundColor, reject.columnGap, reject.color] })
+        .toEqual({ text: "候选文字暂不可用，请检查当前章节和正文。", failures: [],
+          look: ["0px", "rgba(0, 0, 0, 0)", "7px", baseColour("--muted")] });
     } finally {
       await shown.tab.unmount(); await test.close();
     }

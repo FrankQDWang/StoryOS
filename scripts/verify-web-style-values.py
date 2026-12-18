@@ -5,8 +5,8 @@ The guard stops the usual regression by a person or an agent who does not know t
 an attacker. It allows a small set and refuses all else:
 - In CSS, a colour, radius, text size, font family, shadow, or filter is a variable of its group, `0`, or a keyword with
   no value of its own. The groups are the tables of the standard. `var()` has no fallback, and a custom property outside
-  the :root rule of ui-base.css is a layout size. `--accent` is only on the send button and the export button. An
-  opacity is 0 or 1: a disabled control has `--faint`, and no state uses a part opacity.
+  the :root rule of ui-base.css is a layout size. `--accent` is only on the send button and the export button. Each
+  property whose name ends in `opacity` is 0 or 1, also in the :root rule: it only hides or shows a part.
 - In TS and TSX, a style is a literal object with only the names of a place or a size, or a call of a function of the
   same file whose written return type is one such object type. A node style sets only those names. No string names a
   style. An SVG colour is `none` or `currentColor`. An HTML file has no style.
@@ -122,9 +122,6 @@ def raw_kinds(name: str, value: str, groups: dict[str, str]) -> list[str]:
                                          for word in words(value)):
         kinds.append(f"{shown} gives a layout size a value that is no length. Give a length, calc(), clamp(), min(), "
                      "or max().")
-    if name == "opacity" and value.lower() not in ("0", "1", *KEYWORDS):
-        kinds.append(f"{shown} gives a part opacity. Use `--faint` for a disabled control, or opacity 0 or 1 to hide "
-                     "or show a part.")
     if name in ("filter", "backdrop-filter") and value.lower() not in ("none", *KEYWORDS) and "shadow" not in raw:
         kinds.append(f"{shown} changes the colours with a filter. Use a colour variable of the tables in its place.")
     allowed = groups_of(name)
@@ -193,6 +190,11 @@ def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
     for line, selector, name, value in declarations(text):
         if relative != BASE_FILE or selector != ":root":
             failures += [f"{relative}:{line}: {kind}" for kind in raw_kinds(name, value, groups)]
+        # Also in the :root rule: an opacity only hides or shows a part.
+        plain = re.sub(r"\s*!important\s*$", "", value, flags=re.IGNORECASE)
+        if name.endswith("opacity") and plain.lower() not in ("0", "1", *KEYWORDS):
+            failures.append(f"{relative}:{line}: `{name}: {plain}` gives a part opacity. Use `--faint` for a disabled "
+                            "control, or 0 or 1 to hide or show a part.")
         if re.search(r"var\(\s*--accent", value, re.IGNORECASE) and not all(
                 ACCENT_SELECTOR.fullmatch(each.strip()) for part in top_level(selector, ",")
                 for each in alternatives(part)):
