@@ -123,7 +123,8 @@ test("exportHumanReadableManuscript writes only the selected Chapters in tree or
   assert.equal((await manuscript([second!, third!, first!])).manuscript, (await manuscript()).manuscript);
 
   assert.deepEqual(await selected.sent.command.send(), { response: selected.sent.response, body: selected.sent.body });
-  const changed = await problemOf(selected.sent.command.send({ request: exportInput(project, [first!]).request }));
+  const changed = await problemOf(project.send("exportHumanReadableManuscript",
+    { ...exportInput(project, [first!]), key: selected.sent.command.key }));
   assert.deepEqual({ status: changed.status, code: changed.code }, { status: 409, code: "idempotency_binding_conflict" });
 });
 

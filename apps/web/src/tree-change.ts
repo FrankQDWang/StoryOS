@@ -21,6 +21,11 @@ export type TreeChange =
 /** The row of a create that has no identity yet. */
 export type NewTreeItem = Extract<TreeChange, { kind: "create-chapter" | "create-volume" }>;
 
+const sameCreate = (left: NewTreeItem, right: NewTreeItem): boolean => left.kind === "create-chapter"
+  ? right.kind === "create-chapter" && left.title === right.title && left.volumeId === right.volumeId
+    && left.placement?.kind === right.placement?.kind && left.placement?.chapter_id === right.placement?.chapter_id
+  : right.kind === "create-volume" && left.title === right.title;
+
 const numbered = <Item extends { order: string }>(items: readonly Item[]): Item[] =>
   items.map((item, index) => (item.order === String(index + 1) ? item : { ...item, order: String(index + 1) }));
 
@@ -84,8 +89,8 @@ export function changedTree(tree: Tree, change: TreeChange): Tree {
  * shows its row, and sends it one time when the wait ends, before a later click. An unmount drops it with no request.
  * `send` gives false when no change can start.
  */
-export function useSubmitThatWaits(kind: NewTreeItem["kind"], changes: TreeChanges, send: (title: string) => boolean,
-  onPendingChanged: (pending: boolean) => void) {
+export function useSubmitThatWaits(item: (title: string) => NewTreeItem, changes: TreeChanges,
+  send: (title: string) => boolean, onPendingChanged: (pending: boolean) => void) {
   const [waiting, setWaiting] = useState<string>();
   // The row shows, so it is work of the page (#2342) until the change of the tree takes it over.
   const held = useRef<{ title: string; row: WaitingRow } | undefined>(undefined);
@@ -104,7 +109,7 @@ export function useSubmitThatWaits(kind: NewTreeItem["kind"], changes: TreeChang
   }, []);
   return { waiting, wait: (title: string) => {
     held.current?.row.end("gone");
-    held.current = { title, row: changes.shows(kind) };
+    held.current = { title, row: changes.shows(item(title)) };
     onPendingChanged(true);
     setWaiting(title);
   } };
@@ -168,9 +173,11 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   /** While a change waits, each other tree command sends nothing (ADR 0123). */
   waits: () => boolean;
   /** Reports a row that waits for its change as work of the page. */
-  shows: (kind: NewTreeItem["kind"]) => WaitingRow;
-  /** The new rows that the page shows and `shown` does not have yet: a create with no identity, and each waiting row. */
-  added: { volumes: number; chapters: number };
+  shows: (item: NewTreeItem) => WaitingRow;
+  /** The new rows that the page shows and `shown` does not have yet: each waiting row, and a create with no identity. */
+  newRows: readonly NewTreeItem[];
+  /** The id that the Server gave to the create of `item`, also before the page shows it. */
+  createdId: (item: NewTreeItem) => string | undefined;
   begin: (change: TreeChange) => TreeChangeEnd | undefined;
   /** Gives false for a read older than the taken one. */
   take: (sequence: number, read: Tree) => boolean;
@@ -202,7 +209,8 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
   const unknown = useRef<{ after: number; end: (end: WorkEnd) => void } | undefined>(undefined);
   // The ends of the work that the change that waits now took over.
   const following = useRef<((end: WorkEnd) => void)[] | undefined>(undefined);
-  const [waitingRows, setWaitingRows] = useState<readonly { kind: NewTreeItem["kind"] }[]>([]);
+  const [waitingRows, setWaitingRows] = useState<readonly NewTreeItem[]>([]);
+  const created = useRef<NewTreeItem[]>([]);
   const readAgain = () => {
     if (work !== undefined && unknown.current === undefined) {
       unknown.current = { after: started(), end: work.shown.start(work.read) };
@@ -221,8 +229,8 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
     shown,
     newItem,
     waits: () => current.current.record !== undefined,
-    shows: (kind) => {
-      const row = { kind };
+    shows: (item) => {
+      const row = { ...item };
       setWaitingRows((rows) => [...rows, row]);
       const end = work?.shown.start();
       const hide = () => { setWaitingRows((rows) => rows.filter((each) => each !== row)); };
@@ -240,9 +248,9 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
         },
       };
     },
-    added: [...waitingRows, ...newItem === undefined ? [] : [newItem]].reduce(
-      (count, row) => row.kind === "create-volume" ? { ...count, volumes: count.volumes + 1 }
-        : { ...count, chapters: count.chapters + 1 }, { volumes: 0, chapters: 0 }),
+    newRows: newItem === undefined ? waitingRows : [...waitingRows, newItem],
+    // A waiting row and its later change are two objects with the same fields.
+    createdId: (item) => [...created.current].reverse().find((each) => sameCreate(each, item))?.id,
     begin: (next) => {
       const now = current.current;
       if (now.record !== undefined || now.tree === undefined) return undefined;
@@ -263,10 +271,12 @@ export function useTreeChanges(started: () => number, initial?: Tree, work?: Tre
           const at = mine();
           if (phase !== "waiting") return;
           phase = "applied";
-          done("saved");
-          if (at === undefined) return;
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
+          // The work that waits for this change can need the id before the page shows the new row.
+          if (answered.kind === "create-chapter" || answered.kind === "create-volume") created.current.push(answered);
+          done("saved");
+          if (at === undefined) return;
           put({ ...current.current, record: { ...at, change: answered, answeredAt: started() } });
         },
         end: () => {

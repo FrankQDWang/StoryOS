@@ -95,7 +95,11 @@ fn two_volume_tree() -> CanonicalTreeFacts {
             .collect(),
     };
     CanonicalTreeFacts {
-        volumes: vec![volume("v1", &["c1", "c2"]), volume("v2", &["c3", "c4"])],
+        volumes: vec![
+            volume("v1", &["c1", "c2"]),
+            volume("empty", &[]),
+            volume("v2", &["c3", "c4"]),
+        ],
         ..tree(Vec::new())
     }
 }
@@ -117,14 +121,15 @@ fn chapter_ids(tree: &CanonicalTreeFacts) -> Vec<(String, Vec<String>)> {
 }
 
 #[test]
-fn a_selection_keeps_its_chapters_in_tree_order_and_the_volumes_that_have_one() {
+fn a_selection_keeps_its_chapters_in_tree_order_and_only_the_volumes_that_have_one() {
     let selected = |ids: &[&str]| {
         ReadableExportExtent::SelectedChapters(ids.iter().map(|id| (*id).to_owned()).collect())
     };
     let each = chapter_ids(&two_volume_tree());
+    let with_chapters = vec![each[0].clone(), each[2].clone()];
     for (extent, expected) in [
-        (ReadableExportExtent::EachChapter, each.clone()),
-        (selected(&["c4", "c1", "c3", "c2"]), each),
+        (ReadableExportExtent::EachChapter, each),
+        (selected(&["c4", "c1", "c3", "c2"]), with_chapters),
         (
             selected(&["c4", "c2"]),
             vec![

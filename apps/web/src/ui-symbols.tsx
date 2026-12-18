@@ -170,3 +170,13 @@ export const ProjectsSymbol = () => <svg {...symbol} width="15" height="15">
   <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" {...line} />
   <rect x="9" y="9" width="4.5" height="4.5" rx="1" {...line} />
 </svg>;
+
+/** The check in a selected checkbox. */
+export const BoxCheckSymbol = () => <svg {...symbol} width="10" height="10">
+  <path d={CHECK.path} {...line} />
+</svg>;
+
+/** The line in a checkbox of a group with only a part selected. */
+export const BoxPartSymbol = () => <svg {...symbol} width="10" height="10">
+  <path d="M4 8h8" {...line} />
+</svg>;
