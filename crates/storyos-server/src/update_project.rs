@@ -42,6 +42,12 @@ pub(super) async fn update_project(
                         ProjectListing::Listed
                     }
                 }),
+                paragraph_first_line: input.paragraph_first_line.map(
+                    |first_line| match first_line {
+                        contracts::FirstLine::Indented => storyos_application::FirstLine::Indented,
+                        contracts::FirstLine::Flush => storyos_application::FirstLine::Flush,
+                    },
+                ),
             })
         },
     )

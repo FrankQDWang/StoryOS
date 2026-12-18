@@ -92,6 +92,43 @@ test("updateProject archives and restores a Project that listProjects marks, and
   });
 });
 
+test("updateProject changes the default first line that getProject gives, and refuses a null default", async () => {
+  const project = await createProject(server, { title: "Default Novel" });
+  type FirstLine = "indented" | "flush" | null;
+  const change = (paragraphFirstLine: FirstLine, expectedProjectRevision: string): CommandInput<"updateProject"> => ({
+    request: { command_schema: "storyos.command.update-project.request.v1",
+      update_project_input: { title: "Default Novel", paragraph_first_line: paragraphFirstLine,
+        expected_project_revision: expectedProjectRevision, ...project.binding(),
+      } as CommandInput<"updateProject">["request"]["update_project_input"] } });
+  const read = async () => (await getProject({ baseUrl: project.baseUrl, projectId: project.projectId,
+    fetchImpl: project.fetchImpl })).paragraph_first_line;
+  const before = await read();
+  const flush = await project.send("updateProject", change("flush", "1"));
+  const afterFlush = await read();
+  const again = await project.send("updateProject", change("flush", "2"));
+  const stale = await project.send("updateProject", change("indented", "1"));
+  const kept = await project.send("updateProject", rename(project, "Default Novel", "2"));
+  assert.deepEqual({
+    before, afterFlush, afterStale: await read(),
+    effects: [flush, again, stale, kept].map(({ response }) => response.effect),
+    replay: await flush.command.send(),
+    nullDefault: await problemOf(project.send("updateProject", change(null, "2")))
+      .then(({ status, code }) => ({ status, code })),
+  }, {
+    before: "indented", afterFlush: "flush", afterStale: "flush",
+    effects: [
+      { kind: "authoritative_applied", title: "Default Novel", revision: "2",
+        project_activity_position: flush.response.effect.kind === "authoritative_applied"
+          ? flush.response.effect.project_activity_position : "" },
+      { kind: "no_effect", reason: "title_unchanged" },
+      { kind: "conflicted", reason: "stale_project_revision" },
+      { kind: "no_effect", reason: "title_unchanged" },
+    ],
+    replay: { response: flush.response, body: flush.body },
+    nullDefault: { status: 422, code: "invalid_request_shape" },
+  });
+});
+
 test("updateProject replays its first acknowledgements after later changes and a Server restart", async () => {
   const story = await createStory(server, { title: "Project Freeze Novel", chapters: ["Chapter A", "Chapter B"] });
   const [chapterA = "", chapterB = ""] = story.chapterIds;

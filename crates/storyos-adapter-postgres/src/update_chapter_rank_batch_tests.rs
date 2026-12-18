@@ -379,6 +379,7 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
         .await
         .unwrap()
         .expect("the Project remains in exact Scope")
+        .project
         .current_chapter_id;
     let command = issue_update(
         &store,
@@ -434,6 +435,7 @@ async fn applied_chapter_reorder_keeps_other_volume_scope_and_removed_sibling_st
             .await
             .unwrap()
             .expect("the Project remains in exact Scope")
+            .project
             .current_chapter_id,
         current_before
     );

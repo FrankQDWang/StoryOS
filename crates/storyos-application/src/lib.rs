@@ -507,6 +507,14 @@ pub struct Project {
     pub current_chapter_id: Option<ChapterId>,
 }
 
+/// The Project of a Project read, with the first line that a paragraph with no value of its own
+/// has (ADR 0126). A Command-response Project does not have it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpenedProject {
+    pub project: Project,
+    pub paragraph_first_line: FirstLine,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chapter {
     pub chapter_id: ChapterId,
@@ -547,7 +555,7 @@ pub trait ProjectReader: Sync {
     fn read_project(
         &self,
         scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<Project>, ProjectReadError>> + Send;
+    ) -> impl Future<Output = Result<Option<OpenedProject>, ProjectReadError>> + Send;
 
     fn read_chapter(
         &self,
@@ -570,7 +578,7 @@ pub trait ProjectReader: Sync {
 pub async fn open_project(
     reader: &impl ProjectReader,
     scope: &ProjectScope,
-) -> Result<Option<Project>, ProjectReadError> {
+) -> Result<Option<OpenedProject>, ProjectReadError> {
     reader.read_project(scope).await
 }
 

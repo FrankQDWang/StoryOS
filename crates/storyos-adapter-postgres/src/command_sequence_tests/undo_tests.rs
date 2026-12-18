@@ -253,7 +253,8 @@ async fn a_damaged_undo_replay_is_a_store_fault() {
 /// rename compensates the earlier prose edit and keeps the new title.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps_the_title() {
+async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps_the_title_and_the_default()
+ {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_a, _chapter_b, _revision_b, editor_session_id) =
@@ -284,6 +285,7 @@ async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps
             title: "Renamed".to_owned(),
             expected_revision: 1,
             listing: None,
+            paragraph_first_line: Some(storyos_core::FirstLine::Flush),
         },
     )
     .await;
@@ -306,16 +308,20 @@ async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps
         TransitionOutcome::Applied(applied) => applied.source_sequence,
         other => panic!("the Undo must compensate the prose edit, got {other:?}"),
     };
-    let title: String = admin
+    let project = admin
         .query_one(
-            "SELECT title FROM storyos.projects WHERE project_id = $1::text::uuid",
+            "SELECT title, paragraph_first_line FROM storyos.projects
+              WHERE project_id = $1::text::uuid",
             &[&scope.project_id.as_ref()],
         )
         .await
-        .unwrap()
-        .get(/*idx*/ 0);
+        .unwrap();
     assert_eq!(
-        (source_sequence, title.as_str()),
-        (edit_sequence, "Renamed")
+        (
+            source_sequence,
+            project.get::<_, String>(/*idx*/ 0),
+            project.get::<_, String>(/*idx*/ 1)
+        ),
+        (edit_sequence, "Renamed".to_owned(), "flush".to_owned())
     );
 }

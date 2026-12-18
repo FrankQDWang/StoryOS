@@ -33,15 +33,28 @@ pub(crate) fn persist_canonical_bytes(blocks: &[ManuscriptBlock]) -> String {
             });
             // A Block with no first line has no key, so a payload of before ADR 0126 keeps its bytes.
             if let Some(first_line) = block.first_line {
-                encoded["first_line"] = serde_json::json!(match first_line {
-                    FirstLine::Indented => "indented",
-                    FirstLine::Flush => "flush",
-                });
+                encoded["first_line"] = serde_json::json!(first_line_text(first_line));
             }
             encoded
         }).collect::<Vec<_>>(),
     })
     .to_string()
+}
+
+/// The stored text of a first line, in a payload and in the default of a Project (ADR 0126).
+pub(crate) fn first_line_text(first_line: FirstLine) -> &'static str {
+    match first_line {
+        FirstLine::Indented => "indented",
+        FirstLine::Flush => "flush",
+    }
+}
+
+pub(crate) fn first_line_from_text(text: &str) -> Option<FirstLine> {
+    match text {
+        "indented" => Some(FirstLine::Indented),
+        "flush" => Some(FirstLine::Flush),
+        _ => None,
+    }
 }
 
 pub(crate) fn display_body_from_stored(stored: &str, blocks: &[ManuscriptBlock]) -> String {
@@ -72,11 +85,8 @@ fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
         };
         let first_line = match block.get("first_line") {
             None => None,
-            Some(value) => match (value.as_str()?, &kind) {
-                ("indented", ManuscriptBlockKind::Paragraph) => Some(FirstLine::Indented),
-                ("flush", ManuscriptBlockKind::Paragraph) => Some(FirstLine::Flush),
-                _ => return None,
-            },
+            Some(_) if kind != ManuscriptBlockKind::Paragraph => return None,
+            Some(value) => Some(first_line_from_text(value.as_str()?)?),
         };
         blocks.push(ManuscriptBlock {
             manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),

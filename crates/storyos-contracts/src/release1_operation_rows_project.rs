@@ -300,6 +300,7 @@ pub(super) const GET_PROJECT_ROW: OperationRow = OperationRow {
     fixture: Fixture::Json(
         r#"{
       "correlation_id": "018f0000-0000-7001-8000-000000000005",
+      "paragraph_first_line": "indented",
       "project": {
         "open": {
           "current_chapter_id": "018f0000-0000-7001-8000-000000000003",

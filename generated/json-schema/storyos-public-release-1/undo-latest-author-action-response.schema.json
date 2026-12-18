@@ -230,11 +230,21 @@
       ],
       "type": "string"
     },
+    "FirstLine": {
+      "enum": [
+        "indented",
+        "flush"
+      ],
+      "type": "string"
+    },
     "ManuscriptBlock": {
       "additionalProperties": false,
       "properties": {
         "block_kind": {
           "$ref": "#/$defs/ManuscriptBlockKind"
+        },
+        "first_line": {
+          "$ref": "#/$defs/FirstLine"
         },
         "manuscript_block_id": {
           "type": "string"

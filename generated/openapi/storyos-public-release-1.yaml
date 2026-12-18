@@ -301,7 +301,7 @@ paths:
               $ref: '../json-schema/storyos-public-release-1/update-project-request.schema.json'
       responses:
         '200':
-          description: Project renamed, archived, or restored
+          description: Project renamed, archived, restored, or given a default first line
           content:
             application/json:
               schema:

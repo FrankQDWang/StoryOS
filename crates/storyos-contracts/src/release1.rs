@@ -410,6 +410,8 @@ pub struct GetProjectResponse {
     pub correlation_id: String,
     pub project_scope: ProjectScope,
     pub project: ControlledProject,
+    // The first line of a paragraph with no value of its own (ADR 0126).
+    pub paragraph_first_line: FirstLine,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

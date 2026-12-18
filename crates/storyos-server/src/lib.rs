@@ -12,7 +12,7 @@ use axum::{Json, Router, routing};
 use secrecy::{ExposeSecret, SecretString};
 use storyos_adapter_postgres::{PostgresProjectReader, StorageActivationProofError};
 use storyos_application::{
-    DiagnosticField as _, ProjectCommandChallengeError, ProjectId,
+    DiagnosticField as _, OpenedProject, ProjectCommandChallengeError, ProjectId,
     ProjectScope as ApplicationScope, SqlState, UserId, open_project,
 };
 use storyos_contracts as contracts;
@@ -653,7 +653,10 @@ async fn get_project(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    let Some(project) = open_project(&reader, &scope)
+    let Some(OpenedProject {
+        project,
+        paragraph_first_line,
+    }) = open_project(&reader, &scope)
         .await
         .map_err(service_unavailable)?
     else {
@@ -673,7 +676,15 @@ async fn get_project(
                 None => contracts::ProjectOpenState::Empty,
             },
         },
+        paragraph_first_line: contract_first_line(paragraph_first_line),
     }))
+}
+
+fn contract_first_line(first_line: storyos_application::FirstLine) -> contracts::FirstLine {
+    match first_line {
+        storyos_application::FirstLine::Indented => contracts::FirstLine::Indented,
+        storyos_application::FirstLine::Flush => contracts::FirstLine::Flush,
+    }
 }
 
 fn authenticate_scope(
@@ -1007,10 +1018,7 @@ fn contract_chapter_revision(
                     }
                 },
                 text: block.text,
-                first_line: block.first_line.map(|first_line| match first_line {
-                    storyos_application::FirstLine::Indented => contracts::FirstLine::Indented,
-                    storyos_application::FirstLine::Flush => contracts::FirstLine::Flush,
-                }),
+                first_line: block.first_line.map(contract_first_line),
             })
             .collect(),
     }

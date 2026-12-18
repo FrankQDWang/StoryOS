@@ -204,6 +204,7 @@ async fn set_current_chapter_classifies_its_outcomes_and_keeps_each_project_sequ
             .await
             .unwrap()
             .expect("the Project remains in exact Scope")
+            .project
             .current_chapter_id,
         Some(ChapterId::new(chapter_b))
     );
@@ -262,6 +263,7 @@ async fn author_undo_restores_prior_current_chapter_or_stays_unavailable() {
             .await
             .unwrap()
             .expect("the Project remains in exact Scope")
+            .project
             .current_chapter_id,
         Some(ChapterId::new(chapter_a.clone()))
     );
@@ -387,6 +389,7 @@ async fn author_undo_restores_prior_current_chapter_or_stays_unavailable() {
             .await
             .unwrap()
             .expect("the blocked Project remains in exact Scope")
+            .project
             .current_chapter_id,
         Some(ChapterId::new(blocked_b))
     );

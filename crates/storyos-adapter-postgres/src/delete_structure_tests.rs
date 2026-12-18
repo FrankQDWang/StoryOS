@@ -90,6 +90,7 @@ async fn current_chapter(store: &PostgresProjectReader, scope: &ProjectScope) ->
         .await
         .unwrap()
         .expect("the Project is in exact Scope")
+        .project
         .current_chapter_id
 }
 

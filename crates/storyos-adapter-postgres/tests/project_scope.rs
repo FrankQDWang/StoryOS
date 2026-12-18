@@ -1,8 +1,8 @@
 use storyos_adapter_postgres::PostgresProjectReader;
 use storyos_application::{
-    Chapter, ChapterId, OpenChapter, Project, ProjectId, ProjectListItem, ProjectReadError,
-    ProjectReader, ProjectScope, RevisionId, UserId, list_owned_projects, open_chapter,
-    open_project,
+    Chapter, ChapterId, FirstLine, OpenChapter, OpenedProject, Project, ProjectId, ProjectListItem,
+    ProjectReadError, ProjectReader, ProjectScope, RevisionId, UserId, list_owned_projects,
+    open_chapter, open_project,
 };
 use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
 use tokio_postgres::NoTls;
@@ -26,7 +26,7 @@ async fn current_chapter(
     let Some(project) = reader.read_project(scope).await? else {
         return Ok(None);
     };
-    if project.current_chapter_id.as_ref() != Some(chapter_id) {
+    if project.project.current_chapter_id.as_ref() != Some(chapter_id) {
         return Ok(None);
     }
     reader.read_chapter(scope, chapter_id).await
@@ -56,10 +56,13 @@ async fn two_users_and_projects_are_isolated_at_application_and_rls_boundaries()
 
     assert_eq!(
         open_project(&reader, &scope_a).await.unwrap(),
-        Some(Project {
-            project_id: ProjectId::new(PROJECT_A),
-            title: "Project A".to_owned(),
-            current_chapter_id: Some(ChapterId::new(CHAPTER_A)),
+        Some(OpenedProject {
+            project: Project {
+                project_id: ProjectId::new(PROJECT_A),
+                title: "Project A".to_owned(),
+                current_chapter_id: Some(ChapterId::new(CHAPTER_A)),
+            },
+            paragraph_first_line: FirstLine::Indented,
         })
     );
     assert_eq!(
@@ -400,10 +403,13 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
         )
         .await
         .unwrap(),
-        Some(Project {
-            project_id: ProjectId::new(EMPTY_A),
-            title: "Empty Novel".to_owned(),
-            current_chapter_id: None,
+        Some(OpenedProject {
+            project: Project {
+                project_id: ProjectId::new(EMPTY_A),
+                title: "Empty Novel".to_owned(),
+                current_chapter_id: None,
+            },
+            paragraph_first_line: FirstLine::Indented,
         })
     );
 

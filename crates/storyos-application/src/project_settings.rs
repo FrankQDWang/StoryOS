@@ -14,6 +14,8 @@ pub struct UpdateProjectInput {
     pub expected_revision: u64,
     /// The list placement that the request sets, or `None` when it keeps the current one.
     pub listing: Option<ProjectListing>,
+    /// The default first line that the request sets, or `None` when it keeps the current one.
+    pub paragraph_first_line: Option<storyos_core::FirstLine>,
 }
 
 pub type UpdateProjectSettlement = ProjectCommandSettlement<
