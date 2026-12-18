@@ -27,14 +27,18 @@ export type MemoryEntries = {
    */
   held: readonly HeldDelete[];
   /**
-   * The section of a 撤销 that took back the last held delete, until the next `flush`. A press of 删除 shows the count
-   * in its place.
+   * The section of a 撤销 that took back the last held delete of its section, until `endRestored` or the next `flush`.
+   * A press of 删除 shows the count in its place.
    */
   restored: string | undefined;
-  /** Holds the delete of `entry`, which the author pressed in the section `section`. */
+  endRestored: () => void;
+  /**
+   * Holds the delete of `entry`, which the author pressed in the section `section`. A read that succeeds and does not
+   * have the entry removes it from the held list; a read that gives it as the type of the other section moves it there.
+   */
   hold: (entry: MemoryEntryInspect, section: string) => void;
-  /** Takes back the last held delete, and gives its entry. */
-  undo: () => MemoryEntryInspect | undefined;
+  /** Takes back the last held delete of the section `section`, and gives its entry. */
+  undo: (section: string) => MemoryEntryInspect | undefined;
   /** Sends each held delete, and gives the number of the sent deletes. The held list is then empty. */
   flush: () => number;
   /** The section of the press of each sent delete. */
@@ -52,6 +56,8 @@ export type MemoryEntries = {
   shownRead: number;
   /** True while a delete or a change waits for its answer. */
   waiting: boolean;
+  /** The entry of the change that waits for its answer. */
+  savingId: string | undefined;
   /**
    * The entries of the deletes that ended with `changed` or `failed`, and of the changes that did not apply, in the
    * order of their ends.
@@ -109,7 +115,15 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
         ? response.entries : "failed" as const, () => "failed" as const);
     if (reading.current !== mine) return;
     setEntries(answer === "failed" ? answer : answer.filter((item) => !removed.current.has(item.memory_entry_id)));
-    if (answer !== "failed") setShownRead(mine);
+    if (answer === "failed") return;
+    setShownRead(mine);
+    const present = new Map(answer.map((item) => [item.memory_entry_id, item]));
+    const kept = heldRef.current.flatMap((item) => {
+      const now = present.get(item.entry.memory_entry_id);
+      return now === undefined ? [] : [{ ...item, section: sectionOfType(now) }];
+    });
+    if (kept.some((item, index) => item.section !== heldRef.current[index]?.section)
+      || kept.length !== heldRef.current.length) setHeld(kept);
   };
   useEffect(() => {
     void read();
@@ -127,12 +141,13 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     setStep(entry.memory_entry_id, undefined);
     setHeld([...heldRef.current, { entry, section }]);
   };
-  const undo = () => {
-    const last = heldRef.current.at(-1);
-    if (last === undefined) return undefined;
-    setHeld(heldRef.current.slice(0, -1));
-    setRestored(heldRef.current.length === 0 ? last.section : undefined);
-    return last.entry;
+  const undo = (section: string) => {
+    const at = heldRef.current.map((item) => item.section).lastIndexOf(section);
+    if (at < 0) return undefined;
+    const { entry } = heldRef.current[at]!;
+    setHeld(heldRef.current.filter((_, index) => index !== at));
+    setRestored(heldRef.current.some((item) => item.section === section) ? undefined : section);
+    return entry;
   };
   const flush = () => {
     const sent = heldRef.current;
@@ -140,29 +155,33 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     setRestored(undefined);
     for (const { entry, section } of sent) {
       sections.current.set(entry.memory_entry_id, section);
-      void confirmDelete(entry);
+      void sendDelete(entry);
     }
     return sent.length;
   };
   // A held delete goes with the version of its press: the Server answers `changed` when the entry has a newer version.
-  const confirmDelete = async (entry: MemoryEntryInspect) => {
+  const sendDelete = async (entry: MemoryEntryInspect) => {
     const memoryEntryId = entry.memory_entry_id;
     // The delete can end a Character Intent or make an older one current again, so only a new read shows it.
     const author = authorCharacter(entry);
     setStep(memoryEntryId, "sending");
     setDeleting((now) => new Map(now).set(memoryEntryId, author ? entry.title : undefined));
+    // A delete whose send threw ends as a failure: the card, a message, and a Project switch do not wait for it.
     const result = await deleteMemoryEntryOnce({ baseUrl, fetchImpl, cryptoImpl, scope, memoryEntryId,
-      version: entry.version, flight: flights.current.get(memoryEntryId) });
+      version: entry.version, flight: flights.current.get(memoryEntryId) })
+      .catch(() => ({ outcome: "failed" as const, flight: flights.current.get(memoryEntryId) }));
     if (result.flight === undefined) flights.current.delete(memoryEntryId);
     else flights.current.set(memoryEntryId, result.flight);
     // At `changed` or `failed`, the entry shows again in its place when the newest read has it.
     endDelete(memoryEntryId);
-    if (result.outcome === "deleted") {
+    // An entry that the Server does not have leaves the list with no sentence, and a new read shows the list of the
+    // Server.
+    if (result.outcome === "deleted" || result.outcome === "gone") {
       removed.current.add(memoryEntryId);
       setStep(memoryEntryId, undefined);
       setEntries((shown) => shown === "failed" || shown === undefined
         ? shown : withoutIntent(shown.filter((item) => item.memory_entry_id !== memoryEntryId), author ? [entry.title] : []));
-      if (author) {
+      if (author || result.outcome === "gone") {
         reading.current += 1;
         setReads((count) => count + 1);
       }
@@ -230,10 +249,13 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     delete next.flag;
     return next;
   }) : kept;
-  return { entries: shown, steps, readAgain, held, restored, hold, undo, flush,
-    sectionOf: (memoryEntryId) => sections.current.get(memoryEntryId), saveEntry, shownRead,
-    waiting: deleting.size > 0 || saving !== undefined, failed };
+  return { entries: shown, steps, readAgain, held, restored, endRestored: () => setRestored(undefined), hold, undo,
+    flush, sectionOf: (memoryEntryId) => sections.current.get(memoryEntryId), saveEntry, shownRead,
+    waiting: deleting.size > 0 || saving !== undefined, savingId: saving?.memoryEntryId, failed };
 }
+
+/** The section of the settings card that shows `entry`: 人物 for a character entry, else 记忆 (ADR 0101). */
+const sectionOfType = (entry: MemoryEntryInspect) => entry.entry_type === "character" ? "characters" : "memory";
 
 const authorCharacter = (entry: MemoryEntryInspect) => entry.entry_type === "character" && entry.origin === "author_request";
 

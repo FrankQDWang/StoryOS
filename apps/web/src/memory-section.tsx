@@ -68,41 +68,69 @@ function groups(entries: readonly MemoryEntryInspect[]): Group[] {
 }
 
 /**
- * The foot of the list of the section `section` (ADR 0133): 已删除。 or 已删除 N 条。 with 撤销 while deletes of the
- * section are held, and 已恢复。 after a 撤销 that took back the last one.
+ * The words of the foot of the list of the section `section` (ADR 0133): 已删除。 or 已删除 N 条。 while deletes of
+ * the section are held, 已恢复。 after a 撤销 that took back the last one, else none.
+ */
+function footWords(memory: MemoryEntries, section: string): { words: string; count: number } | undefined {
+  const count = memory.held.filter((item) => item.section === section).length;
+  if (count === 0 && memory.restored !== section) return undefined;
+  return { words: count === 0 ? RESTORED : count === 1 ? DELETED_ONE : `已删除 ${count} 条。`, count };
+}
+
+/**
+ * The foot of the list, with 撤销 while deletes of the section are held. Its words are for the eye only: the
+ * `FootStatus` of the section says them.
  */
 export function DeleteFoot({ memory, section, onUndo }: {
   memory: MemoryEntries;
   section: string;
   onUndo: () => void;
 }) {
-  const count = memory.held.filter((item) => item.section === section).length;
-  if (count === 0 && memory.restored !== section) return null;
+  const foot = footWords(memory, section);
+  if (foot === undefined) return null;
   return (
-    <p className="memory-foot" role="status" data-memory-foot={count === 0 ? "restored" : count}>
-      <span>{count === 0 ? RESTORED : count === 1 ? DELETED_ONE : `已删除 ${count} 条。`}</span>
-      {count === 0 ? null : <button type="button" data-memory-undo="" onClick={onUndo}>撤销</button>}
-    </p>
+    <div className="memory-foot" data-memory-foot={foot.count === 0 ? "restored" : foot.count}>
+      <span aria-hidden="true">{foot.words}</span>
+      {foot.count === 0 ? null : <button type="button" data-memory-undo="" onClick={onUndo}>撤销</button>}
+    </div>
   );
 }
 
 /**
- * The focus after 删除 and 撤销: the selected row of the list `list` in `section`, else 撤销 when the list is empty.
- * After 撤销, the row of the entry that came back comes into view with the landing mark (the sample of the memory page).
+ * The live region of the foot of a section. It stays in the page at one place while the section shows, and only its
+ * words change, so that a screen reader says each change.
  */
+export function FootStatus({ memory, section }: { memory: MemoryEntries; section: string }) {
+  return <p role="status" className="memory-foot-status" data-memory-foot-status="">
+    {footWords(memory, section)?.words}
+  </p>;
+}
+
+/** A place for the focus after 删除 and 撤销. */
+export type RowFocus = {
+  /** The row of one entry in the list. Without it, the selected row of the list, else 撤销 when the list is empty. */
+  row?: string;
+  /** The row comes into view with the landing mark (the sample of the memory page). */
+  mark?: boolean;
+  /** False when a draft keeps the focus. */
+  focus?: boolean;
+};
+
+/** The focus after 删除 and 撤销, in the list `list` of `section`, after the render of the change. */
 export function useRowFocus(section: { current: HTMLElement | null }, list: string) {
-  const [focus, setFocus] = useState({ round: 0, mark: false });
+  const [focus, setFocus] = useState<RowFocus & { round: number }>({ round: 0 });
   useEffect(() => {
     if (focus.round === 0) return;
     const place = section.current;
-    const row = place?.querySelector<HTMLElement>(`${list} [aria-current="true"]`);
-    (row ?? place?.querySelector<HTMLElement>("[data-memory-undo]"))?.focus({ preventScroll: focus.mark });
-    if (focus.mark && row !== null && row !== undefined) {
+    const row = place?.querySelector<HTMLElement>(`${list} ${focus.row ?? '[aria-current="true"]'}`);
+    const at = focus.row === undefined ? row ?? place?.querySelector<HTMLElement>("[data-memory-undo]") : row;
+    if (focus.focus !== false) at?.focus({ preventScroll: focus.mark === true });
+    if (focus.mark === true && row !== null && row !== undefined) {
       row.scrollIntoView({ block: "center" });
       showLandingMarkOn(row);
     }
   }, [focus]);
-  return (mark = false) => setFocus((now) => ({ round: now.round + 1, mark }));
+  return (place: RowFocus = {}) => setFocus((now) => ({ ...place, round: now.round + 1 }));
 }
 
 /** The sentence of a failed read and the control that reads again. */
@@ -155,7 +183,8 @@ type Draft = {
  * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
  * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows (ADR 0133).
  */
-export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards }: SettingsSectionProps) {
+export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft }:
+  SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
   // The selected entry. After 删除, also the other entries, the next entries first, so that the list selects among them.
@@ -194,6 +223,12 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     setDropped(discards);
     if (editing !== undefined) setDraft(undefined);
   }
+  // A hide of the card ends a draft with no change; a change that waits stays (ADR 0133).
+  useEffect(() => {
+    if (endDraft === undefined) return;
+    endDraft.current = () => setDraft((now) => now?.saving === false ? undefined : now);
+    return () => { endDraft.current = undefined; };
+  }, [endDraft]);
   // After `entry_changed`, the first read that gives a new version of the entry is the present entry.
   const listed = typeof entries === "object" ? entries.find((entry) => entry.memory_entry_id === editing?.memoryEntryId)
     : undefined;
@@ -260,11 +295,12 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     memory.hold(entry, "memory");
     focusRow();
   };
+  // With a draft open, the entry comes back with the landing mark, and the selection and the focus stay with the draft.
   const undo = () => {
-    const entry = memory.undo();
+    const entry = memory.undo("memory");
     if (entry === undefined) return;
-    setChosen({ id: entry.memory_entry_id });
-    focusRow(true);
+    if (editing === undefined) setChosen({ id: entry.memory_entry_id });
+    focusRow({ row: `[data-memory-item="${entry.entry_number}"]`, mark: true, focus: editing === undefined });
   };
   const foot = <DeleteFoot memory={memory} section="memory" onUndo={undo} />;
   const columns = editing !== undefined || selected !== undefined;
@@ -273,6 +309,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
       ref={place}>
       <h2 id="memory-heading">记忆</h2>
       <p className="settings-hint" data-memory-source="">{SOURCE_SENTENCE}</p>
+      <FootStatus memory={memory} section="memory" />
       {entries === "failed" ? <ReadFailed memory={memory} /> : null}
       {/* The fields of a change stay while a read is open or failed. */}
       {/* The foot stays while a read is open or failed. */}
@@ -321,7 +358,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
                       {...draft === undefined ? {} : { "aria-disabled": true }}
                       onClick={() => { if (draft === undefined) open(selected!); }}>编辑</button>
                     <EntryDelete entry={selected!} memory={memory}
-                      disabled={draft?.memoryEntryId === selected!.memory_entry_id} onDelete={remove} />
+                      editing={draft?.memoryEntryId === selected!.memory_entry_id} onDelete={remove} />
                   </div>
                 </div>
                 <EntryText entry={selected!} landing={landing} />
@@ -396,15 +433,16 @@ export function OriginLine({ entry, projectId, now }: { entry: MemoryEntryInspec
 
 /**
  * 删除 of an entry, and the sentence under it after a delete that did not apply. 删除 asks nothing: the author can take
- * it back with 撤销 (ADR 0133).
+ * it back with 撤销 (ADR 0133). It is disabled while a change of the entry waits, in each section (ADR 0123).
  */
-export function EntryDelete({ entry, memory, disabled = false, onDelete }: {
+export function EntryDelete({ entry, memory, editing = false, onDelete }: {
   entry: MemoryEntryInspect;
   memory: MemoryEntries;
-  /** True while a change of the entry is open or waits (ADR 0123). */
-  disabled?: boolean;
+  /** True while the fields of a change of the entry are open. */
+  editing?: boolean;
   onDelete: (entry: MemoryEntryInspect) => void;
 }) {
+  const disabled = editing || memory.savingId === entry.memory_entry_id;
   const step: DeleteStep | undefined = memory.steps.get(entry.memory_entry_id);
   const sentence = step === "changed" ? CHANGED_SENTENCE : step === "failed" ? DELETE_FAILED_SENTENCE : undefined;
   return (

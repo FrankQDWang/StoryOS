@@ -4,13 +4,10 @@ import { page, userEvent } from "vitest/browser";
 
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { relativeTime } from "../../src/relative-time.ts";
-import * as saving from "../../src/update-memory-entry.ts";
 import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
+import { memoryCommandAnswer, type MemoryCommandReply } from "./memory-command-answer.ts";
 import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
-
-// One test gives the change a promise that rejects; each other test uses the module as it is.
-vi.mock("../../src/update-memory-entry.ts", { spy: true });
 
 // The Memory section of the settings card (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000d2001";
@@ -40,7 +37,7 @@ const ENTRIES: MemoryEntryInspect[] = [
     source: { kind: "chapter", chapter_id: CHAPTER, title: null, availability: "unavailable" } }),
 ];
 
-type Answer = Response | Error;
+type Answer = Response | Error | MemoryCommandReply;
 
 /** An answer that the test gives later with `give`. */
 function held() {
@@ -51,22 +48,27 @@ function held() {
 
 type Sent = { method: string; path: string; key: string | null; nonce: string | null; body: unknown };
 
-// The requests that no fake Server of the test expects. Each test ends with none.
-const unexpected: string[] = [];
-// The entries of the reads that the fake Servers of the test served. A change or a delete goes only to one of them.
-const listedIds = new Set<string>();
-// The fake Servers of the test. A request after the end of its test is a failure.
-const servers: { closed: boolean }[] = [];
-// The path of each delete that a fake Server of the test got.
-const deletePaths: string[] = [];
-const entryTarget = (path: string) => path.startsWith(`${MEMORY}/`) && listedIds.has(path.slice(MEMORY.length + 1));
+/** The record of the requests of one fake Server. Each test has its own. */
+type ServerRecord = {
+  /** Each request that the fake does not expect, also a request after the end of the test. Each test ends with none. */
+  unexpected: string[];
+  /** The path of each delete that the fake got, in the order of their arrival. */
+  deletePaths: string[];
+  /** The number of requests whose answer the fake did not give. */
+  open: number;
+  closed: boolean;
+};
+// The records of the fake Servers of the test.
+const servers: ServerRecord[] = [];
+/** The paths of the deletes of the newest fake Server of the test. */
+const deletePaths = () => servers.at(-1)?.deletePaths ?? [];
 
 /**
  * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, whose answer to each
  * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`. An item of
  * `challenges` is the answer to the next Command Challenge in place of a nonce. The fake serves only the exact method,
- * Project, and target of each request of the page; it records each other request, and each request after the end of
- * the test, in `unexpected`.
+ * Project, and target of each request of the page: a change or a delete goes only to an entry of a read that it served.
+ * Each other request, and each request after the end of the test, throws and goes into `unexpected`.
  */
 function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = [],
   updates: (Answer | Promise<Answer>)[] = [],
@@ -76,13 +78,26 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
   // The number of deletes whose answer the fake gave.
   const answered = { deletes: 0 };
   const nonces = new Map<string, string>();
-  const state = { closed: false };
-  servers.push(state);
-  const fetchImpl: typeof fetch = async (input, init) => {
+  const record: ServerRecord = { unexpected: [], deletePaths: [], open: 0, closed: false };
+  servers.push(record);
+  // The entries of the reads that the fake served.
+  const listedIds = new Set<string>();
+  const entryTarget = (path: string) => path.startsWith(`${MEMORY}/`) && listedIds.has(path.slice(MEMORY.length + 1));
+  const refuse = (request: string) => {
+    record.unexpected.push(request);
+    throw new Error(`unexpected request ${request}`);
+  };
+  const serve = async (input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
     paths.push(path);
-    if (state.closed) unexpected.push(`late ${method} ${path}`);
+    if (record.closed) refuse(`late ${method} ${path}`);
+    const key = new Headers(init?.headers).get("idempotency-key") ?? "";
+    const give = (answer: Answer | undefined, kind: string) => {
+      if (answer === undefined) throw new Error(`no ${kind} answer`);
+      if (answer instanceof Error) throw answer;
+      return typeof answer === "function" ? answer(key) : answer;
+    };
     if (method !== "GET") {
       const headers = new Headers(init?.headers);
       sent.push({ method, path, key: headers.get("idempotency-key"), nonce: headers.get("x-storyos-anti-forgery"),
@@ -90,8 +105,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     }
     if (method === "POST" && path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges`) {
       const refused = challenges.shift();
-      if (refused instanceof Error) throw refused;
-      if (refused !== undefined) return refused;
+      if (refused !== undefined) return give(refused, "challenge");
       // As the Server, one nonce for each idempotency key: "a" * 64 for the first key, then "b" * 64.
       const key = (JSON.parse(String(init?.body)) as { idempotency_key: string }).idempotency_key;
       if (!nonces.has(key)) nonces.set(key, String.fromCharCode(97 + nonces.size).repeat(64));
@@ -99,63 +113,44 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       return jsonResponse({ nonce, expires_at: "2026-11-17T12:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (method === "PUT" && entryTarget(path)) {
-      const answer = await updates.shift();
-      if (answer === undefined) throw new Error("no update answer");
-      if (answer instanceof Error) throw answer;
-      return answer;
-    }
+    if (method === "PUT" && entryTarget(path)) return give(await updates.shift(), "update");
     if (method === "DELETE" && entryTarget(path)) {
-      deletePaths.push(path);
+      record.deletePaths.push(path);
       const answer = await deletes.shift();
       answered.deletes += 1;
-      if (answer === undefined) throw new Error("no delete answer");
-      if (answer instanceof Error) throw answer;
-      return answer;
+      return give(answer, "delete");
     }
     if (method === "PUT" && path === `/api/v1/projects/${PROJECT}/instruction`) {
-      const answer = await instructionSaves.shift();
-      if (answer === undefined) throw new Error("no instruction answer");
-      if (answer instanceof Error) throw answer;
-      return answer;
+      return give(await instructionSaves.shift(), "instruction");
     }
     if (method === "GET" && path === `/api/v1/projects/${PROJECT}/instruction`) {
       return jsonResponse({ schema_id: "storyos.query.project-instruction.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000000d2011", project_scope: SCOPE, instruction: null });
     }
     if (method === "GET" && path === MEMORY) {
-      const answer = await reads.shift();
-      if (answer === undefined) throw new Error("no read answer");
-      if (answer instanceof Error) throw answer;
+      const answer = give(await reads.shift(), "read");
       // The entries of a read that the page gets are the targets of its changes and deletes.
       const body = await answer.clone().json().catch(() => undefined) as { entries?: MemoryEntryInspect[] } | undefined;
       for (const item of body?.entries ?? []) listedIds.add(item.memory_entry_id);
       return answer;
     }
-    unexpected.push(`${method} ${path}`);
-    return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    return refuse(`${method} ${path}`);
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    record.open += 1;
+    try {
+      return await serve(input, init);
+    } finally {
+      record.open -= 1;
+    }
   };
   return { paths, sent, fetchImpl, answered };
 }
 
-/** The whole answer of the Server to a command of the kind `kind` with the effect `effect`. */
-function commandAnswer(schemaId: string, kind: "deleteMemoryEntry" | "updateMemoryEntry",
-  effect: Record<string, unknown> & { kind: string }): Response {
-  const [command, admission, receipt] = ["2041", "2042", "2043"].map((tail) => `018f0000-0000-7001-8000-0000000d${tail}`);
-  const applied = effect.kind === "authoritative_applied";
-  return jsonResponse({ schema_id: schemaId, correlation_id: "018f0000-0000-7001-8000-0000000d2013",
-    project_scope: SCOPE, command_id: command, author_command_admission_id: admission,
-    receipt: { receipt_id: receipt, project_scope: SCOPE, command_kind: kind,
-      command_digest: { algorithm: "sha256", profile: "storyos.command-digest.v1", value_hex_lowercase: "a".repeat(64) },
-      idempotency_key: "018f0000-0000-7001-8000-0000000d2044", producer_cause: "author_command_admission",
-      author_command_admission_id: admission, expected_heads: [], prior_heads: [], resulting_heads: [],
-      authoritative_revision_ids: [], proposal_revision_ids: [], authoritative_commit_ids: [],
-      author_action_sequence: null, draft_artifact_refs: [], artifact_lifecycle_event_refs: [], condition_refs: [],
-      result: applied ? "authoritative_applied" : effect.kind, created_at: "2026-11-17T12:00:00.000Z" },
-    project: { project_id: PROJECT, title: "渡口", open: { kind: "empty" } }, effect });
-}
+// The Project of the answers of the fake Server.
+const PROJECT_ANSWER = { scope: SCOPE, title: "渡口" };
 const deleted = (effect: Record<string, unknown> & { kind: string }) =>
-  commandAnswer("storyos.command.delete-memory-entry.response.v1", "deleteMemoryEntry", effect);
+  memoryCommandAnswer("deleteMemoryEntry", effect, PROJECT_ANSWER);
 
 const challengeRefused = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
   message: "The challenge is invalid." }, 422);
@@ -169,15 +164,35 @@ function listed(entries: MemoryEntryInspect[], scope = SCOPE) {
     correlation_id: "018f0000-0000-7001-8000-0000000d2012", project_scope: scope, entries });
 }
 
+/**
+ * A crypto whose random values throw while `gate.fails` is true: the identity of a command then throws before its
+ * first request, and the promise of the command rejects.
+ */
+function failingRandom() {
+  const gate = { fails: false };
+  const cryptoImpl: Crypto = {
+    subtle: crypto.subtle,
+    randomUUID: () => crypto.randomUUID(),
+    getRandomValues: <T extends ArrayBufferView<ArrayBuffer>>(array: T): T => {
+      if (gate.fails) throw new Error("no random values");
+      return crypto.getRandomValues(array);
+    },
+  };
+  return { gate, cryptoImpl };
+}
+
 const roots: Root[] = [];
+// The card of the newest `settingsPage` of the test.
+let shownCard: ReturnType<typeof renderSettingsCard> | undefined;
 
 /**
  * Opens the settings card and its section 记忆, as the author sees it before a click. Gives each close and each source
  * that the card gave to its owner.
  */
-async function settingsPage(fetchImpl: typeof fetch) {
+async function settingsPage(fetchImpl: typeof fetch, cryptoImpl: Crypto = crypto) {
   for (const earlier of roots.splice(0)) earlier.unmount();
-  const { root, events } = renderSettingsCard({ scope: SCOPE, fetchImpl });
+  shownCard = renderSettingsCard({ scope: SCOPE, fetchImpl, cryptoImpl });
+  const { root, events } = shownCard;
   roots.push(root);
   await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
   document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
@@ -208,9 +223,14 @@ async function showSection(key: string) {
   document.querySelector<HTMLButtonElement>(`[data-settings-item="${key}"]`)!.click();
   await expect.poll(() => document.querySelector(`[data-settings-panel="${key}"]`)?.checkVisibility()).toBe(true);
 }
-/** Sends the held deletes with a change of the section, and shows the section `key` again (ADR 0133). */
+/**
+ * Sends the held deletes with a close of the card (ADR 0133), and shows the card again at once at the section `key`, as
+ * the gear control does. The card stays mounted while a sent delete waits.
+ */
 async function sendHeld(key = "memory") {
-  await showSection("instruction");
+  document.querySelector<HTMLButtonElement>("[data-return-to-writing]")!.click();
+  shownCard!.open();
+  await expect.poll(cardShown).toBe(true);
   await showSection(key);
 }
 /** Presses 删除 of the entry `number`, and waits until it leaves the list. */
@@ -220,35 +240,41 @@ async function remove(number: number) {
 }
 /** Waits until the fake Server got one more delete of the entry `number` than at `before`. */
 const sentAgain = async (number: number, send: () => Promise<void>) => {
-  const count = () => deletePaths.filter((path) => path === `${MEMORY}/${idOf(number)}`).length;
+  const count = () => deletePaths().filter((path) => path === `${MEMORY}/${idOf(number)}`).length;
   const before = count();
   await send();
   await expect.poll(count).toBe(before + 1);
 };
-/** Presses 删除 of the entry `number`, sends the delete with a change of the section, and waits until it is sent. */
-async function confirmDelete(number: number) {
+/** Presses 删除 of the entry `number`, sends the delete with a close of the card, and waits until it is sent. */
+async function deleteAndSend(number: number) {
   await sentAgain(number, async () => {
     await remove(number);
     await sendHeld();
   });
 }
+/**
+ * A change that the page does not make, or a request that it does not send, has no condition to wait for: the test waits
+ * 100 ms, and then reads the page or the record of the fake Server.
+ */
+const nothingMore = () => new Promise((resolve) => setTimeout(resolve, 100));
 /** Waits until the page sent `count` deletes. An entry leaves the list at the click (ADR 0123), before its delete. */
 const deletesSent = (server: { sent: Sent[] }, count: number) => expect.poll(() =>
   server.sent.filter((item) => item.method === "DELETE").length).toBe(count);
-// The sentence where the entries come from is in each state, so a test that reads the state leaves it out.
-const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-source]), button") ?? []]
+// The sentence where the entries come from and the status of the foot are in each state, so a test that reads the state
+// leaves them out.
+const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-source], [data-memory-foot-status]), button") ?? []]
   .map((element) => element.textContent);
 
+// The end of a test removes the page, and then waits until no request of a fake Server is open. A request after that
+// is a failure of the test.
 afterEach(async () => {
   for (const root of roots.splice(0)) root.unmount();
-  vi.restoreAllMocks();
-  for (const server of servers.splice(0)) server.closed = true;
-  // A request that the page of the test sends after its end is a failure of the test.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  listedIds.clear();
-  deletePaths.length = 0;
-  expect(unexpected.splice(0)).toEqual([]);
   document.body.replaceChildren();
+  vi.restoreAllMocks();
+  const ended = servers.splice(0);
+  await expect.poll(() => ended.map((server) => server.open)).toEqual(ended.map(() => 0));
+  for (const server of ended) server.closed = true;
+  expect(ended.flatMap((server) => server.unexpected)).toEqual([]);
 });
 
 /** The title, the text, the origin, the links, the time, and the controls of the entry at the right. */
@@ -345,7 +371,7 @@ const marks = (number: number | string) => document.querySelector(typeof number 
   ? `[data-memory-item="${number}"]` : `[data-character-name="${number}"]`)?.getAttribute("data-landing-round") ?? null;
 
 // ADR 0133: 删除 asks nothing. The entry leaves the list, the next entry shows, and the foot has 撤销. Each 撤销 takes
-// back the last held delete. Nothing goes to the Server before a close or a change of the section.
+// back the last held delete. Nothing goes to the Server before the card leaves the screen.
 it("holds a delete at 删除 with no question, and each 撤销 takes back the last one with the landing mark on its row", async () => {
   const server = fakeServer([listed(ENTRIES)]);
   await settingsPage(server.fetchImpl);
@@ -374,7 +400,7 @@ it("gives the focus to 撤销 when the last entry of the list goes, and to its r
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await remove(4);
   await expect.poll(() => [titles(), focusedRow(), foot(), sectionText()])
-    .toEqual([[], "撤销", "已删除。撤销", ["这里还没有人物以外的记忆。", "已删除。撤销", "撤销"]]);
+    .toEqual([[], "撤销", "已删除。撤销", ["这里还没有人物以外的记忆。", "撤销"]]);
   pressUndo();
   await expect.poll(() => [titles(), focusedRow(), foot()]).toEqual([["语气"], "4", "已恢复。"]);
   expect(server.sent).toEqual([]);
@@ -386,10 +412,10 @@ it("removes a deleted entry and an entry that was deleted before, with no senten
     [applied(first), deleted({ kind: "no_effect", reason: "already_deleted" })]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
   await deletesSent(server, 1);
-  await confirmDelete(2);
+  await deleteAndSend(2);
   await expect.poll(titles).toEqual(["阿青", "旧事"]);
   await deletesSent(server, 2);
   expect(section()!.querySelector("[role=alert]")).toBeNull();
@@ -405,22 +431,22 @@ it("reads the list again after a changed entry, and shows the changed entry with
   const server = fakeServer([listed(ENTRIES), listed(changed)], [deleted({ kind: "conflicted", reason: "entry_changed" })]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(() => actions(4)).toEqual(["删除", "这条记忆已经改变，没有删除。"]);
   await expect.poll(() => document.querySelector('[data-memory-entry="4"] .memory-entry-text')?.textContent)
     .toBe("克制。");
   expect([server.paths.filter((path) => path === MEMORY).length, titles().length]).toEqual([2, 4]);
 });
 
-it("keeps the entry after a failed delete with one sentence, and the next confirm sends the same key", async () => {
+it("keeps the entry after a failed delete with one sentence, and the next send has the same key", async () => {
   const first = ENTRIES[0]!.memory_entry_id;
   const server = fakeServer([listed(ENTRIES)], [new TypeError("Failed to fetch"), applied(first)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   expect(titles()).toEqual(["语气", "林舟", "阿青", "旧事"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
   // One Command Challenge, and one idempotency key for the delete intent.
   const sent = server.sent.map((item) => [item.method, item.key]);
@@ -433,9 +459,9 @@ it("sends the next delete with a new idempotency key and a new Challenge after a
   const server = fakeServer([listed(ENTRIES)], [challengeRefused(), applied(first)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
   await deletesSent(server, 2);
   const sent = server.sent.map((item) => [item.method, item.key, item.nonce]);
@@ -451,7 +477,7 @@ it("keeps the step and the key of each entry apart when the author deletes two e
   const server = fakeServer([listed(ENTRIES)], [failure.answer, applied(second), applied(first)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   // While the delete of entry 4 is sent, the entry is not in the list, and 删除 of entry 2 holds only entry 2.
   await remove(2);
   expect([actions(4), titles(), foot()]).toEqual([[], ["阿青", "旧事"], "已删除。撤销"]);
@@ -465,7 +491,7 @@ it("keeps the step and the key of each entry apart when the author deletes two e
   await deletesSent(server, 2);
   await choose(4);
   expect(actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(titles).toEqual(["阿青", "旧事"]);
   await deletesSent(server, 3);
   const deletes = server.sent.filter((item) => item.method === "DELETE").map((item) => [item.path, item.key]);
@@ -482,11 +508,11 @@ it("does not show again a deleted entry when an earlier read gives it later", as
     [deleted({ kind: "conflicted", reason: "entry_changed" }), applied(second)]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
   // The read after the changed entry is open, and the author deletes entry 2. The entry leaves at the click
   // (ADR 0123), so the test waits for the answer of the delete.
-  await confirmDelete(2);
+  await deleteAndSend(2);
   await expect.poll(() => server.answered.deletes).toBe(2);
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
   reread.give(listed(changed));
@@ -496,7 +522,7 @@ it("does not show again a deleted entry when an earlier read gives it later", as
   expect([titles(), actions(4)]).toEqual([["语气", "阿青", "旧事"], ["删除", "这条记忆已经改变，没有删除。"]]);
 });
 
-// ADR 0133: at 删除, the entry leaves the list, and a change of the section sends the delete. It stays away while the
+// ADR 0133: at 删除, the entry leaves the list, and the hide of the card sends the delete. It stays away while the
 // Command Challenge waits (ADR 0123). At `changed` or `failed` it is in its place again with the sentence of `main`.
 const ALL = ["语气", "林舟", "阿青", "旧事"];
 const AWAY = ["林舟", "阿青", "旧事"];
@@ -538,10 +564,10 @@ it.each([
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   const pages = recordPages(titles);
-  await confirmDelete(4);
+  await deleteAndSend(4);
   await deletesSent(server, 1);
   // The changed entry 2 starts a read of the list, which answers during the wait of entry 4.
-  await confirmDelete(2);
+  await deleteAndSend(2);
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
   await expect.poll(() => actions(2)).toEqual(["删除", "这条记忆已经改变，没有删除。"]);
   failure.give(new TypeError("Failed to fetch"));
@@ -564,7 +590,7 @@ it("shows one sentence in each section for a Project with no entry", async () =>
   await settingsPage(fakeServer([listed([])]).fetchImpl);
   await expect.poll(sectionText).toEqual(["助手还没有记住任何内容。"]);
   expect(document.querySelectorAll("[data-memory-group]").length).toBe(0);
-  expect([...document.querySelectorAll("[data-character-section] :is(p:not([data-character-source]), input, li)")]
+  expect([...document.querySelectorAll("[data-character-section] :is(p:not([data-character-source], [data-memory-foot-status]), input, li)")]
     .map((element) => element.textContent)).toEqual(["助手还没有记住任何内容。"]);
 });
 
@@ -575,7 +601,7 @@ it("reads again after a failed read, and the Project Instruction section stays u
   await settingsPage(server.fetchImpl);
   await expect.poll(sectionText).toEqual(["无法读取记忆，请稍后再试。", "重新读取"]);
   // The section "人物" shows the same failure of the one read (#1793).
-  expect([...document.querySelectorAll("[data-character-section] :is(p:not([data-character-source]), button)")]
+  expect([...document.querySelectorAll("[data-character-section] :is(p:not([data-character-source], [data-memory-foot-status]), button)")]
     .map((element) => element.textContent)).toEqual(["无法读取记忆，请稍后再试。", "重新读取"]);
   const field = document.querySelector<HTMLTextAreaElement>("[data-project-instruction]")!;
   expect([field.readOnly, document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled])
@@ -603,7 +629,7 @@ const searchFor = (text: string) => {
 };
 const pressInFile = (number: number, control: string) => document.querySelector<HTMLButtonElement>(
   `[data-character-entry="${number}"] [data-memory-${control}]`)!.click();
-async function confirmDeleteInFile(number: number) {
+async function deleteAndSendInFile(number: number) {
   await sentAgain(number, async () => {
     pressInFile(number, "delete");
     await expect.poll(() => document.querySelector(`[data-character-entry="${number}"]`)).toBeNull();
@@ -636,7 +662,7 @@ it("lists each character one time, and the search 搜索人物 keeps the names t
       searchFor(text);
       await expect.poll(() => (document.querySelector<HTMLInputElement>("[data-character-search]")?.value)).toBe(text);
       shown.push([text, names(), chosenName() ?? null, document.querySelector("[data-character-file] h3")?.textContent
-        ?? null, characters()!.querySelectorAll("p:not([data-character-source])").length]);
+        ?? null, characters()!.querySelectorAll("p:not([data-character-source], [data-memory-foot-status])").length]);
     }
     expect(shown).toEqual([
       ["青", ["阿青", "青石"], "阿青", "阿青", 2],
@@ -686,11 +712,11 @@ it("keeps the file after the delete of its first part in the Memory Index, and t
       [applied(background.memory_entry_id), applied(author.memory_entry_id)],
       [listed([character(6, "阿青"), character(8, "青石")])]);
     await expect.poll(fileEntries).toEqual(["7", "5"]);
-    await confirmDeleteInFile(5);
+    await deleteAndSendInFile(5);
     await expect.poll(fileEntries).toEqual(["7"]);
     // The name moves to the place of its other part in the Memory Index, and it stays selected.
     expect([names(), chosenName()]).toEqual([["阿青", "林舟", "青石"], "林舟"]);
-    await confirmDeleteInFile(7);
+    await deleteAndSendInFile(7);
     await expect.poll(names).toEqual(["阿青", "青石"]);
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
     expect([chosenName(), fileEntries()]).toEqual(["青石", ["8"]]);
@@ -706,8 +732,8 @@ it("selects the next name when two deletes in progress remove each part of a cha
     [first.answer, second.answer], [listed([character(6, "阿青"), background, character(8, "青石")])]);
   document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
   await expect.poll(fileEntries).toEqual(["7", "5"]);
-  await confirmDeleteInFile(7);
-  await confirmDeleteInFile(5);
+  await deleteAndSendInFile(7);
+  await deleteAndSendInFile(5);
   first.give(applied(author.memory_entry_id));
   second.give(applied(background.memory_entry_id));
   await expect.poll(names).toEqual(["阿青", "青石"]);
@@ -722,7 +748,7 @@ it("selects the next name of the search result after the delete of the last part
   await expect.poll(names).toEqual(["阿青", "青石", "小青"]);
   document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
   await expect.poll(fileEntries).toEqual(["7"]);
-  await confirmDeleteInFile(7);
+  await deleteAndSendInFile(7);
   // The entry leaves at the click (ADR 0123), so the test waits for the answer of the delete.
   await expect.poll(() => server.answered.deletes).toBe(1);
   await expect.poll(names).toEqual(["阿青", "小青"]);
@@ -737,7 +763,7 @@ it("selects the next name of the current search when the search changes before t
   await expect.poll(names).toEqual(["阿青", "青石", "小青"]);
   document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
   await expect.poll(fileEntries).toEqual(["7"]);
-  await confirmDeleteInFile(7);
+  await deleteAndSendInFile(7);
   // The entry of 青石 left the list at the click (ADR 0123).
   searchFor("");
   await expect.poll(names).toEqual(["阿青", "林舟", "小青"]);
@@ -825,7 +851,7 @@ it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", 
 
 it("shows 助手还没有记住任何人物。 and no search and no list for a Project with entries and no character", async () => {
   await openCharacters([entry(1, {})]);
-  await expect.poll(() => [...characters()!.querySelectorAll("p:not([data-character-source]), input, li")]
+  await expect.poll(() => [...characters()!.querySelectorAll("p:not([data-character-source], [data-memory-foot-status]), input, li")]
     .map((element) => element.textContent))
     .toEqual(["助手还没有记住任何人物。"]);
 });
@@ -926,7 +952,7 @@ it("shows no block after the author deleted the part of the background work of a
   await openCharacters([background, character(7, "林舟", { origin: "author_request" })],
     [applied(background.memory_entry_id)]);
   await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
-  await confirmDeleteInFile(5);
+  await deleteAndSendInFile(5);
   await expect.poll(fileEntries).toEqual(["7"]);
   expect([blockLines("[data-character-intent]"), blockLines("[data-character-questions]")]).toEqual([[], []]);
 });
@@ -940,7 +966,7 @@ it("shows no block after the author deleted the part of the author that the resu
   await settingsPage(server.fetchImpl);
   document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
   await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
-  await confirmDeleteInFile(7);
+  await deleteAndSendInFile(7);
   await expect.poll(fileEntries).toEqual(["5"]);
   // Until the read after the delete ends, the page shows no result for the character.
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
@@ -962,7 +988,7 @@ it("ends the intent of a character at the click of a delete of the part of the a
     const failure = held();
     const server = await openCharacters([background, author], [failure.answer]);
     await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
-    await confirmDeleteInFile(7);
+    await deleteAndSendInFile(7);
     await deletesSent(server, 1);
     const waiting = [fileEntries(), blockLines("[data-character-intent]")];
     failure.give(new TypeError("Failed to fetch"));
@@ -982,7 +1008,7 @@ it("reads again after the delete of a part of the author, and shows a result tha
   document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
   await expect.poll(fileEntries).toEqual(["7", "5"]);
   expect(blockLines("[data-character-intent]")).toEqual([]);
-  await confirmDeleteInFile(7);
+  await deleteAndSendInFile(7);
   await expect.poll(() => blockLines("[data-character-intent]"))
     .toEqual(["接下来想做什么", INTENT, "写到《渡口》时的想法"]);
   expect([server.paths.filter((path) => path === MEMORY).length, fileEntries(),
@@ -1002,7 +1028,7 @@ it("does not show a read whose reply arrives after the delete of the part of the
     document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
     await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
     // The changed part of the background work opens a read.
-    await confirmDeleteInFile(5);
+    await deleteAndSendInFile(5);
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
     // That read gives the ended result at the first change of the page after the delete applied, before the page
     // starts its next read. The observer records the blocks of each later change.
@@ -1016,7 +1042,7 @@ it("does not show a read whose reply arrives after the delete of the part of the
     });
     observer.observe(characters()!, { childList: true, subtree: true, characterData: true });
     try {
-      await confirmDeleteInFile(7);
+      await deleteAndSendInFile(7);
       await deletesSent(server, 2);
       answered = true;
       answer.give(applied(author.memory_entry_id));
@@ -1043,10 +1069,10 @@ it.each([
   const server = fakeServer([listed(ENTRIES)], [reply.answer]);
   const events = await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
-  await deletesSent(server, 1);
+  await remove(4);
   document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
   await expect.poll(cardShown).toBe(false);
+  await deletesSent(server, 1);
   const waiting = { events: [...events], card: cardShown(), question: document.querySelector("[data-settings-leave-confirm]") };
   reply.give(answer());
   await expect.poll(() => server.answered.deletes).toBe(1);
@@ -1072,12 +1098,14 @@ it("drops the text that is not saved at 离开 while a delete waits, and the nex
   await expect.poll(leavePrompt).toBe(true);
   document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
-  await deletesSent(server, 1);
+  await remove(4);
+  // The question comes before the send: the hide after 离开 sends the held delete (ADR 0133).
   document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
   await expect.poll(leaveQuestion).not.toBeNull();
+  const asked = server.sent.length;
   document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
   await expect.poll(cardShown).toBe(false);
+  await deletesSent(server, 1);
   // The instruction section starts again: it reads the saved text.
   await expect.poll(leavePrompt).toBe(false);
   const closed = { mounted: document.querySelector("[data-project-settings]") !== null, value: field()?.value };
@@ -1086,7 +1114,7 @@ it("drops the text that is not saved at 离开 while a delete waits, and the nex
   await expect.poll(() => field()?.value).toBe("");
   reply.give(applied(ENTRIES[0]!.memory_entry_id));
   await expect.poll(() => server.answered.deletes).toBe(1);
-  expect({ closed, events }).toEqual({ closed: { mounted: true, value: "" }, events: ["close card"] });
+  expect({ asked, closed, events }).toEqual({ asked: 0, closed: { mounted: true, value: "" }, events: ["close card"] });
 });
 
 const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
@@ -1102,13 +1130,13 @@ const pageRequests = (server: { paths: string[] }) => server.paths;
 const DELETE_REQUESTS = (entryId: string) => [`/api/v1/projects/${PROJECT}/instruction`, MEMORY,
   `/api/v1/projects/${PROJECT}/anti-forgery-challenges`, `${MEMORY}/${entryId}`];
 
-// When a close ends because a delete failed, the card shows again at the section of the delete, so that its sentence is
-// visible. With no close, the section does not change.
+// When a close ends because a delete that it sent failed, the card shows again at the section of the delete, so that
+// its sentence is visible. After a new open by the author, the section does not change.
 it.each([
-  { name: "记忆 after a close", section: "memory", link: true, panel: "memory" },
-  { name: "人物 after a close", section: "characters", link: true, panel: "characters" },
-  { name: "记忆 with no close", section: "memory", link: false, panel: "instruction" },
-])("shows the section of a failed delete in $name", async ({ section, link, panel }) => {
+  { name: "记忆 after a close", section: "memory", reopen: false, panel: "memory" },
+  { name: "人物 after a close", section: "characters", reopen: false, panel: "characters" },
+  { name: "记忆 after a close and a new open", section: "memory", reopen: true, panel: "instruction" },
+])("shows the section of a failed delete in $name", async ({ section, reopen, panel }) => {
   const reply = held();
   const entries = section === "memory" ? ENTRIES : [character(5, "林舟")];
   const server = section === "memory" ? fakeServer([listed(entries)], [reply.answer])
@@ -1117,23 +1145,28 @@ it.each([
   const deletedId = section === "memory" ? ENTRIES[0]!.memory_entry_id : entries[0]!.memory_entry_id;
   if (section === "memory") {
     await expect.poll(() => actions(4)).toEqual(["删除"]);
-    await confirmDelete(4);
+    await remove(4);
   } else {
     document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
     await expect.poll(fileEntries).toEqual(["5"]);
-    await confirmDeleteInFile(5);
+    pressInFile(5, "delete");
+    await expect.poll(() => document.querySelector('[data-character-entry="5"]')).toBeNull();
   }
-  await deletesSent(server, 1);
   document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
   await expect.poll(shownPanel).toBe("instruction");
-  if (link) document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await deletesSent(server, 1);
+  if (reopen) {
+    shownCard!.open();
+    await expect.poll(cardShown).toBe(true);
+  }
   reply.give(new TypeError("Failed to fetch"));
   await expect.poll(() => server.answered.deletes).toBe(1);
   const notice = () => document.querySelector(`[data-settings-panel="${section}"] [data-memory-delete-notice]`);
   await expect.poll(notice).not.toBeNull();
   await expect.poll(cardShown).toBe(true);
   expect({ events, panel: shownPanel(), visible: notice()!.checkVisibility(), text: notice()!.textContent,
-    requests: pageRequests(server) }).toEqual({ events: link ? ["close card", "show again"] : [], panel,
+    requests: pageRequests(server) }).toEqual({ events: reopen ? ["close card"] : ["close card", "show again"], panel,
     visible: panel === section,
     text: "无法删除这条记忆，请稍后再试。", requests: DELETE_REQUESTS(deletedId) });
 });
@@ -1145,7 +1178,7 @@ it("shows the file of a failed delete in 人物 after another name and a search 
   const server = await openCharacters([character(6, "林舟"), character(7, "青石")], [reply.answer]);
   document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
   await expect.poll(fileEntries).toEqual(["7"]);
-  await confirmDeleteInFile(7);
+  await deleteAndSendInFile(7);
   await deletesSent(server, 1);
   searchFor("林");
   await expect.poll(names).toEqual(["林舟"]);
@@ -1161,19 +1194,20 @@ it("shows the file of a failed delete in 人物 after another name and a search 
 });
 
 // The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. A source
-// link that the author clicks after 确认删除 waits for the delete (ADR 0123). The text that is not saved then asks. When the section of the
-// link does not show at that time, 留下 gives the focus to the selected item of the navigation.
+// link that the author clicks while a sent delete waits waits for the delete (ADR 0123). The text that is not saved
+// then asks. When the section of the link does not show at that time, 留下 gives the focus to the selected item of the
+// navigation.
 it("holds a link that the author clicks during a delete, then asks, and 留下 focuses the shown section", async () => {
   const reply = held();
   const server = fakeServer([listed(ENTRIES)], [reply.answer]);
   const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await deleteAndSend(4);
+  await deletesSent(server, 1);
   const textarea = document.querySelector<HTMLTextAreaElement>("[data-project-instruction]")!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Unsaved rule.");
   textarea.dispatchEvent(new Event("input", { bubbles: true }));
   await expect.poll(leavePrompt).toBe(true);
-  await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(4);
-  await deletesSent(server, 1);
   await choose(3);
   document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
   const waiting = { events: [...events], question: leaveQuestion() };
@@ -1185,13 +1219,14 @@ it("holds a link that the author clicks during a delete, then asks, and 留下 f
   await expect.poll(leaveQuestion).toBeNull();
   expect({ waiting, events, titles: titles(), focused: document.activeElement?.getAttribute("data-settings-item"),
     requests: pageRequests(server) }).toEqual({
-    waiting: { events: [], question: null }, events: [], titles: ["林舟", "阿青", "旧事"], focused: "instruction",
+    waiting: { events: ["close card"], question: null }, events: ["close card"], titles: ["林舟", "阿青", "旧事"],
+    focused: "instruction",
     requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
 });
 
 // 编辑 of an entry (ADR 0132).
 const updated = (effect: Record<string, unknown> & { kind: string }) =>
-  commandAnswer("storyos.command.update-memory-entry.response.v1", "updateMemoryEntry", effect);
+  memoryCommandAnswer("updateMemoryEntry", effect, PROJECT_ANSWER);
 const changedTo = (version: string) => updated({ kind: "authoritative_applied",
   memory_entry_id: ENTRIES[0]!.memory_entry_id, version, memory_revision: "9", project_activity_position: "7" });
 const refusal = (code: string, status = 422) => jsonResponse({ schema_id: "storyos.problem.v1", code,
@@ -1391,11 +1426,11 @@ it("keeps the fields and the version at the open when a read gives a newer versi
     [updated({ kind: "conflicted", reason: "entry_changed" })]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(2);
+  await deleteAndSend(2);
   await change(4, "语调", "克制。");
   reply.give(deleted({ kind: "conflicted", reason: "entry_changed" }));
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await nothingMore();
   const kept = [fields(), leavePrompt()];
   // The next 保存 goes against the version at the open, and the Server gives entry_changed.
   save();
@@ -1404,19 +1439,21 @@ it("keeps the fields and the version at the open when a read gives a newer versi
     notice: null, current: null }, true], ["1"]]);
 });
 
+// A change whose send throws ends as a change that did not apply, and the card tells the failure to its owner.
 it("ends the change and keeps 编辑 usable when the send of 保存 throws", async () => {
   const server = fakeServer([listed(ENTRIES)]);
-  await settingsPage(server.fetchImpl);
+  const random = failingRandom();
+  await settingsPage(server.fetchImpl, random.cryptoImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await change(4, "语调", "克制。");
   // The identity of the change needs random values, before each request.
-  const random = vi.spyOn(crypto, "getRandomValues").mockImplementation(() => { throw new Error("no random values"); });
+  random.gate.fails = true;
   save();
   await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
-  random.mockRestore();
+  random.gate.fails = false;
   document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
   await expect.poll(controlState).toEqual(["on", "on"]);
-  expect([shownEntry().title, changes(server).length]).toEqual(["语气", 0]);
+  expect([shownEntry().title, changes(server).length, shownCard!.failures.count]).toEqual(["语气", 0, 1]);
 });
 
 it("starts the column at the top for each chosen entry", async () => {
@@ -1458,18 +1495,11 @@ it("shows the present entry after entry_changed with a read that succeeds, and t
     expect([fields(), shownEntry().text, shownEntry().origin]).toEqual([null, "克制，短句。", "你改过的"]);
   });
 
-// A change whose promise rejects ends as a change that did not apply.
-it.each([
-  { name: "fails", rejects: false },
-  { name: "rejects", rejects: true },
-])("shows the card again at 记忆 with the fields after a close while a 保存 that $name waits", async ({ rejects }) => {
+it("shows the card again at 记忆 with the fields after a close while a 保存 that fails waits", async () => {
   for (const earlier of roots.splice(0)) earlier.unmount();
   const answer = held();
-  let reject: (error: Error) => void = () => {};
-  const rejection = new Promise<never>((_, give) => { reject = give; });
-  if (rejects) vi.mocked(saving.updateMemoryEntryOnce).mockImplementationOnce(() => rejection);
-  const card = renderSettingsCard({ scope: SCOPE, fetchImpl: fakeServer([listed(ENTRIES),
-    ...rejects ? [] : [listed(ENTRIES)]], [], rejects ? [] : [answer.answer]).fetchImpl });
+  const card = renderSettingsCard({ scope: SCOPE, fetchImpl: fakeServer([listed(ENTRIES), listed(ENTRIES)], [],
+    [answer.answer]).fetchImpl });
   roots.push(card.root);
   await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
   document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
@@ -1480,8 +1510,7 @@ it.each([
   await expect.poll(leavePrompt).toBe(false);
   card.close("card");
   await expect.poll(() => card.events).toEqual(["close card"]);
-  if (rejects) reject(new Error("no random values"));
-  else answer.give(new TypeError("Failed to fetch"));
+  answer.give(new TypeError("Failed to fetch"));
   await expect.poll(() => card.events).toEqual(["close card", "show again"]);
   await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
   expect([cardShown(), shownPanel()]).toEqual([true, "memory"]);
@@ -1514,7 +1543,7 @@ it("keeps the fields when a read has no such entry, and compares the text with t
   const server = fakeServer([listed(ENTRIES), listed(WITHOUT_FIRST)], [reply.answer]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await confirmDelete(2);
+  await deleteAndSend(2);
   await change(4, "语调", "克制。");
   reply.give(deleted({ kind: "conflicted", reason: "entry_changed" }));
   await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "disabled", notice: GONE, current: null });
@@ -1531,13 +1560,13 @@ it("does nothing at a press on the selected entry, with and without a change", a
   const node = () => document.querySelector("[data-memory-file] [data-memory-entry]");
   const shown = node();
   document.querySelector<HTMLButtonElement>('[data-memory-item="4"]')!.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await nothingMore();
   const same = node() === shown;
   await change(4, "语调", "克制。");
   await expect.poll(leavePrompt).toBe(true);
   const form = node();
   document.querySelector<HTMLButtonElement>('[data-memory-item="4"]')!.click();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await nothingMore();
   expect([same, leaveQuestion(), fields()?.text, node() === form]).toEqual([true, null, "克制。", true]);
 });
 
@@ -1644,19 +1673,20 @@ it("asks with 这条记忆有未保存的修改 before another entry, another se
 });
 
 /** The entries of the deletes that the fake Servers of the test got, in their order. */
-const deletedNumbers = () => deletePaths.map((path) => Number(path.slice(-2)));
-/** Waits for the end of each request that the page can still send. */
-const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+const deletedNumbers = () => deletePaths().map((path) => Number(path.slice(-2)));
+const closeCard = () => document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+/** Shows the card again, as the gear control does, and waits until it shows. */
+async function openAgain() {
+  shownCard!.open();
+  await expect.poll(cardShown).toBe(true);
+}
 
-// The invariant of #2362: a delete that waits is not lost and does not go two times. Each entry of the card sends the
-// held deletes one time; a later entry sends nothing more. The composer and a Project switch are in the workspace tests.
+// The invariant of #2362: a delete that waits is not lost and does not go two times. The one moment that sends the held
+// deletes is the hide of the card: a close, or a source link that the workspace opens. A second close after a new open
+// sends nothing more. The deletes run together, so the order of their arrival at the Server is not a promise. The
+// composer and a Project switch are in the workspace tests.
 it.each([
-  { name: "a close of the card", events: ["close card"], go: () => {
-    document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
-  } },
-  { name: "a change of the section", events: [], go: () => {
-    document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
-  } },
+  { name: "a close of the card", events: ["close card"], go: closeCard },
   { name: "a source link", events: [`chapter ${CHAPTER}`], go: () => {
     document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
   } },
@@ -1667,14 +1697,64 @@ it.each([
   await remove(4);
   await remove(1);
   await choose(3);
-  await settled();
+  await nothingMore();
   const before = [...server.sent];
   go();
-  await expect.poll(() => [deletedNumbers().sort(), server.answered.deletes]).toEqual([[1, 4], 2]);
+  await expect.poll(() => [new Set(deletedNumbers()), server.answered.deletes]).toEqual([new Set([1, 4]), 2]);
   await expect.poll(() => events).toEqual(wanted);
-  if (cardShown()) await sendHeld();
-  await settled();
-  expect([before, deletedNumbers().sort(), foot()]).toEqual([[], [1, 4], null]);
+  await openAgain();
+  closeCard();
+  await expect.poll(cardShown).toBe(false);
+  await nothingMore();
+  expect([before, deletedNumbers().length, events.length]).toEqual([[], 2, wanted.length + 1]);
+});
+
+// A change of the section sends nothing: each foot stays in its section while the card is open, and 撤销 takes back
+// the last held delete of its own section (ADR 0133). The close sends what is held.
+it("keeps the held deletes of each section at a change of the section, and 撤销 takes back only its own", async () => {
+  const server = await openCharacters([ENTRIES[0]!, character(5, "林舟"), character(7, "林舟",
+    { origin: "author_request" }), character(8, "青石")], [applied(idOf(4)), applied(idOf(7))],
+    [listed([character(5, "林舟"), character(8, "青石")])]);
+  const people = characters()!;
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  await expect.poll(fileEntries).toEqual(["7", "5"]);
+  pressInFile(7, "delete");
+  await expect.poll(() => [fileEntries(), focusedRow(), foot(people)]).toEqual([["5"], "林舟", "已删除。撤销"]);
+  pressInFile(5, "delete");
+  await expect.poll(() => [names(), chosenName(), focusedRow(), foot(people)])
+    .toEqual([["青石"], "青石", "青石", "已删除 2 条。撤销"]);
+  await showSection("memory");
+  await remove(4);
+  await expect.poll(() => [foot(section()), foot(people)]).toEqual(["已删除。撤销", "已删除 2 条。撤销"]);
+  await showSection("characters");
+  // The last press is in 记忆, and 撤销 of 人物 takes back the last press of 人物.
+  pressUndo(people);
+  await expect.poll(() => [names(), fileEntries(), foot(people), foot(section()), marks("林舟")])
+    .toEqual([["林舟", "青石"], ["5"], "已删除。撤销", "已删除。撤销", "1"]);
+  await nothingMore();
+  const held = server.sent.length;
+  closeCard();
+  await expect.poll(() => new Set(deletedNumbers())).toEqual(new Set([4, 7]));
+  expect([held, deletedNumbers().length]).toEqual([0, 2]);
+});
+
+// The words of the foot have one live region for each section. It stays in the page while the list becomes empty and
+// comes back, and only its words change; 撤销 is not in it.
+it("says each change of the foot in one status element that stays in its section", async () => {
+  const server = fakeServer([listed([ENTRIES[0]!])]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  const status = section()!.querySelector<HTMLElement>("[data-memory-foot-status]")!;
+  const words = [status.textContent];
+  await remove(4);
+  await expect.poll(() => status.textContent).toBe("已删除。");
+  words.push(status.textContent);
+  pressUndo();
+  await expect.poll(() => status.textContent).toBe("已恢复。");
+  words.push(status.textContent);
+  expect([words, status.isConnected, status.getAttribute("role"), status.querySelector("button"),
+    section()!.querySelectorAll("[role=status]").length, server.sent]).toEqual([["", "已删除。", "已恢复。"], true,
+    "status", null, 1, []]);
 });
 
 it("deletes nothing at a reload with held deletes, and the browser does not ask", async () => {
@@ -1685,7 +1765,7 @@ it("deletes nothing at a reload with held deletes, and the browser does not ask"
   const asks = leavePrompt();
   // A reload ends the page: the card unmounts with its held deletes.
   for (const root of roots.splice(0)) root.unmount();
-  await settled();
+  await nothingMore();
   expect([asks, server.sent]).toEqual([false, []]);
 });
 
@@ -1695,17 +1775,75 @@ it("keeps the held deletes at 留下 of the question of a change, and sends them
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await remove(4);
   await change(2, "林舟和阿青", "同乡。");
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  closeCard();
   await expect.poll(leaveQuestion).not.toBeNull();
   document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
   await expect.poll(leaveQuestion).toBeNull();
-  await settled();
+  await nothingMore();
   const stayed = [server.sent.length, foot(), fields()?.title];
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  closeCard();
   await expect.poll(leaveQuestion).not.toBeNull();
   document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
   await expect.poll(() => [deletedNumbers(), server.answered.deletes]).toEqual([[4], 1]);
   expect([stayed, events, changes(server)]).toEqual([[0, "已删除。撤销", "林舟和阿青"], ["stay card", "close card"], []]);
+});
+
+// A source link asks first when a text is not saved: 留下 sends nothing. A source that the workspace refuses keeps the
+// card, sends nothing, and keeps 撤销.
+it.each([
+  { name: "留下 of the question", refuse: false },
+  { name: "a refusal of the workspace", refuse: true },
+])("sends nothing at a source link that ends with $name, and keeps 撤销", async ({ refuse }) => {
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const server = fakeServer([listed(ENTRIES)]);
+  shownCard = renderSettingsCard({ scope: SCOPE, fetchImpl: server.fetchImpl,
+    refuse: () => refuse ? "这个章节已经不在了。" : undefined });
+  roots.push(shownCard.root);
+  await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  if (!refuse) type("[data-project-instruction]", "Unsaved rule.");
+  await showSection("memory");
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  await choose(3);
+  document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
+  if (refuse) {
+    await expect.poll(() => document.querySelector("[data-settings-source-refused]")?.textContent)
+      .toBe("这个章节已经不在了。");
+  } else {
+    await expect.poll(leaveQuestion).not.toBeNull();
+    const asked = server.sent.length;
+    document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+    await expect.poll(leaveQuestion).toBeNull();
+    expect(asked).toBe(0);
+  }
+  await nothingMore();
+  expect([server.sent, foot(), cardShown(), shownCard.events]).toEqual([[], "已删除。撤销", true, []]);
+});
+
+// A 删除 while a source link waits for a save of the instruction is held. The open of the source hides the card, and
+// that hide sends it.
+it("sends a delete that the author pressed while a source link waits, at the open of the source", async () => {
+  const save = held();
+  const server = fakeServer([listed(ENTRIES)], [applied(idOf(4))], [],
+    { instructionSaves: [save.answer] });
+  const events = await settingsPage(server.fetchImpl);
+  await showSection("instruction");
+  type("[data-project-instruction]", "New rule.");
+  document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")!.click();
+  await expect.poll(() => server.sent.some((item) => item.path.endsWith("/instruction"))).toBe(true);
+  await showSection("memory");
+  await choose(3);
+  document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
+  await remove(4);
+  await nothingMore();
+  const waiting = [events.length, deletedNumbers()];
+  save.give(jsonResponse({ schema_id: "storyos.command.save-project-instruction.response.v1",
+    correlation_id: "018f0000-0000-7001-8000-0000000d2014", project_scope: SCOPE,
+    instruction: { instruction_revision_id: "018f0000-0000-7001-8000-0000000d2015", revision: "1", text: "New rule." },
+    effect: { kind: "authoritative_applied" } }));
+  await expect.poll(() => events).toEqual([`chapter ${CHAPTER}`]);
+  await expect.poll(deletedNumbers).toEqual([4]);
+  expect(waiting).toEqual([0, []]);
 });
 
 // Each delete has its own answer: an applied delete stays applied. When none waits, the card shows again at the section
@@ -1716,7 +1854,7 @@ it("shows the card again with the failed entry after a close when one of two del
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await remove(4);
   await remove(3);
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  closeCard();
   await expect.poll(() => events).toEqual(["close card", "show again"]);
   await expect.poll(() => actions(deletedNumbers()[1]!)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   const failed = deletedNumbers()[1];
@@ -1745,7 +1883,7 @@ it("keeps a held delete through a failed read and a read with a newer version, a
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(3);
     await expect.poll(titles).toEqual(["阿青", "旧事"]);
     const newerRead = foot();
-    document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+    closeCard();
     await expect.poll(leaveQuestion).not.toBeNull();
     document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
     await expect.poll(() => actions(4)).toEqual(["删除", "这条记忆已经改变，没有删除。"]);
@@ -1755,28 +1893,149 @@ it("keeps a held delete through a failed read and a read with a newer version, a
     expect([failedRead, newerRead, sentVersion, cardShown()]).toEqual(["已删除。撤销", "已删除。撤销", ["1"], true]);
   });
 
-// 人物 has the same 删除 and 撤销. The held deletes are one list for the card, and the foot shows in the section of the
-// press: a change of the section sends the held deletes of 记忆, so the foot of 人物 never shows them.
-it("holds a delete in 人物 with its foot and 撤销, and a change from 记忆 to 人物 sends the deletes of 记忆", async () => {
-  const server = await openCharacters([ENTRIES[0]!, character(5, "林舟"), character(7, "林舟",
-    { origin: "author_request" }), character(8, "青石")], [applied(idOf(7)), applied(idOf(4))],
-    [listed([ENTRIES[0]!, character(5, "林舟"), character(8, "青石")])]);
-  const people = characters()!;
-  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
-  await expect.poll(fileEntries).toEqual(["7", "5"]);
-  pressInFile(7, "delete");
-  await expect.poll(() => [fileEntries(), focusedRow(), foot(people)]).toEqual([["5"], "林舟", "已删除。撤销"]);
-  pressInFile(5, "delete");
-  await expect.poll(() => [names(), chosenName(), focusedRow(), foot(people)])
-    .toEqual([["青石"], "青石", "青石", "已删除 2 条。撤销"]);
-  pressUndo(people);
-  await expect.poll(() => [names(), chosenName(), fileEntries(), focusedRow(), foot(people), marks("林舟")])
-    .toEqual([["林舟", "青石"], "林舟", ["5"], "林舟", "已删除。撤销", "1"]);
-  await showSection("memory");
-  await settled();
-  const sentAtChange = deletedNumbers();
+// A delete whose send throws (a rejected promise) ends its wait as a failure: the card shows again with its sentence.
+it("ends a delete whose send throws as a failure, and shows the card again with its sentence", async () => {
+  const server = fakeServer([listed(ENTRIES)]);
+  const random = failingRandom();
+  const events = await settingsPage(server.fetchImpl, random.cryptoImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
   await remove(4);
-  await showSection("characters");
-  await expect.poll(deletedNumbers).toEqual([7, 4]);
-  expect([sentAtChange, foot(people), foot(section())]).toEqual([[7], null, null]);
+  // The identity of the delete needs random values, before each request.
+  random.gate.fails = true;
+  closeCard();
+  await expect.poll(() => events).toEqual(["close card", "show again"]);
+  random.gate.fails = false;
+  await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
+  expect([shownCard!.failures.count, server.sent]).toEqual([1, []]);
+});
+
+// `404 resource_unavailable` of the delete itself: the Server does not have the entry, so the page shows no sentence and
+// reads the list again. A 404 of the Challenge is not about the entry, and stays a failure.
+it.each([
+  { name: "the delete", failure: false },
+  { name: "the Challenge", failure: true },
+])("takes a 404 of $name", async ({ failure }) => {
+  const missing = jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." },
+    404);
+  // The new open after the close reads the list again when the card unmounted in the meantime.
+  const server = fakeServer([listed(ENTRIES), ...failure ? [] : [listed(WITHOUT_FIRST), listed(WITHOUT_FIRST)]],
+    failure ? [] : [missing],
+    [], { challenges: failure ? [missing] : [] });
+  const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  closeCard();
+  if (failure) {
+    await expect.poll(() => events).toEqual(["close card", "show again"]);
+    await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
+  } else {
+    await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+    await openAgain();
+    await showSection("memory");
+    await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
+    expect([events, section()!.querySelector("[role=alert]"), shownCard!.failures.count])
+      .toEqual([["close card"], null, 0]);
+  }
+});
+
+// 撤销 goes by the identity of the entry. With the fields of another entry open, the entry comes back at its place with
+// the landing mark, and the selection and the focus stay with the fields.
+it("brings an entry back with the landing mark at 撤销, and the selection and the focus stay with open fields", async () => {
+  const server = fakeServer([listed(ENTRIES)]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  await press(2, "edit");
+  await expect.poll(focused).toBe("edit-text");
+  pressUndo();
+  await expect.poll(() => [titles(), marks(4), marks(2), focused(), fields()?.title,
+    document.querySelector('[data-memory-item][aria-current="true"]')?.textContent])
+    .toEqual([["语气", "林舟", "阿青", "旧事"], "1", null, "edit-text", "林舟", "林舟"]);
+  expect([foot(), server.sent]).toEqual(["已恢复。", []]);
+});
+
+// A read that succeeds and does not have a held entry removes it from the held list; a read that gives it as a
+// character moves it to 人物.
+it.each([
+  { name: "does not have the entry", read: WITHOUT_FIRST, people: null },
+  { name: "has the entry as a character", read: [character(4, "语气"), ...WITHOUT_FIRST], people: "已删除。撤销" },
+])("ends a held delete in 记忆 at a read that $name", async ({ read, people }) => {
+  const server = fakeServer([listed(ENTRIES), listed(read)], [], [updated({ kind: "conflicted", reason: "entry_deleted" })]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  // The change of entry 2 finds no such entry, so the page reads the list again.
+  await change(2, "林舟和阿青", "同乡。");
+  save();
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  await expect.poll(foot).toBe(null);
+  expect([foot(characters()), server.sent.filter((item) => item.method === "DELETE")]).toEqual([people, []]);
+});
+
+// A close of the card ends the fields of an entry with no change. A failed delete of another entry then shows that
+// entry with its sentence.
+it("ends the fields with no change at a close, and a failed delete then shows its entry with its sentence", async () => {
+  const server = fakeServer([listed(ENTRIES)], [new TypeError("Failed to fetch")]);
+  const events = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await remove(4);
+  await press(2, "edit");
+  await expect.poll(fields).not.toBeNull();
+  closeCard();
+  await expect.poll(() => events).toEqual(["close card", "show again"]);
+  await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
+  expect([fields(), shownEntry().title]).toEqual([null, "语气"]);
+});
+
+// 删除 of an entry is disabled while a change of the same entry waits, also in 人物 when a read gives the entry as a
+// character during the wait.
+it("disables 删除 of an entry in 人物 while a change of the same entry waits", async () => {
+  const saving = held();
+  const asCharacter = [character(4, "语气"), ...ENTRIES.slice(2)];
+  const server = fakeServer([listed(ENTRIES), listed(asCharacter)],
+    [deleted({ kind: "conflicted", reason: "entry_changed" })], [saving.answer]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(controlState).toEqual(["off", "off"]);
+  // A delete with the answer `changed` makes the page read the list again.
+  await remove(2);
+  await sendHeld("characters");
+  await expect.poll(() => document.querySelector('[data-character-entry="4"] [data-memory-delete]')
+    ?.getAttribute("aria-disabled")).toBe("true");
+  pressInFile(4, "delete");
+  await nothingMore();
+  const kept = [fileEntries(), foot(characters())];
+  saving.give(changedTo("2"));
+  await expect.poll(() => document.querySelector('[data-character-entry="4"] [data-memory-delete]')
+    ?.getAttribute("aria-disabled")).toBe(null);
+  expect(kept).toEqual([["4"], null]);
+});
+
+// A hide of the card stops the fade of a landing mark. The mark goes then too, so it does not play again at the next
+// show of the card.
+it("removes the landing mark of a row when a hide of the card stops its fade", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  try {
+    await loaded;
+    const reply = held();
+    const server = fakeServer([listed(ENTRIES)], [reply.answer]);
+    const events = await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await remove(4);
+    await remove(2);
+    pressUndo();
+    const row = () => document.querySelector('[data-memory-item="2"]')!;
+    await expect.poll(() => row().classList.contains("landing-mark")).toBe(true);
+    closeCard();
+    await expect.poll(() => row().classList.contains("landing-mark")).toBe(false);
+    reply.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => events).toEqual(["close card", "show again"]);
+    expect(row().classList.contains("landing-mark")).toBe(false);
+  } finally {
+    styles.remove();
+  }
 });

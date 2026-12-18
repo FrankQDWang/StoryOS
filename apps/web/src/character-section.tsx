@@ -3,8 +3,10 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import type { MemoryEntryInspect, MemoryEntryIntentInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  DeleteFoot, EMPTY_SENTENCE, EntryDelete, EntryText, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE, useRowFocus,
+  DeleteFoot, EMPTY_SENTENCE, EntryDelete, EntryText, Flag, FootStatus, OriginLine, ReadFailed, SOURCE_SENTENCE,
+  useRowFocus,
 } from "./memory-section.tsx";
+import type { MemoryEntries } from "./memory-entries.ts";
 import type { SettingsSectionProps } from "./project-settings.tsx";
 
 /** The author approved the placeholder and the heading with the sketch of the page on 2026-11-22. */
@@ -45,11 +47,11 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
   const place = useRef<HTMLElement>(null);
   const focusRow = useRowFocus(place, "[data-character-names]");
   const undo = () => {
-    const entry = memory.undo();
+    const entry = memory.undo("characters");
     if (entry === undefined) return;
     setChosen({ name: entry.title });
     if (!entry.title.includes(search.trim())) setSearch("");
-    focusRow(true);
+    focusRow({ row: `[data-character-name="${CSS.escape(entry.title)}"]`, mark: true });
   };
   const foot = <DeleteFoot memory={memory} section="characters" onUndo={undo} />;
   // A delete that ended with no change shows the file of its character with its sentence, also when the author
@@ -74,11 +76,11 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
       setSearch("");
     }
   }
-  if (entries === undefined) return <CharacterFrame place={place}>{foot}</CharacterFrame>;
-  if (entries === "failed") return <CharacterFrame place={place}><ReadFailed memory={memory} />{foot}</CharacterFrame>;
+  if (entries === undefined) return <CharacterFrame place={place} memory={memory}>{foot}</CharacterFrame>;
+  if (entries === "failed") return <CharacterFrame place={place} memory={memory}><ReadFailed memory={memory} />{foot}</CharacterFrame>;
   const files = characters(entries);
   if (files.size === 0) {
-    return <CharacterFrame place={place}>
+    return <CharacterFrame place={place} memory={memory}>
       <p data-character-empty="">{entries.length === 0 ? EMPTY_SENTENCE : NO_CHARACTER_SENTENCE}</p>
       {foot}
     </CharacterFrame>;
@@ -102,7 +104,7 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
     focusRow();
   };
   return (
-    <CharacterFrame place={place}>
+    <CharacterFrame place={place} memory={memory}>
       <div className="character-columns">
         <div className="character-list">
           <input type="text" value={search} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER}
@@ -169,12 +171,17 @@ function IntentBlocks({ intent }: { intent: MemoryEntryIntentInspect }) {
   );
 }
 
-function CharacterFrame({ place, children }: { place: RefObject<HTMLElement | null>; children?: ReactNode }) {
+function CharacterFrame({ place, memory, children }: {
+  place: RefObject<HTMLElement | null>;
+  memory: MemoryEntries;
+  children?: ReactNode;
+}) {
   return (
     <section className="settings-section character-section" aria-labelledby="character-heading"
       data-character-section="" ref={place}>
       <h2 id="character-heading">人物</h2>
       <p className="settings-hint" data-character-source="">{SOURCE_SENTENCE}</p>
+      <FootStatus memory={memory} section="characters" />
       {children}
     </section>
   );

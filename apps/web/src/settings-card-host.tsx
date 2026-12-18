@@ -29,12 +29,11 @@ export type SettingsControl = {
   /** The commands of the card. A message that starts a Run waits while one waits, and goes back after a failure. */
   commands: SettingsCommands;
   /**
-   * A page load to another Project at `href` waits as a message does: it goes when each command of the card is applied,
-   * and a failure drops it. The result is true when it waits. A second click takes the place of the first.
+   * A page load to another Project at `href` waits while a command of the card waits, also after the failure of one: it
+   * goes when no command waits. A failure drops it, and each new open of the card drops it. The result is true when the
+   * browser must not load `href` now. A second click takes the place of the first.
    */
   leave: (href: string) => boolean;
-  /** The address of the page load that waits. */
-  leaving: string | undefined;
 };
 
 const trimmed = (path: string) => path.replace(/\/$/, "");
@@ -67,13 +66,14 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   // From a failure of a command to the next close of the card or the next start of a command.
   const [failed, setFailed] = useState(false);
   const commands: SettingsCommands = failed ? "failed" : commandsWait ? "waiting" : "idle";
+  // The address of the page load that waits for the commands of the card.
   const [leaving, setLeaving] = useState<string>();
   useEffect(() => {
-    if (leaving === undefined || commands === "waiting") return;
+    if (leaving === undefined || (commandsWait && !failed)) return;
     setLeaving(undefined);
-    // At a failure, the card shows again in place of the other Project.
-    if (commands === "idle") globalThis.location.assign(leaving);
-  }, [leaving, commands]);
+    // At a failure, the card shows again in place of the other page.
+    if (!failed) globalThis.location.assign(leaving);
+  }, [leaving, commandsWait, failed]);
   // The card that the address agrees with, at once. `shown` follows it at the next render.
   const wanted = useRef(initiallyShown);
   // True from a move of the history that the card started (`back()` or `go(1)`) until its `popstate`.
@@ -116,24 +116,31 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     }
     settle();
   };
+  // The one hide of the card: the card sends its held deletes first (ADR 0133).
+  const hide = () => {
+    handle.current?.hidden();
+    show(false);
+  };
   const close = () => {
     // A card that the address opened has no control that opened it: the focus goes to the gear control.
     opener.current ??= document.querySelector<HTMLElement>("[data-project-settings-link]");
-    show(false);
+    hide();
   };
   const openSource = (source: SettingsSource): OpenResult => {
     const id = source.kind === "chapter" ? source.chapterId : source.conversationId;
     const open = source.kind === "chapter" ? sources.current.chapter : sources.current.conversation;
     if (open === undefined) {
-      // A Project with no Chapter has no editor, so the page of the address opens the Chapter.
-      globalThis.location.assign(`${workspacePath}?${source.kind}=${id}`);
+      // A Project with no Chapter has no editor, so the page of the address opens the Chapter. The page load waits for
+      // the commands of the card, as a page load to another Project does.
+      hide();
+      setLeaving(`${workspacePath}?${source.kind}=${id}`);
       return { opened: true };
     }
     const result = open(id);
     if (!result.opened) return result;
     focusAfter.current = source.kind === "chapter" ? ".editor-panel .ProseMirror" : 'textarea[name="assistant-message"]';
     opener.current = null;
-    show(false);
+    hide();
     return result;
   };
   useEffect(() => {
@@ -149,10 +156,12 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   const control: SettingsControl = {
     open: (link) => {
       opener.current = link;
+      setLeaving(undefined);
       if (!wanted.current) show(true);
     },
     openEntry: (link, entry) => {
       opener.current = link;
+      setLeaving(undefined);
       rounds.current += 1;
       setTarget({ ...entry, round: rounds.current });
       if (!wanted.current) show(true);
@@ -161,11 +170,11 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     takeConversationOpener,
     commands,
     leave: (href) => {
-      if (commands !== "waiting") return false;
+      if (failed) return true;
+      if (!commandsWait) return false;
       setLeaving(href);
       return true;
     },
-    leaving,
   };
   // A move in the history between the workspace and the settings address of the Project opens or closes the card with
   // no page load. The result is false for each other move.

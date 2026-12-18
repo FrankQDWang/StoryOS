@@ -163,23 +163,28 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     assert.equal(await entry.locator(".memory-entry-text").textContent(), TEXT);
 
     // 5. The author deletes each entry with "删除". Each entry leaves its section at the click with no question, the
-    // foot shows 已删除。 and 撤销, and the section shows the sentence of its new state (#1824). The change of the
-    // section sends the held delete (ADR 0133), so the journey waits for the answer of each delete there.
-    const deleted = () => page.waitForResponse((reply) => reply.request().method() === "DELETE"
-      && new URL(reply.url()).pathname.includes("/memory-entries/"));
+    // foot of its section shows 已删除。 and 撤销, and the section shows the sentence of its new state (#1824). A
+    // change of the section sends nothing; the close of the card sends the held deletes (ADR 0133).
+    const deletes: number[] = [];
+    page.on("response", (reply) => {
+      if (reply.request().method() === "DELETE" && new URL(reply.url()).pathname.includes("/memory-entries/")) {
+        deletes.push(reply.status());
+      }
+    });
     await entry.locator("[data-memory-delete]").click();
     await expect(page.locator("[data-character-name]")).toHaveCount(0);
     await expect(page.locator("[data-character-empty]")).toHaveText("助手还没有记住任何人物。");
     await expect(page.locator("[data-character-section] [data-memory-foot]")).toHaveText("已删除。撤销");
-    const firstDelete = deleted();
     await page.locator('[data-settings-item="memory"]').click();
-    assert.equal((await firstDelete).status(), 200);
     const item = page.locator('[data-memory-file] [data-memory-entry]');
     await item.locator("[data-memory-delete]").click();
     await expect(page.locator("[data-memory-section] [data-memory-foot]")).toHaveText("已删除。撤销");
-    const secondDelete = deleted();
-    await page.locator('[data-settings-item="characters"]').click();
-    assert.equal((await secondDelete).status(), 200);
+    await expect(page.locator("[data-character-section] [data-memory-foot]")).toHaveText("已删除。撤销");
+    assert.deepEqual(deletes, []);
+    await page.locator("[data-return-to-writing]").click();
+    await page.waitForURL(workspace);
+    await expect.poll(() => deletes).toEqual([200, 200]);
+    await page.locator('.tree-footer a[aria-label="项目设置"]').click();
     await page.locator('[data-settings-item="memory"]').click();
     await expect(page.locator("[data-memory-group]")).toHaveCount(0);
     await expect(page.locator("[data-memory-empty]")).toHaveText("助手还没有记住任何内容。");

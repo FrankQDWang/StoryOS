@@ -5,7 +5,7 @@
 /* The highlighted row has the fill only when the pointer or a key put it there, so a selected row that a click
    opened has no fill. The fill is also the mark of the keyboard focus. */
 .menu-row:focus-visible { outline: 0; }
-.menu-row[data-active]:is(:hover, :focus-visible, [aria-selected="true"]), .menu-row[data-leave-waits] { background: var(--fill); }
+.menu-row[data-active]:is(:hover, :focus-visible, [aria-selected="true"]) { background: var(--fill); }
 .menu-row[aria-checked="true"] { color: var(--ink); }
 .menu-row > svg { flex: none; color: var(--muted); }
 /* One width for the symbol of each row, so that the labels of a menu start on one line. */

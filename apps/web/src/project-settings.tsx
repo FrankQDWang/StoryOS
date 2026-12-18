@@ -30,6 +30,11 @@ export type SettingsSectionProps = {
   ask?: (then: () => void) => void;
   /** A new number drops the text that is not saved: 离开 of the question of the card. */
   discards?: number;
+  /**
+   * The section puts here the end of a draft with no change. The hide of the card calls it at once: a hidden card can
+   * render its sections later, after a later change of the draft.
+   */
+  endDraft?: { current: (() => void) | undefined };
   /** The clock of the relative times of the card. */
   now: Date;
 };
@@ -83,6 +88,11 @@ export type SettingsClose = "card" | "back";
 
 export type SettingsCardHandle = {
   requestClose: (via: SettingsClose) => void;
+  /**
+   * The card leaves the screen now. Each hide calls it first (ADR 0133): it sends the held deletes, and ends a draft of
+   * an entry with no change.
+   */
+  hidden: () => void;
   /** The address shows the card again (Forward): a question of Back ends as 留下, with no move of the history. */
   returned: () => void;
 };
@@ -113,8 +123,8 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
  * `onFailed` tells each failure at once, also while another command waits.
  * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
- * The deletes of 记忆 and 人物 are held until a close, a change of the section, or a source link sends them (ADR 0133).
- * A reload or a close of the tab before that deletes nothing.
+ * The deletes of 记忆 and 人物 are held until the card leaves the screen: the hide sends them (ADR 0133). A reload or a
+ * close of the tab before that deletes nothing.
  */
 export function ProjectSettingsCard({
   scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onFailed,
@@ -157,6 +167,7 @@ export function ProjectSettingsCard({
   const [instructionStart, setInstructionStart] = useState(0);
   // 离开 drops the change of an entry in the memory section.
   const [memoryDiscards, setMemoryDiscards] = useState(0);
+  const endDraft = useRef<() => void>(undefined);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -243,16 +254,17 @@ export function ProjectSettingsCard({
     if (!result.opened) setRefused(result.sentence);
     return result.opened;
   };
-  // A close, a change of the section, and a source link send the held deletes (ADR 0133). The owner of the card knows
-  // at once that they wait, so that the card stays mounted after a close.
-  const send = () => {
+  // The hide of the card sends the held deletes (ADR 0133). The owner of the card knows at once that they wait, so that
+  // the card stays mounted, and a failure shows it again.
+  const hidden = () => {
     const sent = memory.flush() > 0;
     if (sent) onCommands(true);
-    return commandWaits || sent;
+    if (sent || commandWaits) hold({ kind: "close" });
+    endDraft.current?.();
+    setRefused(undefined);
   };
   const close = (via: SettingsClose) => {
     setRefused(undefined);
-    if (send()) hold({ kind: "close" });
     onClose(via);
   };
   useEffect(() => {
@@ -291,7 +303,7 @@ export function ProjectSettingsCard({
     leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLeaving({ kind: "close", via });
   };
-  useImperativeHandle(handle, () => ({ requestClose, returned: () => {
+  useImperativeHandle(handle, () => ({ requestClose, hidden, returned: () => {
     if (leaving?.kind === "close" && leaving.via === "back") stay(false);
   } }));
   // Each source link of a Memory entry goes through the confirm step (#1692).
@@ -306,7 +318,7 @@ export function ProjectSettingsCard({
     event.preventDefault();
     leaveFrom.current = link;
     setRefused(undefined);
-    if (send()) hold({ kind: "source", source });
+    if (commandWaits) hold({ kind: "source", source });
     else if (hasUnsaved) setLeaving({ kind: "source", source }); else open(source);
   };
   // After 留下, the focus goes back to the control. When the section of the control does not show now, it goes to the
@@ -356,7 +368,7 @@ export function ProjectSettingsCard({
                   {...(key === section ? { "data-card-focus": "" } : {})}
                   onClick={() => {
                     const go = () => {
-                      if (key !== section) send();
+                      if (key !== section) memory.endRestored();
                       setSection(key);
                       setRefused(undefined);
                       endLanding();
@@ -380,7 +392,7 @@ export function ProjectSettingsCard({
                 memory={memory} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
-                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards } : {})} />
+                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft } : {})} />
             </div>
           ))}
         </div>
