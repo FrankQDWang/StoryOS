@@ -315,13 +315,24 @@ pub(crate) const TIME_FORM: &str = r#"YYYY-MM-DD"T"HH24:MI:SS.MS"Z""#;
 
 /// The time of the last change of the entry of the row `latest` (ADR 0094, ADR 0101): the time of
 /// its last version that is not a flag version and not an intent version.
-pub(crate) const LAST_CHANGE: &str = "(SELECT changed.recorded_at
+macro_rules! last_change {
+    ($column:literal) => {
+        concat!(
+            "(SELECT changed.",
+            $column,
+            "
        FROM storyos.memory_entry_versions AS changed
       WHERE (changed.owner_user_id, changed.project_id, changed.memory_entry_id) =
             (latest.owner_user_id, latest.project_id, latest.memory_entry_id)
         AND changed.flag_reason IS NULL AND changed.intent IS NULL
       ORDER BY changed.memory_revision DESC
-      LIMIT 1)";
+      LIMIT 1)"
+        )
+    };
+}
+pub(crate) const LAST_CHANGE: &str = last_change!("recorded_at");
+/// The cause kind of the version that gives `LAST_CHANGE`: a flag version does not change it.
+pub(crate) const LAST_CHANGE_CAUSE: &str = last_change!("cause ->> 'kind'");
 
 /// The current version of the entry with the number `number` of the Project now for a Run of the
 /// kind `reader`, or `None` when no current entry has the number. A flag version gives its reason

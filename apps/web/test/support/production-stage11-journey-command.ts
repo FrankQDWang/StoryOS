@@ -186,10 +186,10 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await restored(firstRun.runId, [ADVICE]);
     await assertNoIntent(page);
 
-    // 2. The navigation has its three items. The list of the section "人物" has the name, a part of the name keeps it,
+    // 2. The navigation has its four items. The list of the section "人物" has the name, a part of the name keeps it,
     // and other characters give no name.
     await openSection("characters");
-    await expect(page.locator("[data-settings-item]")).toHaveText(["项目指令", "记忆", "人物"]);
+    await expect(page.locator("[data-settings-item]")).toHaveText(["项目指令", "记忆", "人物", "正文"]);
     await expect(page.locator("[data-character-section] h2")).toHaveText("人物");
     await expect(page.locator("[data-character-name]")).toHaveText([NAME]);
     await page.locator("[data-character-search]").fill("林");
@@ -225,7 +225,8 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const secondRun = await message(`记住林舟的这件事。\nSCRIPT:write_memory create ${JSON.stringify({ type: "character",
       title: NAME, description: "左手的旧疤。", text: AUTHOR })}`);
-    await expect(answers).toHaveText([`已记住：${NAME}`, ADVICE]);
+    await expect(answers).toHaveText([ADVICE]);
+    await expect(page.locator("[data-assistant-current-run] .memory-line-sum")).toHaveText(`已记住：人物 · ${NAME}`);
     await assertNoIntent(page);
     await openSection("characters");
     await expect(parts).toHaveCount(2);
@@ -245,7 +246,8 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await assertIntent(SECOND);
     await page.goto(workspace());
     await page.locator('[data-assistant-availability="available"]').waitFor();
-    await restored(secondRun.runId, [`已记住：${NAME}`, ADVICE]);
+    await restored(secondRun.runId, [ADVICE]);
+    await expect(page.locator("[data-assistant-current-run] .memory-line-sum")).toHaveText(`已记住：人物 · ${NAME}`);
     await expect(earlier(firstRun.runId)).toHaveText([ADVICE]);
     await assertNoIntent(page);
 

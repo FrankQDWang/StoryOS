@@ -159,11 +159,13 @@ async fn several_live_chapters_load_membership_in_one_statement() {
             manuscript_block_id: BLOCK_A.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Alpha".to_owned(),
+            first_line: None,
         },
         ManuscriptBlock {
             manuscript_block_id: BLOCK_B.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Beta".to_owned(),
+            first_line: None,
         },
     ];
     let mismatched = vec![
@@ -171,11 +173,13 @@ async fn several_live_chapters_load_membership_in_one_statement() {
             manuscript_block_id: BLOCK_C.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Gamma".to_owned(),
+            first_line: None,
         },
         ManuscriptBlock {
             manuscript_block_id: BLOCK_D.to_owned(),
             block_kind: ManuscriptBlockKind::Paragraph,
             text: "Delta".to_owned(),
+            first_line: None,
         },
     ];
     let matched_payload = crate::manuscript_block::persist_canonical_bytes(&matched);
@@ -350,11 +354,15 @@ async fn several_live_chapters_load_membership_in_one_statement() {
         vec![
             super::ManuscriptSearchBlockFact {
                 manuscript_block_id: BLOCK_A.to_owned(),
+                block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
                 text: "Alpha".to_owned(),
+                first_line: None,
             },
             super::ManuscriptSearchBlockFact {
                 manuscript_block_id: BLOCK_B.to_owned(),
+                block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
                 text: "Beta".to_owned(),
+                first_line: None,
             },
         ]
     );

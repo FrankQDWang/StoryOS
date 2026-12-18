@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
+use crate::release1::{ControlledProject, FirstLine, HttpMethod, QueryOperation};
 use crate::release1_author_edit::DomainReceipt;
 
 pub const UPDATE_PROJECT_REQUEST_SCHEMA_ID: &str = "storyos.command.update-project.request.v1";
@@ -16,7 +16,10 @@ pub(super) const UPDATE_PROJECT: QueryOperation = QueryOperation {
     request_schema: UPDATE_PROJECT_REQUEST_SCHEMA_ID,
     response_schema: UPDATE_PROJECT_RESPONSE_SCHEMA_ID,
     responses: &[
-        (200, "Project renamed, archived, or restored"),
+        (
+            200,
+            "Project renamed, archived, restored, or given a default first line",
+        ),
         (400, "Invalid request"),
         (401, "Authentication required"),
         (403, "Request origin refused"),
@@ -51,6 +54,16 @@ pub struct UpdateProjectInput {
     #[schemars(with = "bool")]
     #[ts(optional)]
     pub archived: Option<bool>,
+    // The first line of a paragraph with no value of its own (ADR 0126). The field can be absent,
+    // but its value cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "paragraph_first_line"
+    )]
+    #[schemars(with = "FirstLine")]
+    #[ts(optional)]
+    pub paragraph_first_line: Option<FirstLine>,
     pub expected_project_revision: String,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
@@ -59,6 +72,12 @@ pub struct UpdateProjectInput {
 
 fn archived<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
     bool::deserialize(deserializer).map(Some)
+}
+
+fn paragraph_first_line<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<FirstLine>, D::Error> {
+    FirstLine::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

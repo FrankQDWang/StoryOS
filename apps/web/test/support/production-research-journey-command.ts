@@ -56,8 +56,9 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
   try {
     const mcp = await fakeExaMcp(repositoryRoot);
     started.push(mcp.close);
-    // Each Run ends with a `finish` call whose argument `answer` is the final answer (ADR 0111).
-    const finish = (callId: string, answer: string) => [callId, "finish", { answer }] as const;
+    // Each Run ends with a `finish` call whose argument `answer` is the final answer (ADR 0111), with the list of the
+    // used Memory Entries of a Run of the author (ADR 0131).
+    const finish = (callId: string, answer: string) => [callId, "finish", { answer, used_memory: [] }] as const;
     const model = await fakeAgentPlan([
       callsReply("resp_s509_1", [["call_search", "web_search", { query: SEARCH_QUERY, result_count: null }]]),
       callsReply("resp_s509_2", [["call_fetch", "web_fetch", { urls: [PAGE_URL, MISSING_URL] }]]),

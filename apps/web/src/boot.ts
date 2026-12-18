@@ -426,7 +426,10 @@ export async function readCurrentChapter(
   return chapterValue as GetChapterResponse;
 }
 
-/** The Project and its revision in the list when its read has the Scope of the path and the Project list of the session has it. */
+/**
+ * The Project and its revision when its read has the Scope of the path and the Project list of the session has it. The
+ * revision comes from the Project read, so the title, the revision, and the first line are of one row.
+ */
 async function readSessionProject(
   queryOptions: StoryOSQueryOptions,
   projectId: string,
@@ -435,16 +438,18 @@ async function readSessionProject(
     const projectView = projectValue as {
       project_scope?: { owner_user_id?: unknown; project_id?: unknown };
       project?: { project_id?: unknown; open?: { kind?: unknown; current_chapter_id?: unknown } };
+      revision?: unknown;
     };
     const scope = projectView?.project_scope;
     if (!validUuid(scope?.owner_user_id)
       || scope?.project_id !== projectId
       || projectView?.project?.project_id !== projectId) throw new Error("Project Scope mismatch");
+    if (typeof projectView.revision !== "string") throw new Error("The Project read has no revision");
     return projectValue as GetProjectResponse;
   });
   const [project, listed] = await Promise.all([projectRead, listProjects(queryOptions)]);
-  const item = listed.projects.find((entry) => entry.project_scope.project_id === projectId);
-  return item === undefined ? undefined : { project, revision: item.revision };
+  return listed.projects.some((entry) => entry.project_scope.project_id === projectId)
+    ? { project, revision: project.revision } : undefined;
 }
 
 function projectUnavailable(error?: unknown): ProjectBlockedState {

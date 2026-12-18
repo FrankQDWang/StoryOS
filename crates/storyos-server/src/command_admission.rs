@@ -105,6 +105,10 @@ project_command_request!(
     nested delete_memory_entry_input
 );
 project_command_request!(
+    contracts::UpdateMemoryEntryRequest,
+    nested update_memory_entry_input
+);
+project_command_request!(
     contracts::RejectProposalOperationsRequest,
     nested reject_proposal_operations_input
 );

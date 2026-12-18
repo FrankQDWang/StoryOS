@@ -32,6 +32,7 @@ fn event_owner(kind: ProjectActivityKind) -> Owner {
         | ProjectActivityKind::ProjectAssistanceUpdated
         | ProjectActivityKind::ProjectInstructionUpdated
         | ProjectActivityKind::MemoryEntryDeleted
+        | ProjectActivityKind::MemoryEntryChanged
         | ProjectActivityKind::VolumeCreated
         | ProjectActivityKind::VolumeUpdated
         | ProjectActivityKind::VolumeDeleted

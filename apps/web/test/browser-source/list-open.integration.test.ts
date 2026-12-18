@@ -6,6 +6,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { jsonResponse } from "./scenario.ts";
+import { historyEntries } from "../support/history-entries.ts";
 
 const OWNER = "018f0000-0000-7001-8000-000000000001";
 const EMPTY_PROJECT = "018f0000-0000-7001-8000-000000000012";
@@ -36,6 +37,8 @@ it("opens a listed empty Project from getProject, not from the list payload", as
         schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014",
         project_scope: { owner_user_id: OWNER, project_id: EMPTY_PROJECT },
+        paragraph_first_line: "indented",
+        revision: "1",
         project: { project_id: EMPTY_PROJECT, title: "Authoritative Empty", open: { kind: "empty" } },
       });
     }
@@ -108,6 +111,8 @@ function twoProjectServer() {
       if (status !== 200) return jsonResponse({ code: "unavailable" }, status);
       return jsonResponse({ schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199204", project_scope: scope(projectId),
+        paragraph_first_line: "indented",
+        revision: "1",
         project: { project_id: projectId, title: TITLES[projectId], open: { kind: "empty" } } });
     });
     routes.set(`GET ${P}/manuscript/tree`, async () => {
@@ -148,7 +153,7 @@ it("does nothing at a second click while the open of a Project waits", async () 
   const server = twoProjectServer();
   try {
     const root = await openHome(server);
-    const entries = history.length;
+    const entries = historyEntries();
     const button = (projectId: string) => root.querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!;
     button(FIRST).click();
     await expect.poll(() => server.held.size).toBe(1);
@@ -158,7 +163,7 @@ it("does nothing at a second click while the open of a Project waits", async () 
     server.release(FIRST);
     await expect.poll(() => ({ state: root.dataset.bootState, title: root.querySelector("h1")?.textContent }))
       .toEqual({ state: "empty-project-ready", title: "First Novel" });
-    expect({ waiting, reads: server.reads, path: location.pathname, entries: history.length - entries,
+    expect({ waiting, reads: server.reads, path: location.pathname, entries: entries(),
       unexpected: server.unexpected }).toEqual({
       waiting: { held: [FIRST], disabled: [true, true], create: true },
       reads: [`GET /api/v1/projects/${FIRST}`, `GET /api/v1/projects/${FIRST}/manuscript/tree`],
@@ -175,12 +180,12 @@ it("keeps the address and adds no history entry when the open of a Project fails
   const server = twoProjectServer();
   try {
     const root = await openHome(server);
-    const entries = history.length;
+    const entries = historyEntries();
     root.querySelector<HTMLButtonElement>(`button[data-project-id="${FIRST}"]`)!.click();
     await expect.poll(() => server.held.size).toBe(1);
     server.release(FIRST, 503);
     await expect.poll(() => root.querySelector("[role=alert]")).not.toBeNull();
-    expect({ state: root.dataset.bootState, address: location.href, entries: history.length - entries,
+    expect({ state: root.dataset.bootState, address: location.href, entries: entries(),
       unexpected: server.unexpected })
       .toEqual({ state: "project-blocked", address: startAddress, entries: 0, unexpected: [] });
   } finally {

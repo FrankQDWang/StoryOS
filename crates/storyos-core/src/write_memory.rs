@@ -279,6 +279,11 @@ impl MemoryWriteRefusal {
     }
 }
 
+/// The title that a write keeps: the title with no white space at its two ends.
+pub(crate) fn memory_title(title: &str) -> &str {
+    title.trim()
+}
+
 /// Decides one write of `writer` from `write` and the current entries of the Project, and returns
 /// the version to write or the refusal. The checks are in the order of the refusals of S7-D1a2.
 /// The author cannot change a character entry of the background work (ADR 0101).
@@ -323,7 +328,7 @@ pub fn decide_memory_write(
             .find(|entry| i64::try_from(entry.number).is_ok_and(|current| current == number))
     });
     let entry_type = write.entry_type.or(named.map(|entry| entry.entry_type));
-    let title = write.title.as_deref().map(str::trim);
+    let title = write.title.as_deref().map(memory_title);
     let description = write.description.as_deref().map(str::trim);
     // A change of the type checks the text that the entry keeps.
     let checked_text = write

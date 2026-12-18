@@ -78,3 +78,35 @@ it("saves a paste of 1,000 lines as one Author Edit, shows it after a reload, an
   expect({ blocks: (await readRevision(reopened, projectId, chapterId)).blocks,
     editable: reopenedEditor.getAttribute("contenteditable") }).toEqual({ blocks: before.blocks, editable: "true" });
 });
+
+// #2389: the store holds a Chapter of 1 MiB or less. A second paste of 1,000 long lines makes the Chapter larger: the
+// editor refuses it with a sentence and sends no request, and the Chapter on the Server stays as it was.
+it("refuses a paste that makes the Chapter larger than the store holds, and sends no request", async () => {
+  const { frame, projectId, chapterId } = await openChapterEditor("StoryOS exact-dist full Chapter",
+    "Full Chapter Novel");
+  const root = appRoot(frame);
+  const childWindow = applicationWindow(frame);
+  const editor = manuscriptEditor(root, childWindow);
+  const long = Array.from({ length: 1000 }, (_, index) => `第${index + 1}行${"雨".repeat(200)}`);
+  const requests = () => childWindow.performance.getEntriesByType("resource")
+    .filter((entry) => entry.name.endsWith("/manuscript/author-edits")).length;
+  const initial = await readRevision(frame, projectId, chapterId);
+  await updateClipboardPermission({ action: "grant" });
+  await childWindow.navigator.clipboard.writeText(`\n${long.join("\n")}`);
+  editor.focus();
+  focusManuscriptEnd(editor, childWindow);
+  await applyTrustedInput({ operation: "paste" });
+  await expect.poll(() => editor.querySelectorAll(":scope > p").length, { timeout: 10_000 }).toBe(1001);
+  await waitSaved(root, initial.revision_id, { timeout: 30_000 });
+  const saved = await readRevision(frame, projectId, chapterId);
+  const sent = requests();
+
+  focusManuscriptEnd(editor, childWindow);
+  await applyTrustedInput({ operation: "paste" });
+  const alert = () => root.querySelector('.editor-panel [role="alert"]')?.textContent;
+  await expect.poll(alert, { timeout: 10_000 }).toBe("这一章已经太长，这次改动没有执行。请把一部分内容放到新的一章。");
+  const revision = (await readRevision(frame, projectId, chapterId)).revision_id;
+  expect({ blocks: editor.querySelectorAll(":scope > p").length, requests: requests(), sent, revision,
+    editable: editor.getAttribute("contenteditable") })
+    .toEqual({ blocks: 1001, requests: sent, sent: 1, revision: saved.revision_id, editable: "true" });
+});

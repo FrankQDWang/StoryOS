@@ -20,6 +20,7 @@ const INSTRUCTION = "每次回答都用中文，语气克制。";
 const BELL = "铜铃是师父留下的，林舟从不离身。";
 const CONFLICT_REASON = "第一章写林舟把铜铃丢进了河里。";
 const CHANGED_BELL = "铜铃已经丢进了河里。";
+const CHANGED_FIRE = "渡口的火是从船头的灯笼烧起来的。";
 const QUESTION = "Which wording should stay in this sentence?";
 
 /** A `create` operation of a consolidation pass for the observations `observations` of its input. */
@@ -142,6 +143,10 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       await page.locator('[data-settings-item="memory"]').click();
       await page.locator("[data-memory-section] [data-memory-group], [data-memory-empty]").first().waitFor();
     };
+    // 记忆 shows one entry: the journey selects it in the list (ADR 0132), below the name of its type.
+    const choose = (number: number) => page.locator(`[data-memory-item="${number}"]`).click();
+    const groupOf = (number: number) => page.locator(`[data-memory-list] li:has([data-memory-item="${number}"])`)
+      .locator("xpath=preceding-sibling::li[@data-memory-group][1]").getAttribute("data-memory-group");
 
     // 1. The author types in Chapter A, saves a Project Instruction with the gear, and sends a message. The Run binds
     // Revision 1, and its request has the text.
@@ -164,13 +169,15 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
         WHERE project_id = '${project}'::uuid AND revision = 1`));
     assert.deepEqual(await sent(first.runId, "instruction_binding"), [INSTRUCTION]);
 
-    // 2. The author asks the assistant to remember a foreshadowing. The panel shows the line of the write, and the
-    // Memory section shows the entry with the origin of a request of the author.
+    // 2. The author asks the assistant to remember a foreshadowing. The memory line of the answer names the write, and
+    // a press on it opens the Memory section at the entry, with the origin of a request of the author.
     const remember = await message(`记住这个伏笔。\nSCRIPT:write_memory create ${JSON.stringify({ type: "foreshadowing",
       title: "铜铃", description: "师父留下的铜铃。", text: BELL })}`);
-    await expect(current.locator(".assistant-result").first()).toHaveText("已记住：铜铃");
-    await openSettings();
-    const bell = page.locator('[data-memory-group="foreshadowing"] [data-memory-entry="1"]');
+    await expect(current.locator(".memory-line-sum")).toHaveText("已记住：伏笔 · 铜铃");
+    await current.locator(".memory-line-sum").click();
+    const bell = page.locator('[data-memory-file] [data-memory-entry="1"]');
+    await expect(bell).toBeFocused();
+    assert.equal(await groupOf(1), "foreshadowing");
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
 
@@ -201,10 +208,13 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const storedRequest = await page.locator("[data-assistant-request-id]").getAttribute("data-assistant-request-id");
     assert.ok(storedRequest);
     await openSettings();
-    const pair = page.locator('[data-memory-group="relationship"] [data-memory-entry="2"]');
-    const fire = page.locator('[data-memory-group="major_event"] [data-memory-entry="3"]');
-    await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
+    const pair = page.locator('[data-memory-file] [data-memory-entry="2"]');
+    const fire = page.locator('[data-memory-file] [data-memory-entry="3"]');
+    await choose(3);
     await expect(fire.locator('a[data-memory-entry-origin="chapter"]')).toHaveText("来自章节《Chapter B》");
+    assert.deepEqual([await groupOf(2), await groupOf(3)], ["relationship", "major_event"]);
+    await choose(2);
+    await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
     // The link of the Conversation origin opens Conversation A in the panel. The panel shows no turn for the work. The
     // journey leaves the page only after the open ended.
     await pair.locator('a[data-memory-entry-origin="conversation"]').click();
@@ -213,6 +223,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal((await exchanges(page)).length, turns);
     // The link of the Chapter origin opens Chapter B.
     await openSettings();
+    await choose(3);
     await fire.locator('a[data-memory-entry-origin="chapter"]').click();
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter B");
 
@@ -298,6 +309,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       WHERE project_id = '${project}'::uuid AND work_kind = 'consolidation'`);
     await workUntil("the pass of step 6", async () => await settled("memory_consolidation_passes", "true") === "2");
     await openSettings();
+    await choose(1);
     const flag = bell.locator('[data-memory-entry-flag="flagged"]');
     await expect(flag.locator("[data-memory-flag-reason]")).toHaveText(CONFLICT_REASON);
     await expect(flag.locator('a[data-memory-flag-source="chapter"]')).toHaveText("来自章节《Chapter A》");
@@ -307,29 +319,62 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const versions = () => value(`SELECT string_agg(version || ' ' || (cause ->> 'kind'), ', ' ORDER BY version)
       FROM storyos.memory_entry_versions WHERE project_id = '${project}'::uuid AND entry_number = 1`);
-    const asked = await message("Which wording should I keep?\nSCRIPT:read_memory_entry 1");
+    // The answer names the entry that it used with its sentence (ADR 0131), and a press marks that sentence in the
+    // Memory section.
+    const asked = await message(`Which wording should I keep?\nSCRIPT:read_memory_entry 1\nSCRIPT:used_memory ${
+      JSON.stringify([{ entry: 1, sentence: BELL }])}`);
     assert.match((await sent(asked.runId, "memory_index"))[0] ?? "", /\{"conflict_flag":true,"description":"师父留下的铜铃。","id":1,/u);
     await expect(current.locator(".assistant-result")).toHaveText([QUESTION]);
+    await expect(current.locator(".memory-line-sum")).toHaveText("参考了：伏笔 · 铜铃 · 第 1 句");
+    await current.locator(".memory-line-sum").click();
+    await expect(page.locator('[data-memory-entry="1"] [data-landing-sentence]')).toHaveText(BELL);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-project-settings]")).toBeHidden();
     assert.equal(await versions(), "1 author_request, 2 conflict_flag");
     // The answer of the author changes the entry, and the change removes the flag.
     const answered = await message(`以章节为准。\nSCRIPT:write_memory change ${JSON.stringify({ entry: 1,
       text: CHANGED_BELL })}`);
-    await expect(current.locator(".assistant-result").first()).toHaveText("已记住：铜铃");
+    await expect(current.locator(".memory-line-sum")).toHaveText("已更新：伏笔 · 铜铃");
     assert.equal(await versions(), "1 author_request, 2 conflict_flag, 3 author_request");
     await openSettings();
+    await choose(1);
     await expect(bell.locator('[data-memory-entry-flag="flagged"]')).toHaveCount(0);
     assert.equal(await bell.locator(".memory-entry-text").textContent(), CHANGED_BELL);
+    await choose(2);
 
-    // 7. The author deletes entry 2. A later capture asks for it again, statement 9 makes the Conversation row due,
-    // and statement 10 makes the pass due. The pass refuses the create, and entry 2 stays deleted.
+    // 7. The author changes the text of entry 3 in place (ADR 0132). Then the author deletes entry 2 and entry 3, takes
+    // back the last delete with 撤销, and closes the card: the close sends the one held delete (ADR 0133). The Server
+    // has entry 1, entry 3 with the change of the author, and no entry 2. A later capture asks for entry 2 again,
+    // statement 9 makes the Conversation row due, and statement 10 makes the pass due. The pass refuses the create, and
+    // entry 2 stays deleted.
+    await choose(3);
+    await fire.locator("[data-memory-edit]").click();
+    await page.locator("[data-memory-edit-text]").fill(CHANGED_FIRE);
+    const changed = page.waitForResponse((reply) => reply.request().method() === "PUT"
+      && new URL(reply.url()).pathname.includes("/memory-entries/"));
+    await page.locator("[data-memory-save]").click();
+    assert.equal((await changed).status(), 200);
+    await expect(fire.locator('[data-memory-entry-origin="author_edit"]')).toHaveText("你改过的");
+    await choose(2);
     await pair.locator("[data-memory-delete]").click();
-    await pair.locator("[data-memory-delete-confirm]").click();
+    await fire.locator("[data-memory-delete]").click();
+    await expect(page.locator("[data-memory-foot]")).toHaveText("已删除 2 条。撤销");
+    await page.locator("[data-memory-undo]").click();
+    await expect(page.locator("[data-memory-foot]")).toHaveText("已删除。撤销");
     await expect(page.locator('[data-memory-group="relationship"]')).toHaveCount(0);
-    // The entry leaves at the click (ADR 0123), and the cross closes the card at the click. The card stays mounted
-    // until the answer of the delete, so the journey waits for its end before the next message.
+    const deleted = page.waitForResponse((reply) => reply.request().method() === "DELETE"
+      && new URL(reply.url()).pathname.includes("/memory-entries/"));
+    // The cross closes the card at the click. The card stays mounted until the answer of the delete, so the journey
+    // waits for its end before the next message.
     await page.locator("[data-return-to-writing]").click();
+    assert.equal((await deleted).status(), 200);
     await page.waitForURL(workspace);
     await expect(page.locator("[data-project-settings]")).toHaveCount(0);
+    assert.equal(await value(`SELECT string_agg(entry_number || ' ' || state || ' ' || (cause ->> 'kind')
+        || CASE WHEN text = '${CHANGED_FIRE}' THEN ' changed' ELSE '' END, ', ' ORDER BY entry_number)
+      FROM (SELECT DISTINCT ON (entry_number) * FROM storyos.memory_entry_versions
+             WHERE project_id = '${project}'::uuid ORDER BY entry_number, version DESC) AS last`),
+    "1 current author_request, 2 deleted author_delete, 3 current author_edit changed");
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await message(`再整理一下。\n${capture([scripted("relationship", "林舟与阿禾", 1)])}`);
     await value(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
@@ -356,7 +401,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     // The editor can send the typed lines in one or more Author Edits, so the count leaves out that kind.
     await assertProjectReceipts([project], { projects: 1, kinds: "listed", receipts: { createProject: 1,
       updateProjectAssistance: 1, createVolume: 1, createChapter: 2, updateProjectInstruction: 1, createAgentRun: 10,
-      deleteMemoryEntry: 1 } });
+      updateMemoryEntry: 1, deleteMemoryEntry: 1 } });
   } finally {
     for (const close of started.reverse()) await close();
   }

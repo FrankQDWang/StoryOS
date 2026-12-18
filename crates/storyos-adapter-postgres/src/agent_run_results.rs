@@ -3,11 +3,15 @@
 //! `submit_research` call that settled, the Memory Entry change of each `write_memory` call that
 //! settled, then the final answer text of a completed Run. No result replaces another.
 
-use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectScope};
+use storyos_application::{
+    AgentRunDecisionInspect, CreateAgentRunError, ProjectScope, memory_entry_type_inspect,
+};
 use storyos_contracts::{
     AgentRunResultInspect, MemoryWriteActionInspect, ProseChangeLocationInspect,
 };
-use storyos_core::{AgentRunStatus, MemoryEntryState, MemoryWriteAction, RunCallPosition};
+use storyos_core::{
+    AgentRunStatus, MemoryEntryState, MemoryEntryType, MemoryWriteAction, RunCallPosition,
+};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -102,6 +106,7 @@ pub(crate) async fn hydrate(
         )),
         AgentRunResultInspect::ResearchArtifact { .. }
         | AgentRunResultInspect::MemoryWrite { .. }
+        | AgentRunResultInspect::MemoryUse { .. }
         | AgentRunResultInspect::Answer { .. } => None,
     });
     crate::create_agent_run::in_statement_order(crate::statement_cache::together(proposals).await)
@@ -128,9 +133,10 @@ pub(crate) fn answer(
 }
 
 /// The change of each settled `write_memory` call of the Run, from the version row that the call
-/// wrote. A refused call wrote no version. A version of background work can keep the source of the
-/// call from its entry, so only a version with the cause kind `author_request` is a write of the
-/// call: `write_memory` is the one writer of that cause (ADR 0091, #1692).
+/// wrote, with its entry, its type, and whether the entry exists now (ADR 0130). A refused call
+/// wrote no version. A version of background work can keep the source of the call from its
+/// entry, so only a version with the cause kind `author_request` is a write of the call:
+/// `write_memory` is the one writer of that cause (ADR 0091, #1692).
 async fn memory_writes(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -139,7 +145,12 @@ async fn memory_writes(
     let rows = client
         .query(
             "SELECT call.decision_position::bigint, call.call_position, call.decision_id::text,
-                    version.state, version.version = 1, version.title
+                    version.state, version.version = 1, version.title,
+                    version.memory_entry_id::text, version.entry_type,
+                    (SELECT latest.state = 'current' FROM storyos.memory_entry_versions AS latest
+                      WHERE (latest.owner_user_id, latest.project_id, latest.memory_entry_id) =
+                            (version.owner_user_id, version.project_id, version.memory_entry_id)
+                      ORDER BY latest.version DESC LIMIT 1)
                FROM storyos.tool_calls AS call
                JOIN storyos.memory_entry_versions AS version
                  ON (version.owner_user_id, version.project_id) =
@@ -163,6 +174,9 @@ async fn memory_writes(
             let state = MemoryEntryState::parse(row.get(/*idx*/ 3)).ok_or_else(|| {
                 agent_run_parse_error(std::io::Error::other("The Memory Entry state is unknown"))
             })?;
+            let entry_type = MemoryEntryType::parse(row.get(/*idx*/ 7)).ok_or_else(|| {
+                agent_run_parse_error(std::io::Error::other("The Memory Entry type is unknown"))
+            })?;
             let action = match MemoryWriteAction::of_version(state, row.get(/*idx*/ 4)) {
                 MemoryWriteAction::Create => MemoryWriteActionInspect::Create,
                 MemoryWriteAction::Change => MemoryWriteActionInspect::Change,
@@ -175,7 +189,10 @@ async fn memory_writes(
             let write = AgentRunResultInspect::MemoryWrite {
                 decision_id: row.get(/*idx*/ 2),
                 action,
+                memory_entry_id: row.get(/*idx*/ 6),
+                entry_type: memory_entry_type_inspect(entry_type),
                 title: row.get(/*idx*/ 5),
+                current: row.get(/*idx*/ 8),
             };
             Ok((position, write))
         })

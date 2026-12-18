@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { TimerHandle } from "../../src/challenge-admission-wait.ts";
 import type { EditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -113,10 +114,11 @@ async function typeInCandidate(view: View, fake: Fake, operation: string, text: 
  */
 async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, answers: Planned[],
   check: (view: View, fake: Fake, workspace: EditorReadyState) => Promise<void>,
-  options: { two?: true; challenges?: ChallengeAnswer[]; fake?: FakeOptions;
+  options: { two?: true; firstLines?: FirstLine[]; challenges?: ChallengeAnswer[]; fake?: FakeOptions;
     props?: Parameters<typeof renderTab>[4]; references?: true; onAccepted?: Parameters<typeof renderTab>[3];
     others?: (workspace: EditorReadyState) => Proposal[] } = {}) {
-  const test = options.two ? await openBlocksWorkspace() : await openJournalAppendTestWorkspace();
+  const test = options.two ? await openBlocksWorkspace(2, undefined, options.firstLines)
+    : await openJournalAppendTestWorkspace();
   const shownProposal = proposal(test.workspace);
   const fake = server(test.workspace, shownProposal, answers, options.others?.(test.workspace) ?? [],
     options.challenges ?? [],
@@ -653,11 +655,12 @@ it("takes no input and starts no other decision after an applied Accept whose re
       await ended(fake, "acceptances");
       await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, RELOAD, []]]);
       const before = { page: acceptPage(view), saved: savedTexts(view) };
-      // A Backspace at the start of the next Block would join it to the held Block.
+      // A Backspace at the start of the next Block would make it flush, and a second one would join it to the held
+      // Block (ADR 0126).
       const editor = view.tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
       const next = editor.querySelectorAll(":scope > p")[1]!;
       await act(async () => { editor.focus(); getSelection()!.collapse(next.firstChild, 0); });
-      await userEvent.keyboard("{Backspace}X");
+      await userEvent.keyboard("{Backspace}{Backspace}X");
       await settledWriting(writing!);
       // The card of the other Proposal has no decision control while the Block is held.
       expect({ page: acceptPage(view), saved: savedTexts(view), edits: authorEdits(fake) }).toEqual({ ...before,
@@ -794,6 +797,22 @@ it("ends the accepted form of an applied Accept whose answer has the Revision th
     await expect.poll(() => ({ form: view.tab.host.querySelector("[data-accepted-text]"), page: acceptPage(view) }))
       .toMatchObject({ form: null, page: { editable: "true", texts: [CANDIDATE, "Second"] } });
   }, { two: true, props: { authoritativeRevisionId: acceptanceFixture.effect.authoritative_revision.revision_id } });
+});
+
+it("keeps the first line of the accepted Block at the click and after the install", async () => {
+  await withDisplay(candidateFor, [accepted({ kind: "applied" })], async (view, fake) => {
+    // The text that each Block shows, and the first line of the Block.
+    const firstLines = () => blockTexts(view).map((text, index) => [text, view.tab.host
+      .querySelectorAll("[data-manuscript-editor] > p")[index]?.getAttribute("data-first-line")]);
+    await view.click("accept");
+    await expect.poll(fake.held).toBe(1);
+    const atClick = firstLines();
+    fake.release();
+    await expect.poll(() => view.tab.host.querySelector("[data-accepted-text]")).toBeNull();
+    expect({ atClick, installed: firstLines() }).toEqual({ atClick: [[CANDIDATE, "flush"], ["Second", "indented"]],
+      installed: [[CANDIDATE, "flush"], ["Second", "indented"]] });
+  }, { two: true, firstLines: ["flush", "indented"],
+    props: { authoritativeRevisionId: acceptanceFixture.effect.authoritative_revision.revision_id } });
 });
 
 it("ends the accepted form of an applied Accept when the display shows another Revision", async () => {

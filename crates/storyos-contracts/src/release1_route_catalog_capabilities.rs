@@ -28,6 +28,7 @@ const CAPABILITIES: &[Capability] = &[
             "updateProjectInstruction",
             "listMemoryEntries",
             "deleteMemoryEntry",
+            "updateMemoryEntry",
         ],
         operation_actions: &[],
     },

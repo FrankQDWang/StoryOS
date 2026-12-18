@@ -2,9 +2,9 @@ import { submitOnePendingAuthorEdit } from "./author-edit-submission.ts";
 import { createChallengeAdmissionWait, type TimerHandle } from "./challenge-admission-wait.ts";
 import { candidateConflicts } from "./earlier-base-catch-up.ts";
 import { collectEligibleJournalPayload } from "./journal-payload-collection.ts";
+import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
 import {
   AUTHOR_EDIT_BATCH_IDLE_MS,
-  AUTHOR_EDIT_MAX_UNITS,
   appendAuthorEdit,
   candidateTextsFromJournal,
   readJournalSnapshot,
@@ -87,6 +87,8 @@ export interface EditorSessionWritingController {
   /** True from the start of an Author Undo to its end. A closed editor abandons it. */
   undoInProgress(): boolean;
   canAcceptInput(hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }): boolean;
+  /** The heads of open Proposals that the next Author Edit of the Chapter names, for the size of an input. */
+  proposalHeads(): number;
   /** An IME composition holds submission until it ends. */
   setComposing(composing: boolean): void;
   /**
@@ -117,7 +119,8 @@ export class AuthorUndoUnavailableError extends Error {
 }
 
 const HARD_INPUT: readonly InputOrigin[] = ["composition_confirmation", "paste", "cut", "drop"];
-const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block"];
+const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block",
+  "set_first_line"];
 
 function candidateKey(edit: CapturedEdit): string | undefined {
   return "kind" in edit && edit.kind === "candidate_selection"
@@ -267,7 +270,8 @@ export function createEditorSessionWritingController({
       unsettled_intent_count: state.projection.unsettled_intent_count + newIntents,
       ...(blocks === undefined ? {} : { body: flattenChapterBody(blocks),
         blocks: blocks.map((block) => ({ manuscript_block_id: block.manuscript_block_id,
-          block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const, text: block.text })) }) } });
+          block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const, text: block.text,
+          ...block.first_line === undefined ? {} : { first_line: block.first_line } })) }) } });
   };
 
   const setCandidate = (key: string, revisions: readonly string[], text: string): void => {
@@ -759,6 +763,7 @@ export function createEditorSessionWritingController({
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,
     undoInProgress: () => abandonUndo !== undefined,
+    proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
       if (stopped || failed || attention
         || (journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count)

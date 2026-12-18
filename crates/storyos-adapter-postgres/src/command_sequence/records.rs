@@ -247,7 +247,7 @@ pub(super) async fn read_project(
     let row = client
         .query_opt(
             &format!(
-                "SELECT tree_revision::text, current_chapter_id::text
+                "SELECT tree_revision::text, current_chapter_id::text, paragraph_first_line
                    FROM storyos.projects
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                   {lock}"
@@ -266,5 +266,7 @@ pub(super) async fn read_project(
             .parse()
             .map_err(unavailable)?,
         current_chapter_id: row.get(/*idx*/ 1),
+        paragraph_first_line: crate::manuscript_block::first_line_from_text(row.get(/*idx*/ 2))
+            .ok_or_else(|| unavailable("unknown paragraph_first_line of a Project"))?,
     })
 }

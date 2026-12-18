@@ -1,10 +1,11 @@
 use crate::statement_cache::Client;
 use storyos_application::{
-    CanonicalSnapshot, ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptInput,
-    GetHumanReadableManuscriptExport, HumanReadableManuscriptExportPage,
-    HumanReadableManuscriptExportProgress, HumanReadableManuscriptExportReader,
-    ProjectCommandEnvelope, ProjectCommandError, ProjectReadError, ProjectScope,
-    ReadableExportOperation, readable_volumes_from_canonical_facts,
+    CanonicalSnapshot, ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
+    ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
+    HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress,
+    HumanReadableManuscriptExportReader, ProjectCommandEnvelope, ProjectCommandError,
+    ProjectReadError, ProjectScope, ReadableExportOperation, RefusableCommandError,
+    readable_volumes_from_canonical_facts, tree_of_readable_export_extent,
 };
 use storyos_contracts::CommandKind;
 use storyos_core::{READABLE_EXPORT_PROFILE, ReadableExportVolume};
@@ -18,12 +19,13 @@ use crate::command_sequence::{
 use crate::pinned_export_source::check_export_settlement;
 
 impl PostgresProjectReader {
-    /// Admits one exportHumanReadableManuscript. The Worker settles the admitted operation later.
+    /// Admits one exportHumanReadableManuscript. A selection that is not a set of live Chapters
+    /// is a refusal before Admission. The Worker settles the admitted operation later.
     pub async fn export_human_readable_manuscript(
         &self,
         envelope: &ProjectCommandEnvelope,
         input: &ExportHumanReadableManuscriptInput,
-    ) -> Result<ExportHumanReadableManuscriptAdmission, ProjectCommandError> {
+    ) -> Result<ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError> {
         admit_project_command(self, envelope, input).await
     }
 }
@@ -40,7 +42,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         work_query: READABLE_EXPORT_WORK,
         response: CommandResponse::Project,
     };
-    type Error = ProjectCommandError;
+    type Error = ExportHumanReadableManuscriptError;
     type Response = Project;
     type Facts = ReadableExportFacts;
     type Work = ReadableExportOperation;
@@ -49,8 +51,8 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
-    ) -> Result<ReadableExportFacts, ProjectCommandError> {
+        project: &LockedProject,
+    ) -> Result<ReadableExportFacts, ExportHumanReadableManuscriptError> {
         let scope = &envelope.project_scope;
         let snapshot = crate::snapshot::load_latest_canonical_snapshot(client, scope)
             .await
@@ -61,6 +63,8 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         let tree = crate::manuscript_tree::load_live_tree_facts(client, scope, snapshot.clone())
             .await
             .map_err(unavailable)?;
+        let tree = tree_of_readable_export_extent(tree, &self.extent)
+            .map_err(RefusableCommandError::RefusedBeforeAdmission)?;
         let chapters = crate::manuscript_search::read_live_chapter_blocks(
             client,
             scope,
@@ -69,7 +73,11 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         .await
         .map_err(unavailable)?;
         Ok(ReadableExportFacts {
-            volumes: readable_volumes_from_canonical_facts(&tree, &chapters),
+            volumes: readable_volumes_from_canonical_facts(
+                &tree,
+                &chapters,
+                project.paragraph_first_line,
+            ),
             snapshot,
         })
     }
@@ -118,6 +126,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         .await?;
         Ok(ReadableExportOperation {
             export_id: self.export_id.clone(),
+            export_profile: READABLE_EXPORT_PROFILE.to_owned(),
             source_snapshot: facts.snapshot,
         })
     }
@@ -125,6 +134,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
     fn decode_work(&self, work: &EffectRecord) -> Result<ReadableExportOperation, ReplayFault> {
         Ok(ReadableExportOperation {
             export_id: work.required("export_id")?,
+            export_profile: work.required("export_profile")?,
             source_snapshot: CanonicalSnapshot {
                 snapshot_id: work.required("snapshot_id")?,
                 project_activity_position: work.required_u64("project_activity_position")?,
@@ -146,6 +156,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
 /// The admitted operation and its pinned Snapshot with the current replay floor.
 const READABLE_EXPORT_WORK: &str = "SELECT json_build_object(
         'export_id', operation.export_id::text,
+        'export_profile', operation.export_profile,
         'snapshot_id', snapshot.snapshot_id::text,
         'project_activity_position', snapshot.project_activity_position::text,
         'replay_generation', snapshot.replay_generation::text,

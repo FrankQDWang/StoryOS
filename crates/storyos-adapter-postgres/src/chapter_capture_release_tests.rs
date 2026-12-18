@@ -3,8 +3,8 @@
 //! Chapter to an entry, what a capture reads, its failed outcomes, the Project Scope, the actions
 //! of the author during a capture, and a stopped Worker.
 
+use storyos_application::MemoryEntryListOrigin;
 use storyos_application::MemoryEntrySourceItem;
-use storyos_core::MemoryEntryOrigin;
 
 use super::*;
 use crate::shared_tests::agent_run_finish_rule::complete;
@@ -275,7 +275,7 @@ fn capture_and_pass() -> Value {
 }
 
 /// The number, the origin, and the source of an entry.
-type Entry = (u64, MemoryEntryOrigin, Option<MemoryEntrySourceItem>);
+type Entry = (u64, MemoryEntryListOrigin, Option<MemoryEntrySourceItem>);
 
 /// The one entry of the Chapter, with its source.
 fn chapter_entry(chapter_id: &str, title: Option<&str>, available: bool) -> Vec<Entry> {
@@ -284,7 +284,7 @@ fn chapter_entry(chapter_id: &str, title: Option<&str>, available: bool) -> Vec<
         title: title.map(str::to_owned),
         available,
     };
-    vec![(1, MemoryEntryOrigin::Chapter, Some(source))]
+    vec![(1, MemoryEntryListOrigin::Chapter, Some(source))]
 }
 
 /// From a changed Chapter to an entry through `run_once` on the fake destination: the commit of

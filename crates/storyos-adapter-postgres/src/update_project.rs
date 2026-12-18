@@ -52,7 +52,7 @@ impl ProjectCommand for UpdateProjectInput {
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let row = client
             .query_one(
-                "SELECT title, revision::text, archived FROM storyos.projects
+                "SELECT title, revision::text, archived, paragraph_first_line FROM storyos.projects
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
                 &[
                     &envelope.project_scope.owner_user_id.as_ref(),
@@ -75,6 +75,11 @@ impl ProjectCommand for UpdateProjectInput {
             } else {
                 ProjectListing::Listed
             },
+            paragraph_first_line: self.paragraph_first_line,
+            current_paragraph_first_line: crate::manuscript_block::first_line_from_text(
+                row.get(/*idx*/ 3),
+            )
+            .ok_or_else(|| unavailable("unknown paragraph_first_line of a Project"))?,
         });
         let outcome = match classified {
             TransitionOutcome::Applied(applied) => TransitionOutcome::Applied((applied, ())),
@@ -99,7 +104,8 @@ impl ProjectCommand for UpdateProjectInput {
         let updated = client
             .execute(
                 "UPDATE storyos.projects
-                    SET title = $3, revision = $4::text::bigint, archived = coalesce($6, archived)
+                    SET title = $3, revision = $4::text::bigint, archived = coalesce($6, archived),
+                        paragraph_first_line = coalesce($7, paragraph_first_line)
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND revision = $5::text::bigint",
                 &[
@@ -111,6 +117,9 @@ impl ProjectCommand for UpdateProjectInput {
                     &self
                         .listing
                         .map(|listing| listing == ProjectListing::Archived),
+                    &self
+                        .paragraph_first_line
+                        .map(crate::manuscript_block::first_line_text),
                 ],
             )
             .await

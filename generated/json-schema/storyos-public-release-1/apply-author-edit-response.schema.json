@@ -124,7 +124,8 @@
       "enum": [
         "unsupported_intent_shape",
         "invalid_selection",
-        "target_mismatch"
+        "target_mismatch",
+        "chapter_too_large"
       ],
       "type": "string"
     },
@@ -315,6 +316,7 @@
         "updateProjectAssistance",
         "updateProjectInstruction",
         "deleteMemoryEntry",
+        "updateMemoryEntry",
         "createAgentRun",
         "pauseAgentRun",
         "steerAgentRun",
@@ -453,11 +455,21 @@
       ],
       "type": "object"
     },
+    "FirstLine": {
+      "enum": [
+        "indented",
+        "flush"
+      ],
+      "type": "string"
+    },
     "ManuscriptBlock": {
       "additionalProperties": false,
       "properties": {
         "block_kind": {
           "$ref": "#/$defs/ManuscriptBlockKind"
+        },
+        "first_line": {
+          "$ref": "#/$defs/FirstLine"
         },
         "manuscript_block_id": {
           "type": "string"

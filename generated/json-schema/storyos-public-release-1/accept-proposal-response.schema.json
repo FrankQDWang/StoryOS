@@ -111,7 +111,8 @@
         "duplicate_identities",
         "missing_required_dependencies",
         "incomplete_bundle_closure",
-        "missing_target"
+        "missing_target",
+        "chapter_too_large"
       ],
       "type": "string"
     },
@@ -399,11 +400,21 @@
       ],
       "type": "object"
     },
+    "FirstLine": {
+      "enum": [
+        "indented",
+        "flush"
+      ],
+      "type": "string"
+    },
     "ManuscriptBlock": {
       "additionalProperties": false,
       "properties": {
         "block_kind": {
           "$ref": "#/$defs/ManuscriptBlockKind"
+        },
+        "first_line": {
+          "$ref": "#/$defs/FirstLine"
         },
         "manuscript_block_id": {
           "type": "string"

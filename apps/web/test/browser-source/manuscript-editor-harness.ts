@@ -1,14 +1,16 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { OpenCandidate } from "../../src/candidate-input-rule.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import type { ProposalFocus } from "../../src/proposal-navigation.ts";
-import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
+import { ManuscriptEditor, ParagraphFirstLine } from "../../src/manuscript-editor.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
+import type { EditLimit } from "../../src/author-edit-limit.ts";
 
 // The editor in the editor panel of a workspace, with the reference source of a saved Chapter. The card of selected
 // text and the handle of a paragraph use it.
@@ -49,7 +51,8 @@ export function candidateOf(blockId: string, text: string): BlockProposalProject
 
 /** Shows the editor in the editor panel of a workspace, with the title and the status line. */
 export async function showEditor(shown: ManuscriptParagraph[], options: { editable?: boolean;
-  proposals?: BlockProposalProjection[]; height?: string } = {}) {
+  proposals?: BlockProposalProjection[]; height?: string; paragraphFirstLine?: FirstLine;
+  onEditLimit?: (limit: EditLimit | undefined) => void; } = {}) {
   const workspace = document.createElement("section");
   workspace.className = "workspace";
   workspace.style.height = options.height ?? "600px";
@@ -67,19 +70,22 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
    * `openCandidates` the open candidates, by default those of the cards.
    */
   const render = (change: { blocks?: ManuscriptParagraph[]; editable?: boolean; source?: boolean; arrival?: ArrivalSink;
-    focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[]; openCandidates?: OpenCandidate[] } = {}) =>
+    focusProposal?: ProposalFocus; proposals?: BlockProposalProjection[]; openCandidates?: OpenCandidate[];
+    paragraphFirstLine?: FirstLine } = {}) =>
     withActEnvironment(async () => {
       const proposals = change.proposals ?? options.proposals ?? [];
       await act(async () => {
-        root.render(createElement(ManuscriptEditor, {
+        root.render(createElement(ParagraphFirstLine.Provider, {
+          value: change.paragraphFirstLine ?? options.paragraphFirstLine ?? "indented" },
+          createElement(ManuscriptEditor, {
           blocks: change.blocks ?? shown, editable: change.editable ?? options.editable ?? true, proposals,
           openCandidates: change.openCandidates
             ?? proposals.map(({ blockId, proposalId, operationId }) => ({ blockId, proposalId, operationId })),
-          arrival: change.arrival, focusProposal: change.focusProposal,
+          arrival: change.arrival, focusProposal: change.focusProposal, onEditLimit: options.onEditLimit,
           referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
             revisionId: REVISION, saved: true,
             tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
-        }));
+          })));
       });
     });
   await render();

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
+use crate::release1_memory_entries::MemoryEntryTypeInspect;
 use crate::release1_readable_export::ExportAcknowledgement;
 pub use crate::release1_selection_reference::{
     SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
@@ -576,13 +577,35 @@ pub enum AgentRunResultInspect {
         decision_id: String,
         research_artifact_id: String,
     },
-    /// The Memory Entry change that one settled `write_memory` call wrote, with the title of the
-    /// version that it wrote (ADR 0094). It has no entry identity and no entry text
-    /// (ADR 0040).
+    /// The Memory Entry change that one settled `write_memory` call wrote, with the entry, its
+    /// type, and the title of the version that it wrote (ADR 0094). `current` is true when the
+    /// entry exists at the read. The entry identity is the target of a link and does not show;
+    /// the result has no entry text (ADR 0130).
     MemoryWrite {
         decision_id: String,
         action: MemoryWriteActionInspect,
+        memory_entry_id: String,
+        entry_type: MemoryEntryTypeInspect,
         title: String,
+        current: bool,
+    },
+    /// One Memory Entry that the final answer used, from the list `used_memory` of the `finish`
+    /// call after the Host check, with the type and the title of the version that the Run read
+    /// last or of the version at its Memory pin. `sentence` is the sentence of that read text that
+    /// the row named, and `sentence_number` its place: the two come together, or none of the two.
+    /// `current` is true when the entry exists at the read (ADR 0131).
+    MemoryUse {
+        decision_id: String,
+        memory_entry_id: String,
+        entry_type: MemoryEntryTypeInspect,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sentence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sentence_number: Option<u32>,
+        current: bool,
     },
     /// The final answer text of a completed Run. A final answer with no text is no result.
     Answer { decision_id: String, text: String },

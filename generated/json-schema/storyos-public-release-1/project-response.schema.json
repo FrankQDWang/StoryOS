@@ -20,6 +20,13 @@
       ],
       "type": "object"
     },
+    "FirstLine": {
+      "enum": [
+        "indented",
+        "flush"
+      ],
+      "type": "string"
+    },
     "ProjectOpenState": {
       "oneOf": [
         {
@@ -78,11 +85,17 @@
     "correlation_id": {
       "type": "string"
     },
+    "paragraph_first_line": {
+      "$ref": "#/$defs/FirstLine"
+    },
     "project": {
       "$ref": "#/$defs/ControlledProject"
     },
     "project_scope": {
       "$ref": "#/$defs/ProjectScope"
+    },
+    "revision": {
+      "type": "string"
     },
     "schema_id": {
       "type": "string"
@@ -92,7 +105,9 @@
     "schema_id",
     "correlation_id",
     "project_scope",
-    "project"
+    "project",
+    "revision",
+    "paragraph_first_line"
   ],
   "title": "StoryOS Project Query Response",
   "type": "object"

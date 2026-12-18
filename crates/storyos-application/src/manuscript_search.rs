@@ -35,7 +35,10 @@ pub struct ManuscriptSearchRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptSearchBlockFact {
     pub manuscript_block_id: String,
+    pub block_kind: storyos_core::ManuscriptBlockKind,
     pub text: String,
+    /// The first line of a paragraph, when it has one of its own. The export reads it.
+    pub first_line: Option<storyos_core::FirstLine>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

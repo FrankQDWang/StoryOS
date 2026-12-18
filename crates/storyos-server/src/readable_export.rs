@@ -1,8 +1,7 @@
 use storyos_application::{
     CanonicalSnapshot, ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
-    get_human_readable_manuscript_export,
+    ReadableExportExtent, RefusableCommandError, get_human_readable_manuscript_export,
 };
-use storyos_core::READABLE_EXPORT_PROFILE;
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
@@ -37,9 +36,19 @@ pub(super) async fn export_human_readable_manuscript(
         &[],
         request,
         &EXPORT_HUMAN_READABLE_MANUSCRIPT,
-        |_body: &contracts::ExportHumanReadableManuscriptRequest| {
+        |body: &contracts::ExportHumanReadableManuscriptRequest| {
+            let extent = match &body.export_human_readable_manuscript_input.chapter_ids {
+                None => ReadableExportExtent::EachChapter,
+                Some(chapter_ids) => ReadableExportExtent::SelectedChapters(
+                    chapter_ids
+                        .iter()
+                        .map(|chapter_id| canonical_uuid(chapter_id))
+                        .collect::<Result<_, _>>()?,
+                ),
+            };
             Ok(ExportHumanReadableManuscriptInput {
                 export_id: Uuid::now_v7().to_string(),
+                extent,
             })
         },
     )
@@ -48,7 +57,16 @@ pub(super) async fn export_human_readable_manuscript(
         .store
         .export_human_readable_manuscript(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| EXPORT_HUMAN_READABLE_MANUSCRIPT.problem(error))?;
+        .map_err(|error| match error {
+            RefusableCommandError::RefusedBeforeAdmission(_) => problem(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "export_selection_changed",
+                "The selected Chapters are not the live Chapters of the Project.",
+            ),
+            RefusableCommandError::Command(error) => {
+                EXPORT_HUMAN_READABLE_MANUSCRIPT.problem(error)
+            }
+        })?;
     let scope = &admitted.envelope.project_scope;
     let export_id = admission.work.export_id;
     Ok((
@@ -68,7 +86,7 @@ pub(super) async fn export_human_readable_manuscript(
             project: controlled_project(admission.response),
             effect: contracts::ExportHumanReadableManuscriptEffect::Admitted {
                 export_id,
-                export_profile: READABLE_EXPORT_PROFILE.to_owned(),
+                export_profile: admission.work.export_profile,
                 source_snapshot: Box::new(snapshot_descriptor(
                     scope,
                     &admission.work.source_snapshot,

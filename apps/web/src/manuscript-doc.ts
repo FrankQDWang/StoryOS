@@ -1,5 +1,8 @@
 import type { Node } from "@tiptap/pm/model";
 
+import type { AuthorEditPrimitive, FirstLine, ManuscriptBlock }
+  from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
 import type { ReplaceSelectionEdit } from "./editor-types.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -8,6 +11,8 @@ export interface ManuscriptParagraph {
   manuscript_block_id: string;
   text: string;
   block_kind?: "paragraph" | "heading";
+  /** The first line of a paragraph, absent when the paragraph follows the default of the Project (ADR 0126). */
+  first_line?: FirstLine;
 }
 
 export type CapturedManuscriptEdit =
@@ -57,6 +62,13 @@ export type CapturedManuscriptEdit =
     block_kind: "paragraph" | "heading";
     resultingBody: string;
     resultingBlocks: ManuscriptParagraph[];
+  }
+  | {
+    kind: "set_first_line";
+    manuscript_block_id: string;
+    first_line: FirstLine;
+    resultingBody: string;
+    resultingBlocks: ManuscriptParagraph[];
   };
 
 export type ContiguousReplacementPrimitive =
@@ -87,6 +99,11 @@ export type ContiguousReplacementPrimitive =
     kind: "retype_block";
     manuscript_block_id: string;
     block_kind: "paragraph" | "heading";
+  }
+  | {
+    kind: "set_first_line";
+    manuscript_block_id: string;
+    first_line: FirstLine;
   };
 
 /** The ids of the Blocks that an edit names. */
@@ -110,7 +127,7 @@ export function manuscriptBlocksJson(blocks: readonly ManuscriptParagraph[]) {
       type: block.block_kind === "heading" ? "heading" : "paragraph",
       attrs: block.block_kind === "heading"
         ? { id: block.manuscript_block_id, level: 1 }
-        : { id: block.manuscript_block_id },
+        : { id: block.manuscript_block_id, ...block.first_line === undefined ? {} : { firstLine: block.first_line } },
       ...(block.text.length === 0 ? {} : { content: [{ type: "text", text: block.text }] }),
     })),
   };
@@ -154,10 +171,13 @@ export function readManuscriptParagraphs(doc: Node): ManuscriptParagraph[] | und
       return undefined;
     }
     seen.add(id);
+    const firstLine: unknown = paragraph.attrs.firstLine;
     blocks.push({
       manuscript_block_id: id,
       text,
       block_kind: paragraph.type.name === "heading" ? "heading" : "paragraph",
+      ...paragraph.type.name === "paragraph" && (firstLine === "indented" || firstLine === "flush")
+        ? { first_line: firstLine } : {},
     });
   }
   return blocks;
@@ -171,7 +191,8 @@ export function paragraphsEqual(
     && left.every((block, index) =>
       block.manuscript_block_id === right[index]?.manuscript_block_id
       && block.text === right[index]?.text
-      && (block.block_kind ?? "paragraph") === (right[index]?.block_kind ?? "paragraph"));
+      && (block.block_kind ?? "paragraph") === (right[index]?.block_kind ?? "paragraph")
+      && block.first_line === right[index]?.first_line);
 }
 
 export function contiguousUtf16Replace(
@@ -205,7 +226,45 @@ export function contiguousUtf16Replace(
   return { from, to: beforeEnd, text, resultingBody: after };
 }
 
+/**
+ * The one edit that changes `previous` to `next`, or undefined when no edit does. An edit is undefined also when its
+ * primitives do not give the first line of each Block of `next`, so the editor and the Server do not differ.
+ */
 export function captureManuscriptChange(
+  previous: readonly ManuscriptParagraph[],
+  next: readonly ManuscriptParagraph[],
+): CapturedManuscriptEdit | undefined {
+  const edit = captureBlockChange(previous, next);
+  return edit === undefined || givesFirstLines(previous, edit, next) ? edit : undefined;
+}
+
+/** The primitives of a captured edit. */
+export function editPrimitives(edit: CapturedManuscriptEdit): ContiguousReplacementPrimitive[] {
+  if (edit.kind === "contiguous_replacement") return edit.primitives;
+  const { resultingBody: _body, resultingBlocks: _blocks, ...primitive } = edit;
+  if (primitive.kind === "join_blocks") {
+    return [{ kind: "join_blocks", left_manuscript_block_id: primitive.left_manuscript_block_id,
+      right_manuscript_block_id: primitive.right_manuscript_block_id }];
+  }
+  return [primitive];
+}
+
+function givesFirstLines(
+  previous: readonly ManuscriptParagraph[],
+  edit: CapturedManuscriptEdit,
+  next: readonly ManuscriptParagraph[],
+): boolean {
+  const blocks: ManuscriptBlock[] = previous.map((block) => ({ ...block, block_kind: blockKind(block) }));
+  try {
+    for (const primitive of editPrimitives(edit)) applyAuthorEditPrimitive(blocks, primitive as AuthorEditPrimitive);
+  } catch {
+    return false;
+  }
+  const given = new Map(blocks.map((block) => [block.manuscript_block_id, block.first_line]));
+  return next.every((block) => given.get(block.manuscript_block_id) === block.first_line);
+}
+
+function captureBlockChange(
   previous: readonly ManuscriptParagraph[],
   next: readonly ManuscriptParagraph[],
 ): CapturedManuscriptEdit | undefined {
@@ -285,7 +344,8 @@ export function captureManuscriptChange(
       const joined = next[index];
       if (left === undefined || right === undefined || joined === undefined) return undefined;
       if (joined.manuscript_block_id !== left.manuscript_block_id) continue;
-      if (joined.text !== left.text + right.text || blockKind(joined) !== blockKind(left)) continue;
+      if (joined.text !== left.text + right.text || blockKind(joined) !== blockKind(left)
+        || joined.first_line !== left.first_line) continue;
       const prefix = previous.slice(0, index);
       const suffix = previous.slice(index + 2);
       const nextPrefix = next.slice(0, index);
@@ -308,6 +368,8 @@ export function captureManuscriptChange(
   if (moved !== undefined) return moved;
   const retyped = captureRetype(previous, next);
   if (retyped !== undefined) return retyped;
+  const firstLine = captureSetFirstLine(previous, next);
+  if (firstLine !== undefined) return firstLine;
   return encodeContiguousReplacement(previous, next);
 }
 
@@ -386,6 +448,33 @@ function captureRetype(
   };
 }
 
+/** A change of the first line of one paragraph, with no other change (ADR 0126). */
+function captureSetFirstLine(
+  previous: readonly ManuscriptParagraph[],
+  next: readonly ManuscriptParagraph[],
+): CapturedManuscriptEdit | undefined {
+  if (previous.length !== next.length) return undefined;
+  let changed: ManuscriptParagraph | undefined;
+  for (let index = 0; index < previous.length; index += 1) {
+    const before = previous[index]!;
+    const after = next[index]!;
+    if (before.manuscript_block_id !== after.manuscript_block_id || before.text !== after.text
+      || blockKind(before) !== blockKind(after)) return undefined;
+    if (before.first_line === after.first_line) continue;
+    if (changed !== undefined || after.first_line === undefined || blockKind(after) !== "paragraph") return undefined;
+    changed = after;
+  }
+  if (changed?.first_line === undefined) return undefined;
+  const resultingBlocks = next.map((block) => ({ ...block }));
+  return {
+    kind: "set_first_line",
+    manuscript_block_id: changed.manuscript_block_id,
+    first_line: changed.first_line,
+    resultingBlocks,
+    resultingBody: flattenChapterBody(resultingBlocks),
+  };
+}
+
 function encodeContiguousReplacement(
   previous: readonly ManuscriptParagraph[],
   next: readonly ManuscriptParagraph[],
@@ -453,10 +542,17 @@ function encodeContiguousReplacement(
     });
     splitTarget = created.manuscript_block_id;
   }
-  // A Block that takes the place of the Blocks before it keeps its kind (删除段落 on the first Block).
+  // A Block that takes the place of the Blocks before it keeps its kind (删除段落 on the first Block), and the first
+  // line that it showed (ADR 0126): a retype gives no first line, and a set gives the shown one.
+  let firstLine = left.first_line;
   if (blockKind(nextLeft) !== blockKind(left)) {
     primitives.push({ kind: "retype_block", manuscript_block_id: left.manuscript_block_id,
       block_kind: blockKind(nextLeft) });
+    firstLine = undefined;
+  }
+  if (nextLeft.first_line !== undefined && nextLeft.first_line !== firstLine) {
+    primitives.push({ kind: "set_first_line", manuscript_block_id: left.manuscript_block_id,
+      first_line: nextLeft.first_line });
   }
   if (primitives.length <= 1) return undefined;
   const resultingBlocks = next.map((block) => ({ ...block }));

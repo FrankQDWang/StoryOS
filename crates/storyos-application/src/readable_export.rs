@@ -1,10 +1,11 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 
-use storyos_core::{ReadableExportChapter, ReadableExportVolume};
+use storyos_core::{FirstLine, ReadableExportChapter, ReadableExportVolume, readable_chapter_body};
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
-    ProjectReadError, ProjectScope,
+    ProjectReadError, ProjectScope, RefusableCommandError,
 };
 
 /// The command-specific input of one exportHumanReadableManuscript.
@@ -12,22 +13,77 @@ use crate::{
 pub struct ExportHumanReadableManuscriptInput {
     /// The export identity of a first use. An exact retry returns the admitted identity.
     pub export_id: String,
+    pub extent: ReadableExportExtent,
+}
+
+/// The Chapters that one human-readable export writes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReadableExportExtent {
+    EachChapter,
+    /// The Chapters of the author's selection, which the export writes in the order of the tree.
+    /// Each id has the canonical form of the live tree.
+    SelectedChapters(Vec<String>),
+}
+
+/// The selection does not name a set of live Chapters of the Project: it is empty, it names a
+/// Chapter two times, or it names a Chapter that the live tree does not have.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadableExportSelectionChanged;
+
+/// A selection that is not a set of live Chapters refuses the export before its Admission.
+pub type ExportHumanReadableManuscriptError = RefusableCommandError<ReadableExportSelectionChanged>;
+
+/// The live tree with only the Chapters of `extent`, and only the Volumes that keep a Chapter.
+pub fn tree_of_readable_export_extent(
+    tree: CanonicalTreeFacts,
+    extent: &ReadableExportExtent,
+) -> Result<CanonicalTreeFacts, ReadableExportSelectionChanged> {
+    let ids = match extent {
+        ReadableExportExtent::EachChapter => return Ok(tree),
+        ReadableExportExtent::SelectedChapters(ids) => ids,
+    };
+    // A Chapter that the selection names two times makes the set smaller than the selection.
+    let selected: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+    if selected.is_empty() || selected.len() != ids.len() {
+        return Err(ReadableExportSelectionChanged);
+    }
+    let mut kept = 0;
+    let volumes: Vec<_> = tree
+        .volumes
+        .into_iter()
+        .filter_map(|mut volume| {
+            volume
+                .chapters
+                .retain(|chapter| selected.contains(chapter.chapter_id.as_ref()));
+            kept += volume.chapters.len();
+            (!volume.chapters.is_empty()).then_some(volume)
+        })
+        .collect();
+    if kept != selected.len() {
+        return Err(ReadableExportSelectionChanged);
+    }
+    Ok(CanonicalTreeFacts { volumes, ..tree })
 }
 
 /// The admitted human-readable export operation and its pinned Snapshot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadableExportOperation {
     pub export_id: String,
+    /// The profile of the admission. A replay of a command that was admitted with an earlier
+    /// profile names that profile, as the status read and the Artifact do.
+    pub export_profile: String,
     pub source_snapshot: CanonicalSnapshot,
 }
 
 pub type ExportHumanReadableManuscriptAdmission = AdmittedProjectCommand<ReadableExportOperation>;
 
 /// Join live tree titles with canonical Block facts. A live Chapter without a
-/// loadable payload is an explicit gap, never invented prose.
+/// loadable payload is an explicit gap, never invented prose. The body of a Chapter has the
+/// first line of each paragraph, with `default` for a paragraph with no value (profile v2).
 pub fn readable_volumes_from_canonical_facts(
     tree: &CanonicalTreeFacts,
     chapters: &[ManuscriptSearchChapterFact],
+    default: FirstLine,
 ) -> Vec<ReadableExportVolume> {
     tree.volumes
         .iter()
@@ -40,11 +96,12 @@ pub fn readable_volumes_from_canonical_facts(
                     title: chapter.title.clone(),
                     body: chapters.iter().find_map(|fact| {
                         (fact.chapter_id == chapter.chapter_id).then(|| {
-                            fact.blocks
-                                .iter()
-                                .map(|block| block.text.as_str())
-                                .collect::<Vec<_>>()
-                                .join("\n")
+                            readable_chapter_body(
+                                fact.blocks.iter().map(|block| {
+                                    (&block.block_kind, block.text.as_str(), block.first_line)
+                                }),
+                                default,
+                            )
                         })
                     }),
                 })

@@ -80,7 +80,7 @@ pub(crate) const ADVICE: &str = "Keep it.";
 pub(crate) fn finish_events(reference: &str) -> Vec<serde_json::Value> {
     let call = serde_json::json!({"id": "fc_finish", "type": "function_call",
         "status": "completed", "call_id": format!("call_finish_{reference}"), "name": "finish",
-        "arguments": serde_json::json!({"answer": ADVICE}).to_string()});
+        "arguments": serde_json::json!({"answer": ADVICE, "used_memory": []}).to_string()});
     vec![
         serde_json::json!({"type": "response.created",
                            "response": {"id": reference, "status": "in_progress"}}),

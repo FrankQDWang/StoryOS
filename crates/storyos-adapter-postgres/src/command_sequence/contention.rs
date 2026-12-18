@@ -2,10 +2,11 @@
 
 use storyos_application::{
     AcceptanceRefusalReason, AgentRunControlRefusal, ArchiveExportRefusal, DiagnosticField as _,
-    ProjectCommandError, RefusableCommandError,
+    ProjectCommandError, ReadableExportSelectionChanged, RefusableCommandError,
 };
 use storyos_core::{
-    CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateProjectInstructionRefusal,
+    CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateMemoryEntryRefusal,
+    UpdateProjectInstructionRefusal,
 };
 use tokio_postgres::error::SqlState;
 
@@ -79,6 +80,12 @@ impl RefusalCode for DeleteMemoryEntryRefusal {
     }
 }
 
+impl RefusalCode for UpdateMemoryEntryRefusal {
+    fn refusal_code(&self) -> &'static str {
+        self.label()
+    }
+}
+
 impl RefusalCode for AgentRunControlRefusal {
     fn refusal_code(&self) -> &'static str {
         match self {
@@ -94,6 +101,12 @@ impl RefusalCode for ArchiveExportRefusal {
         match self {
             Self::ArchiveBuild(_) => "archive_build",
         }
+    }
+}
+
+impl RefusalCode for ReadableExportSelectionChanged {
+    fn refusal_code(&self) -> &'static str {
+        "export_selection_changed"
     }
 }
 

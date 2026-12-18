@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { act, createElement, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
+import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
@@ -69,6 +70,26 @@ it("rebuilds a unit of join, replace, and retype (删除段落 on the first Bloc
   }
 });
 
+it("keeps the first line of a first-line edit over the first line of the base after a reload before the save",
+  async () => {
+    const test = await openJournalAppendTestWorkspace("indented");
+    try {
+      const base = test.workspace.session.base_snapshot.materialized_revision.blocks as ManuscriptParagraph[];
+      const flush: ManuscriptParagraph[] = [{ ...base[0]!, first_line: "flush" }];
+      // A first-line edit is a hard boundary: it has its own group, and the editor freezes it at once.
+      const projection = await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(base, flush)!,
+        inputOrigin: "set_first_line", undoGroupId: "018f0000-0000-7001-8000-0000002365e1",
+        createdAt: "2026-08-15T08:00:00.000Z" });
+      const group = await freezeOneIntentSubmission(test.workspace, crypto);
+      const reopened = await test.reopen();
+      expect({ base: base[0]!.first_line, appended: projection.blocks, group: group.ordered_coverage.length,
+        rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({ base: "indented", appended: flush,
+        group: 1, rebuilt: flush });
+    } finally {
+      await test.close();
+    }
+  });
+
 // #2382: a paste of a line break and a line at the end of the paragraph keeps the text of the first Block.
 it("stores a paste that makes a new paragraph after the text of a paragraph as one record, and rebuilds it after a "
   + "reload", async () => {
@@ -96,11 +117,13 @@ it("stores a paste that makes a new paragraph after the text of a paragraph as o
   }
 });
 
-// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit.
+// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit. The bound
+// that the editor measures is not smaller than the request that the freeze sends.
 it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters below the size limit", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
-  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, exceedsAuthorEditLimit } = await import("../../src/local-edit-journal.ts");
+  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, authorEditRequestBound, authorEditUnitOf, chapterEditLimit }
+    = await import("../../src/author-edit-limit.ts");
   let minted = 0;
   try {
     const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
@@ -111,11 +134,13 @@ it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters
     await appendAuthorEdit(test.workspace, { ...edit, inputOrigin: "paste",
       undoGroupId: "018f0000-0000-7001-8000-0000000023f5", createdAt: "2026-08-15T08:00:00.000Z" });
     const group = await freezeOneIntentSubmission(test.workspace);
-    const bytes = new TextEncoder().encode(JSON.stringify(group.frozen_request_body)).byteLength;
+    const size = (request: unknown) => new TextEncoder().encode(JSON.stringify(request)).byteLength;
+    const bytes = size(group.frozen_request_body);
     expect({ characters: [...text.replaceAll("\n", "")].length, blocks: pasted.length,
       primitives: edit.kind === "contiguous_replacement" ? edit.primitives.length : 0,
-      refused: exceedsAuthorEditLimit(edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES })
-      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: false, fits: true });
+      refused: chapterEditLimit(0, base, edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+      bound: authorEditRequestBound([authorEditUnitOf(edit)], 0) >= bytes })
+      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: undefined, fits: true, bound: true });
   } finally {
     await test.close();
   }
@@ -172,6 +197,49 @@ it("stores Enter over a selection from the end of a paragraph into the next one 
         { kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: ids[1] }]],
       ["typing", [{ kind: "replace_block_selection", manuscript_block_id: ids[1], from: 0, to: 0, text: "x" }]]],
     groups: 3, failure: undefined });
+  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
+});
+
+// ADR 0126: a first-line change is its own group, and the next letter starts a later one. One replay of the Journal
+// after a reload gives the text and the first line.
+it("rebuilds a first-line change and the typing after it in one replay after a reload", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
+  const { applyTrustedInput } = await import("../support/browser-command-client.ts");
+  const { userEvent } = await import("vitest/browser");
+  let failure: unknown;
+  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+    fetchImpl: () => new Promise<Response>(() => {}), onFailure: (error) => { failure = error; } });
+  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    function View() {
+      const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
+      return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
+    }
+    await act(async () => { root.render(createElement(View)); });
+    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    surface.focus();
+    const text = surface.querySelector("p")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 0);
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise(requestAnimationFrame);
+    await userEvent.keyboard("{Backspace}");
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(2);
+    const records = (await readJournalSnapshot(test.workspace)).records;
+    const reopened = await test.reopen();
+    expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
+      groups: new Set(records.map((record) => record.undo_group_binding.undo_group_id)).size,
+      rebuilt: (await rebuildPendingProjection(reopened)).blocks, failure }).toEqual({ records: [
+      ["set_first_line", [{ kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "flush" }]],
+      ["typing", [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 0, to: 0, text: "x" }]]],
+    groups: 2, rebuilt: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "xBase", first_line: "flush" }],
+    failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });
@@ -466,4 +534,38 @@ it("shows a changed Journal projection before its install completes", async () =
       .toEqual({ shown: "Base!", installed: settled, failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
+});
+
+// ADR 0136: a record joins the open run of its group only when one Author Edit can have the run with it. Two small
+// records go as one group. A second record of 300,000 quotes, 600 KB in JSON, waits until the group of the first one
+// settles. While a group is in flight, each such record starts its own chain, so each later group fits.
+it.each([
+  { name: "two small records", text: "a", inFlight: false, held: false, chains: [2] },
+  { name: "two large records", text: "\"".repeat(300_000), inFlight: false, held: true, chains: [1] },
+  { name: "two large follower records", text: "\"".repeat(300_000), inFlight: true, held: false,
+    chains: [1, 1, 1] },
+])("puts '$name' of one undo group in runs that one Author Edit can have", async ({ text, inFlight, held, chains }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
+  const undoGroupId = "018f0000-0000-7001-8000-0000000023f6";
+  try {
+    let blocks: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
+    const type = async (typed: string, createdAt: string) => {
+      const next = [{ ...blocks[0]!, text: `${blocks[0]!.text}${typed}` }];
+      await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(blocks, next)!, inputOrigin: "typing",
+        undoGroupId, createdAt });
+      blocks = next;
+    };
+    if (inFlight) {
+      await type("!", "2026-08-15T08:00:00.000Z");
+      await freezeOneIntentSubmission(test.workspace);
+    }
+    await type(text, "2026-08-15T08:00:00.100Z");
+    const second = await type(text, "2026-08-15T08:00:00.200Z").then(() => false, (error: Error) => error.message);
+    const snapshot = await readJournalSnapshot(test.workspace);
+    expect({ held: second, chains: snapshot.payloadChains.map((chain) => chain.ordered_patch_refs.length) })
+      .toEqual({ held: held && "Local Edit Journal requires prior group settlement", chains });
+  } finally {
+    await test.close();
+  }
 });

@@ -19,6 +19,7 @@ macro_rules! sequence_rows {
      update_project_assistance: $update_project_assistance:literal,
      update_project_instruction: $update_project_instruction:literal,
      delete_memory_entry: $delete_memory_entry:literal,
+     update_memory_entry: $update_memory_entry:literal,
      reject_proposal_operations: $reject_proposal_operations:literal,
      withdraw_proposal: $withdraw_proposal:literal, pause_agent_run: $pause_agent_run:literal,
      cancel_agent_run: $cancel_agent_run:literal,
@@ -57,19 +58,21 @@ macro_rules! sequence_rows {
                 $store, $update_project_instruction).await)).await,
             $check($($arg,)* row(10, &memory_entry::delete_memory_entry_call(
                 $store, $delete_memory_entry).await)).await,
-            $check($($arg,)* row(11, &decision::reject_proposal_operations_call(
+            $check($($arg,)* row(11, &memory_entry::update_memory_entry_call(
+                $store, $update_memory_entry).await)).await,
+            $check($($arg,)* row(12, &decision::reject_proposal_operations_call(
                 $store, $admin, $reject_proposal_operations).await)).await,
-            $check($($arg,)* row(12, &decision::withdraw_proposal_call(
+            $check($($arg,)* row(13, &decision::withdraw_proposal_call(
                 $store, $admin, $withdraw_proposal).await)).await,
-            $check($($arg,)* row(13, &agent_run::pause_agent_run_call(
+            $check($($arg,)* row(14, &agent_run::pause_agent_run_call(
                 $store, $admin, $pause_agent_run).await)).await,
-            $check($($arg,)* row(14, &agent_run::cancel_agent_run_call(
+            $check($($arg,)* row(15, &agent_run::cancel_agent_run_call(
                 $store, $admin, $cancel_agent_run).await)).await,
-            $check($($arg,)* row(15, sequence_rows!(@create_agent_run $store,
+            $check($($arg,)* row(16, sequence_rows!(@create_agent_run $store,
                 $(call $create_agent_run_call)? $($create_agent_run)?))).await,
-            $check($($arg,)* row(16, &steer::steer_agent_run_call(
+            $check($($arg,)* row(17, &steer::steer_agent_run_call(
                 $store, $admin, $steer_agent_run).await)).await,
-            $check($($arg,)* row(17, &acceptance::accept_proposal_call(
+            $check($($arg,)* row(18, &acceptance::accept_proposal_call(
                 $store, $admin, $accept_proposal).await)).await,
         ];
         assert_eq!(
@@ -98,7 +101,7 @@ pub(super) fn row<C: ProjectCommand>(index: usize, call: &CommandCall<C>) -> &Co
 }
 
 /// The command kinds of the rows of `sequence_rows!`, in the same order.
-pub(super) const SEQUENCE_KINDS: [CommandKind; 18] = [
+pub(super) const SEQUENCE_KINDS: [CommandKind; 19] = [
     CommandKind::CreateVolume,
     CommandKind::UpdateVolume,
     CommandKind::DeleteVolume,
@@ -110,6 +113,7 @@ pub(super) const SEQUENCE_KINDS: [CommandKind; 18] = [
     CommandKind::UpdateProjectAssistance,
     CommandKind::UpdateProjectInstruction,
     CommandKind::DeleteMemoryEntry,
+    CommandKind::UpdateMemoryEntry,
     CommandKind::RejectProposalOperations,
     CommandKind::WithdrawProposal,
     CommandKind::PauseAgentRun,

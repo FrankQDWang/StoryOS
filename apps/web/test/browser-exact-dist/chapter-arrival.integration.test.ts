@@ -121,7 +121,8 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     const arriving = () => ({ ...shown(manuscriptEditor(root(), win)), earlier: editorB.isConnected });
     await expect.poll(arriving).toEqual({ title: "Chapter A", body: "Alpha one", editable: true, earlier: false });
     // Keys at once in the Arriving Chapter, while the quiet step of Chapter B waits for its save: text, a new
-    // paragraph, a deletion that joins two paragraphs, and a paste of plain text of two paragraphs.
+    // paragraph, a Backspace that makes it flush and one that joins two paragraphs (ADR 0126), and a paste of plain
+    // text of two paragraphs.
     const arrivingA = manuscriptEditor(root(), win);
     focusManuscriptEnd(arrivingA, win);
     await applyTrustedInput({ operation: "insert_text", text: " two" });
@@ -129,6 +130,8 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     await applyTrustedInput({ operation: "insert_text", text: "Gamma" });
     await expect.poll(() => manuscriptBody(arrivingA)).toBe("Alpha one two\nGamma");
     caretAtStart(arrivingA, 1, win);
+    await applyTrustedInput({ operation: "backspace" });
+    await expect.poll(() => arrivingA.querySelectorAll("p")[1]?.getAttribute("data-first-line")).toBe("flush");
     await applyTrustedInput({ operation: "backspace" });
     await expect.poll(() => manuscriptBody(arrivingA)).toBe("Alpha one twoGamma");
     await updateClipboardPermission({ action: "grant" });

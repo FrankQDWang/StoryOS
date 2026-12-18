@@ -62,6 +62,7 @@ function rows() {
     ...[...group.querySelectorAll(".menu-heading")].map((heading) => `# ${heading.textContent}`),
     ...[...group.querySelectorAll<HTMLButtonElement>("[data-menu-row]")].map((row) =>
       [row.querySelector(".menu-label")!.textContent, row.querySelector("kbd")?.textContent,
+        row.getAttribute("aria-checked") === "true" ? "✓" : undefined,
         row.disabled ? "off" : undefined].filter((part) => part !== undefined).join(" ")),
   ]);
 }
@@ -146,23 +147,23 @@ it("shows each row of each kind of Block in its group, disabled when its edit ha
     afterCandidate: await shownRows(three, 1, 2),
     firstWithCandidate: await shownRows(["第一段。", "第二段。"], 0, 0),
   }).toEqual({
-    first: [["# 正文 · 4 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`], ["添加到对话"],
+    first: [["# 正文 · 4 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`], ["添加到对话"],
       ["删除段落"]],
     heading: [["# 小标题 · 3 字", `改成正文 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话"],
       ["删除段落"]],
-    empty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话 off"],
+    empty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话 off"],
       ["删除段落"]],
-    only: [["# 正文 · 6 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话"],
+    only: [["# 正文 · 6 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话"],
       ["删除段落"]],
-    onlyEmpty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
+    onlyEmpty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
       ["添加到对话 off"], ["删除段落 off"]],
-    withCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype} off`], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
+    withCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype} off`, "首行空两格 ✓ off"], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
       ["添加到对话"], ["删除段落 off"]],
-    beforeCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
+    beforeCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
       ["添加到对话"], ["删除段落 off"]],
-    afterCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down} off`],
+    afterCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`, "首行空两格 ✓"], [`上移 ${KEY.up}`, `下移 ${KEY.down} off`],
       ["添加到对话"], ["删除段落 off"]],
-    firstWithCandidate: [["# 正文 · 4 字", `改成小标题 ${KEY.retype} off`], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
+    firstWithCandidate: [["# 正文 · 4 字", `改成小标题 ${KEY.retype} off`, "首行空两格 ✓ off"], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
       ["添加到对话"], ["删除段落 off"]],
   });
 });
@@ -186,7 +187,7 @@ it("shows the handle and opens the menu of a Block whose rows are all disabled, 
     await userEvent.keyboard("{Enter}");
     await frames(2);
     expect({ hovered, shown, look, edits: edits.length, blocks: shownBlocks(editor) }).toEqual({
-      hovered: BLOCK_IDS[0], shown: [["# 正文 · 0 字", `改成小标题 ${KEY.retype} off`],
+      hovered: BLOCK_IDS[0], shown: [["# 正文 · 0 字", `改成小标题 ${KEY.retype} off`, "首行空两格 ✓ off"],
         [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话 off"], ["删除段落 off"]],
       look: true, edits: 0, blocks: ["0:p:"] });
   });
@@ -484,7 +485,8 @@ it("opens the menu of the approved sample beside the handle, and marks its Block
     const mark = { marked: { background: "rgb(240, 238, 234)", radius: "8px", pointer: "none", wider: [12, 12] }, others: "none",
       moved: false, closed: "none", movedAfter: false };
     expect({ open, marks }).toEqual({
-      open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true], cursor: "pointer" },
+      open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true, true],
+        cursor: "pointer" },
       marks: [mark, mark] });
   });
 
@@ -524,5 +526,6 @@ it("moves the highlight only at an arrow key with no modifier, so ⌘↑ in the 
     await userEvent.keyboard("{ArrowDown}");
     await frames(2);
     expect({ opened, withModifier, plain: active(), edits: edits.length, blocks: shownBlocks(editor) }).toEqual({
-      opened: "retype", withModifier: ["retype", "retype"], plain: "down", edits: 0, blocks: ["0:p:甲。", "1:p:乙。"] });
+      opened: "retype", withModifier: ["retype", "retype"], plain: "first-line", edits: 0,
+      blocks: ["0:p:甲。", "1:p:乙。"] });
   });

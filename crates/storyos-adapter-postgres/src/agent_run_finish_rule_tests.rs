@@ -540,7 +540,9 @@ impl ModelProviderAdapter for CutResponse {
         let items = match self.item {
             CutItem::Finish(state) => {
                 let arguments = match state {
-                    StreamItemState::Complete => json!({ "answer": ADVISORY_TEXT }).to_string(),
+                    StreamItemState::Complete => {
+                        json!({ "answer": ADVISORY_TEXT, "used_memory": [] }).to_string()
+                    }
                     _ => r#"{"answer":"Keep the"#.to_owned(),
                 };
                 vec![item(StreamItemRole::Tool, state, None, Some(arguments))]
@@ -641,7 +643,7 @@ impl ModelProviderAdapter for FinishCalls {
                 text: None,
                 summary: None,
                 call_id: Some(format!("call_finish_{index}")),
-                arguments: Some(json!({ "answer": answer }).to_string()),
+                arguments: Some(json!({ "answer": answer, "used_memory": [] }).to_string()),
                 refusal: None,
                 native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
                 name: Some("finish".to_owned()),

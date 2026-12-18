@@ -1,7 +1,8 @@
 import type {
-  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ListResearchSourcesResponse, MemoryWriteActionInspect, ProjectConversationRun,
+  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ListResearchSourcesResponse, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
 
 /**
  * The data of a Run that the panel shows. A Run read has it, and each Run of a Conversation read has it, so the panel
@@ -86,11 +87,6 @@ export function researchSourceLines(
 /** The result sentence of a research synthesis. The claims and their sources follow it. */
 export const RESEARCH_SYNTHESIS_SENTENCE = "研究结果如下。每条结论后的编号对应下方的来源。";
 
-/** The line of one Memory write of a Run (ADR 0094). The author approved the delete line on 2026-11-16. */
-export function memoryWriteSentence(action: MemoryWriteActionInspect, title: string): string {
-  return action === "delete" ? `已删除记忆：${title}` : `已记住：${title}`;
-}
-
 /** The result sentence of a Proposal: the count of its Chapters and of its changes, or a sentence with no count. */
 export function proposalSentence(locations: readonly ProseChangeLocationInspect[]): string {
   return locations.length > 0
@@ -100,11 +96,15 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
 
 /**
  * Each result of a settled Run in the order in which the model made them (ADR 0091). `undefined` for a
- * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision.
+ * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision. Memory writes
+ * that leave no place in the memory line, as a create and a delete of one entry, are no result (ADR 0130). A Memory use
+ * is a result of the memory line (ADR 0131).
  */
 export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
   const results = run.results ?? [];
-  return settledRun(run) && run.decision.kind !== "execution_refused" && results.length > 0 ? results : undefined;
+  const shown = results.some((result) => !memoryResult(result)) || writtenEntries(results).length > 0
+    || usedEntries(results).length > 0;
+  return settledRun(run) && run.decision.kind !== "execution_refused" && shown ? results : undefined;
 }
 
 /** The message of the "Use this in the story" button: an ordinary request in the same conversation. */

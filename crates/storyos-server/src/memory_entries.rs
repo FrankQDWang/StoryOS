@@ -1,7 +1,9 @@
 //! The query `listMemoryEntries` of the settings card (ADR 0094).
 
-use storyos_application::{MemoryEntrySourceItem, list_memory_entries as list_entries};
-use storyos_core::{MemoryEntryOrigin, MemoryEntryType};
+use storyos_application::MemoryEntryListOrigin;
+use storyos_application::{
+    MemoryEntrySourceItem, list_memory_entries as list_entries, memory_entry_type_inspect,
+};
 
 use super::*;
 
@@ -33,7 +35,7 @@ pub(super) async fn list_memory_entries(
                 memory_entry_id: entry.memory_entry_id,
                 entry_number: entry.number.to_string(),
                 version: entry.version.to_string(),
-                entry_type: entry_type(entry.entry_type),
+                entry_type: memory_entry_type_inspect(entry.entry_type),
                 title: entry.title,
                 description: entry.description,
                 text: entry.text,
@@ -64,22 +66,12 @@ pub(super) async fn list_memory_entries(
     }))
 }
 
-fn entry_type(entry_type: MemoryEntryType) -> contracts::MemoryEntryTypeInspect {
-    match entry_type {
-        MemoryEntryType::WritingPreference => contracts::MemoryEntryTypeInspect::WritingPreference,
-        MemoryEntryType::Foreshadowing => contracts::MemoryEntryTypeInspect::Foreshadowing,
-        MemoryEntryType::Character => contracts::MemoryEntryTypeInspect::Character,
-        MemoryEntryType::Relationship => contracts::MemoryEntryTypeInspect::Relationship,
-        MemoryEntryType::MajorEvent => contracts::MemoryEntryTypeInspect::MajorEvent,
-        MemoryEntryType::Other => contracts::MemoryEntryTypeInspect::Other,
-    }
-}
-
-fn origin(origin: MemoryEntryOrigin) -> contracts::MemoryEntryOriginInspect {
+fn origin(origin: MemoryEntryListOrigin) -> contracts::MemoryEntryOriginInspect {
     match origin {
-        MemoryEntryOrigin::AuthorRequest => contracts::MemoryEntryOriginInspect::AuthorRequest,
-        MemoryEntryOrigin::Conversation => contracts::MemoryEntryOriginInspect::Conversation,
-        MemoryEntryOrigin::Chapter => contracts::MemoryEntryOriginInspect::Chapter,
+        MemoryEntryListOrigin::AuthorRequest => contracts::MemoryEntryOriginInspect::AuthorRequest,
+        MemoryEntryListOrigin::AuthorEdit => contracts::MemoryEntryOriginInspect::AuthorEdit,
+        MemoryEntryListOrigin::Conversation => contracts::MemoryEntryOriginInspect::Conversation,
+        MemoryEntryListOrigin::Chapter => contracts::MemoryEntryOriginInspect::Chapter,
     }
 }
 

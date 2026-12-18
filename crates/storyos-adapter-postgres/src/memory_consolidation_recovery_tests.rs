@@ -5,12 +5,13 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
+use storyos_application::MemoryEntryListOrigin;
 use storyos_application::{
     ContractFaultObserver, ContractFaultPoint, ConversationSelection, MemoryCaptureSource,
     MemoryEntrySourceItem, NoContractFaults, ProjectScope, StartedMemoryConsolidation,
     ToolDispatchStore, complete_agent_run, list_memory_entries,
 };
-use storyos_core::{AGENT_PLAN_REGISTRATION, MemoryEntryOrigin};
+use storyos_core::AGENT_PLAN_REGISTRATION;
 use tokio::sync::Mutex;
 
 use crate::PostgresProjectReader;
@@ -435,7 +436,7 @@ async fn the_next_run_and_the_settings_page_read_the_entries_of_a_pass() {
 {"description":"述。","id":1,"title":"林舟"}"#]),
             vec![(
                 1,
-                MemoryEntryOrigin::Conversation,
+                MemoryEntryListOrigin::Conversation,
                 Some(MemoryEntrySourceItem::Conversation {
                     conversation_id,
                     available: true

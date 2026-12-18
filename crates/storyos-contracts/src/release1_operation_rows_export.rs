@@ -180,7 +180,7 @@ pub(super) const EXPORT_HUMAN_READABLE_MANUSCRIPT_ROW: OperationRow = OperationR
       "correlation_id": "018f0000-0000-7001-8000-000000000910",
       "effect": {
         "export_id": "018f0000-0000-7001-8000-000000000916",
-        "export_profile": "storyos.readable-export.utf8-lf.v1",
+        "export_profile": "storyos.readable-export.utf8-lf.v2",
         "kind": "admitted",
         "source_snapshot": {
           "created_at": "2026-08-31T12:00:00.000Z",
@@ -362,7 +362,10 @@ const EXPORT_PROJECT_ARCHIVE_RESPONSE: &[Patch] = &[
 const EXPORT_HUMAN_READABLE_MANUSCRIPT_REQUEST: &[Patch] = &[
     Patch(
         UUID,
-        &["/$defs/ExportHumanReadableManuscriptInput/properties/correlation_id"],
+        &[
+            "/$defs/ExportHumanReadableManuscriptInput/properties/chapter_ids/items",
+            "/$defs/ExportHumanReadableManuscriptInput/properties/correlation_id",
+        ],
     ),
     Patch(SCHEMA_ID, &["/properties/command_schema"]),
 ];

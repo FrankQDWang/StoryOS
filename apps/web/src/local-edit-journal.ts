@@ -12,6 +12,8 @@ import type {
   ManuscriptBlock,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
+import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+  authorEditFits } from "./author-edit-limit.ts";
 import { readUnsettledAcceptanceJournal } from "./acceptance-journal.ts";
 import type {
   EditorWorkspace,
@@ -51,28 +53,6 @@ const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 export const AUTHOR_EDIT_BATCH_POLICY_REVISION =
   "storyos.author-edit-batch.release-1.preview.v1";
 export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
-export const AUTHOR_EDIT_MAX_UNITS = 240;
-/** The primitives of all units of one Author Edit (ADR 0136). */
-export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
-export const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES = 1024 * 1024;
-// The UTF-8 bytes of an Author Edit request apart from its units: its IDs, schemas, and revisions.
-const AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES = 32 * 1024;
-
-/**
- * True when one Author Edit cannot have the edit: more primitives than its limit, or a request above the size limit.
- * The JSON of the text is measured only for a long text: JSON writes a UTF-16 code unit in 6 UTF-8 bytes or less, and
- * a primitive has less than 256 bytes apart from its text.
- */
-export function exceedsAuthorEditLimit(edit: CapturedManuscriptEdit): boolean {
-  const primitives = edit.kind === "contiguous_replacement" ? edit.primitives : undefined;
-  if ((primitives?.length ?? 1) > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) return true;
-  const texts = (primitives ?? [edit]).map((primitive) => "text" in primitive ? primitive.text : "");
-  const room = AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES;
-  if (texts.reduce((length, text) => length + text.length, 0) * 6 + texts.length * 256 <= room) return false;
-  const json = JSON.stringify(primitives ?? texts[0]);
-  return new TextEncoder().encode(json).byteLength + (primitives === undefined ? 256 : 0) > room;
-}
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const INPUT_ORIGINS = new Set<InputOrigin>([
   "typing",
@@ -86,6 +66,7 @@ const INPUT_ORIGINS = new Set<InputOrigin>([
   "join_blocks",
   "move_block",
   "retype_block",
+  "set_first_line",
 ]);
 function areProposalAnchors(value: unknown): boolean {
   if (!Array.isArray(value)) {
@@ -113,6 +94,7 @@ const HARD_BOUNDARY_INPUT_ORIGINS = new Set<InputOrigin>([
   "join_blocks",
   "move_block",
   "retype_block",
+  "set_first_line",
 ]);
 
 export function mayAppendJournalSubmissionRecord(
@@ -277,13 +259,15 @@ function checkpointMaterialization(base: EditorBaseSnapshot): string {
 }
 
 function blocksMaterialization({ blocks, body }: { blocks: readonly ManuscriptBlock[]; body: string }): string {
-  if (blocks.length <= 1 && blocks.every((block) => block.block_kind === "paragraph")) {
+  // A lone paragraph with a first line of its own is a Block array, so the checkpoint keeps the value (ADR 0126).
+  if (blocks.length <= 1 && blocks.every((block) => block.block_kind === "paragraph" && block.first_line === undefined)) {
     return body;
   }
   return JSON.stringify(blocks.map((block) => ({
     manuscript_block_id: block.manuscript_block_id,
     block_kind: block.block_kind,
     text: block.text,
+    ...block.first_line === undefined ? {} : { first_line: block.first_line },
   })));
 }
 
@@ -293,7 +277,9 @@ function isCheckpointBlock(value: unknown): value is ManuscriptBlock {
   return typeof block.manuscript_block_id === "string"
     && UUID.test(block.manuscript_block_id)
     && (block.block_kind === "paragraph" || block.block_kind === "heading")
-    && typeof block.text === "string";
+    && typeof block.text === "string"
+    && (block.first_line === undefined
+      || block.block_kind === "paragraph" && (block.first_line === "indented" || block.first_line === "flush"));
 }
 
 function blocksFromCheckpoint(
@@ -308,6 +294,7 @@ function blocksFromCheckpoint(
           manuscript_block_id: block.manuscript_block_id,
           block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
           text: block.text,
+          ...block.first_line === undefined ? {} : { first_line: block.first_line },
         }));
       }
     } catch {
@@ -327,6 +314,7 @@ function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[]
     || firstPrimitive?.kind === "split_block"
     || firstPrimitive?.kind === "move_block"
     || firstPrimitive?.kind === "retype_block"
+    || firstPrimitive?.kind === "set_first_line"
     ? firstPrimitive.manuscript_block_id
     : firstPrimitive?.kind === "join_blocks"
       ? firstPrimitive.left_manuscript_block_id
@@ -342,7 +330,8 @@ function manuscriptBlocksEqual(
     && left.every((block, index) =>
       block.manuscript_block_id === right[index]?.manuscript_block_id
       && block.block_kind === right[index]?.block_kind
-      && block.text === right[index]?.text);
+      && block.text === right[index]?.text
+      && block.first_line === right[index]?.first_line);
 }
 
 async function journalDigest(value: unknown, profile: string, cryptoImpl: Crypto): Promise<DigestValue> {
@@ -385,7 +374,7 @@ function isAppliedSettlement(group: JournalSubmissionGroup) {
 }
 
 const AUTHOR_EDIT_PRIMITIVE_KINDS = new Set(["replace_selection", "replace_block_selection", "split_block",
-  "join_blocks", "move_block", "retype_block"]);
+  "join_blocks", "move_block", "retype_block", "set_first_line"]);
 const ZERO_AUTHORITY_EFFECT_KINDS = new Set(["proposal_revised", "no_effect", "conflicted", "refused"]);
 
 /**
@@ -1144,7 +1133,12 @@ async function prepareJournalAppend(workspace: EditorWorkspace) {
   return snapshot;
 }
 
-type ResultingBlock = { manuscript_block_id: string; text: string; block_kind?: "paragraph" | "heading" };
+type ResultingBlock = {
+  manuscript_block_id: string;
+  text: string;
+  block_kind?: "paragraph" | "heading";
+  first_line?: ManuscriptBlock["first_line"];
+};
 
 /** The parts of one Block edit that differ by edit kind. */
 type BlockEdit = {
@@ -1168,9 +1162,11 @@ function sameResultingBlocks(
   resulting: readonly ResultingBlock[],
   compareBlockKind: boolean,
 ): boolean {
+  // The first line is always in the comparison: each edit keeps, moves, or removes it by its rule (ADR 0126).
   const shape = (block: ResultingBlock, blockKind: ResultingBlock["block_kind"]) => compareBlockKind
-    ? { manuscript_block_id: block.manuscript_block_id, block_kind: blockKind, text: block.text }
-    : { manuscript_block_id: block.manuscript_block_id, text: block.text };
+    ? { manuscript_block_id: block.manuscript_block_id, block_kind: blockKind, text: block.text,
+      first_line: block.first_line ?? null }
+    : { manuscript_block_id: block.manuscript_block_id, text: block.text, first_line: block.first_line ?? null };
   return JSON.stringify(expected.map((block) => shape(block, block.block_kind)))
     === JSON.stringify(resulting.map((block) => shape(block, block.block_kind ?? "paragraph")));
 }
@@ -1479,10 +1475,16 @@ async function persistAuthorEditUnit(
     transaction.abort();
     throw new Error("Local Edit Journal changed before append");
   }
-  const priorRecord = followsGroup ? undefined : snapshot.records.filter((record) =>
+  const openRun = followsGroup ? [] : snapshot.records.filter((record) =>
     record.base_snapshot_id === base.snapshot_id
       && !coveredSequences.has(record.local_intent_sequence))
-    .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence).at(-1);
+    .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence);
+  const priorRecord = openRun.at(-1);
+  // A record joins a run only when one Author Edit can have the run with it (ADR 0136), so that each group of the
+  // freeze is one whole run. A record whose payload a group collected is in no later request.
+  const heads = (edit.candidate?.expectedProposalHeads ?? base.proposal_head_revision_ids).length;
+  const runFits = (run: readonly JournalIntentRecord[]) =>
+    authorEditFits([...run.flatMap((record) => record.author_edit_unit ?? []), authorEditUnit], heads);
   const adjacentElapsed = priorRecord
     ? Date.parse(createdAt) - Date.parse(priorRecord.created_at)
     : 0;
@@ -1490,7 +1492,8 @@ async function persistAuthorEditUnit(
     || adjacentElapsed > AUTHOR_EDIT_BATCH_IDLE_MS
     || HARD_BOUNDARY_INPUT_ORIGINS.has(priorRecord.input_origin)
     || HARD_BOUNDARY_INPUT_ORIGINS.has(inputOrigin)
-    || priorRecord.undo_group_binding.undo_group_id !== undoGroupId)) {
+    || priorRecord.undo_group_binding.undo_group_id !== undoGroupId
+    || !runFits(openRun))) {
     transaction.abort();
     throw new Error("Local Edit Journal requires prior group settlement");
   }
@@ -1529,6 +1532,8 @@ async function persistAuthorEditUnit(
   else if (probe !== undefined) probe.proposal_target = edit.candidate!.target;
   const existingPayloadChain = followsGroup
     ? followerChain !== undefined && mayAppendJournalSubmissionRecord(runFirst!, lastRecord!, probe!)
+      && runFits(snapshot.records.filter((record) => record.payload_chain_ref === followerChain.payload_chain_id
+        && !coveredSequences.has(record.local_intent_sequence)))
       ? followerChain : undefined
     : baseChains.at(0);
   if ((!followsGroup && baseChains.length > 1)
@@ -1686,6 +1691,18 @@ export async function appendAuthorEdit(
       extraUtf8: "",
       inputOrigin: edit.inputOrigin ?? "retype_block",
       compareBlockKind: true,
+    }, cryptoImpl);
+    case "set_first_line": return persistBlockEdit(workspace, {
+      ...input,
+      primitives: () => [{
+        kind: "set_first_line",
+        manuscript_block_id: edit.manuscript_block_id,
+        first_line: edit.first_line,
+      }],
+      from: 0,
+      to: 0,
+      extraUtf8: "",
+      inputOrigin: edit.inputOrigin ?? "set_first_line",
     }, cryptoImpl);
     case "contiguous_replacement": return persistBlockEdit(workspace, {
       ...input,

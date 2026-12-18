@@ -1,8 +1,11 @@
 import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import type { AcceptProposalResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AcceptProposalResponse, FirstLine }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
+import { editorParagraphs } from "../../src/chapter-copies.ts";
+import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
@@ -32,13 +35,14 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
   const more = typeof props === "function" ? props(writing) : props;
-  type Installed = { revisionId: string; blocks: { manuscript_block_id: string; text: string }[] };
+  type Installed = { revisionId: string; blocks: ManuscriptParagraph[] };
   let install: (installed: Installed) => void = () => {};
   const reopen = async (settled: boolean, accepted?: AcceptProposalResponse) => {
     await onAccepted(settled, accepted);
     if (accepted?.effect.kind === "applied") {
       const { revision_id: revisionId, blocks } = accepted.effect.authoritative_revision;
-      install({ revisionId, blocks: blocks.map(({ manuscript_block_id, text }) => ({ manuscript_block_id, text })) });
+      // As the app does (stage1-view.tsx), the editor takes the Blocks of the Revision with their kind and first line.
+      install({ revisionId, blocks: editorParagraphs(blocks) });
     }
   };
   function View() {
@@ -114,10 +118,12 @@ export const SECOND_BLOCK = "018f0000-0000-7001-8000-0000000000b2";
 export const THIRD_BLOCK = "018f0000-0000-7001-8000-0000000000b3";
 
 // A Chapter with the Blocks `Base` and `Second`, or with a third Block `Third`, and the writer workspace of its session.
-export async function openBlocksWorkspace(count: 2 | 3 = 2, texts: readonly string[] = ["Base", "Second", "Third"]) {
+export async function openBlocksWorkspace(count: 2 | 3 = 2, texts: readonly string[] = ["Base", "Second", "Third"],
+  firstLines: readonly (FirstLine | undefined)[] = []) {
   const scenario = createBrowserScenario();
   const blocks = [BLOCK, SECOND_BLOCK, THIRD_BLOCK].slice(0, count).map((id, index) =>
-    ({ manuscript_block_id: id, block_kind: "paragraph" as const, text: texts[index]! }));
+    ({ manuscript_block_id: id, block_kind: "paragraph" as const, text: texts[index]!,
+      ...firstLines[index] === undefined ? {} : { first_line: firstLines[index] } }));
   const revision = { ...scenario.chapter.chapter.current_revision, body: blocks.map(({ text }) => text).join("\n"),
     blocks };
   scenario.chapter.chapter.current_revision = revision;

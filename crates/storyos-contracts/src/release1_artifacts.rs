@@ -11,7 +11,7 @@ use crate::digest::sha256_prefixed;
 use crate::release1::{
     ACTIVITY_PROFILE, API_MAJOR, ArtifactDigests, AuthoritativeChapterRevision,
     COMPATIBILITY_PROFILE, CONTRACT_REVISION, ControlledProject, CurrentChapter, DigestAlgorithm,
-    DigestValue, ENVELOPE_PROFILE, ENVELOPE_VERSION, GENERATED_CLIENT_REVISION,
+    DigestValue, ENVELOPE_PROFILE, ENVELOPE_VERSION, FirstLine, GENERATED_CLIENT_REVISION,
     LIMIT_PROFILE_REVISION, ManuscriptBlock, ManuscriptBlockKind, PROBLEM_PROFILE,
     PUBLIC_PROTOCOL_RELEASE, ProjectOpenState, ProjectScope, QueryOperation,
     RELEASE_IDENTITY_SCHEMA_ID, REQUIRED_CAPABILITIES, Release1ProtocolProfile,
@@ -41,7 +41,7 @@ const RELEASE_PROFILE_MODULE_PATH: &str =
 const RELEASE_PROFILE_DECLARATION_PATH: &str =
     "generated/typescript/storyos-public-release-1/release-profile.d.mts";
 const REVIEWED_CONTRACT_GRAPH_SHA256: &str =
-    "sha256:163a8901c540559a8d0c09d56e9166666b5f99df850ebd9a9943f6a78bd62211";
+    "sha256:1d9673e704b42611fd101f65f3d75115207b766e8d5864e2ee4a99477a5e34fe";
 
 type GeneratedFile = (&'static str, Vec<u8>);
 
@@ -460,6 +460,7 @@ fn typescript_declaration_bytes(
         ProjectOpenState::decl(&config),
         ControlledProject::decl(&config),
         ManuscriptBlockKind::decl(&config),
+        FirstLine::decl(&config),
         ManuscriptBlock::decl(&config),
         AuthoritativeChapterRevision::decl(&config),
         CurrentChapter::decl(&config),

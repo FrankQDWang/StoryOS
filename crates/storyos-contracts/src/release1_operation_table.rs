@@ -349,6 +349,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &project_instruction_rows::UPDATE_PROJECT_INSTRUCTION_ROW,
     &memory_entries_rows::LIST_MEMORY_ENTRIES_ROW,
     &memory_entries_rows::DELETE_MEMORY_ENTRY_ROW,
+    &memory_entries_rows::UPDATE_MEMORY_ENTRY_ROW,
     &editor_session_rows::CREATE_EDITOR_SESSION_ROW,
     &editor_session_rows::GET_EDITOR_SESSION_ROW,
     &volume_rows::CREATE_VOLUME_ROW,

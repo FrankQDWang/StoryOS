@@ -39,6 +39,11 @@ export interface MenuRow {
   symbol?: ReactNode;
   /** True for the selected row of a choice, false for another row of a choice, undefined for an action. */
   checked?: boolean;
+  /**
+   * True for a row with `checked` that is alone in its choice: a checkbox item for a screen reader, with the look of a
+   * row of a choice. The highlight at the open does not go to it.
+   */
+  alone?: boolean;
   /** The data attributes that tests and journeys read. */
   data?: Record<`data-${string}`, string>;
   /** A row that the author cannot choose now: grey, and the keys and the pointer go past it. */
@@ -136,7 +141,7 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
   // on the first row. So it follows the rows that come after the open.
   const [own, setOwn] = useState<string>();
   const active = field?.active ?? (own !== undefined && keys.includes(own) ? own
-    : enabled.filter((row) => row.checked === true).at(-1)?.key ?? keys[0]);
+    : enabled.filter((row) => row.checked === true && row.alone !== true).at(-1)?.key ?? keys[0]);
   // The row that the pointer highlighted. The menu does not scroll for it.
   const pointed = useRef<string>(undefined);
 
@@ -247,7 +252,8 @@ export function Menu({ label, groups: given, deletes, place, atPointer = false, 
           className: "menu-row", "data-menu-row": row.key, ...row.data,
           "data-active": row.key === active ? "" : undefined,
           id: field === undefined ? undefined : menuRowId(field.id, row.key),
-          role: field !== undefined ? "option" : row.checked === undefined ? "menuitem" : "menuitemradio",
+          role: field !== undefined ? "option" : row.checked === undefined ? "menuitem"
+            : row.alone === true ? "menuitemcheckbox" : "menuitemradio",
           "aria-checked": field === undefined ? row.checked : undefined,
           "aria-selected": field === undefined ? undefined : row.key === active,
           tabIndex: field === undefined && row.key === active ? 0 : -1,

@@ -138,6 +138,7 @@ impl ProjectCommand for AcceptProposal {
         };
         let receipt_named =
             loaded.receipt_id.as_deref() == Some(input.validation_receipt_id.as_str());
+        let chapter = loaded.accepted_chapter(&input.selected_operation_ids);
         let outcome = classify_acceptance(&CoreAccept {
             scope_matches: true,
             admission_valid: true,
@@ -177,12 +178,13 @@ impl ProjectCommand for AcceptProposal {
                 }
             },
             candidate_unaltered: loaded.candidate_unaltered(),
+            accepted_chapter_fits_store: chapter.payload.is_some(),
         });
         let outcome = match outcome {
             TransitionOutcome::Applied(resolution) => TransitionOutcome::Applied((
                 (),
                 AcceptedRevision {
-                    chapter: loaded.accepted_chapter(&input.selected_operation_ids),
+                    chapter,
                     chapter_id: loaded.chapter_id.clone(),
                     resolution,
                 },
@@ -312,7 +314,10 @@ impl ProjectCommand for AcceptProposal {
                 effect: plan.resolution,
                 chapter_id: plan.chapter_id,
                 prior_revision_id: input.expected_authoritative_revision_id.clone(),
-                payload: plan.chapter.payload,
+                payload: plan
+                    .chapter
+                    .payload
+                    .ok_or(ProjectCommandError::BindingConflict)?,
                 members: match plan.chapter.split_blocks {
                     Some(blocks) => RevisionMembers::Blocks(blocks),
                     None => {

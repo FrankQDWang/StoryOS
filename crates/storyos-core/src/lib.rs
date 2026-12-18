@@ -107,6 +107,7 @@ mod statistics_profile;
 mod transition_outcome;
 mod undo_latest_author_action;
 mod update_chapter;
+mod update_memory_entry;
 mod update_plan;
 mod update_project;
 mod update_project_assistance;
@@ -264,10 +265,12 @@ pub use load_skill::{
     skill_load_result,
 };
 pub use manuscript_payload::{
-    ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, COORDINATE_VERSION,
-    MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock, ManuscriptBlockKind, ManuscriptPayload,
-    VersionedTargetOwnership, apply_versioned_author_edit, chapter_display_body,
-    upgrade_legacy_manuscript,
+    ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, CHAPTER_STORED_MAX_BYTES,
+    COORDINATE_VERSION, FirstLine, MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock, ManuscriptBlockKind,
+    ManuscriptPayload, StoredAuthorEditOutcome, StoredChapter, VERSIONED_PAYLOAD_FORMAT,
+    VersionedTargetOwnership, apply_stored_author_edit, apply_versioned_author_edit,
+    chapter_display_body, first_line_from_text, first_line_text, held_by_store,
+    parse_versioned_payload, stored_chapter, stored_chapter_payload, upgrade_legacy_manuscript,
 };
 pub use memory_capture::{
     CaptureAdmissionFacts, CaptureEnd, CaptureInputKind, CaptureReferences, CaptureRefusal,
@@ -352,7 +355,7 @@ pub use read_tool_result::{
 };
 pub use readable_export::{
     READABLE_EXPORT_PROFILE, READABLE_EXPORT_UNAVAILABLE_MARKER, ReadableExportChapter,
-    ReadableExportVolume, render_readable_manuscript,
+    ReadableExportVolume, readable_chapter_body, render_readable_manuscript,
 };
 pub use rebuild_expired_reference::{
     ContinuationReferenceCondition, ExpiryRebuildBlock, ExpiryRebuildDecision,
@@ -477,9 +480,9 @@ pub use tool_result_context::{
 };
 pub use tool_result_stub::TOOL_RESULT_STUB_TOKEN_LIMIT;
 pub use tool_spec::{
-    ExternalRead, FINISH_TOOL_SPEC, IntakeField, IntakeRefusal, PROPOSE_EDIT_TOOL_SPEC,
-    ServerArguments, TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope, ToolIntake, ToolOperation,
-    ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
+    AUTHOR_FINISH_TOOL_SPEC, ExternalRead, FINISH_TOOL_SPEC, IntakeField, IntakeRefusal,
+    PROPOSE_EDIT_TOOL_SPEC, ServerArguments, TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope,
+    ToolIntake, ToolOperation, ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
 };
 pub use tool_use::{
     ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, result_part,
@@ -500,6 +503,10 @@ pub use unknown_create_successor::{
 pub use update_chapter::{
     ChapterJoin, UpdateChapter, UpdateChapterApplied, UpdateChapterConflict, UpdateChapterNoEffect,
     UpdateChapterRefusal, UpdateChapterResult, update_chapter,
+};
+pub use update_memory_entry::{
+    UpdateMemoryEntry, UpdateMemoryEntryConflict, UpdateMemoryEntryNoEffect,
+    UpdateMemoryEntryRefusal, UpdateMemoryEntryResult, update_memory_entry,
 };
 pub use update_plan::{
     PLAN_RECORDED, PlanRefusal, PlanStep, PlanStepStatus, StoredPlanCall, UPDATE_PLAN_TOOL_SPEC,
@@ -591,6 +598,10 @@ pub enum AuthorEditPrimitive {
         manuscript_block_id: String,
         block_kind: crate::ManuscriptBlockKind,
     },
+    SetFirstLine {
+        manuscript_block_id: String,
+        first_line: crate::FirstLine,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -641,6 +652,8 @@ pub enum AuthorEditRefusal {
     UnsupportedIntentShape,
     InvalidSelection,
     TargetMismatch,
+    /// The stored form of the Chapter after the edit is larger than the store holds (ADR 0136).
+    ChapterTooLarge,
 }
 
 transition_outcome::reason_codes!(AuthorEditNoEffect {
@@ -655,6 +668,7 @@ transition_outcome::reason_codes!(AuthorEditRefusal {
     UnsupportedIntentShape => "unsupported_intent_shape",
     InvalidSelection => "invalid_selection",
     TargetMismatch => "target_mismatch",
+    ChapterTooLarge => "chapter_too_large",
 });
 
 pub const UTF16_COORDINATE_PROFILE: &str = "storyos.editor.utf16-code-unit.v1";
@@ -842,3 +856,5 @@ pub use selection_reference::{
 
 mod assemble_candidate_context;
 pub use assemble_candidate_context::{ProposalCandidateTarget, assemble_candidate_context};
+mod used_memory;
+pub use used_memory::{UsedMemoryRow, used_sentence};

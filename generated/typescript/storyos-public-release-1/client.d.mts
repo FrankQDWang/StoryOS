@@ -7,7 +7,9 @@ export type ControlledProject = { project_id: string, title: string, open: Proje
 
 export type ManuscriptBlockKind = "paragraph" | "heading";
 
-export type ManuscriptBlock = { manuscript_block_id: string, block_kind: ManuscriptBlockKind, text: string, };
+export type FirstLine = "indented" | "flush";
+
+export type ManuscriptBlock = { manuscript_block_id: string, block_kind: ManuscriptBlockKind, text: string, first_line?: FirstLine, };
 
 export type AuthoritativeChapterRevision = { revision_id: string, body: string, blocks: Array<ManuscriptBlock>, };
 
@@ -39,9 +41,9 @@ export type ProjectListItem = { project_scope: ProjectScope, title: string, revi
 
 export type ListProjectsResponse = { schema_id: string, correlation_id: string, owner_user_id: string, projects: Array<ProjectListItem>, };
 
-export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, };
+export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, revision: string, paragraph_first_line: FirstLine, };
 
-export type UpdateProjectInput = { title: string, archived?: boolean, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type UpdateProjectInput = { title: string, archived?: boolean, paragraph_first_line?: FirstLine, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type UpdateProjectRequest = { command_schema: string, update_project_input: UpdateProjectInput, };
 
@@ -105,7 +107,7 @@ export type UpdateProjectInstructionResponse = { schema_id: string, correlation_
 
 export type MemoryEntryTypeInspect = "writing_preference" | "foreshadowing" | "character" | "relationship" | "major_event" | "other";
 
-export type MemoryEntryOriginInspect = "author_request" | "conversation" | "chapter";
+export type MemoryEntryOriginInspect = "author_request" | "author_edit" | "conversation" | "chapter";
 
 export type MemorySourceAvailability = "available" | "unavailable";
 
@@ -132,6 +134,20 @@ export type DeleteMemoryEntryConflictReason = "entry_changed";
 export type DeleteMemoryEntryEffect = { "kind": "authoritative_applied", memory_entry_id: string, version: string, memory_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: DeleteMemoryEntryNoEffectReason, } | { "kind": "conflicted", reason: DeleteMemoryEntryConflictReason, };
 
 export type DeleteMemoryEntryResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: DeleteMemoryEntryEffect, };
+
+export type UpdateMemoryEntryInput = { expected_version: string, title: string, text: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type UpdateMemoryEntryRequest = { command_schema: string, update_memory_entry_input: UpdateMemoryEntryInput, };
+
+export type UpdateMemoryEntryNoEffectReason = "unchanged";
+
+export type UpdateMemoryEntryConflictReason = "entry_changed" | "entry_deleted";
+
+export type UpdateMemoryEntryRefusalCode = "memory_entry_character" | "memory_entry_invalid" | "memory_entry_too_long" | "memory_entry_exists" | "memory_index_full";
+
+export type UpdateMemoryEntryEffect = { "kind": "authoritative_applied", memory_entry_id: string, version: string, memory_revision: string, project_activity_position: string, } | { "kind": "no_effect", reason: UpdateMemoryEntryNoEffectReason, } | { "kind": "conflicted", reason: UpdateMemoryEntryConflictReason, };
+
+export type UpdateMemoryEntryResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UpdateMemoryEntryEffect, };
 
 export type CreateEditorSessionRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
@@ -241,7 +257,7 @@ export type SetCurrentChapterEffect = { "kind": "authoritative_applied", current
 
 export type SetCurrentChapterResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: SetCurrentChapterEffect, };
 
-export type AuthorEditPrimitive = { "kind": "replace_selection", from: number, to: number, text: string, } | { "kind": "replace_block_selection", manuscript_block_id: string, from: number, to: number, text: string, } | { "kind": "split_block", manuscript_block_id: string, offset: number, new_manuscript_block_id: string, } | { "kind": "join_blocks", left_manuscript_block_id: string, right_manuscript_block_id: string, } | { "kind": "move_block", manuscript_block_id: string, to_index: number, } | { "kind": "retype_block", manuscript_block_id: string, block_kind: ManuscriptBlockKind, };
+export type AuthorEditPrimitive = { "kind": "replace_selection", from: number, to: number, text: string, } | { "kind": "replace_block_selection", manuscript_block_id: string, from: number, to: number, text: string, } | { "kind": "split_block", manuscript_block_id: string, offset: number, new_manuscript_block_id: string, } | { "kind": "join_blocks", left_manuscript_block_id: string, right_manuscript_block_id: string, } | { "kind": "move_block", manuscript_block_id: string, to_index: number, } | { "kind": "retype_block", manuscript_block_id: string, block_kind: ManuscriptBlockKind, } | { "kind": "set_first_line", manuscript_block_id: string, first_line: FirstLine, };
 
 export type SelectionSnapshot = { coordinate_profile: string, from: number, to: number, };
 
@@ -251,7 +267,7 @@ export type AuthorEditProposalTarget = { proposal_id: string, operation_id: stri
 
 export type ApplyAuthorEditRequest = { command_schema: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, editor_session_id: string, chapter_id: string, expected_authoritative_revision_id: string, expected_proposal_head_revision_ids: Array<string>, proposal_target?: AuthorEditProposalTarget | null, target_refs: Array<string>, observed_ownership_partition: string, editor_contract_revision: string, undo_group_id: string, completed_intent_record_id: string, local_intent_sequence: string, author_edit_units: Array<AuthorEditUnit>, };
 
-export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
+export type DomainReceiptCommandKind = "applyAuthorEdit" | "takeOverProjectWriter" | "createProject" | "updateProject" | "createVolume" | "createChapter" | "updateVolume" | "updateChapter" | "deleteChapter" | "deleteVolume" | "setCurrentChapter" | "undoLatestAuthorAction" | "exportHumanReadableManuscript" | "exportProjectArchive" | "updateProjectAssistance" | "updateProjectInstruction" | "deleteMemoryEntry" | "updateMemoryEntry" | "createAgentRun" | "pauseAgentRun" | "steerAgentRun" | "cancelAgentRun";
 
 export type DomainReceiptProducerCause = "author_command_admission";
 
@@ -263,7 +279,7 @@ export type NoEffectReason = "content_unchanged";
 
 export type AuthorEditConflictReason = "stale_authoritative_head" | "proposal_head_present" | "ownership_changed";
 
-export type AuthorEditRefusalReason = "unsupported_intent_shape" | "invalid_selection" | "target_mismatch";
+export type AuthorEditRefusalReason = "unsupported_intent_shape" | "invalid_selection" | "target_mismatch" | "chapter_too_large";
 
 export type ApplyAuthorEditEffect = { "kind": "authoritative_applied", authoritative_revision: AuthoritativeChapterRevision, authoritative_commit_id: string, author_action_sequence: string, project_activity_position: string, } | { "kind": "proposal_revised", proposal_revision_id: string, author_action_sequence: string, } | { "kind": "no_effect", reason: NoEffectReason, } | { "kind": "conflicted", reason: AuthorEditConflictReason, current_authoritative_revision_id: string, } | { "kind": "refused", reason: AuthorEditRefusalReason, };
 
@@ -277,7 +293,7 @@ export type AcceptanceReceiptResult = "applied" | "invalid" | "conflicted" | "re
 
 export type AcceptanceReceipt = { receipt_id: string, project_scope: ProjectScope, command_digest: DigestValue, idempotency_key: string, author_command_admission_id: string, proposal_id: string, proposal_revision_id: string, validation_receipt_id: string, selected_operation_ids: Array<string>, prior_authoritative_revision_ids: Array<string>, resulting_authoritative_revision_ids: Array<string>, authoritative_commit_ids: Array<string>, condition_refs: Array<string>, result: AcceptanceReceiptResult, created_at: string, };
 
-export type AcceptProposalRefusalReason = "wrong_scope" | "wrong_admission" | "stale_proposal_revision" | "not_eligible" | "operation_not_pending" | "duplicate_identities" | "missing_required_dependencies" | "incomplete_bundle_closure" | "missing_target";
+export type AcceptProposalRefusalReason = "wrong_scope" | "wrong_admission" | "stale_proposal_revision" | "not_eligible" | "operation_not_pending" | "duplicate_identities" | "missing_required_dependencies" | "incomplete_bundle_closure" | "missing_target" | "chapter_too_large";
 
 export type AcceptProposalInvalidReason = "invalid_validation" | "altered_candidate";
 
@@ -439,13 +455,13 @@ export type ToolCallInspect = { "kind": "search", query: string, outcome: ToolCa
 
 export type OptionalDecisionInspect = { "kind": "absent" } | { "kind": "execution_refused", capability: string, } | { "kind": "advisory", decision_id: string, selected: boolean, text: string, continuation: OptionalContinuationInspect, } | { "kind": "prose_change", decision_id: string, selected: boolean, text: string, producer_input: string, locations?: Array<ProseChangeLocationInspect>, continuation: OptionalContinuationInspect, authoritative: boolean, opened_proposal: OptionalOpenedProposalInspect, } | { "kind": "tool_request", decision_id: string, calls: Array<ToolCallInspect>, } | { "kind": "research_synthesis", decision_id: string, selected: boolean, research_artifact_id: string, continuation: OptionalContinuationInspect, };
 
-export type AgentRunResultInspect = { "kind": "proposal", decision_id: string, proposal_id: string, locations: Array<ProseChangeLocationInspect>, } | { "kind": "research_artifact", decision_id: string, research_artifact_id: string, } | { "kind": "memory_write", decision_id: string, action: MemoryWriteActionInspect, title: string, } | { "kind": "answer", decision_id: string, text: string, };
+export type AgentRunResultInspect = { "kind": "proposal", decision_id: string, proposal_id: string, locations: Array<ProseChangeLocationInspect>, } | { "kind": "research_artifact", decision_id: string, research_artifact_id: string, } | { "kind": "memory_write", decision_id: string, action: MemoryWriteActionInspect, memory_entry_id: string, entry_type: MemoryEntryTypeInspect, title: string, current: boolean, } | { "kind": "memory_use", decision_id: string, memory_entry_id: string, entry_type: MemoryEntryTypeInspect, title: string, sentence?: string, sentence_number?: number, current: boolean, } | { "kind": "answer", decision_id: string, text: string, };
 
 export type MemoryWriteActionInspect = "create" | "change" | "delete";
 
 export type SkillUseInspect = { "provenance": "author_selected", name: string, } | { "provenance": "agent_selected", name: string, reason: string, };
 
-export type ToolUseInspect = { "kind": "chapter_read", state: ToolUseStateInspect, number: number, chapter_id?: string, title?: string, } | { "kind": "keyword_search", state: ToolUseStateInspect, query: string, matches?: number, } | { "kind": "hybrid_search", state: ToolUseStateInspect, question: string, passages?: number, } | { "kind": "memory_read", state: ToolUseStateInspect, title?: string, } | { "kind": "memory_search", state: ToolUseStateInspect, query: string, entries?: number, } | { "kind": "skill_load", state: ToolUseStateInspect, skill: string, } | { "kind": "web_search", state: ToolUseStateInspect, query: string, } | { "kind": "web_fetch", state: ToolUseStateInspect, urls: Array<string>, };
+export type ToolUseInspect = { "kind": "chapter_read", state: ToolUseStateInspect, number: number, chapter_id?: string, title?: string, } | { "kind": "keyword_search", state: ToolUseStateInspect, query: string, matches?: number, } | { "kind": "hybrid_search", state: ToolUseStateInspect, question: string, passages?: number, } | { "kind": "memory_read", state: ToolUseStateInspect, title?: string, memory_entry_id?: string, } | { "kind": "memory_search", state: ToolUseStateInspect, query: string, entries?: number, } | { "kind": "skill_load", state: ToolUseStateInspect, skill: string, } | { "kind": "web_search", state: ToolUseStateInspect, query: string, } | { "kind": "web_fetch", state: ToolUseStateInspect, urls: Array<string>, };
 
 export type ToolUseStateInspect = "working" | "done";
 
@@ -587,7 +603,7 @@ export type ExportProjectArchiveEffect = { "kind": "admitted", export_id: string
 
 export type ExportProjectArchiveResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, acknowledgement: ExportAcknowledgement, operation_ref: ProjectExportRef | null, project: ControlledProject, effect: ExportProjectArchiveEffect, };
 
-export type ExportHumanReadableManuscriptInput = { client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type ExportHumanReadableManuscriptInput = { chapter_ids?: Array<string>, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type ExportHumanReadableManuscriptRequest = { command_schema: string, export_human_readable_manuscript_input: ExportHumanReadableManuscriptInput, };
 
@@ -705,6 +721,7 @@ export declare const RELEASE_1_OPERATIONS: {
   readonly updateProjectInstruction: { readonly method: "PUT"; readonly routeTemplate: "/api/v1/projects/{project_id}/instruction"; readonly requestSchema: "storyos.command.update-project-instruction.request.v1" };
   readonly listMemoryEntries: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/memory-entries"; readonly requestSchema: "storyos.query.memory-entries.request.v1" };
   readonly deleteMemoryEntry: { readonly method: "DELETE"; readonly routeTemplate: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}"; readonly requestSchema: "storyos.command.delete-memory-entry.request.v1" };
+  readonly updateMemoryEntry: { readonly method: "PUT"; readonly routeTemplate: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}"; readonly requestSchema: "storyos.command.update-memory-entry.request.v1" };
   readonly createEditorSession: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/editor-sessions"; readonly requestSchema: "storyos.command.create-editor-session.request.v1" };
   readonly getEditorSession: { readonly method: "GET"; readonly routeTemplate: "/api/v1/projects/{project_id}/editor-sessions/{editor_session_id}"; readonly requestSchema: "storyos.query.editor-session.request.v1" };
   readonly createVolume: { readonly method: "POST"; readonly routeTemplate: "/api/v1/projects/{project_id}/volumes"; readonly requestSchema: "storyos.command.create-volume.request.v1" };
@@ -776,6 +793,8 @@ export declare function updateProjectInstruction(options: StoryOSQueryOptions & 
 export declare function listMemoryEntries(options: StoryOSQueryOptions & { projectId: string }): Promise<ListMemoryEntriesResponse>;
 export declare function digestDeleteMemoryEntry(request: DeleteMemoryEntryRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function deleteMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: DeleteMemoryEntryRequest; idempotencyKey: string; antiForgery: string }): Promise<DeleteMemoryEntryResponse>;
+export declare function digestUpdateMemoryEntry(request: UpdateMemoryEntryRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function updateMemoryEntry(options: StoryOSQueryOptions & { projectId: string; memoryEntryId: string; request: UpdateMemoryEntryRequest; idempotencyKey: string; antiForgery: string }): Promise<UpdateMemoryEntryResponse>;
 export declare function digestCreateEditorSession(request: CreateEditorSessionRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function createEditorSession(options: StoryOSQueryOptions & { projectId: string; request: CreateEditorSessionRequest; idempotencyKey: string; antiForgery: string }): Promise<CreateEditorSessionResponse>;
 export declare function getEditorSession(options: StoryOSQueryOptions & { projectId: string; editorSessionId: string }): Promise<GetEditorSessionResponse>;

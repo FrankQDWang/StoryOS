@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
@@ -11,6 +12,7 @@ import { showLandingMark } from "./landing-mark.ts";
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
+import { candidateEditLimit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
 import {
   captureManuscriptChange,
   type ManuscriptParagraph,
@@ -25,6 +27,7 @@ import {
   isStoryosHydrateTransaction,
   originFromTransaction,
   pageSelection,
+  setParagraphFirstLine,
   storyosEditorProps,
   storyosManuscriptExtensions,
 } from "./manuscript-tiptap-adapter.ts";
@@ -118,11 +121,18 @@ export interface ManuscriptEditorProps {
    */
   acceptedCaret?: { current: BlockCaret | undefined } | undefined;
   /**
-   * Gets true for each edit that one Author Edit cannot have, which the editor refuses, and false for each edit that it
-   * takes (ADR 0136).
+   * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the editor refuses, and
+   * `undefined` for each edit that it takes (ADR 0136).
    */
-  onEditLimit?: ((exceeded: boolean) => void) | undefined;
+  onEditLimit?: ((limit: EditLimit | undefined) => void) | undefined;
 }
+
+/** The default first line of the paragraphs of the Project that the page shows (ADR 0126). */
+export const ParagraphFirstLine = createContext<FirstLine>("indented");
+
+/** The identity, the kind, and the first line of a Block: a change of one hydrates the editor (ADR 0126). */
+const blockForm = (block: ManuscriptParagraph) =>
+  `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}:${block.first_line ?? ""}`;
 
 const ignoreChanges = () => () => {};
 const noCandidates: readonly OpenCandidate[] = [];
@@ -185,6 +195,9 @@ export function ManuscriptEditor({
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
   const candidateCompositionStartRef = useRef<ProseMirrorNode | null>(null);
+  /** The document and the selection at the start of the open composition. */
+  const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number }
+    | undefined>(undefined);
   const candidateCompositionBlockedRef = useRef(false);
   // The open candidates whose Block refused an input (ADR 0125), as `proposalId:operationId`. Their cards show the reason.
   const [refusedCards, setRefusedCards] = useState<ReadonlySet<string>>(() => new Set());
@@ -236,7 +249,9 @@ export function ManuscriptEditor({
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
         (origin) => arrivalRef.current?.accepts(origin) !== false,
         (blockIds) => refuseInputRef.current(blockIds),
-        (exceeded) => onEditLimitRef.current?.(exceeded)),
+        (limit) => onEditLimitRef.current?.(limit),
+        () => writingRef.current?.proposalHeads(),
+        () => composingRef.current),
     ],
     content: manuscriptBlocksJson(blocks),
     editable,
@@ -323,6 +338,7 @@ export function ManuscriptEditor({
         || edit.kind === "join_blocks"
         || edit.kind === "move_block"
         || edit.kind === "retype_block"
+        || edit.kind === "set_first_line"
         ? edit.kind
         : originFromTransaction(transaction, edit.kind === "contiguous_replacement"
             ? {
@@ -590,15 +606,21 @@ export function ManuscriptEditor({
     return () => { editor.view.dom.removeEventListener("click", onClick); };
   }, [editor]);
 
+  // The default first line shows at once: the style reads the attribute, and the keys and the rows read the editor.
+  const paragraphFirstLine = useContext(ParagraphFirstLine);
+  useLayoutEffect(() => {
+    if (editor === null) return;
+    editor.view.dom.setAttribute("data-paragraph-first-line", paragraphFirstLine);
+    setParagraphFirstLine(editor.view, paragraphFirstLine);
+  }, [editor, paragraphFirstLine]);
+
   const written = useSyncExternalStore(writing?.subscribe ?? ignoreChanges, () => writing?.snapshot());
   const inputAtRender = capturedInputRef.current;
   useEffect(() => {
     if (editor === null || editor.view.composing || composingRef.current) return;
-    const identityKey = blocks.map((block) =>
-      `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}`).join(" ");
+    const identityKey = blocks.map(blockForm).join(" ");
     const rendered = readManuscriptParagraphs(editor.state.doc);
-    const renderedKey = rendered?.map((block) =>
-      `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}`).join(" ");
+    const renderedKey = rendered?.map(blockForm).join(" ");
     // Author input after this render is newer than these blocks. The render for that input does this check again.
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
       && !paragraphsEqual(rendered, blocks) && written?.projection.save_state === "saved"
@@ -609,8 +631,7 @@ export function ManuscriptEditor({
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);
-  }, [blocks.map((block) =>
-    `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}:${block.text}`).join(" "),
+  }, [blocks.map((block) => `${blockForm(block)}:${block.text}`).join(" "),
     written?.projection.save_state, editor, refusedCompositions]);
 
   useEffect(() => {
@@ -622,6 +643,7 @@ export function ManuscriptEditor({
       // The editor reads the selection of the page after the start of the composition (#2019).
       const made = pageSelection(editor.view) ?? editor.state.selection;
       const { from, to, anchor, head } = made;
+      compositionStartRef.current = { doc, from, to, anchor, head };
       composingRef.current = true;
       sink.setComposing(true);
       // A refused composition is open input until its end, which draws the start document again (ADR 0125).
@@ -639,6 +661,16 @@ export function ManuscriptEditor({
       candidateCompositionStartRef.current = candidateSelected
         && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;
+    };
+    // A composition above a limit (ADR 0136): its text never becomes text of the Chapter. The start document comes
+    // back, and the confirmed text goes as one ordinary input, which the filter refuses with the sentence of its limit.
+    const refuseComposed = (data: string): void => {
+      const start = compositionStartRef.current!;
+      const restored = editor.state.tr.replaceWith(0, editor.state.doc.content.size, start.doc.content);
+      editor.view.dispatch(restored.setSelection(TextSelection.create(restored.doc, start.anchor, start.head))
+        .setMeta("storyos.hydrate", true));
+      editor.view.dispatch(editor.state.tr.insertText(data, start.from, start.to)
+        .setMeta("storyos.origin", "composition_confirmation"));
     };
     const onCompositionEnd = (event: CompositionEvent): void => {
       composingRef.current = false;
@@ -682,6 +714,10 @@ export function ManuscriptEditor({
         }
         if (captured.edit !== undefined) {
           const { proposal, priorText, from, to, text, resultingBody } = captured.edit;
+          if (candidateEditLimit(proposal.expectedHeads.length, from, to, text, resultingBody) !== undefined) {
+            refuseComposed(event.data);
+            return;
+          }
           sink.capture({
             kind: "candidate_selection",
             target: {
@@ -701,6 +737,11 @@ export function ManuscriptEditor({
         return;
       }
       const edit = captureManuscriptChange(observedBlocksRef.current, nextBlocks);
+      if (edit !== undefined
+        && chapterEditLimit(writingRef.current?.proposalHeads() ?? 0, observedBlocksRef.current, edit) !== undefined) {
+        refuseComposed(event.data);
+        return;
+      }
       observedBlocksRef.current = nextBlocks;
       capturedInputRef.current += 1;
       if (edit === undefined) {

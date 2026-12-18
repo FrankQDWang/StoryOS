@@ -23,6 +23,7 @@ import {
   CHAPTER, OWNER, closeTrackedDatabases, createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse,
   trackDatabase,
 } from "./scenario.ts";
+import { historyEntries } from "../support/history-entries.ts";
 
 // The settings card of a Project and its Project Instruction section (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000a2001";
@@ -34,6 +35,8 @@ const PROJECT_VIEW: GetProjectResponse = {
   schema_id: "storyos.query.project.response.v1",
   correlation_id: "018f0000-0000-7001-8000-0000000a2010",
   project_scope: SCOPE,
+  paragraph_first_line: "indented",
+  revision: "1",
   project: { project_id: PROJECT, title: "Settings Novel", open: { kind: "empty" } },
 };
 
@@ -184,7 +187,7 @@ it("opens the workspace with the settings card at the settings address of a Proj
       .map((element) => element.textContent || element.getAttribute("aria-label")) }).toEqual({
     shown: true, modal: true, workspace: true,
     lines: ["项目设置", "关闭", "项目指令", "保存后从下一次请求开始生效，进行中的请求不受影响。", "记忆", SOURCE_SENTENCE, "人物",
-      SOURCE_SENTENCE],
+      SOURCE_SENTENCE, "正文", "用于这本书的所有段落。你单独改过的段落不变。"],
   });
   expect(server.sent.filter(({ path }) => path === INSTRUCTION || path === MEMORY).length).toBe(2);
 
@@ -370,10 +373,10 @@ it("opens the card over the workspace from the gear control, and Back and Forwar
     const editorText = document.querySelector(".editor-panel .ProseMirror")!.textContent;
     composer().focus();
     await applyTrustedInput({ operation: "insert_text", text: "Draft." });
-    const entries = history.length;
+    const entries = historyEntries();
     gear().click();
     await expect.poll(cardShown).toBe(true);
-    const opened = { path: location.pathname, entries: history.length - entries,
+    const opened = { path: location.pathname, entries: entries(),
       title: document.querySelector("[data-project-settings] h2")?.textContent,
       focused: document.activeElement?.getAttribute("data-settings-item") };
     await expect.poll(() => field()?.value).toBe("Old rule.");
@@ -405,11 +408,11 @@ it("opens the workspace with the card at the settings address, and the close rep
   const workspace = `/projects/${server.scope.project_id}`;
   await inWorkspace(server, `${workspace}/settings`, async (loaded) => {
     await expect.poll(cardShown).toBe(true);
-    const entries = history.length;
+    const entries = historyEntries();
     const state = loaded.root.dataset.bootState;
     click("[data-return-to-writing]");
     await expect.poll(() => [cardShown(), location.pathname]).toEqual([false, workspace]);
-    expect({ state, entries: history.length - entries, focused: document.activeElement === gear(),
+    expect({ state, entries: entries(), focused: document.activeElement === gear(),
       unexpected: server.unexpected }).toEqual({ state: "project-ready", entries: 0, focused: true, unexpected: [] });
   });
 });
@@ -657,15 +660,16 @@ it("shows the section of the selected item of the navigation (ADR 0101), and kee
   async () => {
     const server = fakeServer();
     const events = await settingsPage(server.fetchImpl);
-    const items = ["项目指令", "记忆", "人物"];
+    const items = ["项目指令", "记忆", "人物", "正文"];
     const shown = [navigation()];
-    for (const key of ["memory", "characters", "instruction"]) {
+    for (const key of ["memory", "characters", "body", "instruction"]) {
       click(`[data-settings-item="${key}"]`);
-      await expect.poll(() => navigation()[1]).toBe(items[["instruction", "memory", "characters"].indexOf(key)]);
+      await expect.poll(() => navigation()[1])
+        .toBe(items[["instruction", "memory", "characters", "body"].indexOf(key)]);
       shown.push(navigation());
     }
     expect(shown).toEqual([[items, "项目指令", ["项目指令"]], [items, "记忆", ["记忆"]], [items, "人物", ["人物"]],
-      [items, "项目指令", ["项目指令"]]]);
+      [items, "正文", ["正文"]], [items, "项目指令", ["项目指令"]]]);
 
     type("Unsaved rule.");
     await expect.poll(leavePrompt).toBe(true);

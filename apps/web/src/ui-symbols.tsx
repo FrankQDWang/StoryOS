@@ -49,13 +49,19 @@ export const InstructionSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M4 2.5h5.5L12 5v8.5H4z M6 7.5h4M6 10h4" {...line} />
 </svg>;
 
-export const MemorySymbol = () => <svg {...symbol} width="16" height="16">
+/** The bookmark of 记忆. The memory line of an answer shows it at 14 px. */
+export const MemorySymbol = ({ size = 16 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
   <path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" {...line} />
 </svg>;
 
 export const CharacterSymbol = () => <svg {...symbol} width="16" height="16">
   <circle cx="8" cy="5.3" r="2.6" {...line} />
   <path d="M3 13.3c.5-2.7 2.5-4 5-4s4.5 1.3 5 4" {...line} />
+</svg>;
+
+/** The lines of text of the settings section 正文. */
+export const TextLinesSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M3 3.5h10M3 8h10M3 12.5h6" {...line} />
 </svg>;
 
 /** The panel of the writing assistant, at the right of the window. */
@@ -101,6 +107,16 @@ export const BodyTextSymbol = () => <svg {...symbol} width="16" height="16">
 /** 小标题: the kind of a small heading. */
 export const HeadingSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M4 3v10M12 3v10M4 8h8" {...line} />
+</svg>;
+
+/** 首行空两格: the first line of a paragraph two characters in. */
+export const IndentedSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M6.5 3.5h7M2.5 8h11M2.5 12.5h11M2.5 2v3" {...line} />
+</svg>;
+
+/** 顶格: the first line of a paragraph at the edge. */
+export const FlushSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h11" {...line} />
 </svg>;
 
 /** The handle of a paragraph: six points. */
@@ -169,4 +185,14 @@ export const ProjectsSymbol = () => <svg {...symbol} width="15" height="15">
   <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" {...line} />
   <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" {...line} />
   <rect x="9" y="9" width="4.5" height="4.5" rx="1" {...line} />
+</svg>;
+
+/** The check in a selected checkbox. */
+export const BoxCheckSymbol = () => <svg {...symbol} width="10" height="10">
+  <path d={CHECK.path} {...line} />
+</svg>;
+
+/** The line in a checkbox of a group with only a part selected. */
+export const BoxPartSymbol = () => <svg {...symbol} width="10" height="10">
+  <path d="M4 8h8" {...line} />
 </svg>;

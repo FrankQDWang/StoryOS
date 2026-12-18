@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use storyos_application::{
     ArchiveExportWorkStore, ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport,
     CompleteReadableExport, ExportHumanReadableManuscriptInput, ExportOperationReader,
-    ExportProjectArchiveInput, ProjectCommandEnvelope, ProjectScope, ReadableExportWorkStore,
-    VerifiedExportArchive,
+    ExportProjectArchiveInput, ProjectCommandEnvelope, ProjectScope, ReadableExportExtent,
+    ReadableExportWorkStore, VerifiedExportArchive,
 };
 use storyos_contracts::CommandKind;
 use uuid::Uuid;
@@ -72,7 +72,10 @@ async fn admit(
                 scope,
                 suffix,
                 &READABLE,
-                ExportHumanReadableManuscriptInput { export_id },
+                ExportHumanReadableManuscriptInput {
+                    export_id,
+                    extent: ReadableExportExtent::EachChapter,
+                },
             )
             .await;
             let admitted = store
@@ -361,5 +364,89 @@ async fn an_archive_with_the_source_family_of_an_earlier_package_settles_and_pac
             family
         ),
         (Settled::Ready, true, 1)
+    );
+}
+
+/// The profile and the text of the Artifact of `export`.
+async fn artifact(admin: &Client, export: &Admitted) -> (String, String) {
+    let row = admin
+        .query_one(
+            "SELECT export_profile, manuscript_utf8 FROM storyos.human_readable_manuscript_exports
+              WHERE export_id = $1::text::uuid",
+            &[&export.export_id],
+        )
+        .await
+        .unwrap();
+    (row.get(/*idx*/ 0), row.get(/*idx*/ 1))
+}
+
+// An export that was admitted with v1 and that the Worker ends after the upgrade gives an Artifact of v1 with the
+// body that was pinned: the Worker takes the profile of the operation and adds no first line (ADR 0127). A retry of
+// that command answers v1 too.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_export_admitted_with_v1_answers_and_ends_as_v1_with_its_pinned_body() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let base = 0xe6f0_u16;
+    let scope = seed_project(&store, &format!("{base:04x}")).await;
+    let earlier = admit(&store, &scope, base + 1, Kind::Readable).await;
+    let later = admit(&store, &scope, base + 2, Kind::Readable).await;
+    // The operation and the pinned body of an admission before the upgrade. The default of the Project is indented.
+    let facts = serde_json::json!({ "volumes": [{ "title": "Volume A",
+        "chapters": [{ "title": "Chapter A", "body": "Hello world" }] }] });
+    let facts_text = storyos_core::canonical_json(&facts);
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.pinned_export_sources SET facts = '{facts_text}'::jsonb, facts_sha256 = '{}'
+              WHERE export_id = '{id}';
+             UPDATE storyos.human_readable_manuscript_export_operations
+                SET export_profile = 'storyos.readable-export.utf8-lf.v1' WHERE export_id = '{id}'",
+            crate::author_edit::sha256_hex(facts_text.as_bytes()),
+            id = earlier.export_id,
+        ),
+    )
+    .await;
+    // An exact retry with new request and export identities, as the Server sends it.
+    let mut retry = earlier.envelope.clone();
+    retry.ids = storyos_application::AuthorCommandAdmissionIds {
+        command_id: Uuid::now_v7().to_string(),
+        author_command_admission_id: Uuid::now_v7().to_string(),
+        receipt_id: Uuid::now_v7().to_string(),
+    };
+    let replayed = store
+        .export_human_readable_manuscript(
+            &retry,
+            &ExportHumanReadableManuscriptInput {
+                export_id: Uuid::now_v7().to_string(),
+                extent: ReadableExportExtent::EachChapter,
+            },
+        )
+        .await
+        .unwrap()
+        .work;
+
+    assert_eq!(
+        (
+            (replayed.export_id, replayed.export_profile),
+            settle(&store, &earlier).await,
+            artifact(&admin, &earlier).await,
+            settle(&store, &later).await,
+            artifact(&admin, &later).await.0,
+        ),
+        (
+            (
+                earlier.export_id.clone(),
+                "storyos.readable-export.utf8-lf.v1".to_owned()
+            ),
+            Settled::Ready,
+            (
+                "storyos.readable-export.utf8-lf.v1".to_owned(),
+                "# Volume A\n\n## Chapter A\n\nHello world\n".to_owned()
+            ),
+            Settled::Ready,
+            storyos_core::READABLE_EXPORT_PROFILE.to_owned(),
+        )
     );
 }

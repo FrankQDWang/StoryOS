@@ -29,10 +29,12 @@ import type {
   PendingEditProjection,
 } from "./editor-types.ts";
 import {
-  AUTHOR_EDIT_BATCH_POLICY_REVISION,
   AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES,
   AUTHOR_EDIT_MAX_UNITS,
   AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+} from "./author-edit-limit.ts";
+import {
+  AUTHOR_EDIT_BATCH_POLICY_REVISION,
   JOURNAL_DATABASE_VERSION,
   boundJournalRecord,
   digestSubmissionCoverage,
@@ -66,7 +68,7 @@ async function canonicalBodyDigest(body: string, cryptoImpl: Crypto): Promise<st
 
 const HARD_FLUSH_ORIGINS = new Set<InputOrigin>([
   "composition_confirmation", "paste", "cut", "drop", "split_block", "join_blocks",
-  "move_block", "retype_block",
+  "move_block", "retype_block", "set_first_line",
 ]);
 
 async function validateFrozenGroup(
@@ -375,7 +377,7 @@ async function settleAuthorEditResponse({
           && UUID.test(effect.current_authoritative_revision_id ?? "")
           && receipt.result === "conflicted"
         : effect?.kind === "refused"
-          && ["unsupported_intent_shape", "invalid_selection", "target_mismatch"]
+          && ["unsupported_intent_shape", "invalid_selection", "target_mismatch", "chapter_too_large"]
             .includes(effect.reason)
           && receipt.result === "refused";
     if (!validEffect

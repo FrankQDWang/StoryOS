@@ -106,6 +106,10 @@ pub enum AuthorEditPrimitive {
         manuscript_block_id: String,
         block_kind: crate::release1::ManuscriptBlockKind,
     },
+    SetFirstLine {
+        manuscript_block_id: String,
+        first_line: crate::release1::FirstLine,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -176,6 +180,9 @@ pub enum DomainReceiptCommandKind {
     #[serde(rename = "deleteMemoryEntry")]
     #[ts(rename = "deleteMemoryEntry")]
     DeleteMemoryEntry,
+    #[serde(rename = "updateMemoryEntry")]
+    #[ts(rename = "updateMemoryEntry")]
+    UpdateMemoryEntry,
     #[serde(rename = "createAgentRun")]
     #[ts(rename = "createAgentRun")]
     CreateAgentRun,
@@ -254,6 +261,7 @@ pub enum AuthorEditRefusalReason {
     UnsupportedIntentShape,
     InvalidSelection,
     TargetMismatch,
+    ChapterTooLarge,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

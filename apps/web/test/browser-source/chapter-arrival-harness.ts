@@ -8,8 +8,10 @@ import createRunFixture from "../../../../generated/golden-wire/storyos-public-r
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
+import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
-import type { AgentRunStatus } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
@@ -21,7 +23,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
-  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
+  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision, closeTrackedDatabases,
   createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
   requireDigestValue, trackDatabase,
 } from "./scenario.ts";
@@ -29,8 +31,9 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
-/** The Chapter of a create in Volume A. */
+/** The Chapters of the first and the second create in Volume A. */
 export const CHAPTER_D = "018f0000-0000-7001-8000-000000230801";
+export const CHAPTER_E = "018f0000-0000-7001-8000-000000230811";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -47,9 +50,10 @@ export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapter
 export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
 
 export type Text = { revision: string; title: string; body: string;
-  blocks?: { manuscript_block_id: string; text: string }[] };
+  blocks?: { manuscript_block_id: string; text: string; first_line?: FirstLine }[]; firstLine?: FirstLine };
 export type Primitive = { kind: string; from: number; to: number; text: string; manuscript_block_id: string;
-  offset: number; new_manuscript_block_id: string; left_manuscript_block_id: string; right_manuscript_block_id: string };
+  offset: number; new_manuscript_block_id: string; left_manuscript_block_id: string; right_manuscript_block_id: string;
+  first_line?: FirstLine };
 export type Timer = { callback: () => void; cleared: boolean; fired: boolean };
 
 export async function sha256(body: string): Promise<string> {
@@ -59,7 +63,8 @@ export async function sha256(body: string): Promise<string> {
 
 /** The Revision of `text`: one Block `BLOCK`, or the Blocks of `text.blocks`. */
 export function revisionOf(text: Text) {
-  return text.blocks === undefined ? chapterRevision(text.revision, text.body) : { revision_id: text.revision,
+  return text.blocks === undefined ? chapterRevision(text.revision, text.body, undefined, text.firstLine)
+    : { revision_id: text.revision,
     body: text.body, blocks: text.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) };
 }
 
@@ -82,7 +87,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
  * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
- * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request. A name in `refuse` of the open
+ * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request.
+ * With `undoEdits`, an Undo compensates the latest Author Edit of `acceptEdits` that no Undo compensated, as the
+ * Server does. A name in `refuse` of the open
  * suggestions of a Chapter fails its read. `moveTo` changes the Current Chapter as another tab does. `switches` has the
  * expected and the new Current Chapter of each Set Current Chapter command. As the Server does, the fake refuses a command
  * whose expected Current Chapter is not the Current Chapter with the conflict `stale_current_chapter`. With
@@ -133,10 +140,13 @@ export function arrivalServer() {
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
-    activity: [] as { stream_sequence: string }[], assistance: false, undo: false, undoAnswer: undefined as unknown,
+    activity: [] as ProjectActivityEvent[], assistance: false, undo: false, undoAnswer: undefined as unknown,
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
-    answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
+    answered: [] as string[], acceptEdits: false,
+    // The idempotency key of each Command Challenge that the fake issued.
+    challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
+    editRefusal: undefined as string | undefined, undoEdits: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
@@ -144,6 +154,11 @@ export function arrivalServer() {
     // The other Projects of the list read, and the list reads that `refuse` refused.
     refusedLists: 0,
     volumeTitle: "Volume A",
+    // The title, the revision, and the default first line of the paragraphs of the Project, which the Project read and
+    // the list give (ADR 0126).
+    projectTitle: "Project A",
+    projectRevision: 1,
+    firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
@@ -160,11 +175,16 @@ export function arrivalServer() {
     moveTo(chapterId: string) { current = chapterId; },
     currentChapter: () => current,
     /**
-     * The readable manuscript of the state now, as `render_readable_manuscript` of
-     * `crates/storyos-core/src/readable_export.rs` makes it.
+     * The readable manuscript of the state now in the profile v2, as `render_readable_manuscript` and
+     * `readable_chapter_body` of `crates/storyos-core/src/readable_export.rs` make it: each Chapter, or only
+     * `chapterIds`. A paragraph that is not empty starts with two U+3000 when its first line, or the default of the
+     * Project, is indented.
      */
-    manuscript: () => `# ${server.volumeTitle}${Object.values(texts).map((text) => `\n\n## ${text.title}\n\n${text.body}`)
-      .join("")}\n`,
+    manuscript: (chapterIds?: readonly string[]) => `# ${server.volumeTitle}${Object.entries(texts)
+      .filter(([id]) => chapterIds?.includes(id) ?? true)
+      .map(([, text]) => `\n\n## ${text.title}\n\n${(text.blocks ?? [{ text: text.body, first_line: text.firstLine }])
+        .map((block) => block.text !== "" && (block.first_line ?? server.firstLine) === "indented"
+          ? `\u3000\u3000${block.text}` : block.text).join("\n")}`).join("")}\n`,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
@@ -193,10 +213,15 @@ export function arrivalServer() {
       target_refs: [`manuscript:${current}`], materialized_revision: revisionOf(text),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: await sha256(text.body) } };
-    return { ...scenario.session, ...(server.undo ? { author_undo_frontier_sequence: "1" } : {}),
+    // As the Server does, the Author Undo Frontier is the latest Author Action that no Undo compensated
+    // (`crates/storyos-adapter-postgres/src/editor_session.rs`).
+    const frontier = actions.at(-1)?.sequence ?? (server.undo ? "1" : undefined);
+    return { ...scenario.session, ...(frontier === undefined ? {} : { author_undo_frontier_sequence: frontier }),
       base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
+  /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
+  const actions: { sequence: string; prior: Text }[] = [];
   /** The state of the Editor Session `id` of `sessionBases`. */
   const stateOf = async (id: string) => {
     const base = bases.get(id)!;
@@ -221,7 +246,8 @@ export function arrivalServer() {
       }
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
-        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open(),
+        projects: server.deleted ? [] : [{ project_scope: scope, title: server.projectTitle,
+          revision: String(server.projectRevision), open: open(),
           archived: false },
           ...server.otherProjects] });
     }
@@ -229,7 +255,11 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
-    if (name === `GET ${P}`) return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() } });
+    if (name === `GET ${P}`) {
+      return jsonResponse({ ...scenario.project,
+        project: { ...scenario.project.project, title: server.projectTitle, open: open() },
+        revision: String(server.projectRevision), paragraph_first_line: server.firstLine });
+    }
     const chapterId = Object.keys(texts).find((id) => name === `GET ${P}/chapters/${id}`);
     if (chapterId !== undefined) {
       if (server.refuse.has(name)) {
@@ -279,6 +309,7 @@ export function arrivalServer() {
         editDigest = requireDigestValue(request.canonical_command_digest, "command digest");
       }
       if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
+      if (typeof request.idempotency_key === "string") server.challengeKeys.add(request.idempotency_key);
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
@@ -294,6 +325,26 @@ export function arrivalServer() {
     }
     if (name === `POST ${P}/editor-sessions`) return jsonResponse(await session());
     if (name === UNDO && server.undo && server.undoAnswer !== undefined) return jsonResponse(server.undoAnswer);
+    if (name === UNDO && server.undoEdits) {
+      const request = JSON.parse(String(init?.body)) as { correlation_id: string;
+        undo_latest_author_action_input: { expected_author_undo_frontier_sequence: string } };
+      const action = actions.pop()!;
+      if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== action.sequence) {
+        throw new Error("unexpected Author Undo Frontier");
+      }
+      const prior = texts[current]!.revision;
+      const revision = `018f0000-0000-7001-8000-00000000097${actions.length}`;
+      texts[current] = { ...action.prior, revision };
+      const position = String(Number(snapshot.position) + 1);
+      snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
+      return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
+        project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
+        receipt: { ...undoFixture.receipt, project_scope: scope, idempotency_key: requestHeaders(init)
+          .get("idempotency-key") ?? "", expected_heads: [prior], prior_heads: [prior], resulting_heads: [revision],
+          authoritative_revision_ids: [revision], author_action_sequence: position },
+        effect: { ...undoFixture.effect, authoritative_revision: revisionOf(texts[current]!),
+          author_action_sequence: position, project_activity_position: position, source_sequence: action.sequence } });
+    }
     if (name === UNDO && server.undo) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
@@ -302,16 +353,9 @@ export function arrivalServer() {
       return jsonResponse({ ...await session(), schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === ACTIVITY && server.refuse.has(name)) throw new TypeError("Failed to fetch");
-    if (name === ACTIVITY) {
-      // As the Server does, the read gives each event after the position of its cursor, or after the Snapshot
-      // (`crates/storyos-server/src/snapshot.rs:73-83`). The cursor of an event is `cursor-<sequence>`.
-      const cursor = new Headers(init?.headers).get("last-event-id");
-      const after = cursor === null ? 0 : Number(cursor.slice("cursor-".length));
-      return new Response(server.activity.filter((event) => Number(event.stream_sequence) > after).map((event) =>
-        `id: cursor-${event.stream_sequence}\nevent: storyos.project-activity\ndata: ${JSON.stringify(event)}\n\n`)
-        .join(""),
-      { status: 200, headers: { "content-type": "text/event-stream" } });
-    }
+    // As the Server does, the read gives each event after the position of its cursor, or after the Snapshot
+    // (`crates/storyos-server/src/snapshot.rs:73-83`).
+    if (name === ACTIVITY) return activityStream(server.activity, init);
     if (name === SEARCH && (JSON.parse(String(init?.body)) as { selection?: string }).selection === "manuscript") {
       server.searchQueries.push((JSON.parse(String(init?.body)) as { query_text: string }).query_text);
       if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
@@ -332,6 +376,18 @@ export function arrivalServer() {
         outcome: server.outcomes === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
           : { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued",
             expires_at: "2026-09-12T00:00:00.000Z" } } });
+    }
+    // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
+    if (name === AUTHOR_EDITS && server.editRefusal !== undefined) {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      server.editRequests.push(request);
+      const head = texts[current]!.revision;
+      const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+      return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: null, effect: { kind: "refused", reason: server.editRefusal },
+        receipt: { ...answer.receipt, result: "refused", resulting_heads: [head], authoritative_revision_ids: [],
+          authoritative_commit_ids: [], author_action_sequence: null } });
     }
     if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string;
@@ -385,13 +441,18 @@ export function arrivalServer() {
       server.editRequests.push(request);
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       // As the Server does: a split makes a paragraph with the text after the offset, and a join keeps the left Block.
-      const blocks = revisionOf(texts[current]!).blocks.map(({ manuscript_block_id, text }) =>
-        ({ manuscript_block_id, text }));
+      // Each Block keeps its first line, as the Server keeps it (ADR 0126).
+      const blocks: { manuscript_block_id: string; text: string; first_line?: FirstLine }[] = revisionOf(
+        texts[current]!).blocks.map(({ manuscript_block_id, text, ...rest }) => ({ manuscript_block_id, text,
+        ...("first_line" in rest && rest.first_line !== undefined ? { first_line: rest.first_line } : {}) }));
       const at = (id: string) => blocks.findIndex((block) => block.manuscript_block_id === id);
       for (const primitive of units.flatMap((unit) => unit.normalized_primitives)) {
         if (primitive.kind === "replace_block_selection") {
           const block = blocks[at(primitive.manuscript_block_id)]!;
           block.text = `${block.text.slice(0, primitive.from)}${primitive.text}${block.text.slice(primitive.to)}`;
+        } else if (primitive.kind === "set_first_line") {
+          const block = blocks[at(primitive.manuscript_block_id)]!;
+          if (primitive.first_line !== undefined) block.first_line = primitive.first_line;
         } else if (primitive.kind === "split_block") {
           const block = blocks[at(primitive.manuscript_block_id)]!;
           blocks.splice(at(primitive.manuscript_block_id) + 1, 0,
@@ -405,15 +466,19 @@ export function arrivalServer() {
       const body = blocks.map((block) => block.text).join("\n");
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000096${server.editRequests.length}`;
-      texts[current] = { ...texts[current]!, revision, body, blocks };
       const position = Number(snapshot.position) + 1;
+      actions.push({ sequence: String(position), prior: texts[current]! });
+      texts[current] = { ...texts[current]!, revision, body, blocks };
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      // The answer of the Server: this fake keeps no base of the Editor Session, so the state does not move.
+      // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
+      // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
+      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
       return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }),
-        schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: null });
+        schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: state });
     }
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
@@ -461,9 +526,10 @@ export function arrivalServer() {
         create_chapter_input: { title: string; expected_tree_revision: string } }).create_chapter_input;
       server.createRevisions.push(expected);
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
-      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000230802", title, body: "" };
+      const created = texts[CHAPTER_D] === undefined ? CHAPTER_D : CHAPTER_E;
+      texts[created] = { revision: uuidV7(crypto), title, body: "" };
       treeRevision += 1;
-      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: CHAPTER_D, volume_id: VOLUME, title,
+      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
         order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {

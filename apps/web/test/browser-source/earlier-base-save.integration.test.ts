@@ -431,7 +431,9 @@ it("sends nothing again after a join with the paragraph of the candidate that th
     await expect.poll(() => unsettled(root)).toBe("1");
     fire();
     await expect.poll(() => count(server, AUTHOR_EDIT)).toBe(1);
+    // The first Backspace makes the indented paragraph flush, and the second one joins (ADR 0126).
     await applyTrustedInput({ operation: "click_block_start", block: 1 });
+    await applyTrustedInput({ operation: "backspace" });
     await applyTrustedInput({ operation: "backspace" });
     await expect.poll(() => manuscriptBody(manuscriptEditor(root, window))).toBe("雨夜。无渡口。");
 

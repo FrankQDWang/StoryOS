@@ -256,9 +256,19 @@ it("splits the source of an answer with several list items into lines one time",
   }
 });
 
+it("shows the title of a Memory write in the memory line with its Markdown characters as they are", async () => {
+  const run = advisoryRun(RUN, "未用。", [{ kind: "memory_write", decision_id: DECISION, action: "create",
+    memory_entry_id: "018f0000-0000-7001-8000-000000000f69", entry_type: "other", title: "**铜铃**", current: true },
+  { kind: "answer", decision_id: DECISION, text: "未用。" }]);
+  seed(run);
+  const panel = await openPanel([run]);
+  await expect.poll(() => panel.host.querySelector(".memory-line-sum")).not.toBeNull();
+  const line = panel.host.querySelector(".memory-line-sum")!;
+
+  expect([line.textContent, line.querySelectorAll("strong, em").length]).toEqual(["已记住：其他 · **铜铃**", 0]);
+});
+
 it.each([
-  ["a Memory write result", advisoryRun(RUN, "未用。", [{ kind: "memory_write", decision_id: DECISION,
-    action: "create", title: "**铜铃**" }]), "已记住：**铜铃**"],
   ["a tool request decision", { ...advisoryRun(RUN, "未用。"), decision: { kind: "tool_request", decision_id: DECISION,
     calls: [{ kind: "search", query: "**雨**", outcome: "settled" }] } }, "已联网搜索：**雨**"],
 ])("shows the sentence of %s, which is not an answer, as its text", async (_, run, sentence) => {

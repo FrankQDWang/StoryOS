@@ -411,6 +411,10 @@ pub struct GetProjectResponse {
     pub correlation_id: String,
     pub project_scope: ProjectScope,
     pub project: ControlledProject,
+    // The revision of the Project, as the Project list gives it. One read gives it with the title and the first line.
+    pub revision: String,
+    // The first line of a paragraph with no value of its own (ADR 0126).
+    pub paragraph_first_line: FirstLine,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -426,6 +430,29 @@ pub struct ManuscriptBlock {
     pub manuscript_block_id: String,
     pub block_kind: ManuscriptBlockKind,
     pub text: String,
+    // Only a paragraph has a first line. With no value, the paragraph follows the default of the
+    // Project (ADR 0126). The field can be absent, but its value cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "first_line"
+    )]
+    #[schemars(with = "FirstLine")]
+    #[ts(optional)]
+    pub first_line: Option<FirstLine>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FirstLine {
+    Indented,
+    Flush,
+}
+
+fn first_line<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<FirstLine>, D::Error> {
+    FirstLine::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
