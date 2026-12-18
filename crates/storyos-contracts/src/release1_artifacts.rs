@@ -11,7 +11,7 @@ use crate::digest::sha256_prefixed;
 use crate::release1::{
     ACTIVITY_PROFILE, API_MAJOR, ArtifactDigests, AuthoritativeChapterRevision,
     COMPATIBILITY_PROFILE, CONTRACT_REVISION, ControlledProject, CurrentChapter, DigestAlgorithm,
-    DigestValue, ENVELOPE_PROFILE, ENVELOPE_VERSION, GENERATED_CLIENT_REVISION,
+    DigestValue, ENVELOPE_PROFILE, ENVELOPE_VERSION, FirstLine, GENERATED_CLIENT_REVISION,
     LIMIT_PROFILE_REVISION, ManuscriptBlock, ManuscriptBlockKind, PROBLEM_PROFILE,
     PUBLIC_PROTOCOL_RELEASE, ProjectOpenState, ProjectScope, QueryOperation,
     RELEASE_IDENTITY_SCHEMA_ID, REQUIRED_CAPABILITIES, Release1ProtocolProfile,
@@ -460,6 +460,7 @@ fn typescript_declaration_bytes(
         ProjectOpenState::decl(&config),
         ControlledProject::decl(&config),
         ManuscriptBlockKind::decl(&config),
+        FirstLine::decl(&config),
         ManuscriptBlock::decl(&config),
         AuthoritativeChapterRevision::decl(&config),
         CurrentChapter::decl(&config),

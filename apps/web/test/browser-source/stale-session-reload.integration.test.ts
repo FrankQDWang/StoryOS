@@ -6,6 +6,8 @@ import { freezeOneIntentSubmission, openEditorWorkspace, submitOnePendingAuthorE
   from "../../src/editor-session.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
+import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
+import { removedChapterKey, type RemovedChapterText } from "../../src/local-recovery-record.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import { commitProtectedTransportSend } from "../../src/protected-transport-capsule.ts";
 import {
@@ -35,6 +37,7 @@ const NO_CHANGE = [{ from: 4, to: 4, text: "x", resultingBody: "Basex", inputOri
   resultingBody: "Base", inputOrigin: "typing" as const, undoGroupId: UNDO_GROUP, createdAt: "2026-08-15T08:00:00.001Z" }];
 const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
+const NEW_SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${NEW_SESSION}`;
 const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
 const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
 const AUTHOR_EDIT = `POST /api/v1/projects/${PROJECT}/manuscript/author-edits`;
@@ -71,6 +74,9 @@ const RESULTS = {
     current_authoritative_revision_id: LATER_REVISION }, head: LATER_REVISION },
   proposal_head_present: { effect: { kind: "conflicted", reason: "proposal_head_present",
     current_authoritative_revision_id: REVISION }, head: REVISION },
+  ownership_changed: { effect: { kind: "conflicted", reason: "ownership_changed",
+    current_authoritative_revision_id: REVISION }, head: REVISION },
+  target_mismatch: { effect: { kind: "refused", reason: "target_mismatch" }, head: REVISION },
 } as const;
 
 async function fakeServer(edit?: Result, { base, later, created: at } = REVISIONS) {
@@ -89,6 +95,9 @@ async function fakeServer(edit?: Result, { base, later, created: at } = REVISION
     requests.push(name);
     if (name === SESSION_READ) {
       return jsonResponse({ ...stored, schema_id: "storyos.query.editor-session.response.v2" });
+    }
+    if (name === NEW_SESSION_READ) {
+      return jsonResponse({ ...created, schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === CHALLENGE) {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
@@ -325,7 +334,8 @@ it("keeps the stored Editor Session and its input on the base of the Session at 
 
 // Each case leaves work in the Journal of the stored Session that the catch-up cannot put on the current Chapter.
 it.each([
-  ["an Author Edit that conflicted for another reason", "proposal_head_present", submitted],
+  ["an Author Edit that conflicted for another reason", "ownership_changed", submitted],
+  ["an Author Edit that the Server refused", "target_mismatch", submitted],
   ["Proposal candidate input that no group revised", undefined, async (workspace: EditorReadyState) => {
     await appendAuthorEdit(workspace, { kind: "candidate_selection", target: { proposal_id: PROPOSAL,
       operation_id: OPERATION, revision_id: PROPOSAL_REVISION, manuscript_block_id: BLOCK },
@@ -349,4 +359,47 @@ it.each([
   // The load does not remove or change the input of the stored Session.
   if (state.kind === "editor-ready") state.database.close();
   expect(await journalRows("intents")).toEqual(records);
+});
+
+/** A recovery row of the removal of another Chapter at the prefix of the partition, with no closed record. */
+const removedChapterRow = async (workspace: EditorReadyState, server: Awaited<ReturnType<typeof fakeServer>>) => {
+  const value = { disposition: "retained_from_removed_chapter", format_version: 1,
+    project_scope: workspace.partition.project_scope, journal_partition_id: workspace.partition.journal_partition_id,
+    chapter_id: PROPOSAL, closed_through_sequence: 0, text: "旧章。" } satisfies RemovedChapterText;
+  await requestResult(workspace.database.transaction("metadata", "readwrite").objectStore("metadata")
+    .put({ key: removedChapterKey(value), value }));
+  await submitted(workspace, server);
+};
+
+// ADR 0135: an open candidate stopped the Author Edit of a tab that did not show the card. The Block that the edit
+// names keeps the Server text, and the text of the tab for it goes to local recovery.
+it.each([
+  ["at a later Revision", REVISIONS, LATER_BODY, submitted, []],
+  ["at the same Revision", { base: REVISIONS.base, later: REVISIONS.base }, "Base", submitted, []],
+  ["with a recovery row of a removed Chapter at the prefix of the partition", REVISIONS, LATER_BODY, removedChapterRow,
+    ["旧章。"]],
+] as const)("opens a new Editor Session with the Server text of the Block and keeps the text of the tab in local "
+  + "recovery at a load when an open candidate stopped its Author Edit, %s", async (_, revisions, text, leave,
+  earlier) => {
+  const server = await prepare("proposal_head_present", false, leave, revisions);
+  const records = await journalRows("intents");
+
+  const state = await load(server);
+
+  requireEditorReady(state);
+  const kept = (await readLocalRecovery(state)).filter((item) => item.disposition === "retained_from_open_proposal");
+  expect({ session: state.session.editor_session.editor_session_id, stored: sessionStorage.getItem(ACTIVE_KEY),
+    requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
+    records: (await journalRows("intents")).length - records.length,
+    kept: kept.map((item) => [item.disposition, item.text]) }).toEqual({ session: NEW_SESSION, stored: NEW_SESSION,
+    requests: [SESSION_READ, CHALLENGE, CREATION], text, save: "saved", records: 0,
+    kept: [["retained_from_open_proposal", "Base!"]] });
+  // The next load opens the new Editor Session: the refused group left no open work.
+  state.database.close();
+  server.requests.length = 0;
+  const next = await load(server);
+  requireEditorReady(next);
+  expect({ session: next.session.editor_session.editor_session_id, requests: server.requests,
+    kept: (await readLocalRecovery(next)).map((item) => item.text).sort() }).toEqual({ session: NEW_SESSION,
+    requests: [NEW_SESSION_READ], kept: ["Base!", ...earlier].sort() });
 });

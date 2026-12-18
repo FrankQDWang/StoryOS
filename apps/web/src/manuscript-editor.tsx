@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -185,8 +185,6 @@ export function ManuscriptEditor({
   // The count of the refusals of a card for the first time. A screen reader reads each one.
   const [announcements, setAnnouncements] = useState(0);
   const refuseInputRef = useRef<(blockIds: string[]) => void>(() => {});
-  const openCandidatesRef = useRef(openCandidates);
-  openCandidatesRef.current = openCandidates;
   // A refused composition: the Blocks of its refusal, and the document and the selection of the page at its start.
   const refusedCompositionRef = useRef<{ blockIds: string[]; doc: ProseMirrorNode; anchor: number; head: number }
     | undefined>(undefined);
@@ -431,7 +429,8 @@ export function ManuscriptEditor({
   }, [editor, heldKey]);
 
   const openKey = JSON.stringify(openCandidates);
-  useEffect(() => {
+  // A layout effect, so that no input between the commit and the paint gets the earlier list.
+  useLayoutEffect(() => {
     if (editor === null) return;
     editor.view.dispatch(editor.state.tr.setMeta(openCandidatesKey, openCandidates).setMeta("addToHistory", false));
     // A card that opens again, as after an Author Undo of an Accept, shows no reason until a new refusal.
@@ -706,7 +705,8 @@ export function ManuscriptEditor({
 
   if (editor === null) return null;
   refuseInputRef.current = (blockIds) => {
-    const keys = openCandidatesRef.current.filter((candidate) => blockIds.includes(candidate.blockId))
+    const keys = (openCandidatesKey.getState(editor.state) ?? [])
+      .filter((candidate) => blockIds.includes(candidate.blockId))
       .map((candidate) => `${candidate.proposalId}:${candidate.operationId}`);
     // A refusal can come in a transaction filter, so the cards change after it.
     queueMicrotask(() => {

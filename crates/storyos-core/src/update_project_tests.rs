@@ -1,3 +1,5 @@
+use crate::FirstLine;
+
 use super::{
     ProjectListing, UpdateProject, UpdateProjectApplied, UpdateProjectConflict,
     UpdateProjectNoEffect, UpdateProjectResult, update_project,
@@ -11,6 +13,8 @@ fn command() -> UpdateProject {
         current_title: "Empty Novel".to_owned(),
         listing: None,
         current_listing: ProjectListing::Listed,
+        paragraph_first_line: None,
+        current_paragraph_first_line: FirstLine::Indented,
     }
 }
 
@@ -75,5 +79,29 @@ fn an_archive_of_an_archived_project_with_the_same_title_classifies_as_no_effect
     assert_eq!(
         update_project(&unchanged),
         UpdateProjectResult::NoEffect(UpdateProjectNoEffect::TitleUnchanged)
+    );
+}
+
+#[test]
+fn a_change_of_the_default_first_line_applies_and_the_same_value_has_no_effect() {
+    let mut change = command();
+    change.title = change.current_title.clone();
+    change.paragraph_first_line = Some(FirstLine::Flush);
+    assert_eq!(
+        update_project(&change),
+        UpdateProjectResult::Applied(UpdateProjectApplied {
+            title: "Empty Novel".to_owned(),
+            revision: 2,
+        })
+    );
+    change.current_paragraph_first_line = FirstLine::Flush;
+    assert_eq!(
+        update_project(&change),
+        UpdateProjectResult::NoEffect(UpdateProjectNoEffect::TitleUnchanged)
+    );
+    change.expected_revision = 0;
+    assert_eq!(
+        update_project(&change),
+        UpdateProjectResult::Conflicted(UpdateProjectConflict::StaleProjectRevision)
     );
 }

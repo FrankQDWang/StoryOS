@@ -34,6 +34,7 @@ const PROJECT_VIEW: GetProjectResponse = {
   schema_id: "storyos.query.project.response.v1",
   correlation_id: "018f0000-0000-7001-8000-0000000a2010",
   project_scope: SCOPE,
+  paragraph_first_line: "indented",
   project: { project_id: PROJECT, title: "Settings Novel", open: { kind: "empty" } },
 };
 

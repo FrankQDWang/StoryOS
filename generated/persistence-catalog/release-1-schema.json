@@ -6329,6 +6329,11 @@
           "nullable": false,
           "type": "uuid"
         },
+        "paragraph_first_line": {
+          "default": "'indented'::text",
+          "nullable": false,
+          "type": "text"
+        },
         "project_id": {
           "default": null,
           "nullable": false,
@@ -6354,6 +6359,7 @@
         "projects_current_chapter_fk": "FOREIGN KEY (owner_user_id, project_id, current_chapter_id) REFERENCES storyos.manuscript_objects(owner_user_id, project_id, manuscript_object_id) DEFERRABLE INITIALLY DEFERRED",
         "projects_lifecycle_state_check": "CHECK ((lifecycle_state = 'active'::text))",
         "projects_owner_user_id_fkey": "FOREIGN KEY (owner_user_id) REFERENCES storyos.users(user_id)",
+        "projects_paragraph_first_line_check": "CHECK ((paragraph_first_line = ANY (ARRAY['indented'::text, 'flush'::text])))",
         "projects_pkey": "PRIMARY KEY (owner_user_id, project_id)",
         "projects_revision_check": "CHECK ((revision >= 1))",
         "projects_title_check": "CHECK (((octet_length(title) >= 1) AND (octet_length(title) <= 1024)))",

@@ -169,7 +169,8 @@ fn prepare_follow_up(
         | AuthorEditPrimitive::SplitBlock { .. }
         | AuthorEditPrimitive::JoinBlocks { .. }
         | AuthorEditPrimitive::MoveBlock { .. }
-        | AuthorEditPrimitive::RetypeBlock { .. } => {
+        | AuthorEditPrimitive::RetypeBlock { .. }
+        | AuthorEditPrimitive::SetFirstLine { .. } => {
             panic!("counter test command must use ReplaceBlockSelection")
         }
     }
@@ -185,7 +186,8 @@ fn prepare_follow_up(
         | AuthorEditPrimitive::SplitBlock { .. }
         | AuthorEditPrimitive::JoinBlocks { .. }
         | AuthorEditPrimitive::MoveBlock { .. }
-        | AuthorEditPrimitive::RetypeBlock { .. } => {
+        | AuthorEditPrimitive::RetypeBlock { .. }
+        | AuthorEditPrimitive::SetFirstLine { .. } => {
             panic!("counter test command must use ReplaceBlockSelection")
         }
     }

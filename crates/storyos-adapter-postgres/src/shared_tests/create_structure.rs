@@ -12,7 +12,7 @@ pub(crate) async fn current_chapter(
     let Some(project) = reader.read_project(scope).await? else {
         return Ok(None);
     };
-    if project.current_chapter_id.as_ref() != Some(chapter_id) {
+    if project.project.current_chapter_id.as_ref() != Some(chapter_id) {
         return Ok(None);
     }
     reader.read_chapter(scope, chapter_id).await

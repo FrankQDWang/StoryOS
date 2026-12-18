@@ -66,6 +66,13 @@ pub fn author_edit_units_from_wire(
                             }
                         },
                     },
+                    wire::AuthorEditPrimitive::SetFirstLine {
+                        manuscript_block_id,
+                        first_line,
+                    } => storyos_core::AuthorEditPrimitive::SetFirstLine {
+                        manuscript_block_id: manuscript_block_id.clone(),
+                        first_line: first_line_from_wire(*first_line),
+                    },
                 })
                 .collect(),
             selection_snapshot: storyos_core::SelectionSnapshot {
@@ -75,4 +82,20 @@ pub fn author_edit_units_from_wire(
             },
         })
         .collect()
+}
+
+/// The Core first line of a public one (ADR 0126).
+pub fn first_line_from_wire(first_line: wire::FirstLine) -> storyos_core::FirstLine {
+    match first_line {
+        wire::FirstLine::Indented => storyos_core::FirstLine::Indented,
+        wire::FirstLine::Flush => storyos_core::FirstLine::Flush,
+    }
+}
+
+/// The public first line of a Core one (ADR 0126).
+pub fn first_line_to_wire(first_line: storyos_core::FirstLine) -> wire::FirstLine {
+    match first_line {
+        storyos_core::FirstLine::Indented => wire::FirstLine::Indented,
+        storyos_core::FirstLine::Flush => wire::FirstLine::Flush,
+    }
 }

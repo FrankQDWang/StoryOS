@@ -23,7 +23,7 @@
 //! };
 //! ```
 
-pub use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
+pub use storyos_core::{FirstLine, ManuscriptBlock, ManuscriptBlockKind};
 
 use std::future::Future;
 
@@ -45,7 +45,7 @@ mod model_rejection;
 mod model_stream_commit;
 mod tool_gateway;
 mod tool_gateway_ports;
-pub use author_edit_wire::author_edit_units_from_wire;
+pub use author_edit_wire::{author_edit_units_from_wire, first_line_from_wire, first_line_to_wire};
 mod author_edit_outcome;
 mod diagnostics;
 pub use diagnostics::{DiagnosticField, DiagnosticId, SqlState, register_sql_state};
@@ -507,6 +507,14 @@ pub struct Project {
     pub current_chapter_id: Option<ChapterId>,
 }
 
+/// The Project of a Project read, with the first line that a paragraph with no value of its own
+/// has (ADR 0126). A Command-response Project does not have it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpenedProject {
+    pub project: Project,
+    pub paragraph_first_line: FirstLine,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chapter {
     pub chapter_id: ChapterId,
@@ -547,7 +555,7 @@ pub trait ProjectReader: Sync {
     fn read_project(
         &self,
         scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<Project>, ProjectReadError>> + Send;
+    ) -> impl Future<Output = Result<Option<OpenedProject>, ProjectReadError>> + Send;
 
     fn read_chapter(
         &self,
@@ -570,7 +578,7 @@ pub trait ProjectReader: Sync {
 pub async fn open_project(
     reader: &impl ProjectReader,
     scope: &ProjectScope,
-) -> Result<Option<Project>, ProjectReadError> {
+) -> Result<Option<OpenedProject>, ProjectReadError> {
     reader.read_project(scope).await
 }
 

@@ -261,7 +261,7 @@ use std::time::Duration;
 pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
-    ChallengeRateClass, Chapter, ChapterId, Project, ProjectCommandChallengeBinding,
+    ChallengeRateClass, Chapter, ChapterId, OpenedProject, Project, ProjectCommandChallengeBinding,
     ProjectCommandChallengeError, ProjectCommandChallengeTransaction, ProjectCommandChallengeUse,
     ProjectId, ProjectReadError, ProjectReader, ProjectScope, RevisionId,
 };
@@ -578,24 +578,35 @@ impl ProjectReader for PostgresProjectReader {
     async fn read_project(
         &self,
         scope: &ProjectScope,
-    ) -> Result<Option<Project>, ProjectReadError> {
+    ) -> Result<Option<OpenedProject>, ProjectReadError> {
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
         set_scope(&transaction, scope).await?;
         let project = transaction
             .query_opt(
-                "SELECT project_id::text, title, current_chapter_id::text \
+                "SELECT project_id::text, title, current_chapter_id::text, paragraph_first_line \
                  FROM storyos.projects \
                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
                 &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
             )
             .await
             .map_err(read_error)?
-            .map(|row| Project {
-                project_id: ProjectId::new(row.get::<_, String>(0)),
-                title: row.get(1),
-                current_chapter_id: row.get::<_, Option<String>>(2).map(ChapterId::new),
-            });
+            .map(|row| {
+                Ok::<_, ProjectReadError>(OpenedProject {
+                    project: Project {
+                        project_id: ProjectId::new(row.get::<_, String>(0)),
+                        title: row.get(1),
+                        current_chapter_id: row.get::<_, Option<String>>(2).map(ChapterId::new),
+                    },
+                    paragraph_first_line: manuscript_block::first_line_from_text(row.get(3))
+                        .ok_or_else(|| {
+                            ProjectReadError::unavailable(std::io::Error::other(
+                                "unknown paragraph_first_line of a Project",
+                            ))
+                        })?,
+                })
+            })
+            .transpose()?;
         transaction.commit().await.map_err(read_error)?;
         Ok(project)
     }

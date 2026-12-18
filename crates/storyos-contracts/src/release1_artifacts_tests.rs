@@ -220,6 +220,7 @@ fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
                 manuscript_block_id: "block-1".to_owned(),
                 block_kind: crate::release1::ManuscriptBlockKind::Paragraph,
                 text: "body".to_owned(),
+                first_line: None,
             }],
         },
         authoritative_commit_id: "commit-1".to_owned(),

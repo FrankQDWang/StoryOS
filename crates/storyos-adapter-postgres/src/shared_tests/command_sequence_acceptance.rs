@@ -182,17 +182,30 @@ pub(crate) async fn advance_chapter_head(
     from: &str,
     blocks: &[(String, String)],
 ) -> String {
-    let revision = Uuid::now_v7();
-    let payload = crate::manuscript_block::persist_canonical_bytes(
+    advance_chapter_head_with(
+        admin,
+        from,
         &blocks
             .iter()
             .map(|(manuscript_block_id, text)| ManuscriptBlock {
                 manuscript_block_id: manuscript_block_id.clone(),
                 block_kind: ManuscriptBlockKind::Paragraph,
                 text: text.clone(),
+                first_line: None,
             })
             .collect::<Vec<_>>(),
-    );
+    )
+    .await
+}
+
+/// `advance_chapter_head` with whole Blocks.
+pub(crate) async fn advance_chapter_head_with(
+    admin: &Client,
+    from: &str,
+    blocks: &[ManuscriptBlock],
+) -> String {
+    let revision = Uuid::now_v7();
+    let payload = crate::manuscript_block::persist_canonical_bytes(blocks);
     let source = format!("FROM storyos.authoritative_revisions WHERE revision_id = '{from}'::uuid");
     let mut statements = vec![
         format!(
@@ -207,7 +220,7 @@ pub(crate) async fn advance_chapter_head(
                     '{revision}'::uuid {source}"
         ),
     ];
-    for (order, (block_id, _)) in (1..).zip(blocks) {
+    for (order, block_id) in (1..).zip(blocks.iter().map(|block| &block.manuscript_block_id)) {
         statements.push(format!(
             "INSERT INTO storyos.manuscript_blocks
              SELECT owner_user_id, project_id, '{block_id}'::uuid, manuscript_object_id,

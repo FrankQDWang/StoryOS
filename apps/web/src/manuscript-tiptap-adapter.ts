@@ -1,4 +1,4 @@
-import { Extension, type Editor } from "@tiptap/core";
+import { Extension, isiOS, isMacOS, type Editor } from "@tiptap/core";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import Document from "@tiptap/extension-document";
 import Heading from "@tiptap/extension-heading";
@@ -6,6 +6,7 @@ import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import UniqueID from "@tiptap/extension-unique-id";
 import { AllSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { keydownHandler } from "@tiptap/pm/keymap";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -426,6 +427,26 @@ export function storyosManuscriptExtensions(
   ];
 }
 
+/** The platform of the keymap of TipTap: a Mac or an iOS device. */
+export const MAC = isMacOS() || isiOS();
+
+type Direction = "backward" | "forward";
+/** The deletion keys of the keymap of TipTap on this platform, with their direction. */
+const DELETION_KEYS: Record<string, Direction> = {
+  Backspace: "backward", "Mod-Backspace": "backward", "Shift-Backspace": "backward",
+  Delete: "forward", "Mod-Delete": "forward",
+  ...MAC ? { "Ctrl-h": "backward", "Alt-Backspace": "backward", "Ctrl-d": "forward", "Ctrl-Alt-Backspace": "forward",
+    "Alt-Delete": "forward", "Alt-d": "forward" } : {},
+};
+
+/** The direction of a deletion key of TipTap, as the matcher of ProseMirror reads the key. */
+function deletionKey(view: EditorView, event: KeyboardEvent): Direction | undefined {
+  let direction: Direction | undefined;
+  keydownHandler(Object.fromEntries(Object.entries(DELETION_KEYS).map(([name, value]) =>
+    [name, () => { direction = value; return true; }])))(view, event);
+  return direction;
+}
+
 /** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
 export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
@@ -436,20 +457,23 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
       const { key } = event;
-      // A key with a modifier keeps its earlier handling, for example Shift-Delete, the cut of Windows.
+      // After the check, each deletion key deletes a select-all here. A deletion key with no modifier also deletes a
+      // selection here, or joins into an empty first Block. Else the keymap of TipTap deletes, and the page deletes for a
+      // key that the keymap does not have (`beforeinput`).
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       const enter = key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey;
-      if (enter || (plain && (key === "Backspace" || key === "Delete"))) {
+      const deletion = deletionKey(view, event);
+      if (enter || deletion !== undefined) {
         const made = madeSelection(view);
-        const range = key === "Enter" ? made
-          : deletionRange(view.state.doc, made, key === "Backspace" ? "backward" : "forward");
+        const range = deletion === undefined ? made : deletionRange(view.state.doc, made, deletion);
         if (refusesInput(view, range, refuse)) return true;
         if (plain) adoptPageSelection(view);
       }
-      if (key !== "Backspace" && key !== "Delete") return false;
+      if (deletion === undefined) return false;
       if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
       narrowToFirstOwner(view);
-      return plain && (deleteNonEmptySelection(view) || joinIntoEmptyFirstBlock(view, key));
+      return plain && (deleteNonEmptySelection(view)
+        || joinIntoEmptyFirstBlock(view, deletion === "backward" ? "Backspace" : "Delete"));
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();
@@ -605,7 +629,6 @@ function dispatchPlainTextReplacement(
   }
   const lines = text.split(/\r\n|\n|\r/);
   if ($from.sameParent($to)) {
-    // A replacement in one block keeps the candidates of the block after it, and the caret stays at its end.
     const transaction = replaceWithLinesTransaction(view.state, from, to, lines);
     if (transaction === undefined) return;
     transaction.setMeta(STORYOS_ORIGIN, origin);

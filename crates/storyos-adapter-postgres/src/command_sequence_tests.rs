@@ -10,6 +10,9 @@ mod acceptance;
 #[path = "command_sequence_tests/accepted_candidate_split_tests.rs"]
 mod accepted_candidate_split;
 
+#[path = "command_sequence_tests/first_line_tests.rs"]
+mod first_line;
+
 #[path = "command_sequence_tests/project_session_tests.rs"]
 mod project_session;
 

@@ -281,6 +281,7 @@ async fn create_chapter_classifies_its_outcomes_and_writes_its_effect_rows() {
             .await
             .unwrap()
             .expect("the Project is in exact Scope")
+            .project
             .current_chapter_id,
         Some(ChapterId::new(chapter_a.clone()))
     );
@@ -593,6 +594,7 @@ async fn author_undo_compensates_create_chapter_and_keeps_the_initial_revision()
             .await
             .unwrap()
             .expect("the Project is in exact Scope")
+            .project
             .current_chapter_id,
         None
     );
