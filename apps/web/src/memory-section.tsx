@@ -242,14 +242,14 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
           {/* Each entry has its own column, so that the column starts at the top for each chosen entry. */}
           <article key={current} className="character-file memory-file soft-edge" data-memory-file="" ref={column}>
             {editing !== undefined ? (
-              <div key={editing.memoryEntryId} className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
+              <div className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
                 {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
                 <EntryEdit edit={editing} sentence={blocked ?? editing.sentence}
                   canSave={blocked === undefined && editing.waitsRead === undefined} onChange={setDraft} onCancel={close}
                   onSave={() => save(editing)} />
               </div>
             ) : (
-              <div key={selected!.memory_entry_id} className="memory-entry" data-memory-entry={selected!.entry_number}
+              <div className="memory-entry" data-memory-entry={selected!.entry_number}
                 data-memory-entry-id={selected!.memory_entry_id} tabIndex={-1}>
                 <div className="character-part-head">
                   <div>
