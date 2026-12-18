@@ -50,9 +50,9 @@ afterEach(async () => {
 /**
  * Opens the panel on a fake Server with a completed Run whose result is the research synthesis, and gives the
  * createAgentRun requests. `recovery` adds the getAgentRun facts of a recovered synthesis. `treeHeld` holds the
- * answer of each tree read until it resolves.
+ * answer of each tree read until it resolves. With `saving`, the automatic save runs until `endSave`.
  */
-async function openSynthesis(recovery: object, treeHeld?: Promise<void>, runHeld?: Promise<void>) {
+async function openSynthesis(recovery: object, treeHeld?: Promise<void>, runHeld?: Promise<void>, saving = false) {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   seedProseRequest({
     scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
@@ -113,15 +113,21 @@ async function openSynthesis(recovery: object, treeHeld?: Promise<void>, runHeld
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
-  await act(async () => {
-    root.render(createElement(WritingAssistantPanel, {
-      collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-    }));
-  });
-  await settle();
+  const show = async (canSubmit: boolean, waitsForSave: boolean) => {
+    await act(async () => {
+      root.render(createElement(WritingAssistantPanel, {
+        collapsed: false,
+        context: { scope, chapterId: CHAPTER, canSubmit, waitsForSave, baseUrl: location.origin, fetchImpl,
+          cryptoImpl: crypto },
+      }));
+    });
+    await settle();
+  };
+  await show(!saving, saving);
   return {
     host, created, settle,
+    /** The automatic save ends: applied, or with a problem. */
+    endSave: (applied: boolean) => show(applied, false),
     useResearch: async () => {
       await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-use-research]")!.click(); });
       await settle();
@@ -227,4 +233,21 @@ it("shows the message of 用到故事里 at the click and keeps the text of the 
     admitted: { current: USE_RESEARCH_MESSAGE, processing: true, history: ["Check the tide tables of 1890."],
       composer: "My draft.", sent: 1 },
   });
+});
+
+// 用到故事里 during the automatic save waits as a message of the composer does: the Run starts after the save, and a
+// failed save puts the text into the input, so the click is not lost.
+it.each([
+  { name: "applied", applied: true, sent: [USE_RESEARCH_MESSAGE], input: "" },
+  { name: "failed", applied: false, sent: [], input: USE_RESEARCH_MESSAGE },
+])("waits with 用到故事里 for the automatic save, which $name", async ({ applied, sent, input }) => {
+  const panel = await openSynthesis({}, undefined, undefined, true);
+  await panel.useResearch();
+  const waiting = { sent: panel.created.length,
+    send: panel.host.querySelector(".composer-controls .send-button") !== null };
+  await panel.endSave(applied);
+  const messages = panel.created.map((request) =>
+    (request.create_agent_run_input as { author_message: { text: string } }).author_message.text);
+  expect({ waiting, messages, input: panel.host.querySelector("textarea")!.value })
+    .toEqual({ waiting: { sent: 0, send: false }, messages: sent, input });
 });

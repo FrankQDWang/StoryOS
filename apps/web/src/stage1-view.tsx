@@ -342,9 +342,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree: shownTree,
         // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
-        // AgentRun gets the saved instruction and Memory. After a failure, the message goes back to the input.
+        // AgentRun gets the saved instruction and Memory. A failure of one of them ends the wait at once, also while
+        // the other one runs, and the message goes back to the input.
         canSubmit: status.canSubmit && props.settingsControl.commands === "idle",
-        waitsForSave: status.waitsForSave || (status.canSubmit && props.settingsControl.commands === "waiting"),
+        waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
+          || (status.canSubmit && props.settingsControl.commands === "waiting")),
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads,
       }}
       tree={(

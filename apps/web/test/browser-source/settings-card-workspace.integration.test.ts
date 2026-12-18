@@ -212,7 +212,8 @@ it.each([
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   await send("Help.");
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  // The message left the input: it waits.
+  await expect.poll(() => message().value).toBe("");
   const waiting = { runs: workspace.server.runRequests.length, send: document.querySelector("button.send-button") };
   give(saved(answer));
   if (answer === "applied") await expect.poll(() => workspace.server.runRequests.length).toBe(1);
@@ -221,6 +222,66 @@ it.each([
     card: cardShown(), left: message().value, unexpected: workspace.server.unexpected }).toEqual({
     waiting: { runs: 0, send: null }, runs: runs.length === 0 ? [] : [runs], card: answer !== "applied",
     left: answer === "applied" ? "" : left, unexpected: [] });
+});
+
+/**
+ * Opens the workspace with a save of the card and a save of the manuscript that wait, and sends "Help.", which waits for
+ * the two. `give` answers the save of the card, and `release` lets the save of the manuscript go.
+ */
+async function sendDuringTwoSaves() {
+  let give: (response: Response) => void = () => {};
+  const workspace = await openWorkspace((server) => {
+    server.acceptRuns = true;
+    server.acceptEdits = true;
+    server.sessionBases = true;
+    settingsRoutes(server, [], [new Promise<Response>((resolve) => { give = resolve; })]);
+  });
+  await openCard("instruction");
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  workspace.server.hold(AUTHOR_EDITS);
+  await workspace.typeAtEnd("!", CHAPTER);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await send("Help.");
+  await expect.poll(() => message().value).toBe("");
+  return { workspace, give: (answer: string) => give(saved(answer)),
+    release: async () => {
+      workspace.server.release(AUTHOR_EDITS);
+      await expect.poll(workspace.saveState).toBe("saved");
+    } };
+}
+
+// A message waits for each save. When one of them fails, it goes back at that moment, also while the other one runs,
+// and a close of the card after the failure does not send it.
+it("gives a message back when the save of the card fails while the save of the manuscript runs", async () => {
+  const { workspace, give, release } = await sendDuringTwoSaves();
+  give("conflicted");
+  await expect.poll(() => message().value).toBe("Help.");
+  const back = { card: cardShown(), held: workspace.server.isHeld(AUTHOR_EDITS) };
+  // The text of the card is not saved, so the close asks first, and 离开 closes the card.
+  click("[data-return-to-writing]");
+  await expect.poll(() => document.querySelector("[data-settings-leave]") !== null).toBe(true);
+  click("[data-settings-leave]");
+  await expect.poll(cardShown).toBe(false);
+  await release();
+  expect({ back, runs: workspace.server.runRequests.length, left: message().value,
+    unexpected: workspace.server.unexpected }).toEqual({ back: { card: true, held: true }, runs: 0, left: "Help.",
+    unexpected: [] });
+});
+
+it("sends a message that waits for two saves after the second one applies", async () => {
+  const { workspace, give, release } = await sendDuringTwoSaves();
+  give("applied");
+  await expect.poll(cardShown).toBe(false);
+  await expect.poll(() => workspace.server.answered.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  const afterCard = workspace.server.runRequests.length;
+  await release();
+  await expect.poll(() => workspace.server.runRequests.length).toBe(1);
+  expect({ afterCard, body: workspace.shown().body, left: message().value, unexpected: workspace.server.unexpected })
+    .toEqual({ afterCard: 0, body: "Base!", left: "", unexpected: [] });
 });
 
 const SETTINGS = `${WORKSPACE}/settings`;

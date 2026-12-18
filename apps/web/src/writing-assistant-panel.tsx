@@ -8,6 +8,7 @@ import type {
 import { AnswerActions } from "./answer-actions.tsx";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
+import { useComposerPort } from "./composer-port.ts";
 import {
   NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type HeldSend,
   type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
@@ -473,9 +474,14 @@ export function WritingAssistantPanel({
     : shownHistory.reduce((newest, exchange, index) => exchange.run !== undefined && answered(exchange.run) ? index
       : newest, -1);
 
+  // 用到故事里 sends by the composer, as the card of selected text does, so that it waits for a save as a message of the
+  // composer does, and its text goes into the input when it cannot go.
+  const composer = useComposerPort(context?.scope);
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
-    onClick={() => submit({ message: USE_RESEARCH_MESSAGE, onAdmitted: () => {}, onRecorded: undefined,
-      onReturned: () => {}, selected: undefined, references: { references: [], labels: [], keys: [] } })}>
+    onClick={() => {
+      if (availability === "unavailable") setRefused(true);
+      else composer?.send(USE_RESEARCH_MESSAGE, [], new Set());
+    }}>
     用到故事里</button>;
 
   return (
