@@ -29,8 +29,9 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
-/** The Chapter of a create in Volume A. */
+/** The Chapters of the first and the second create in Volume A. */
 export const CHAPTER_D = "018f0000-0000-7001-8000-000000230801";
+export const CHAPTER_E = "018f0000-0000-7001-8000-000000230811";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -160,10 +161,11 @@ export function arrivalServer() {
     currentChapter: () => current,
     /**
      * The readable manuscript of the state now, as `render_readable_manuscript` of
-     * `crates/storyos-core/src/readable_export.rs` makes it.
+     * `crates/storyos-core/src/readable_export.rs` makes it: each Chapter, or only `chapterIds`.
      */
-    manuscript: () => `# ${server.volumeTitle}${Object.values(texts).map((text) => `\n\n## ${text.title}\n\n${text.body}`)
-      .join("")}\n`,
+    manuscript: (chapterIds?: readonly string[]) => `# ${server.volumeTitle}${Object.entries(texts)
+      .filter(([id]) => chapterIds?.includes(id) ?? true)
+      .map(([, text]) => `\n\n## ${text.title}\n\n${text.body}`).join("")}\n`,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
@@ -443,9 +445,10 @@ export function arrivalServer() {
         create_chapter_input: { title: string; expected_tree_revision: string } }).create_chapter_input;
       server.createRevisions.push(expected);
       if (expected !== String(treeRevision)) return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
-      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000230802", title, body: "" };
+      const created = texts[CHAPTER_D] === undefined ? CHAPTER_D : CHAPTER_E;
+      texts[created] = { revision: uuidV7(crypto), title, body: "" };
       treeRevision += 1;
-      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: CHAPTER_D, volume_id: VOLUME, title,
+      return jsonResponse({ effect: { ...createChapterFixture.effect, chapter_id: created, volume_id: VOLUME, title,
         order: String(Object.keys(texts).length), current_chapter_id: current, tree_revision: String(treeRevision) } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {

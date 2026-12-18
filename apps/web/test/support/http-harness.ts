@@ -344,10 +344,11 @@ export async function createStory(server: TestServer, options: {
 
 /** Adds one Volume with one Chapter for each title to the Project. On an empty Project, the first Chapter becomes
  * the Current Chapter. */
-export async function addVolume(project: TestProject, chapters: readonly string[]): Promise<TestStory> {
+export async function addVolume(project: TestProject, chapters: readonly string[], title = "Volume A"):
+  Promise<TestStory> {
   const volume = await project.send("createVolume", { request: {
     command_schema: "storyos.command.create-volume.request.v1",
-    create_volume_input: { title: "Volume A", expected_tree_revision: await project.treeRevision(), ...project.binding() },
+    create_volume_input: { title, expected_tree_revision: await project.treeRevision(), ...project.binding() },
   } });
   assert.equal(volume.response.effect.kind, "authoritative_applied");
   if (volume.response.effect.kind !== "authoritative_applied") throw new Error("Create Volume must apply");

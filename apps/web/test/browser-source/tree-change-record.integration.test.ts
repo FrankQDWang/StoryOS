@@ -61,7 +61,7 @@ it("applies the change to a tree read that started before the click and arrives 
 it("keeps the base of a create for a read before the click that already has the new Chapter", async () => {
   const page = await record();
   const early = page.start();
-  await page.step(() => { page.changes().begin({ kind: "create-chapter", volumeId: "V", title: "New" }); });
+  await page.step(() => { page.changes().begin({ kind: "create-chapter", key: "k", volumeId: "V", title: "New" }); });
   // The read ran at the Server after the create and before its answer.
   const created = tree("Old", "2");
   created.volumes[0]!.chapters.push({ chapter_id: "n", title: "New", order: "2" });
@@ -143,7 +143,7 @@ it("gives a change the revision of the last tree read, also before the next rend
   let revision: string | undefined;
   await page.step(() => {
     before.take(read, tree("Other", "7"));
-    revision = before.begin({ kind: "create-chapter", volumeId: "V", title: "New" })?.revision;
+    revision = before.begin({ kind: "create-chapter", key: "k", volumeId: "V", title: "New" })?.revision;
   });
   expect(revision).toBe("7");
 });

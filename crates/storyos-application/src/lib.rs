@@ -237,11 +237,12 @@ pub use project_settings::{
     delete_project,
 };
 pub use readable_export::{
-    ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptInput,
-    GetHumanReadableManuscriptExport, HumanReadableManuscriptExportPage,
-    HumanReadableManuscriptExportProgress, HumanReadableManuscriptExportReader,
-    ReadableExportOperation, get_human_readable_manuscript_export,
-    readable_volumes_from_canonical_facts,
+    ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
+    ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
+    HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress,
+    HumanReadableManuscriptExportReader, ReadableExportExtent, ReadableExportOperation,
+    ReadableExportSelectionChanged, get_human_readable_manuscript_export,
+    readable_volumes_from_canonical_facts, tree_of_readable_export_extent,
 };
 pub use readable_export_work::{
     ClaimedReadableExport, CompleteReadableExport, CompleteReadableExportError,

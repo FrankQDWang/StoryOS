@@ -9,10 +9,11 @@ import { captureDownloads, type CapturedDownload } from "./download-capture.ts";
 import { applicationWindow, appRoot } from "./exact-dist-frame.ts";
 
 /**
- * Exports the whole manuscript of the open Project through 导出稿件 and its card, with one Worker settlement. Gives the
- * downloaded file and the stored export (the Artifact) that the Server gives for the export of the page.
+ * Exports the manuscript of the open Project through 导出稿件 and its card, with one Worker settlement: the whole
+ * manuscript, or the selection that `choose` makes in the open card. Gives the downloaded file and the stored export
+ * (the Artifact) that the Server gives for the export of the page.
  */
-export async function exportThroughCard(frame: HTMLIFrameElement): Promise<{
+export async function exportThroughCard(frame: HTMLIFrameElement, choose?: (page: Document) => Promise<void>): Promise<{
   file: CapturedDownload;
   artifact: GetHumanReadableManuscriptExportResponse;
 }> {
@@ -25,6 +26,7 @@ export async function exportThroughCard(frame: HTMLIFrameElement): Promise<{
   try {
     root.querySelector<HTMLButtonElement>("[data-export-entry]")?.click();
     await expect.poll(() => page.querySelector("[data-export-start]") !== null).toBe(true);
+    await choose?.(page);
     page.querySelector<HTMLButtonElement>("[data-export-start]")?.click();
     await expect.poll(() => panel()?.getAttribute("data-export-outcome")).toBe("in_progress");
     const exportId = panel()?.getAttribute("data-export-id") ?? "";
