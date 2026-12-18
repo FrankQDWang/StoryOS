@@ -12,6 +12,8 @@ import type {
   ManuscriptBlock,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
+import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+  authorEditFits } from "./author-edit-limit.ts";
 import { readUnsettledAcceptanceJournal } from "./acceptance-journal.ts";
 import type {
   EditorWorkspace,
@@ -51,28 +53,6 @@ const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 export const AUTHOR_EDIT_BATCH_POLICY_REVISION =
   "storyos.author-edit-batch.release-1.preview.v1";
 export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
-export const AUTHOR_EDIT_MAX_UNITS = 240;
-/** The primitives of all units of one Author Edit (ADR 0136). */
-export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
-export const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES = 1024 * 1024;
-// The UTF-8 bytes of an Author Edit request apart from its units: its IDs, schemas, and revisions.
-const AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES = 32 * 1024;
-
-/**
- * True when one Author Edit cannot have the edit: more primitives than its limit, or a request above the size limit.
- * The JSON of the text is measured only for a long text: JSON writes a UTF-16 code unit in 6 UTF-8 bytes or less, and
- * a primitive has less than 256 bytes apart from its text.
- */
-export function exceedsAuthorEditLimit(edit: CapturedManuscriptEdit): boolean {
-  const primitives = edit.kind === "contiguous_replacement" ? edit.primitives : undefined;
-  if ((primitives?.length ?? 1) > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) return true;
-  const texts = (primitives ?? [edit]).map((primitive) => "text" in primitive ? primitive.text : "");
-  const room = AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES;
-  if (texts.reduce((length, text) => length + text.length, 0) * 6 + texts.length * 256 <= room) return false;
-  const json = JSON.stringify(primitives ?? texts[0]);
-  return new TextEncoder().encode(json).byteLength + (primitives === undefined ? 256 : 0) > room;
-}
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const INPUT_ORIGINS = new Set<InputOrigin>([
   "typing",
@@ -1495,10 +1475,16 @@ async function persistAuthorEditUnit(
     transaction.abort();
     throw new Error("Local Edit Journal changed before append");
   }
-  const priorRecord = followsGroup ? undefined : snapshot.records.filter((record) =>
+  const openRun = followsGroup ? [] : snapshot.records.filter((record) =>
     record.base_snapshot_id === base.snapshot_id
       && !coveredSequences.has(record.local_intent_sequence))
-    .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence).at(-1);
+    .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence);
+  const priorRecord = openRun.at(-1);
+  // A record joins a run only when one Author Edit can have the run with it (ADR 0136), so that each group of the
+  // freeze is one whole run. A record whose payload a group collected is in no later request.
+  const heads = (edit.candidate?.expectedProposalHeads ?? base.proposal_head_revision_ids).length;
+  const runFits = (run: readonly JournalIntentRecord[]) =>
+    authorEditFits([...run.flatMap((record) => record.author_edit_unit ?? []), authorEditUnit], heads);
   const adjacentElapsed = priorRecord
     ? Date.parse(createdAt) - Date.parse(priorRecord.created_at)
     : 0;
@@ -1506,7 +1492,8 @@ async function persistAuthorEditUnit(
     || adjacentElapsed > AUTHOR_EDIT_BATCH_IDLE_MS
     || HARD_BOUNDARY_INPUT_ORIGINS.has(priorRecord.input_origin)
     || HARD_BOUNDARY_INPUT_ORIGINS.has(inputOrigin)
-    || priorRecord.undo_group_binding.undo_group_id !== undoGroupId)) {
+    || priorRecord.undo_group_binding.undo_group_id !== undoGroupId
+    || !runFits(openRun))) {
     transaction.abort();
     throw new Error("Local Edit Journal requires prior group settlement");
   }
@@ -1545,6 +1532,8 @@ async function persistAuthorEditUnit(
   else if (probe !== undefined) probe.proposal_target = edit.candidate!.target;
   const existingPayloadChain = followsGroup
     ? followerChain !== undefined && mayAppendJournalSubmissionRecord(runFirst!, lastRecord!, probe!)
+      && runFits(snapshot.records.filter((record) => record.payload_chain_ref === followerChain.payload_chain_id
+        && !coveredSequences.has(record.local_intent_sequence)))
       ? followerChain : undefined
     : baseChains.at(0);
   if ((!followsGroup && baseChains.length > 1)

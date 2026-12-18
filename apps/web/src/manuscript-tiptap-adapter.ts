@@ -29,7 +29,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
-import { exceedsAuthorEditLimit } from "./local-edit-journal.ts";
+import { candidateEditLimit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
 const STORYOS_ORIGIN = "storyos.origin";
@@ -380,16 +380,20 @@ export function storyosManuscriptExtensions(
   /** Gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
   onCandidateRefusal?: (blockIds: string[]) => void,
   /**
-   * Gets true for each edit that one Author Edit cannot have, which the filter refuses, and false for each edit that it
-   * takes (ADR 0136).
+   * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the filter refuses, and
+   * `undefined` for each edit that it takes (ADR 0136).
    */
-  onEditLimit?: (exceeded: boolean) => void,
+  onEditLimit?: (limit: EditLimit | undefined) => void,
+  /** The heads of open Proposals that the next Author Edit of the Chapter names, when the editor knows them. */
+  proposalHeads?: () => number | undefined,
+  /** True during an input method composition: the end of the composition measures its text (ADR 0136). */
+  composing?: () => boolean,
 ) {
   // The editor tells a taken edit only after a refused large edit, so a normal input does not render the view again.
   let refusedLarge = false;
-  const editLimit = (exceeded: boolean) => {
-    if (exceeded || refusedLarge) onEditLimit?.(exceeded);
-    refusedLarge = exceeded;
+  const editLimit = (limit: EditLimit | undefined) => {
+    if (limit !== undefined || refusedLarge) onEditLimit?.(limit);
+    refusedLarge = limit !== undefined;
   };
   return [
     Document.extend({ content: "(paragraph | heading | blockProposal)+" }),
@@ -478,8 +482,10 @@ export function storyosManuscriptExtensions(
                   onCandidateRefusal?.(refused);
                   return false;
                 }
-                if (exceedsAuthorEditLimit(edit)) {
-                  editLimit(true);
+                const limit = composing?.() === true ? undefined : chapterEditLimit(proposalHeads?.() ?? 0, previous,
+                  edit);
+                if (limit !== undefined) {
+                  editLimit(limit);
                   return false;
                 }
               }
@@ -493,13 +499,22 @@ export function storyosManuscriptExtensions(
                 const hardBoundary = origin === "paste" || origin === "cut"
                   || origin === "drop";
                 if (canAcceptCandidateInput?.(hardBoundary, candidate.edit.proposal) !== true) return false;
+                // The Acceptance measures the Chapter of the candidate, so an input here passes the request limit and
+                // the limit of the candidate text.
+                const { from, to, text, resultingBody, proposal } = candidate.edit;
+                const limit = composing?.() === true ? undefined
+                  : candidateEditLimit(proposal.expectedHeads.length, from, to, text, resultingBody);
+                if (limit !== undefined) {
+                  editLimit(limit);
+                  return false;
+                }
                 transaction.setMeta(STORYOS_CANDIDATE_EDIT, candidate.edit);
-                editLimit(false);
+                editLimit(undefined);
                 return true;
               }
               if (edit !== undefined) {
                 transaction.setMeta(STORYOS_CAPTURED_EDIT, edit);
-                editLimit(false);
+                editLimit(undefined);
                 return true;
               }
               return paragraphsEqual(previous, next);

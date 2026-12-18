@@ -2,7 +2,8 @@
 
 use storyos_application::{AcceptProposalInput, ProjectCommandError, ProjectScope};
 use storyos_core::{
-    AcceptedChange, ManuscriptBlock, ProposalOperationKind, accepted_chapter_blocks,
+    AcceptedChange, ManuscriptBlock, ProposalOperationKind, StoredChapter, accepted_chapter_blocks,
+    held_by_store, stored_chapter,
 };
 
 use crate::command_sequence::unavailable;
@@ -78,13 +79,14 @@ impl LoadedProposal {
             selected_ids.iter().map(String::as_str).collect();
         if self.chapter_blocks.is_empty() {
             // A Chapter Head with no Blocks has no Block identity to keep, so nothing splits.
+            let payload = self
+                .operations
+                .iter()
+                .find(|operation| selected.contains(operation.operation_id.as_str()))
+                .map(|operation| operation.candidate_text.clone())
+                .unwrap_or_else(|| self.candidate_text.clone());
             return AcceptedChapter {
-                payload: self
-                    .operations
-                    .iter()
-                    .find(|operation| selected.contains(operation.operation_id.as_str()))
-                    .map(|operation| operation.candidate_text.clone())
-                    .unwrap_or_else(|| self.candidate_text.clone()),
+                payload: held_by_store(payload),
                 split_blocks: None,
             };
         }
@@ -116,9 +118,15 @@ impl LoadedProposal {
                 .chapter_blocks
                 .iter()
                 .map(|block| &block.manuscript_block_id));
-        AcceptedChapter {
-            payload: crate::manuscript_block::persist_canonical_bytes(&blocks),
-            split_blocks: members_changed.then_some(blocks),
+        match stored_chapter(blocks) {
+            Some(StoredChapter { blocks, bytes }) => AcceptedChapter {
+                payload: Some(bytes),
+                split_blocks: members_changed.then_some(blocks),
+            },
+            None => AcceptedChapter {
+                payload: None,
+                split_blocks: None,
+            },
         }
     }
 }
@@ -126,7 +134,8 @@ impl LoadedProposal {
 /// The payload of the new Revision of an Acceptance, and its Blocks when a split or a removal
 /// changed the Block members.
 pub(super) struct AcceptedChapter {
-    pub(super) payload: String,
+    /// The stored form, or `None` when the store does not hold the Chapter (ADR 0136).
+    pub(super) payload: Option<String>,
     /// `None` keeps the Block members of the expected Chapter Head.
     pub(super) split_blocks: Option<Vec<ManuscriptBlock>>,
 }

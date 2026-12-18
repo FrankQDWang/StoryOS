@@ -1,8 +1,9 @@
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } from "../../src/local-edit-journal.ts";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, CHAPTER_STORED_MAX_BYTES, chapterBound }
+  from "../../src/author-edit-limit.ts";
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
@@ -22,6 +23,7 @@ afterEach(() => { vi.useRealTimers(); });
 const LARGE = { timeout: 60_000 };
 
 const TOO_LARGE = "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。";
+const FULL_CHAPTER = "这一章已经太长，这次改动没有执行。请把一部分内容放到新的一章。";
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
@@ -141,4 +143,110 @@ it.each([{ inFlight: false }, { inFlight: true }])("puts the letters after a let
   expect({ paragraphs: page(workspace).paragraphs, steps: steps.map((step) => step.units),
     groups: new Set(steps.map((step) => step.group)).size }).toEqual({ paragraphs: ["Baabcd三"],
     steps: [["join_blocks+a"], ["b", "c", "d"]], groups: 2 });
+});
+
+// #2389: two pastes, each below the size limit of one Author Edit, make a Chapter of about 1.2 MB. The second one
+// changes nothing, the sentence of a full Chapter shows, and the editor stays in use. The next letter removes the
+// sentence and saves.
+it("refuses a paste that makes the Chapter larger than the store holds", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const half = lines(1000, () => "字".repeat(200));
+  await putAtEnd(workspace, "paste", half);
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(1);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  const before = page(workspace);
+  await putAtEnd(workspace, "paste", half);
+  await expect.poll(() => page(workspace).alert, LARGE).toBe(FULL_CHAPTER);
+  const after = page(workspace);
+  expect({ failure: after.failure, line: after.line, editable: after.editable,
+    count: after.paragraphs.length, sent: workspace.server.editRequests.length })
+    .toEqual({ failure: before.failure, line: before.line, editable: true, count: before.paragraphs.length, sent: 1 });
+  await applyTrustedInput({ operation: "insert_text", text: "!" });
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(2);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  expect({ alert: page(workspace).alert, last: page(workspace).paragraphs.at(-1) })
+    .toEqual({ alert: undefined, last: `${before.paragraphs.at(-1)}!` });
+});
+
+// #2389: two typed inputs whose request is above the size limit together go as two Author Edits. The second one waits
+// until the Server answered the first one, and then it is its own Undo step: an Undo compensates the second, and the
+// next Undo the first.
+it("saves two inputs above the size limit together as two Author Edits, and two Undos compensate them in turn",
+  async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.undoEdits = true; });
+  // 510,000 letters: one request is about 543 KB, two are above 1 MiB, and the Chapter with both is below 1 MiB.
+  const part = "a".repeat(510_000);
+  workspace.stopIdle();
+  focusManuscriptEnd(workspace.editor(), window);
+  await applyTrustedInput({ operation: "insert_text", text: part });
+  await applyTrustedInput({ operation: "insert_text", text: part });
+  await expect.poll(() => workspace.runIdle() || workspace.server.editRequests.length, LARGE).toBe(2);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  const requests = workspace.server.editRequests.map((request) => ({ group: request.undo_group_id,
+    texts: (request.author_edit_units as { normalized_primitives: { text?: string }[] }[]).map((unit) =>
+      unit.normalized_primitives.map((primitive) => primitive.text?.length)) }));
+  expect({ lengths: page(workspace).paragraphs.map((text) => text?.length), texts: requests.map(({ texts }) => texts),
+    groups: new Set(requests.map(({ group }) => group)).size })
+    .toEqual({ lengths: [4 + 2 * part.length], texts: [[[part.length]], [[part.length]]], groups: 2 });
+  for (const length of [4 + part.length, 4]) {
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    await expect.poll(() => page(workspace).paragraphs.map((text) => text?.length), LARGE).toEqual([length]);
+    await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  }
+  expect({ line: page(workspace).line, failure: page(workspace).failure, paragraphs: page(workspace).paragraphs })
+    .toEqual({ line: "", failure: "", paragraphs: ["Base"] });
+});
+
+// #2389: the Server refuses an Author Edit whose Chapter is larger than the store holds. The page settles the edit as
+// each refused Author Edit, and the editor asks for attention. The page of the earlier release does not know the
+// reason, and it also ends in a failure of the editor, not in a save that does not end.
+it.each([
+  { reason: "chapter_too_large", failure: "Author Edit requires attention" },
+  { reason: "a_reason_of_a_later_release", failure: "Author Edit acknowledgement does not converge" },
+])("ends a save that the Server refuses with $reason", async ({ reason, failure }) => {
+  const workspace = await openWorkspace((server) => { server.editRefusal = reason; });
+  await putAtEnd(workspace, "paste", "x");
+  await expect.poll(() => page(workspace), LARGE).toEqual({ line: "需要处理", failure, alert: undefined,
+    editable: false, paragraphs: ["Basex"] });
+  expect(workspace.server.editRequests.length).toBe(1);
+});
+
+// #2389: an input method composition at the limit of the Chapter. The editor measures only its commit: "zhong" is
+// above the room of 3 bytes and does not stop the composition, and "你" is above the room of 2 bytes. The text before
+// the commit is not in a request.
+it.each([
+  { composition: "zhong", commit: "中", room: 3, saved: true },
+  { composition: "ni", commit: "你", room: 2, saved: false },
+])("measures a composition of $composition at the limit of the Chapter at its commit $commit", async ({ composition,
+  commit, room, saved }) => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  await putAtEnd(workspace, "paste", lines(1000, () => "字".repeat(200)));
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  const bound = chapterBound(page(workspace).paragraphs.map((text) => ({ manuscript_block_id: "", text: text ?? "" })));
+  await putAtEnd(workspace, "paste", "a".repeat(CHAPTER_STORED_MAX_BYTES - bound - room));
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(2);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  const before = page(workspace);
+  const editor = workspace.editor();
+  getSelection()!.selectAllChildren(editor);
+  const end = getSelection()!.toString().length;
+  focusManuscriptEnd(editor, window);
+  document.dispatchEvent(new Event("selectionchange"));
+  await new Promise(requestAnimationFrame);
+  await applyImeComposition({ text: composition, replacementStart: end, replacementEnd: end,
+    selectionStart: composition.length, selectionEnd: composition.length });
+  await applyTrustedInput({ operation: "insert_text", text: commit });
+  if (saved) {
+    await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(3);
+    await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  } else {
+    await expect.poll(() => page(workspace).alert, LARGE).toBe(FULL_CHAPTER);
+  }
+  const sentTexts = workspace.server.editRequests.slice(2).flatMap((request) =>
+    (request.author_edit_units as { normalized_primitives: { text?: string }[] }[]).flatMap((unit) =>
+      unit.normalized_primitives.map((primitive) => primitive.text)));
+  expect({ page: page(workspace), sent: sentTexts }).toEqual(saved
+    ? { page: { ...before, paragraphs: [...before.paragraphs.slice(0, -1), `${before.paragraphs.at(-1)}${commit}`] },
+      sent: [commit] }
+    : { page: { ...before, alert: FULL_CHAPTER }, sent: [] });
 });

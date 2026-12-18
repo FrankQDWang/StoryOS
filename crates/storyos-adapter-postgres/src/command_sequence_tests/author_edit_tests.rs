@@ -41,23 +41,27 @@ enum Edit {
     StaleHead,
     /// An edit whose selection is outside the body.
     InvalidSelection,
+    /// An edit whose Chapter is larger than the store holds (ADR 0136): a refusal of the Core.
+    ChapterTooLarge,
 }
 
-const EDITS: [Edit; 5] = [
+const EDITS: [Edit; 6] = [
     Edit::Prose,
     Edit::ProposalCandidate,
     Edit::Unchanged,
     Edit::StaleHead,
     Edit::InvalidSelection,
+    Edit::ChapterTooLarge,
 ];
 
 /// The Receipt result kind and the Receipt, Author Action, Activity, Commit, and Snapshot rows of
 /// each case, in the order of `EDITS`.
-const RECORDS: [(&str, [i64; 5]); 5] = [
+const RECORDS: [(&str, [i64; 5]); 6] = [
     ("authoritative_applied", [1, 1, 1, 1, 1]),
     ("proposal_revised", [1, 1, 0, 0, 0]),
     ("no_effect", [1, 0, 0, 0, 0]),
     ("conflicted", [1, 0, 0, 0, 0]),
+    ("refused", [1, 0, 0, 0, 0]),
     ("refused", [1, 0, 0, 0, 0]),
 ];
 
@@ -135,6 +139,15 @@ async fn edit_command(
                 store,
                 &scope,
                 named(&suffix, &head, /*local_intent_sequence*/ 1, "x"),
+            )
+            .await
+        }
+        Edit::ChapterTooLarge => {
+            let text = "a".repeat(storyos_core::CHAPTER_STORED_MAX_BYTES + 1);
+            named_edit_command(
+                store,
+                &scope,
+                named(&suffix, &head, /*local_intent_sequence*/ 1, &text),
             )
             .await
         }

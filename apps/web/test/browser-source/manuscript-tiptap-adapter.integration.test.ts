@@ -8,6 +8,7 @@ import {
   type CapturedManuscriptEdit,
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
+import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
 import {
   capturedManuscriptEditFromTransaction,
@@ -305,20 +306,45 @@ function plainText(current: Editor, type: "paste" | "drop", text: string) {
 
 // ADR 0136: the editor asks the Arriving Chapter (ADR 0105) before the limit of one Author Edit, so an input that the
 // Chapter refuses tells no limit.
-it.each([{ accepts: false, told: [] }, { accepts: true, told: [true] }])("tells the limit of one Author Edit for a paste "
-  + "of 2,001 primitives only when the Chapter takes the input: $accepts", ({ accepts, told }) => {
+it.each([{ accepts: false, told: [] }, { accepts: true, told: ["edit"] }])("tells the limit of one Author Edit for a "
+  + "paste of 2,001 primitives only when the Chapter takes the input: $accepts", ({ accepts, told }) => {
   const host = document.createElement("div");
   document.body.append(host);
-  const limits: boolean[] = [];
+  const limits: (EditLimit | undefined)[] = [];
   const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
     extensions: storyosManuscriptExtensions(BLOCK_ID, undefined, undefined, undefined, () => accepts, undefined,
-      (exceeded) => { limits.push(exceeded); }),
+      (limit) => { limits.push(limit); }),
     content: manuscriptJson(BLOCK_ID, "Hello") });
   editor = current;
   current.commands.setTextSelection(6);
   plainText(current, "paste", "\n雨".repeat(2000));
   expect({ text: readManuscriptParagraphs(current.state.doc)?.map((block) => block.text), limits })
     .toEqual({ text: ["Hello"], limits: told });
+});
+
+// #2389: the filter refuses an input over a Block with an open candidate before it measures the size, so a transaction
+// of 2,001 primitives there gives the candidate refusal and no limit. A paste is refused before the filter.
+it("refuses a transaction of 2,001 primitives over a Block with an open candidate as an input into that Block", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const refused: string[][] = [];
+  const limits: (EditLimit | undefined)[] = [];
+  const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
+    extensions: storyosManuscriptExtensions(BLOCK_ID, undefined, undefined, undefined, () => true,
+      (blockIds) => { refused.push(blockIds); }, (limit) => { limits.push(limit); }),
+    content: { type: "doc", content: ["One", "Two", "Three"].map((text, index) => ({ type: "paragraph",
+      attrs: { id: IDS[index] }, content: [{ type: "text", text }] })) } });
+  editor = current;
+  current.view.dispatch(current.state.tr.setMeta(openCandidatesKey,
+    [{ blockId: IDS[2]!, proposalId: "proposal", operationId: "operation" }]));
+  const { schema } = current.state;
+  const added = Array.from({ length: 2000 }, (_, index) => schema.nodes.paragraph!.create(
+    { id: `018f0000-0000-7001-8000-2389${index.toString(16).padStart(8, "0")}` }, schema.text("雨")));
+  const end = current.state.doc.content.size;
+  current.view.dispatch(current.state.tr.insert(end, added));
+
+  expect({ refused, limits, blocks: current.state.doc.childCount })
+    .toEqual({ refused: [[IDS[2]]], limits: [], blocks: 3 });
 });
 
 // #2382: a paste that keeps the text of the first block and makes new paragraphs after it. The text after the
