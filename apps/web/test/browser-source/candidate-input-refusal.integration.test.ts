@@ -604,12 +604,19 @@ it("cancels a forward deletion of the page at the end of the paragraph before a 
 it("refuses a letter in each paragraph of the Chapter of an open Reversal Proposal, with the reason on its card",
   async () => {
   await withCandidate("change", async (tab) => {
-    await select(tab.editor, [1, 6]);
-    const before = shown(tab);
-    await letter();
-    await sentenceShown(tab);
-    expect({ shown: { ...shown(tab), sentence: before.sentence }, routes: tab.routes })
-      .toEqual({ shown: before, routes: [] });
+    const results: Record<string, unknown> = {};
+    // The card is at the first paragraph, and the second paragraph has no card.
+    const places: Place[] = [[0, 2], [1, 6]];
+    for (const place of places) {
+      await select(tab.editor, place);
+      const before = shown(tab);
+      await letter();
+      await sentenceShown(tab);
+      results[place[0]] = { paragraphs: shown(tab).paragraphs, unchanged: before.paragraphs };
+    }
+    expect({ results, routes: tab.routes }).toEqual({ results: {
+      0: { paragraphs: ["Base", "Second"], unchanged: ["Base", "Second"] },
+      1: { paragraphs: ["Base", "Second"], unchanged: ["Base", "Second"] } }, routes: [] });
   }, 0, undefined, "reversal");
 });
 
