@@ -127,7 +127,7 @@ async fn pass_with_author_entry(
     (scope, chapter_id, started)
 }
 
-/// The Contract Fault Point observer that deletes the entry 1 on the settings page at the dispatch
+/// The Contract Fault Point observer that deletes the entry 1 on the settings card at the dispatch
 /// claim of the pass, and keeps the outcome of the delete.
 struct DeleteAtDispatch<'a> {
     store: &'a PostgresProjectReader,
@@ -387,7 +387,7 @@ async fn observation_states(admin: &Client, scope: &ProjectScope) -> Value {
 }
 
 /// After a pass creates two entries and a second pass deletes one, the Memory Index of the next
-/// Run of the author lists only the created entry. The settings page gives its origin and its
+/// Run of the author lists only the created entry. The settings card gives its origin and its
 /// source.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

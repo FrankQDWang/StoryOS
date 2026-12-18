@@ -2202,7 +2202,7 @@ a setting is not a cancellation. Neither setting deletes a Memory Entry, rewrite
 recorded context, retracts disclosure, or promises semantic forgetting.
 
 `listMemoryEntries` is the author read Query of the Memory section of the
-settings page (ADR 0094). It returns each current Memory Entry of the
+settings card (ADR 0094). It returns each current Memory Entry of the
 Project in Memory Index order: the identity, the version, the type, the title,
 the description, the text, the origin, the first source reference, and the time
 of the last change. A source record that is not available gives the mark

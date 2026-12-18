@@ -41,7 +41,7 @@ Background work for one character that starts with no request of the author afte
 _Avoid_: Simulation, character agent, dreaming, role play
 
 **Character Intent**:
-What one character wants to do next in the story, as the newest result of an Intent Pass. It is a suggestion that uses only the Character File. It is not a fact of the story, it has no Instruction Authority, and the author decides what the manuscript gets. It is current only while the two parts of the Character File are the parts that the Intent Pass read. Only a Run of the author gets a current Character Intent, and the settings page shows it.
+What one character wants to do next in the story, as the newest result of an Intent Pass. It is a suggestion that uses only the Character File. It is not a fact of the story, it has no Instruction Authority, and the author decides what the manuscript gets. It is current only while the two parts of the Character File are the parts that the Intent Pass read. Only a Run of the author gets a current Character Intent, and the settings card shows it.
 _Avoid_: Character plan, plot decision, character goal as a fact
 
 **Conversation Memory Settings**:

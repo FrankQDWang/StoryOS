@@ -9,7 +9,7 @@ use crate::assemble_context::{
 use crate::{ContextSourceClass, CurrentPassageAssemblyRecord, MemoryEntryType, canonical_json};
 
 /// The cause kinds of a delete by the author: a request in a Conversation (`write_memory`) and the
-/// delete control of the settings page. The mark of an entry is its last version when that
+/// delete control of the settings card. The mark of an entry is its last version when that
 /// version has the state `deleted` and one of these causes.
 pub const MEMORY_DELETE_MARK_CAUSES: [&str; 2] = ["author_request", "author_delete"];
 

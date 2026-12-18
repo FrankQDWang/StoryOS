@@ -440,7 +440,7 @@ async fn each_flag_of_an_entry_of_the_author_writes_one_flag_version() {
 }
 
 /// The time of the last change of a flagged entry is the time of the version before the flag in
-/// the input of the next pass, in the list of the settings page, and in the result of a read.
+/// the input of the next pass, in the list of the settings card, and in the result of a read.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_time_of_the_last_change_skips_the_flag_version() {

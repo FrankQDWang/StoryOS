@@ -263,7 +263,7 @@ prohibition.
 When the Agent finds in a Run that an entry of the author conflicts with the
 manuscript or with the present words of the author, it does not change the
 entry. It asks the author in its reply, and it changes the entry only after the
-answer. A delete by the author on the settings page removes the entry from the
+answer. A delete by the author on the settings card removes the entry from the
 Memory Index, the tools, and the page. It leaves a mark, so that background
 work does not create that entry again. Do not promise prevention of all
 equivalent future inferences, precise semantic erasure, or erasure of content
@@ -321,7 +321,7 @@ contents or silently treat them as evidence.
 
 ## 11. Author interaction
 
-The author can inspect the current Memory Entries on the settings page of the
+The author can inspect the current Memory Entries on the settings card of the
 Project: the text, the type, the origin, the source link, and the conflict flag
 of each entry. The author can delete an entry there. Ordinary conversation can
 express a memory correction. The Conversation Memory Settings keep their Host
