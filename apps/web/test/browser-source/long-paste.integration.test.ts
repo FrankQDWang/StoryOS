@@ -63,9 +63,9 @@ it.each(["paste", "drop"] as const)("saves a %s of 1,000 lines as one Author Edi
   });
 
 it.each([
-  { name: "2,001 lines", text: lines(2001) },
-  { name: "1,000 lines above the size limit", text: lines(1000, () => "字".repeat(400)) },
-])("refuses a paste of $name with the sentence, and keeps the editor in use", async ({ text }) => {
+  ["2,001 lines", lines(2001)],
+  ["1,000 lines above the size limit", lines(1000, () => "字".repeat(400))],
+])("refuses a paste of %s with the sentence, and keeps the editor in use", async (_name, text) => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   const before = page(workspace);
   await putAtEnd(workspace, "paste", text);
