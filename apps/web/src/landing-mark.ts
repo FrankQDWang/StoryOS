@@ -47,12 +47,14 @@ export function showLandingMarkOn(element: HTMLElement): void {
   element.dataset.landingRound = String(round);
   element.classList.remove(`landing-mark-${(round + 1) % 2}`);
   element.classList.add("landing-mark", `landing-mark-${round % 2}`);
-  // The mark goes at the end of its fade, as the mark of a Block.
-  element.addEventListener("animationend", (event) => {
-    if (event.animationName === `landing-mark-${round % 2}` && element.dataset.landingRound === String(round)) {
-      element.classList.remove("landing-mark", `landing-mark-${round % 2}`);
-    }
-  }, { once: true });
+  // The mark goes at the end of its fade, as the mark of a Block, and also when a hide of the element cancels the fade:
+  // else the mark plays again at the next show. The promise `finished` ends in the two cases.
+  const name = `landing-mark-${round % 2}`;
+  const end = () => {
+    if (element.dataset.landingRound === String(round)) element.classList.remove("landing-mark", name);
+  };
+  const fade = element.getAnimations().find((item) => item instanceof CSSAnimation && item.animationName === name);
+  fade?.finished.then(end, end);
 }
 
 /** Marks the top-level Block at `position` as the target of a jump. */
