@@ -213,7 +213,7 @@ function compositionEnded(typed: ArrivalInput): Promise<void> {
 const CHAPTER_BUSY_SENTENCE = "现在不能打开这个章节，请等当前的章节操作完成。";
 
 /** The sentence of an edit that one Author Edit or the Chapter cannot have (ADR 0136). */
-export const EDIT_LIMIT_MESSAGES: Readonly<Record<EditLimit, string>> = {
+const EDIT_LIMIT_MESSAGES: Readonly<Record<EditLimit, string>> = {
   edit: "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。",
   chapter: "这一章已经太长，这次改动没有执行。请把一部分内容放到新的一章。",
 };

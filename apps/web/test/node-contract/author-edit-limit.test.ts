@@ -147,6 +147,8 @@ const FULL = (() => {
     - chapterBound([...head, block(id(21), text)]))}`)];
 })();
 const withText = (text: string) => [FULL[0]!, block(id(21), text)];
+/** A Chapter of two paragraphs above the bound. */
+const over = () => withText(`${FULL[1]!.text}abcdef`);
 
 test("the page takes a Chapter whose bound is 1 MiB and not one byte more", () => {
   assert.deepEqual([chapterBound(FULL), chapterEditLimit(0, [], resulting(FULL)),
@@ -170,6 +172,23 @@ test("an edit that adds no Block and no byte of the texts passes above the limit
     removed: chapterEditLimit(0, removed[0], resulting(removed[1])) },
   { over: true, limits: [undefined, undefined, "chapter", undefined], smallerBound: true, joined: "chapter",
     removed: undefined });
+});
+
+// #2389: above the bound, an edit that adds no text can still make the stored form larger: a first line, a heading that
+// becomes a paragraph, and a Chapter of one plain paragraph, which the Core stores as its text and not as JSON. A join
+// with no new text passes.
+test.each([
+  { name: "a first line", before: over(), after: [{ ...over()[0]!, first_line: "indented" as const }, over()[1]!],
+    limit: "chapter" },
+  { name: "a heading that becomes a paragraph", before: [{ ...over()[0]!, block_kind: "heading" as const }, over()[1]!],
+    after: over(), limit: "chapter" },
+  { name: "a quote of one plain paragraph that becomes two letters", before: [block(id(21), `"${over()[1]!.text}${"a".repeat(200)}`)],
+    after: [block(id(21), `ab${over()[1]!.text}${"a".repeat(200)}`)], limit: "chapter" },
+  { name: "a join with no new text", before: over(), after: [block(id(20), `${over()[0]!.text}${over()[1]!.text}`)],
+    limit: undefined },
+])("an edit above the limit with $name gives the limit $limit", ({ before, after, limit }) => {
+  assert.deepEqual([chapterBound(before) > CHAPTER_STORED_MAX_BYTES, chapterEditLimit(0, before, resulting(after))],
+    [true, limit]);
 });
 
 test("an input into a candidate passes the limit of one request with the heads of its candidate", () => {

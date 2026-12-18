@@ -13,7 +13,6 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
-import { EDIT_LIMIT_MESSAGES } from "../../src/stage1-view.tsx";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { baseColour } from "./base-colour.ts";
@@ -812,10 +811,9 @@ it.each([
     }
     const after = shown(tab);
     const refused = limits.filter((limit) => limit !== undefined);
-    expect({ limits: tab.limits, sentences: tab.limits.map((limit) => EDIT_LIMIT_MESSAGES[limit!]),
-      candidate: added(), unsettled: unsettled() - start, failures: tab.failures.map(String) }).toEqual({
-      limits: refused, sentences: refused.map((limit) => EDIT_LIMIT_MESSAGES[limit]), candidate: taken * text.length,
-      unsettled: taken, failures: [] });
+    // The long-paste rows that read the alert prove the sentence of each limit on the page.
+    expect({ limits: tab.limits, candidate: added(), unsettled: unsettled() - start, failures: tab.failures.map(String) })
+      .toEqual({ limits: refused, candidate: taken * text.length, unsettled: taken, failures: [] });
     if (taken === 0) expect({ save: after.save, edits: tab.edits.length }).toEqual({ save: before.save, edits: 0 });
   });
 });

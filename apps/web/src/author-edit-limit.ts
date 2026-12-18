@@ -3,7 +3,7 @@ import type { CapturedManuscriptEdit, ManuscriptParagraph } from "./manuscript-d
 
 // The limits of one Author Edit and of the stored Chapter (ADR 0136). The Server and the Core own the exact rules. The
 // page measures upper bounds that are never smaller than the real number, so a request that the page sends is in the
-// size limit of the Server. The Core can still refuse a Chapter that was above the bound before the edit.
+// size limit of the Server, and above the bound the page takes only an edit that cannot make the stored form larger.
 export const AUTHOR_EDIT_MAX_UNITS = 240;
 /** The primitives of all units of one Author Edit (ADR 0136). */
 export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
@@ -105,19 +105,30 @@ export function chapterBound(blocks: readonly ManuscriptParagraph[], bytes = jso
   return CHAPTER_ROOM_BYTES + blocks.reduce((sum, block) => sum + CHAPTER_BLOCK_ROOM_BYTES + bytes(block.text), 0);
 }
 
-const textBytes = (blocks: readonly ManuscriptParagraph[]) => blocks.reduce((sum, block) => sum + jsonBytes(block.text),
-  0);
+const textBytes = (blocks: readonly ManuscriptParagraph[], bytes: (text: string) => number) =>
+  blocks.reduce((sum, block) => sum + bytes(block.text), 0);
+const utf8Bytes = (text: string) => encoder.encode(text).byteLength;
+/** True when the Core stores `blocks` as the text itself and not as JSON: one paragraph with no first line. */
+const storedAsText = (blocks: readonly ManuscriptParagraph[]) => blocks.length === 1
+  && (blocks[0]!.block_kind ?? "paragraph") === "paragraph" && blocks[0]!.first_line === undefined;
 
 /**
  * True when the page takes a change of the Chapter from `before` to `after`: the bound of `after` is in the store, or
- * the change adds no Block and no byte of the texts as JSON writes them, so that a Chapter above the limit can become
- * smaller step by step. The bound can become smaller while the stored form becomes larger: the room of a Block in the
- * bound is larger than in the store. So a smaller bound alone does not pass.
+ * the change cannot make the stored form larger, so that a Chapter above the limit can become smaller step by step.
+ * Such a change adds no Block and no byte of the texts as JSON writes them, and changes no kind and no first line of a
+ * Block. When the Core stores `after` as its text, the UTF-8 bytes of the text do not grow either. A smaller bound
+ * alone does not pass: the room of a Block in the bound is larger than in the store, so an edit that removes Blocks and
+ * adds text can make the bound smaller and the stored form larger.
  */
 export function chapterTakes(before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): boolean {
   if (chapterBound(after, quickJsonBytes) <= CHAPTER_STORED_MAX_BYTES
     || chapterBound(after) <= CHAPTER_STORED_MAX_BYTES) return true;
-  return after.length <= before.length && textBytes(after) <= textBytes(before);
+  const fields = new Map(before.map((block) => [block.manuscript_block_id,
+    `${block.block_kind ?? "paragraph"} ${block.first_line ?? ""}`]));
+  return after.length <= before.length && textBytes(after, jsonBytes) <= textBytes(before, jsonBytes)
+    && after.every((block) => fields.get(block.manuscript_block_id)
+      === `${block.block_kind ?? "paragraph"} ${block.first_line ?? ""}`)
+    && (!storedAsText(after) || textBytes(after, utf8Bytes) <= textBytes(before, utf8Bytes));
 }
 
 /**
