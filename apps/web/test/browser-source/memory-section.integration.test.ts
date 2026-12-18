@@ -49,7 +49,11 @@ type Sent = { method: string; path: string; key: string | null; nonce: string | 
 
 // The requests that no fake Server of the test expects. Each test ends with none.
 const unexpected: string[] = [];
-const ENTRY_PATH = new RegExp(`^${MEMORY}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`);
+// The entries of the reads of the test. A change or a delete goes only to one of them.
+const listedIds = new Set<string>();
+// The fake Servers of the test. After the test, a late request of its page is not a request of the next test.
+const servers: { closed: boolean }[] = [];
+const entryTarget = (path: string) => path.startsWith(`${MEMORY}/`) && listedIds.has(path.slice(MEMORY.length + 1));
 
 /**
  * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, whose answer to each
@@ -65,6 +69,8 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
   // The number of deletes whose answer the fake gave.
   const answered = { deletes: 0 };
   const nonces = new Map<string, string>();
+  const state = { closed: false };
+  servers.push(state);
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
@@ -85,13 +91,13 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       return jsonResponse({ nonce, expires_at: "2026-11-17T12:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (method === "PUT" && ENTRY_PATH.test(path)) {
+    if (method === "PUT" && entryTarget(path)) {
       const answer = await updates.shift();
       if (answer === undefined) throw new Error("no update answer");
       if (answer instanceof Error) throw answer;
       return answer;
     }
-    if (method === "DELETE" && ENTRY_PATH.test(path)) {
+    if (method === "DELETE" && entryTarget(path)) {
       const answer = await deletes.shift();
       answered.deletes += 1;
       if (answer === undefined) throw new Error("no delete answer");
@@ -114,7 +120,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       if (answer instanceof Error) throw answer;
       return answer;
     }
-    unexpected.push(`${method} ${path}`);
+    if (!state.closed) unexpected.push(`${method} ${path}`);
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
   return { paths, sent, fetchImpl, answered };
@@ -145,9 +151,12 @@ const challengeRefused = () => jsonResponse({ schema_id: "storyos.problem.v1", c
 const applied = (memoryEntryId: string) => deleted({ kind: "authoritative_applied", memory_entry_id: memoryEntryId,
   version: "2", memory_revision: "9", project_activity_position: "7" });
 
-const listed = (entries: MemoryEntryInspect[], scope = SCOPE) => jsonResponse({
-  schema_id: "storyos.query.memory-entries.response.v1", correlation_id: "018f0000-0000-7001-8000-0000000d2012",
-  project_scope: scope, entries });
+/** The answer of a read with `entries`. A change or a delete of the test can go to each of them. */
+function listed(entries: MemoryEntryInspect[], scope = SCOPE) {
+  for (const item of entries) listedIds.add(item.memory_entry_id);
+  return jsonResponse({ schema_id: "storyos.query.memory-entries.response.v1",
+    correlation_id: "018f0000-0000-7001-8000-0000000d2012", project_scope: scope, entries });
+}
 
 const roots: Root[] = [];
 
@@ -199,6 +208,8 @@ const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-so
 afterEach(() => {
   for (const root of roots.splice(0)) root.unmount();
   vi.restoreAllMocks();
+  listedIds.clear();
+  for (const server of servers.splice(0)) server.closed = true;
   expect(unexpected.splice(0)).toEqual([]);
   document.body.replaceChildren();
 });
@@ -1230,7 +1241,8 @@ it.each([
   { name: "a 404 of the change", answer: () => refusal("resource_unavailable", 404), read: WITHOUT_FIRST,
     sentence: GONE, save: "disabled", titles: AWAY },
   { name: "a 404 of the Challenge", answer: undefined, read: ENTRIES, sentence: UNKNOWN,
-    challenge: () => refusal("resource_unavailable", 404) },
+    // The Challenge route of the Server has no 404 of its own: a 404 there is the empty answer of a router or a proxy.
+    challenge: () => new Response("", { status: 404 }) },
   { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), read: ENTRIES, sentence: UNKNOWN },
   { name: "a refused Challenge", answer: () => refusal("challenge_invalid"), read: ENTRIES, sentence: UNKNOWN },
 ])("opens the fields again with the text of the author and one sentence after $name",
@@ -1332,6 +1344,83 @@ it("ends the change and keeps 编辑 usable when the send of 保存 throws", asy
   document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
   await expect.poll(controlState).toEqual(["on", "on"]);
   expect([shownEntry().title, changes(server).length]).toEqual(["语气", 0]);
+});
+
+it("ends an open 确认删除 at 编辑, so the entry of a change that waits cannot be deleted", async () => {
+  const answer = held();
+  const server = fakeServer([listed(ENTRIES)], [], [answer.answer]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await press(4, "delete");
+  await expect.poll(() => actions(4).slice(0, 2)).toEqual(["确认删除", "取消"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(controlState).toEqual(["off", "off"]);
+  const waiting = actions(4);
+  answer.give(changedTo("2"));
+  await expect.poll(controlState).toEqual(["on", "on"]);
+  expect([waiting, actions(4), server.sent.filter((item) => item.method === "DELETE").length])
+    .toEqual([["删除"], ["删除"], 0]);
+});
+
+it("starts the column at the top for each chosen entry", async () => {
+  const [width, height] = [innerWidth, innerHeight];
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  try {
+    await loaded;
+    await page.viewport(1440, 860);
+    const long = "他看灯。\n".repeat(80);
+    await settingsPage(fakeServer([listed([{ ...ENTRIES[0]!, text: long }, { ...ENTRIES[1]!, text: long }])]).fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    const file = () => document.querySelector<HTMLElement>("[data-memory-file]")!;
+    file().scrollTop = 200;
+    const scrolled = file().scrollTop;
+    await choose(2);
+    expect([scrolled > 0, file().scrollTop]).toEqual([true, 0]);
+  } finally {
+    styles.remove();
+    await page.viewport(width, height);
+  }
+});
+
+it("shows the present entry after entry_changed with a read that succeeds, and the next 保存 applies at its version",
+  async () => {
+    const later = [{ ...ENTRIES[0]!, version: "2", text: "克制。" }, ...ENTRIES.slice(1)];
+    const server = fakeServer([listed(ENTRIES), listed(later)], [],
+      [updated({ kind: "conflicted", reason: "entry_changed" }), changedTo("3")]);
+    await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await change(4, "语调", "克制，短句。");
+    save();
+    await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "enabled",
+      notice: "这条记忆有了新的内容（见下方），你的修改没有保存。", current: "语气克制。" });
+    save();
+    await expect.poll(() => changes(server).map((item) => item[1])).toEqual(["1", "2"]);
+    await expect.poll(controlState).toEqual(["on", "on"]);
+    expect([fields(), shownEntry().text, shownEntry().origin]).toEqual([null, "克制，短句。", "你改过的"]);
+  });
+
+it("shows the card again at 记忆 with the fields after a close while a 保存 that fails waits", async () => {
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const answer = held();
+  const card = renderSettingsCard({ scope: SCOPE,
+    fetchImpl: fakeServer([listed(ENTRIES), listed(ENTRIES)], [], [answer.answer]).fetchImpl });
+  roots.push(card.root);
+  await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(controlState).toEqual(["off", "off"]);
+  await expect.poll(leavePrompt).toBe(false);
+  card.close("card");
+  await expect.poll(() => card.events).toEqual(["close card"]);
+  answer.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => card.events).toEqual(["close card", "show again"]);
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
+  expect([cardShown(), shownPanel()]).toEqual([true, "memory"]);
 });
 
 it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {

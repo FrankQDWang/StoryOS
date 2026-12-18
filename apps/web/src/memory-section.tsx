@@ -178,6 +178,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     if (unsaved) ask?.(go); else go();
   };
   const open = (entry: MemoryEntryInspect) => {
+    // 编辑 ends an open 确认删除 of the entry: the draft and a delete of the same entry do not go together.
+    if (memory.steps.get(entry.memory_entry_id) === "confirm") memory.setStep(entry.memory_entry_id, undefined);
     setChosen({ id: entry.memory_entry_id });
     setDraft({ memoryEntryId: entry.memory_entry_id, base: { title: entry.title, text: entry.text,
       version: entry.version }, title: entry.title, text: entry.text, saving: false });
@@ -237,7 +239,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
               ])}
             </ul>
           </div>
-          <article className="character-file memory-file soft-edge" data-memory-file="" ref={column}>
+          {/* Each entry has its own column, so that the column starts at the top for each chosen entry. */}
+          <article key={current} className="character-file memory-file soft-edge" data-memory-file="" ref={column}>
             {editing !== undefined ? (
               <div key={editing.memoryEntryId} className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
                 {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
@@ -376,7 +379,7 @@ function DeleteControl({ step, disabled, onDelete, onConfirm, onCancel }: {
   const sentence = step === "changed" ? CHANGED_SENTENCE : step === "failed" ? DELETE_FAILED_SENTENCE : undefined;
   return <>
     {step === "confirm" || step === "sending" ? <>
-      <button type="button" data-memory-delete-confirm="" disabled={step === "sending"} onClick={onConfirm}>
+      <button type="button" data-memory-delete-confirm="" disabled={step === "sending" || disabled} onClick={onConfirm}>
         确认删除
       </button>
       <button type="button" className="card-cancel" data-memory-delete-cancel="" disabled={step === "sending"} onClick={onCancel}>取消</button>

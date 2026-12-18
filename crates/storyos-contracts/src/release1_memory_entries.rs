@@ -114,8 +114,9 @@ pub enum MemoryEntryTypeInspect {
     Other,
 }
 
-/// What made the current version of an entry. `author_edit` is a change of the author with
-/// `updateMemoryEntry` (ADR 0132); its stored origin is `author_request`.
+/// What made the current version of an entry. `author_edit`: the last version that changed the title
+/// or the text is a change of the author with `updateMemoryEntry` (ADR 0132); its stored origin is
+/// `author_request`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryEntryOriginInspect {

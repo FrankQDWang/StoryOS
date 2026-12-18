@@ -68,20 +68,13 @@ pub enum MemoryEntryListOrigin {
 impl MemoryEntryListOrigin {
     /// The stored origin `origin`, or a change of the author when `author_edit` is true.
     pub fn new(origin: MemoryEntryOrigin, author_edit: bool) -> Self {
-        match (author_edit, origin) {
-            (true, _) => Self::AuthorEdit,
-            (false, MemoryEntryOrigin::AuthorRequest) => Self::AuthorRequest,
-            (false, MemoryEntryOrigin::Conversation) => Self::Conversation,
-            (false, MemoryEntryOrigin::Chapter) => Self::Chapter,
+        if author_edit {
+            return Self::AuthorEdit;
         }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::AuthorRequest => "author_request",
-            Self::AuthorEdit => "author_edit",
-            Self::Conversation => "conversation",
-            Self::Chapter => "chapter",
+        match origin {
+            MemoryEntryOrigin::AuthorRequest => Self::AuthorRequest,
+            MemoryEntryOrigin::Conversation => Self::Conversation,
+            MemoryEntryOrigin::Chapter => Self::Chapter,
         }
     }
 }
