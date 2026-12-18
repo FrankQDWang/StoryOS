@@ -24,35 +24,47 @@ function shownPart(tag: "span" | "p", text: string): HTMLElement {
 }
 
 /**
- * The decorations of the held Blocks: the Blocks that the Server installs (`accepted_chapter_blocks`, ADR 0106). The
- * first part of a candidate shows in its Block, with the type of the Block, and each later part shows as a paragraph
- * after the Block and its cards. A removal hides its Block, but when each Block leaves, the first Block shows with
- * empty text.
+ * Each Block of the document as the page shows it, in order: `parts` is undefined for a Block that is not held, empty for
+ * a Block that a removal hides, and else the texts of the Blocks that the Server installs (`accepted_chapter_blocks`,
+ * ADR 0106). The first part shows in the Block, with the type of the Block, and each later part shows as a paragraph
+ * after the Block and its cards. When each Block leaves, the first Block shows with empty text.
  */
-function heldDecorations(state: EditorState): DecorationSet {
+function heldParts(state: EditorState) {
   const held = heldBlocksKey.getState(state) ?? [];
-  if (held.length === 0) return DecorationSet.empty;
-  const blocks: { node: ProseMirrorNode; position: number; end: number }[] = [];
+  const blocks: { node: ProseMirrorNode; position: number; end: number; item: HeldBlock | undefined }[] = [];
   state.doc.forEach((node, position) => {
-    if (node.type.name !== "blockProposal") blocks.push({ node, position, end: position + node.nodeSize });
+    const item = held.find((each) => each.blockId === node.attrs.id);
+    if (node.type.name !== "blockProposal") blocks.push({ node, position, end: position + node.nodeSize, item });
     // The cards of a Block show before the new Blocks of its candidate.
     else if (blocks.length > 0) blocks.at(-1)!.end = position + node.nodeSize;
   });
-  const heldOf = (node: ProseMirrorNode) => held.find((item) => item.blockId === node.attrs.id);
-  const eachRemoved = blocks.every(({ node }) => {
-    const item = heldOf(node);
-    return item !== undefined && "removal" in item;
+  const eachRemoved = blocks.every(({ item }) => item !== undefined && "removal" in item);
+  return blocks.map(({ item, ...block }, index) => {
+    const text = item === undefined ? undefined : !("removal" in item) ? item.text : eachRemoved && index === 0 ? "" : null;
+    const parts = text === undefined || text === null ? [] : candidateParts(text).map((part) => part.text);
+    // An empty text is one empty Block.
+    return { ...block, blockId: item?.blockId,
+      parts: text === undefined ? undefined : text === null ? [] : parts.length === 0 ? [""] : parts };
   });
+}
+
+/** The Blocks that the page shows, as `heldParts` gives them. A later part has the position of its Block. */
+export function shownBlocks(state: EditorState): { position: number; heading: boolean; text: string }[] {
+  return heldParts(state).flatMap(({ node, position, parts }) => (parts ?? [node.textContent]).map((text, index) =>
+    ({ position, heading: index === 0 && node.type.name === "heading", text })));
+}
+
+/** The decorations of the held Blocks of `heldParts`. A hidden Block, and the saved text of a held Block, do not show. */
+function heldDecorations(state: EditorState): DecorationSet {
+  if ((heldBlocksKey.getState(state) ?? []).length === 0) return DecorationSet.empty;
   const decorations: Decoration[] = [];
-  blocks.forEach(({ node, position, end }, index) => {
-    const item = heldOf(node);
-    if (item === undefined) return;
-    const text = !("removal" in item) ? item.text : eachRemoved && index === 0 ? "" : undefined;
-    if (text === undefined) {
+  for (const { node, position, end, blockId, parts } of heldParts(state)) {
+    if (parts === undefined) continue;
+    if (parts.length === 0) {
       decorations.push(Decoration.node(position, position + node.nodeSize, { class: "held-block-hidden" }));
-      return;
+      continue;
     }
-    const [first = "", ...later] = candidateParts(text).map((part) => part.text);
+    const [first = "", ...later] = parts;
     if (node.content.size > 0) {
       decorations.push(Decoration.inline(position + 1, position + 1 + node.content.size,
         { class: "held-block-hidden" }));
@@ -60,13 +72,13 @@ function heldDecorations(state: EditorState): DecorationSet {
     // An empty Block already has the height of one line.
     if (node.content.size > 0 || first.length > 0) {
       decorations.push(Decoration.widget(position + 1, () => shownPart("span", first),
-        { side: -1, key: `accepted:${item.blockId}:${first}` }));
+        { side: -1, key: `accepted:${blockId}:${first}` }));
     }
     later.forEach((part, order) => {
       decorations.push(Decoration.widget(end, () => shownPart("p", part),
-        { side: order - later.length, key: `accepted:${item.blockId}:${order}:${part}` }));
+        { side: order - later.length, key: `accepted:${blockId}:${order}:${part}` }));
     });
-  });
+  }
   return DecorationSet.create(state.doc, decorations);
 }
 

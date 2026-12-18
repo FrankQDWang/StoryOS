@@ -6,9 +6,10 @@ import {
 } from "./historical-acknowledgement.ts";
 import { Menu, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
+import { keepsComposition } from "./composing.ts";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
-import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
+import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
 const MENU_WIDTH = 172;
 
@@ -129,8 +130,9 @@ export function TreeItemActions({
         <label>
           <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
             maxLength={1024} defaultValue={failure?.title ?? title}
-            onBlur={(event) => submitUpdate(event.currentTarget.value, order)}
+            onBlur={(event) => { if (leftField(event.currentTarget)) submitUpdate(event.currentTarget.value, order); }}
             onKeyDown={(event) => {
+              if (keepsComposition(event)) return;
               if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }
             }} />
         </label>

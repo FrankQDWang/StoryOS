@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 
+import { heldBlocksKey, shownBlocks } from "./accepted-at-click.ts";
 import { showLandingMark } from "./landing-mark.ts";
 
 const MAX_LINES = 24;
@@ -11,14 +12,13 @@ const SCROLL_SHOWN_MS = 700;
 
 interface Entry { position: number; heading: boolean; text: string }
 
-/** Each top-level paragraph and small heading that has text. A candidate is not a paragraph of the Chapter. */
-function entriesOf(doc: ProseMirrorNode): Entry[] {
-  const entries: Entry[] = [];
-  doc.forEach((node, position) => {
-    if (node.type.name === "blockProposal" || !/\S/u.test(node.textContent)) return;
-    entries.push({ position, heading: node.type.name === "heading", text: node.textContent.slice(0, 80) });
-  });
-  return entries;
+/**
+ * Each paragraph and small heading that the page shows with text, also the Blocks of an Acceptance from its click
+ * (`shownBlocks`). A candidate is not a paragraph of the Chapter.
+ */
+function entriesOf(state: EditorState): Entry[] {
+  return shownBlocks(state).filter((block) => /\S/u.test(block.text))
+    .map((block) => ({ ...block, text: block.text.slice(0, 80) }));
 }
 
 /** The entries that have a line: the small headings first, then the paragraphs at equal steps, at most 24. */
@@ -49,7 +49,7 @@ function currentEntry(editor: Editor, entries: readonly Entry[], panel: HTMLElem
  * at hover. A click on a row goes to its paragraph with the landing mark.
  */
 export function ParagraphRail({ editor }: { editor: Editor }) {
-  const [entries, setEntries] = useState(() => entriesOf(editor.state.doc));
+  const [entries, setEntries] = useState(() => entriesOf(editor.state));
   const [current, setCurrent] = useState(0);
   const [open, setOpen] = useState(false);
   const rail = useRef<HTMLDivElement>(null);
@@ -59,16 +59,16 @@ export function ParagraphRail({ editor }: { editor: Editor }) {
   useEffect(() => {
     const panel = panelOf();
     let [frame, shown] = [0, 0];
-    let latest = entriesOf(editor.state.doc);
+    let latest = entriesOf(editor.state);
     setEntries(latest);
     const measure = () => {
       frame = 0;
       if (panel !== null && latest.length > 0) setCurrent(currentEntry(editor, latest, panel));
     };
     const later = () => { if (frame === 0) frame = requestAnimationFrame(measure); };
-    const changed = ({ transaction }: { transaction: { docChanged: boolean } }) => {
-      if (!transaction.docChanged) return;
-      latest = entriesOf(editor.state.doc);
+    const changed = ({ transaction }: { transaction: Transaction }) => {
+      if (!transaction.docChanged && transaction.getMeta(heldBlocksKey) === undefined) return;
+      latest = entriesOf(editor.state);
       setEntries(latest);
       later();
     };

@@ -84,7 +84,9 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
  * not disabled is highlighted: the pointer and the keys move it, it scrolls into the view, and it is the one Tab stop of
  * the menu. Without `field`, the menu owns that row and the row has the focus: Up and Down move it, Enter chooses, and
  * Esc closes. With no such row, the menu box has the focus, and Esc closes. With `field`, the text field owns the row.
- * A press or a focus outside the menu and `control` closes the menu. After a choice or Esc, the focus goes back to
+ * A press or a focus outside the menu and `control` closes the menu. Without `field`, so does a scroll that moves
+ * `control` and a hide of `control`, so that a menu acts only on the row that it stands beside. At a resize of the
+ * window, the menu moves with `control`. After a choice or Esc, the focus goes back to
  * `control`, but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the
  * menu until its page load. With `focusBack`, the focus goes there in place of `control`, for a control that takes no
  * focus.
@@ -123,10 +125,26 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
     else field.onActive(key);
   };
 
+  // The place of the control when the menu took its place.
+  const at = useRef<DOMRect>(undefined);
   const apply = () => {
-    if (box.current !== null) placeInWindow(box.current, placeRef.current());
+    if (box.current === null) return;
+    placeInWindow(box.current, placeRef.current());
+    at.current = control.current?.getBoundingClientRect();
   };
   useLayoutEffect(apply);
+  // A menu of a text field follows the field at each render, and the field changes its size with its text. A control
+  // that a parent hides has the size 0.
+  const hidden = () => {
+    const now = control.current?.getBoundingClientRect();
+    return field === undefined && now !== undefined && now.width * now.height === 0;
+  };
+  const moved = () => {
+    const now = control.current?.getBoundingClientRect();
+    const was = at.current;
+    return hidden() || (field === undefined && now !== undefined && was !== undefined
+      && (now.left !== was.left || now.top !== was.top));
+  };
 
   // A layout effect, so that a key that follows the open at once goes to the highlighted row.
   useLayoutEffect(() => {
@@ -152,13 +170,23 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
       const target = event.target instanceof Node ? event.target : null;
       if (!box.current?.contains(target) && !control.current?.contains(target)) closeRef.current();
     };
+    const scrolled = () => { if (moved()) closeRef.current(); };
+    const resized = () => {
+      if (hidden()) closeRef.current();
+      else apply();
+    };
+    const sized = new ResizeObserver(() => { if (hidden()) closeRef.current(); });
+    if (control.current !== null) sized.observe(control.current);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
-    addEventListener("resize", apply);
+    document.addEventListener("scroll", scrolled, true);
+    addEventListener("resize", resized);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
-      removeEventListener("resize", apply);
+      document.removeEventListener("scroll", scrolled, true);
+      removeEventListener("resize", resized);
+      sized.disconnect();
     };
   }, []);
 

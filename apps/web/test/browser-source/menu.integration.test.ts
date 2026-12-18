@@ -113,6 +113,66 @@ it("keeps the scroll of the menu at a render", async () => {
   expect(opened.menu.scrollTop).toBe(200);
 });
 
+const frames = async (count = 3) => { for (let frame = 0; frame < count; frame += 1) await new Promise(requestAnimationFrame); };
+
+it("stays at a scroll of its rows or of another part, and closes when a scroll of the page moves its control", async () => {
+  const opened = await openMenu(BELOW, 60);
+  const other = document.body.appendChild(Object.assign(document.createElement("div"), { style: "height: 50px; overflow: auto" }));
+  other.append(Object.assign(document.createElement("div"), { style: "height: 500px" }));
+  opened.menu.scrollTop = 200;
+  other.scrollTop = 100;
+  await frames();
+  const kept = [...opened.events];
+  document.body.style.height = "3000px";
+  scrollTo(0, 100);
+  await frames();
+  const scrolled = [...new Set(opened.events)];
+  scrollTo(0, 0);
+  document.body.style.height = "";
+  // The scroll event comes one frame later: it must not come in the next test.
+  await frames();
+
+  expect({ kept, scrolled }).toEqual({ kept: [], scrolled: ["close"] });
+});
+
+it("stays when its control moves with no scroll, and moves with its control at a resize of the window", async () => {
+  const place = { ...BELOW };
+  const opened = await openMenu(place);
+  // A change of the layout that comes with the open, as a scroll bar of the page, moves the control.
+  opened.control.style.marginLeft = "8px";
+  await frames();
+  place.x = 120;
+  dispatchEvent(new Event("resize"));
+  await frames();
+
+  expect({ events: opened.events, left: opened.menu.getBoundingClientRect().left }).toEqual({ events: [], left: 120 });
+});
+
+it("closes when a parent hides its control", async () => {
+  const opened = await openMenu(BELOW);
+  opened.control.style.display = "none";
+  await frames();
+
+  // The menu of this test stays after its close, so it can ask for its close again.
+  expect(new Set(opened.events)).toEqual(new Set(["close"]));
+});
+
+it("keeps the menu of a text field when the field grows with its text or moves", async () => {
+  const opened = await openFieldMenu(3);
+  opened.field.style.height = "120px";
+  opened.field.style.marginTop = "30px";
+  await frames();
+  document.body.style.height = "3000px";
+  scrollTo(0, 50);
+  await frames();
+  scrollTo(0, 0);
+  document.body.style.height = "";
+  // The scroll event comes one frame later: it must not come in the next test.
+  await frames();
+
+  expect(opened.events).toEqual([]);
+});
+
 it("highlights one row: the selected row at the open, then the row of the keys or of the pointer, which has the focus"
   + " and is the one Tab stop", async () => {
   const opened = await openMenu(BELOW);

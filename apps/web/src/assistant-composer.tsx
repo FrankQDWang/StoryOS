@@ -18,7 +18,8 @@ import {
 } from "./composer-port.ts";
 import { SKILL_SELECTION_LIMIT } from "./skill-selection.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { composing, useSkillPicker } from "./skill-picker.tsx";
+import { composing } from "./composing.ts";
+import { useSkillPicker } from "./skill-picker.tsx";
 import { shownSkillName } from "./skill-selection.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { RemoveSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";

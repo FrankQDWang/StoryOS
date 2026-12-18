@@ -37,6 +37,7 @@ const press = (target: Element, key: string, composing: "composing" | "229" | ""
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: composing === "composing" });
   if (composing === "229") Object.defineProperty(event, "keyCode", { value: 229 });
   target.dispatchEvent(event);
+  return event;
 };
 /** The computed value of the CSS colour `value`, for a comparison with a computed colour. */
 const colour = (value: string) => {
@@ -123,7 +124,8 @@ it("starts no search during an IME composition, also one that starts during the 
     .toEqual({ during: 0, open: true, after: 1, queries: ["Beta"], title: "Chapter A", reads: [] });
 });
 
-it("opens no match of an older text with Enter or the arrows while the answer of the newer text waits", async () => {
+it("opens no match of an older text with Enter, the arrows, or a click while the answer of the newer text waits",
+  async () => {
   const workspace = await openWorkspace((server) => { server.search = [searchMatch(CHAPTER_B, BLOCK, 0, 2)]; });
   workspace.holdPauses();
   await search(workspace, "Be");
@@ -134,6 +136,7 @@ it("opens no match of an older text with Enter or the arrows while the answer of
   await userEvent.keyboard("{ArrowDown}");
   const arrow = field()!.getAttribute("aria-activedescendant");
   await userEvent.keyboard("{Enter}");
+  await userEvent.click(options()[0]!);
   await frames();
   const waiting = { arrow, title: workspace.shown().title,
     reads: workspace.server.requests.filter((name) => name === READ_B).length };
@@ -141,7 +144,7 @@ it("opens no match of an older text with Enter or the arrows while the answer of
   await expect.poll(() => outcome()?.dataset.searchQuery).toBe("Bet");
 
   expect(waiting).toEqual({ arrow: null, title: "Chapter A", reads: 0 });
-});
+  });
 
 it("keeps the matches of the newer text when the answer of an older text comes later", async () => {
   const workspace = await openWorkspace();
@@ -182,7 +185,7 @@ it("says that a search failed, and searches the same text again at Enter and at 
     .toEqual({ failed: { status: "无法搜索稿件。", tree: true }, queries: ["Beta", "Beta", "Bet", "Beta"] });
 });
 
-it("gives the counts of a bounded answer and marks it, and says when nothing matches", async () => {
+it("gives a bounded answer as a lower limit with no count of Chapters, and says when nothing matches", async () => {
   const workspace = await openWorkspace((server) => { server.search = MATCHES; server.searchCompleteness = "truncated"; });
   workspace.holdPauses();
   await search(workspace, "星辰");
@@ -192,7 +195,7 @@ it("gives the counts of a bounded answer and marks it, and says when nothing mat
   workspace.pause();
   await expect.poll(status).toBe("没有找到“雨夜”");
 
-  expect(bounded).toEqual({ status: "2 章，3 处", completeness: "truncated" });
+  expect(bounded).toEqual({ status: "至少 3 处", completeness: "truncated" });
 });
 
 // The letter "a" in each Chapter: A "Base", B "Beta", C "Gamma".
@@ -254,6 +257,74 @@ it.each([
 
   await expect.poll(() => ({ title: workspace.shown().title, landed: landed(workspace) })).toEqual({ title, landed: 0 });
   expect(getSelection()!.toString()).toBe(text);
+});
+
+it.each([
+  { act: "types in the composer", typed: "x", go: async () => {
+    await userEvent.click(document.querySelector('textarea[name="assistant-message"]')!);
+    await userEvent.keyboard("x");
+  } },
+  { act: "puts the focus in the composer", typed: "", go: async () => {
+    document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!.focus();
+  } },
+  { act: "presses a key in the search field", typed: "", go: async () => { await userEvent.keyboard("{ArrowDown}"); } },
+])("opens the Chapter of a clicked match but keeps the focus and the selection when the author $act before it opens",
+  async ({ typed, go }) => {
+    const workspace = await openWorkspace((server) => { server.search = [searchMatch(CHAPTER_B, BLOCK, 3, 4)]; });
+    workspace.holdPauses();
+    await search(workspace, "a");
+    workspace.server.hold(READ_B);
+    await userEvent.click(options()[0]!);
+    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+    await go();
+    const focus = document.activeElement;
+    workspace.server.release(READ_B);
+    await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable }))
+      .toEqual({ title: "Chapter B", editable: true });
+    await frames(10);
+
+    expect({ focus: document.activeElement === focus, manuscript: workspace.editor().contains(document.activeElement),
+      selection: getSelection()!.toString(), landed: landed(workspace),
+      composer: document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!.value })
+      .toEqual({ focus: true, manuscript: false, selection: "", landed: -1, composer: typed });
+  });
+
+it("closes an open menu of the tree when the matches come, and keeps a field of the tree with its text", async () => {
+  const workspace = await openWorkspace((server) => { server.search = MATCHES; });
+  workspace.holdPauses();
+  typeSearch(await openSearch(workspace.root), "星辰");
+  await userEvent.click(document.querySelector("[data-chapter-menu]")!, { force: true });
+  const opened = document.querySelector("[data-tree-item-menu]") !== null;
+  expect(workspace.pause()).toBe(1);
+  await expect.poll(() => outcome()?.dataset.searchQuery).toBe("星辰");
+  await expect.poll(() => document.querySelector("[data-tree-item-menu]")).toBeNull();
+  await userEvent.click(document.querySelector("[data-search-close]")!);
+  // The rename field of a Chapter with text when the next matches come.
+  typeSearch(await openSearch(workspace.root), "星辰");
+  await userEvent.click(document.querySelector("[data-chapter-menu]")!, { force: true });
+  await userEvent.click(document.querySelector("[data-begin-rename-chapter]")!);
+  await userEvent.keyboard("半");
+  expect(workspace.pause()).toBe(1);
+  await expect.poll(() => nav().hidden).toBe(true);
+  await frames();
+  await userEvent.click(document.querySelector("[data-search-close]")!);
+
+  expect({ opened, shown: visible("form[data-rename-chapter]"),
+    value: document.querySelector<HTMLInputElement>('input[name="chapter-title"]')?.value,
+    renames: workspace.server.requests.filter((name) => name.startsWith("PATCH")) })
+    .toEqual({ opened: true, shown: true, value: "Chapter A半", renames: [] });
+});
+
+it("holds the typing pause of the search in a Project with no Chapter as in a Project with Chapters", async () => {
+  const workspace = await openWorkspace((server) => { server.emptyAfterSwitch = true; });
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.root.querySelector("[data-manuscript-editor]")).toBeNull();
+  workspace.holdPauses();
+  typeSearch(await openSearch(workspace.root), "星辰");
+  await frames();
+  const waits = outcome();
+
+  expect({ waits, pauses: workspace.pause() }).toEqual({ waits: null, pauses: 1 });
 });
 
 it("gives the tree back at Esc with its scroll place, and the focus to the search symbol", async () => {
@@ -441,13 +512,55 @@ it.each([
     await userEvent.click(document.querySelector("[data-chapter-menu]")!, { force: true });
     await userEvent.click(document.querySelector("[data-begin-rename-chapter]")!);
   } },
-])("opens no search at ⌘⇧F in $place", async ({ open }) => {
-  await openWorkspace();
+  { place: "the field of a new Chapter", open: async () => {
+    await userEvent.click(document.querySelector("[data-add-chapter]")!);
+    await userEvent.click(document.querySelector('[data-plus-menu] [data-chapter-placement="append"]')!);
+    await userEvent.keyboard("半");
+  } },
+  { place: "the field of a new Volume", open: async () => {
+    await userEvent.click(document.querySelector("[data-add-chapter]")!);
+    await userEvent.click(document.querySelector("[data-create-volume-action]")!);
+    await userEvent.keyboard("半");
+  } },
+])("opens no search at ⌘⇧F in $place, and creates nothing", async ({ open }) => {
+  const workspace = await openWorkspace();
   await open();
   const before = focused();
   await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
+  await frames();
 
-  expect({ field: field(), focus: focused() }).toEqual({ field: null, focus: before });
+  expect({ field: field(), focus: focused(), creates: workspace.server.requests.filter((name) => name.startsWith("POST")
+    && /\/(chapters|volumes)$/.test(name)) }).toEqual({ field: null, focus: before, creates: [] });
+});
+
+it.each([
+  { place: "the rename field of a Chapter", name: "chapter-title", open: async () => {
+    await userEvent.click(document.querySelector("[data-chapter-menu]")!, { force: true });
+    await userEvent.click(document.querySelector("[data-begin-rename-chapter]")!);
+  } },
+  { place: "the field of a new Chapter", name: "chapter-title", open: async () => {
+    await userEvent.click(document.querySelector("[data-add-chapter]")!);
+    await userEvent.click(document.querySelector('[data-plus-menu] [data-chapter-placement="append"]')!);
+  } },
+  { place: "the field of a new Volume", name: "volume-title", open: async () => {
+    await userEvent.click(document.querySelector("[data-add-chapter]")!);
+    await userEvent.click(document.querySelector("[data-create-volume-action]")!);
+  } },
+  { place: "the rename field of the Project", name: "rename-title", open: async () => {
+    await userEvent.click(document.querySelector("[data-project-menu]")!);
+    await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
+  } },
+])("gives Esc and Enter of an IME composition to the composition in $place", async ({ name, open }) => {
+  await openWorkspace();
+  await open();
+  const input = () => document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  await userEvent.keyboard("半");
+  const typed = input()!.value;
+  const keys = (["composing", "229"] as const).flatMap((how) =>
+    ["Escape", "Enter"].map((key) => press(input()!, key, how).defaultPrevented));
+  await frames();
+
+  expect({ field: input()?.value, keys }).toEqual({ field: typed, keys: [false, true, false, true] });
 });
 
 it("opens no search at ⌘⇧F while a card is open, also when the focus is on the page", async () => {

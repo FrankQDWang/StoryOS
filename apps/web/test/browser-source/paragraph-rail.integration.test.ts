@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import type { HeldBlock } from "../../src/accepted-at-click.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -94,6 +95,35 @@ it("shows at most 24 lines, the small headings first, and lists each paragraph w
     mixed: { count: 24, headings: 3 },
     rows: { count: 301, first: "第0节", heading: false, candidate: false },
   });
+});
+
+it("shows the paragraphs of the text from the click of 接受 to the install of the new state", async () => {
+  const blocks = chapter(["甲。", "乙。", "丙。", "丁。"]);
+  await showEditor(blocks);
+  const render = (props: { blocks: ManuscriptParagraph[]; heldBlocks?: HeldBlock[] }) => withActEnvironment(async () => {
+    await act(async () => {
+      mounted!.root.render(createElement(ManuscriptEditor, { editable: true, proposals: [], ...props }));
+    });
+  });
+  const texts = async () => {
+    await frames();
+    const rows = (await openCard()).map((row) => row.textContent);
+    await userEvent.unhover(document.querySelector(".paragraph-rail-lines")!);
+    return rows;
+  };
+  const saved = await texts();
+  // 接受 of a removal of 乙, and of a replacement of 丙 by two paragraphs: the page shows them at the click.
+  await render({ blocks, heldBlocks: [{ blockId: blockId(1), removal: true }, { blockId: blockId(2), text: "新丙。\n新段。" }] });
+  const held = await texts();
+  const shown = [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > *")]
+    .filter((node) => node.getClientRects().length > 0).map((node) => node.innerText);
+  await render({ blocks: [blocks[0]!, { ...blocks[2]!, text: "新丙。" }, { manuscript_block_id: blockId(9), text: "新段。" },
+    blocks[3]!] });
+  const installed = await texts();
+
+  expect({ saved, held, shown, installed }).toEqual({ saved: ["甲。", "乙。", "丙。", "丁。"],
+    held: ["甲。", "新丙。", "新段。", "丁。"], shown: ["甲。", "新丙。", "新段。", "丁。"],
+    installed: ["甲。", "新丙。", "新段。", "丁。"] });
 });
 
 it("moves the line of the current place while the author scrolls and writes", async () => {

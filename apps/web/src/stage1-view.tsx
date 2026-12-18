@@ -494,18 +494,22 @@ function ProjectEditorView({
   // The Chapter of the latest search result, which a later action of the author in the editor does not change.
   const placeChapterRef = useRef<string | undefined>(undefined);
   const placeRef = useRef<SearchPlace | undefined>(undefined);
-  // A key, a text input, an IME composition, or a pointer press of the author in the manuscript editor after a click
-  // on a search result is a later choice of the author, so it ends the place, also of a waiting selection (#2092).
+  // A key, a text input, an IME composition, or a pointer press of the author after a click on a search result is a
+  // later choice of the author, so it ends the place, also of a waiting selection (#2092). So does a focus outside the
+  // editor, for example in the composer: the Chapter opens, and the focus and the selection stay with the author. The
+  // press or the key that chooses a result sets its place after this.
   useEffect(() => {
     const act = (event: Event) => {
-      if (!(event.target instanceof Element) || event.target.closest("[data-manuscript-editor]") === null
-        || (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key))) return;
+      const editor = event.target instanceof Element ? event.target.closest("[data-manuscript-editor]") : null;
+      if ((event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key))
+        || (event.type === "focusin" && editor !== null)) return;
       placeRef.current = undefined;
+      placeStore.current = undefined;
       setPlace(undefined);
       const waiting = waitingStore.current;
       if (waiting?.place !== undefined) waitingStore.current = { ...waiting, place: undefined };
     };
-    const kinds = ["keydown", "beforeinput", "compositionstart", "pointerdown"];
+    const kinds = ["keydown", "beforeinput", "compositionstart", "pointerdown", "focusin"];
     for (const kind of kinds) document.addEventListener(kind, act, true);
     return () => { for (const kind of kinds) document.removeEventListener(kind, act, true); };
   }, []);
@@ -1312,6 +1316,7 @@ function ProjectEditorView({
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
   // Each applied save moves the authoritative revision of the Editor Session.
   const authoritativeRevision = pending?.authoritative_revision_id ?? selectedChapter.chapter.current_revision.revision_id;
+  const settlements = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().settlements ?? 0);
   // The sentence of an Author Undo shows from its start to its end (ADR 0123).
   const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
@@ -1460,7 +1465,7 @@ function ProjectEditorView({
         data-arrival-no-open-suggestion={arriving !== undefined ? String(arriving.noOpenSuggestion)
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
-        <SaveStateText state={shownSaveState} base={authoritativeRevision}
+        <SaveStateText state={shownSaveState} revision={authoritativeRevision} settlements={settlements}
           opening={arrival !== undefined && !accepting && !hasArrivalInput} undoing={undoing} />
       </small>
       <ProjectActivityStatus
@@ -1550,8 +1555,10 @@ function EmptyProjectReadyView({
   onChapterCreated,
   unsavedNotice,
   settingsControl,
+  searchTimers,
 }: {
   settingsControl: SettingsControl;
+  searchTimers: ChallengeAdmissionTimers | undefined;
   project: GetProjectResponse;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
@@ -1567,7 +1574,7 @@ function EmptyProjectReadyView({
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   // A Project with no Chapter has no match, and the search says so.
   const search = useManuscriptSearch({ projectId: project.project.project_id, baseUrl, fetchImpl,
-    chapterTitles: new Map(), currentChapterId: undefined });
+    chapterTitles: new Map(), currentChapterId: undefined, timers: searchTimers });
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
@@ -2066,6 +2073,7 @@ function Stage1View({
       <EmptyProjectReadyView
         key={current.project.project.project_id}
         project={current.project}
+        searchTimers={searchTimers}
         name={nameOf(projectName(current)!)}
         tree={current.tree}
         baseUrl={baseUrl}

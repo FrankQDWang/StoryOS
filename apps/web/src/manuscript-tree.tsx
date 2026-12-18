@@ -10,8 +10,10 @@ import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
+import { keepsComposition } from "./composing.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
-import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
+import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits }
+  from "./tree-change.ts";
 import { PlusSymbol } from "./ui-symbols.tsx";
 
 const PLUS_MENU_WIDTH = 232;
@@ -90,8 +92,10 @@ function CreateVolumeForm({
       onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("volume-title") ?? "")); }}
     >
       <input autoFocus={failure?.focus ?? true} name="volume-title" aria-label="卷标题" placeholder="卷标题" required
-        maxLength={1024} defaultValue={failure?.title} onBlur={(event) => submit(event.currentTarget.value)}
+        maxLength={1024} defaultValue={failure?.title}
+        onBlur={(event) => { if (leftField(event.currentTarget)) submit(event.currentTarget.value); }}
         onKeyDown={(event) => {
+          if (keepsComposition(event)) return;
           if (event.key === "Escape" && !pending.current) { closed.current = true; onCancel(); }
         }} />
       {failure === undefined ? null : <p data-create-volume-error>{failure.sentence}</p>}

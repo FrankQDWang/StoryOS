@@ -420,27 +420,45 @@ it("keeps a reference to the text of the second Block after 删除段落 on the 
     .toEqual([[0, 0, 10, "江上的雾一直没有散。"]]);
 });
 
-it("opens the menu of the approved sample beside the handle, and marks its Block", async () => {
-  const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"));
-  await openMenu(editor, 1);
-  const box = menu()!.getBoundingClientRect();
-  const at = handle()!.getBoundingClientRect();
-  const row = menu()!.querySelector<HTMLElement>('[data-paragraph-action="up"]')!;
-  const key = row.querySelector("kbd")!.getBoundingClientRect();
-  const look = (element: HTMLElement) => {
-    const style = getComputedStyle(element);
-    return { background: style.backgroundColor, radius: style.borderRadius };
-  };
-  const open = { width: box.width, left: box.left - at.left, top: Math.round(box.top - at.bottom),
-    keyEnd: Math.round(row.getBoundingClientRect().right - key.right),
-    symbols: [...menu()!.querySelectorAll("[data-menu-row]")].map((item) => item.querySelector("svg") !== null),
-    cursor: getComputedStyle(handle()!).cursor, marked: look(blockElement(editor, 1)),
-    others: look(blockElement(editor, 0)) };
-  await userEvent.keyboard("{Escape}");
-  await frames(2);
-  expect({ open, closed: look(blockElement(editor, 1)) }).toEqual({
-    open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true], cursor: "pointer",
-      marked: { background: "rgb(240, 238, 234)", radius: "8px" },
-      others: { background: "rgba(0, 0, 0, 0)", radius: "0px" } },
-    closed: { background: "rgba(0, 0, 0, 0)", radius: "0px" } });
-});
+it("opens the menu of the approved sample beside the handle, and marks its Block 6 px past its text, with no move of the text",
+  async () => {
+    const { editor } = await showEditor(blocks({ heading: "小标题" }, "乙。", "丙。"));
+    // The fill is the layer under the text of a marked Block.
+    const look = (element: HTMLElement) => {
+      const style = getComputedStyle(element, "::before");
+      const box = element.getBoundingClientRect();
+      return style.content === "none" ? "none" : { background: style.backgroundColor, radius: style.borderRadius,
+        wider: [Math.round(parseFloat(style.width) - box.width), Math.round(parseFloat(style.height) - box.height)] };
+    };
+    const text = (index: number) => {
+      const range = document.createRange();
+      range.selectNodeContents(blockElement(editor, index));
+      const box = range.getBoundingClientRect();
+      return [box.left, box.top, box.width];
+    };
+    const marks = [];
+    for (const index of [0, 1]) {
+      const before = text(index);
+      await openMenu(editor, index);
+      const shown = { marked: look(blockElement(editor, index)), others: look(blockElement(editor, 2)),
+        moved: text(index).some((value, at) => value !== before[at]) };
+      await userEvent.keyboard("{Escape}");
+      await frames(2);
+      marks.push({ ...shown, closed: look(blockElement(editor, index)),
+        movedAfter: text(index).some((value, at) => value !== before[at]) });
+    }
+    await openMenu(editor, 1);
+    const box = menu()!.getBoundingClientRect();
+    const at = handle()!.getBoundingClientRect();
+    const row = menu()!.querySelector<HTMLElement>('[data-paragraph-action="up"]')!;
+    const key = row.querySelector("kbd")!.getBoundingClientRect();
+    const open = { width: box.width, left: box.left - at.left, top: Math.round(box.top - at.bottom),
+      keyEnd: Math.round(row.getBoundingClientRect().right - key.right),
+      symbols: [...menu()!.querySelectorAll("[data-menu-row]")].map((item) => item.querySelector("svg") !== null),
+      cursor: getComputedStyle(handle()!).cursor };
+    const mark = { marked: { background: "rgb(240, 238, 234)", radius: "8px", wider: [12, 12] }, others: "none",
+      moved: false, closed: "none", movedAfter: false };
+    expect({ open, marks }).toEqual({
+      open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true], cursor: "pointer" },
+      marks: [mark, mark] });
+  });

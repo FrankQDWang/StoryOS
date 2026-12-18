@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject, type SyntheticEvent } from "react";
 import type { SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { composing } from "./composing.ts";
 import { Menu, menuRowId } from "./menu.tsx";
 import { filterSkills, SKILL_SELECTION_LIMIT, skillTitle, skillTrigger } from "./skill-selection.ts";
 import { SkillSymbol } from "./ui-symbols.tsx";
@@ -8,9 +9,6 @@ import { SkillSymbol } from "./ui-symbols.tsx";
 const PICKER_ID = "skill-picker";
 const LIST_HEIGHT = 226;
 
-/** True when the key is part of an input-method composition. Safari gives the key that ends one the key code 229. */
-export const composing = (event: KeyboardEvent<Element>) =>
-  event.nativeEvent.isComposing || event.keyCode === 229;
 
 /**
  * The Skill picker of the composer (ADR 0089) and the Skills that the next message

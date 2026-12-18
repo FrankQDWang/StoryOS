@@ -27,9 +27,10 @@ function line() {
   const host = status.appendChild(document.createElement("small"));
   root = createRoot(host);
   return {
-    show: (state: string, flags: { base?: string; opening?: boolean; undoing?: boolean } = {}) => {
+    show: (state: string, flags: { base?: string; settlements?: number; opening?: boolean; undoing?: boolean } = {}) => {
       host.dataset.saveState = state;
-      return act(() => root!.render(createElement(SaveStateText, { state, base: flags.base ?? "revision-1",
+      return act(() => root!.render(createElement(SaveStateText, { state, revision: flags.base ?? "revision-1",
+        settlements: flags.settlements ?? 0,
         opening: flags.opening ?? false, undoing: flags.undoing ?? false })));
     },
     text: () => host.textContent,
@@ -78,7 +79,8 @@ it("shows 保存中 only when a save takes longer than 5 s, and starts the wait 
   expect({ wait: SLOW_SAVE_MS, steps }).toEqual({ wait: 5_000, steps: ["", "", "保存中", "", "", ""] });
 });
 
-it("shows nothing while saves apply one after another for more than 5 s with no saved state between them",
+it("shows nothing while saves apply one after another for more than 5 s with no saved state between them, also in a"
+  + " candidate",
   async () => {
     vi.useFakeTimers();
     const shown = line();
@@ -90,6 +92,12 @@ it("shows nothing while saves apply one after another for more than 5 s with no 
     }
     await act(() => vi.advanceTimersByTime(1_000));
     steps.push(shown.text() ?? "");
+    // Saves in a candidate move only their Proposal Revision: the count of settled saves starts the time again.
+    for (const settlements of [1, 2, 3, 4]) {
+      await shown.show("saving", { base: "revision-4", settlements });
+      await act(() => vi.advanceTimersByTime(SLOW_SAVE_MS - 1_000));
+      steps.push(shown.text() ?? "");
+    }
 
-    expect(steps).toEqual(["", "", "", "", "保存中"]);
+    expect(steps).toEqual(["", "", "", "", "保存中", "", "", "", ""]);
   });

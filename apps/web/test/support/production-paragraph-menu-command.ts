@@ -103,10 +103,9 @@ export async function verifyProductionParagraphMenu(context: BrowserContext, ori
   await blocks.nth(2).click();
   await page.keyboard.press("ControlOrMeta+ArrowUp");
   await page.keyboard.press("ControlOrMeta+Alt+1");
-  await page.waitForTimeout(1_000);
-  expect({ edits: edits.length, shown: await blocks.allTextContents(), stored: await chapterBlocks(),
-    candidates: await page.locator(".block-proposal-removal").count() })
-    .toEqual({ edits: 0, shown: TEXTS, stored: TEXTS, candidates: 1 });
+  // The keys change nothing on the page. The one edit after 下移 below proves that they sent no edit.
+  expect({ shown: await blocks.allTextContents(), candidates: await page.locator(".block-proposal-removal").count() })
+    .toEqual({ shown: TEXTS, candidates: 1 });
   await blocks.nth(2).hover();
   await page.locator("[data-paragraph-handle]").click();
   await page.locator('[data-paragraph-menu] [data-paragraph-action="down"]').click();
