@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::release1::{ControlledProject, HttpMethod, QueryOperation};
+use crate::release1_memory_entries::MemoryEntryTypeInspect;
 use crate::release1_readable_export::ExportAcknowledgement;
 pub use crate::release1_selection_reference::{
     SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
@@ -576,12 +577,14 @@ pub enum AgentRunResultInspect {
         decision_id: String,
         research_artifact_id: String,
     },
-    /// The Memory Entry change that one settled `write_memory` call wrote, with the title of the
-    /// version that it wrote (ADR 0094). It has no entry identity and no entry text
-    /// (ADR 0040).
+    /// The Memory Entry change that one settled `write_memory` call wrote, with the entry, its
+    /// type, and the title of the version that it wrote (ADR 0094). The entry identity is the
+    /// target of a link and does not show; the result has no entry text (ADR 0130).
     MemoryWrite {
         decision_id: String,
         action: MemoryWriteActionInspect,
+        memory_entry_id: String,
+        entry_type: MemoryEntryTypeInspect,
         title: String,
     },
     /// The final answer text of a completed Run. A final answer with no text is no result.
