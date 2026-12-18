@@ -1,8 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { MemoryEntryInspect, MemoryEntryIntentInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { EMPTY_SENTENCE, EntryDelete, EntryText, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE } from "./memory-section.tsx";
+import {
+  DeleteFoot, EMPTY_SENTENCE, EntryDelete, EntryText, Flag, FootStatus, OriginLine, ReadFailed, SOURCE_SENTENCE,
+  useRowFocus,
+} from "./memory-section.tsx";
+import type { MemoryEntries } from "./memory-entries.ts";
 import type { SettingsSectionProps } from "./project-settings.tsx";
 
 /** The author approved the placeholder and the heading with the sketch of the page on 2026-11-22. */
@@ -32,14 +36,26 @@ function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryE
 
 /**
  * The section "人物" of the settings card (ADR 0101): a search, the list of the names, and the file of the
- * selected character. The only control that changes an entry is its delete control.
+ * selected character. The only control that changes an entry is 删除, with the same rules as in 记忆 (ADR 0133).
  */
 export function CharacterSection({ scope, memory, landing, now }: SettingsSectionProps) {
   const [search, setSearch] = useState("");
-  // The selected name. After "确认删除" in its file, also the other names of all names, the next names first, so that
-  // the search at the end of the delete selects among them.
+  // The selected name. After 删除 in its file, also the other names of all names, the next names first, so that the
+  // search selects among them when the file has no other entry.
   const [chosen, setChosen] = useState<{ name: string; following?: readonly string[] }>();
   const { entries } = memory;
+  const place = useRef<HTMLElement>(null);
+  const focusRow = useRowFocus(place, "[data-character-names]");
+  const undo = () => {
+    // The entry as the newest read gives it, so its name is the name now.
+    const entry = memory.undo("characters");
+    if (entry === undefined) return;
+    const { title } = entry;
+    setChosen({ name: title });
+    if (!title.includes(search.trim())) setSearch("");
+    focusRow({ row: `[data-character-name="${CSS.escape(title)}"]`, mark: true });
+  };
+  const foot = <DeleteFoot memory={memory} section="characters" onUndo={undo} />;
   // A delete that ended with no change shows the file of its character with its sentence, also when the author
   // selected another name or the search hides the name.
   const [ends, setEnds] = useState(memory.failed.length);
@@ -62,12 +78,13 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
       setSearch("");
     }
   }
-  if (entries === undefined) return <CharacterFrame />;
-  if (entries === "failed") return <CharacterFrame><ReadFailed memory={memory} /></CharacterFrame>;
+  if (entries === undefined) return <CharacterFrame place={place} memory={memory}>{foot}</CharacterFrame>;
+  if (entries === "failed") return <CharacterFrame place={place} memory={memory}><ReadFailed memory={memory} />{foot}</CharacterFrame>;
   const files = characters(entries);
   if (files.size === 0) {
-    return <CharacterFrame>
+    return <CharacterFrame place={place} memory={memory}>
       <p data-character-empty="">{entries.length === 0 ? EMPTY_SENTENCE : NO_CHARACTER_SENTENCE}</p>
+      {foot}
     </CharacterFrame>;
   }
   const all = [...files.keys()];
@@ -80,13 +97,16 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
   const file = selected === undefined ? undefined : files.get(selected);
   // Only the part of the background work has a current intent result (ADR 0101).
   const intent = file?.find((entry) => entry.intent !== undefined)?.intent;
-  const keep = () => {
-    if (selected === undefined) return;
-    const at = all.indexOf(selected);
-    setChosen({ name: selected, following: [...all.slice(at + 1), ...all.slice(0, at).reverse()] });
+  const remove = (entry: MemoryEntryInspect) => {
+    if (selected !== undefined) {
+      const at = all.indexOf(selected);
+      setChosen({ name: selected, following: [...all.slice(at + 1), ...all.slice(0, at).reverse()] });
+    }
+    memory.hold(entry, "characters");
+    focusRow();
   };
   return (
-    <CharacterFrame>
+    <CharacterFrame place={place} memory={memory}>
       <div className="character-columns">
         <div className="character-list">
           <input type="text" value={search} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER}
@@ -99,6 +119,7 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
               </li>
             ))}
           </ul>
+          {foot}
         </div>
         {selected === undefined || file === undefined ? null : (
           // The order of the sketch: the name with the delete control of the first part, its origin line, "档案",
@@ -110,7 +131,7 @@ export function CharacterSection({ scope, memory, landing, now }: SettingsSectio
                 <div className="character-part-head">
                   {index === 0 ? <h3 id="character-file-name">{selected}</h3>
                     : <OriginLine entry={entry} projectId={scope.project_id} now={now} />}
-                  <EntryDelete entry={entry} memory={memory} onConfirm={keep} />
+                  <EntryDelete entry={entry} memory={memory} onDelete={remove} />
                 </div>
                 {index === 0 ? <OriginLine entry={entry} projectId={scope.project_id} now={now} /> : null}
                 <Flag entry={entry} projectId={scope.project_id} />
@@ -152,12 +173,17 @@ function IntentBlocks({ intent }: { intent: MemoryEntryIntentInspect }) {
   );
 }
 
-function CharacterFrame({ children }: { children?: ReactNode }) {
+function CharacterFrame({ place, memory, children }: {
+  place: RefObject<HTMLElement | null>;
+  memory: MemoryEntries;
+  children?: ReactNode;
+}) {
   return (
     <section className="settings-section character-section" aria-labelledby="character-heading"
-      data-character-section="">
+      data-character-section="" ref={place}>
       <h2 id="character-heading">人物</h2>
       <p className="settings-hint" data-character-source="">{SOURCE_SENTENCE}</p>
+      <FootStatus memory={memory} section="characters" />
       {children}
     </section>
   );

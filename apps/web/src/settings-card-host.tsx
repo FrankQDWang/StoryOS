@@ -29,6 +29,13 @@ export type SettingsControl = {
   takeConversationOpener: (open: ConversationOpener | undefined) => void;
   /** The commands of the card. A message that starts a Run waits while one waits, and goes back after a failure. */
   commands: SettingsCommands;
+  /**
+   * A page load to another Project at `href` waits while a command of the card waits: it goes when no command waits. A
+   * failure drops it, and each show of the card drops it. After a failure, until the card shows again, a click is taken
+   * and dropped. The result is true when the browser must not load `href` now. A second click takes the place of the
+   * first.
+   */
+  leave: (href: string) => boolean;
 };
 
 const trimmed = (path: string) => path.replace(/\/$/, "");
@@ -65,6 +72,15 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   // From a failure of a command to the next close of the card or the next start of a command.
   const [failed, setFailed] = useState(false);
   const commands: SettingsCommands = failed ? "failed" : runWaits ? "waiting" : "idle";
+  // The address of the page load that waits for the commands of the card: each kind of command, not only one that a
+  // Run reads.
+  const [leaving, setLeaving] = useState<string>();
+  useEffect(() => {
+    if (leaving === undefined || (commandsWait && !failed)) return;
+    setLeaving(undefined);
+    // At a failure, the card shows again in place of the other page.
+    if (!failed) globalThis.location.assign(leaving);
+  }, [leaving, commandsWait, failed]);
   // The card that the address agrees with, at once. `shown` follows it at the next render.
   const wanted = useRef(initiallyShown);
   // True from a move of the history that the card started (`back()` or `go(1)`) until its `popstate`.
@@ -100,6 +116,9 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   const show = (value: boolean) => {
     wanted.current = value;
     setShown(value);
+    // Each show of the card drops a held page load (a gear, an entry link, Forward, a failure): the author holds
+    // deletes in the card again, and a page load would lose them.
+    if (value) setLeaving(undefined);
     // A failure that showed the card ends when the card closes: a message can start a Run again.
     if (!value) {
       setFailed(false);
@@ -107,24 +126,31 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     }
     settle();
   };
+  // The one hide of the card: the card sends its held deletes first (ADR 0133).
+  const hide = () => {
+    handle.current?.hidden();
+    show(false);
+  };
   const close = () => {
     // A card that the address opened has no control that opened it: the focus goes to the gear control.
     opener.current ??= document.querySelector<HTMLElement>("[data-project-settings-link]");
-    show(false);
+    hide();
   };
   const openSource = (source: SettingsSource): OpenResult => {
     const id = source.kind === "chapter" ? source.chapterId : source.conversationId;
     const open = source.kind === "chapter" ? sources.current.chapter : sources.current.conversation;
     if (open === undefined) {
-      // A Project with no Chapter has no editor, so the page of the address opens the Chapter.
-      globalThis.location.assign(`${workspacePath}?${source.kind}=${id}`);
+      // A Project with no Chapter has no editor, so the page of the address opens the Chapter. The page load waits for
+      // the commands of the card, as a page load to another Project does.
+      hide();
+      setLeaving(`${workspacePath}?${source.kind}=${id}`);
       return { opened: true };
     }
     const result = open(id);
     if (!result.opened) return result;
     focusAfter.current = source.kind === "chapter" ? ".editor-panel .ProseMirror" : 'textarea[name="assistant-message"]';
     opener.current = null;
-    show(false);
+    hide();
     return result;
   };
   useEffect(() => {
@@ -151,6 +177,12 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
     sources,
     takeConversationOpener,
     commands,
+    leave: (href) => {
+      if (failed) return true;
+      if (!commandsWait) return false;
+      setLeaving(href);
+      return true;
+    },
   };
   // A move in the history between the workspace and the settings address of the Project opens or closes the card with
   // no page load. The result is false for each other move.
