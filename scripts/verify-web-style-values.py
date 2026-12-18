@@ -4,13 +4,14 @@
 The guard stops the usual regression by a person or an agent who does not know the standard. It is no defence against
 an attacker. It allows a small set and refuses all else:
 - In CSS, a colour, radius, text size, font family, shadow, or filter is a variable of its group, `0`, or a keyword with
-  no value of its own. The groups are the tables of the standard. `var()` has no fallback, and a custom property outside
+  no value of its own. A property with a vendor prefix has the check of its property. The groups are the tables of the standard. `var()` has no fallback, and a custom property outside
   the :root rule of ui-base.css is a layout size. `--accent` is only on the send button and the export button. Each
   property whose name ends in `opacity` is 0 or 1, also in the :root rule: it only hides or shows a part.
 - In TS and TSX, a style is a literal object with only the names of a place or a size, or a call of a function of the
   same file whose written return type is one such object type. A node style sets only those names. No string names a
-  style. An SVG colour is `none` or `currentColor`. An HTML file has no style.
-- The variables of the :root rule of ui-base.css and their values are the rows of the tables of the standard.
+  style or is a colour value. An SVG colour is `none` or `currentColor`, and an SVG opacity is 0 or 1. An HTML file has
+  no style.
+- The :root rule of ui-base.css has only the variables of the tables of the standard, each one time, with their values.
 scripts/verify-web-source-guards.sh runs this script, and scripts/verify-web-style-values-tests.py tests it."""
 
 from pathlib import Path
@@ -49,6 +50,11 @@ COLOUR_WORDS = KEYWORDS | {"none", "transparent", "currentcolor", "solid", "dash
 FONT_WORDS = {"inherit", "normal", "italic", "bold", "100", "200", "300", "400", "500", "600", "700", "800", "900"}
 LENGTH_WORDS = {"calc", "clamp", "min", "max", "+", "-", "*"}
 BRACKETS = {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}
+VENDOR = re.compile(r"^-(?:webkit|moz|ms|o)-")
+# A colour value in a string: a hex colour that is not an issue number in brackets, or a colour function.
+COLOUR_VALUE = re.compile(r"(?<![\w#(])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|"
+                          r"oklab|oklch|color)\(", re.IGNORECASE)
+SVG_OPACITY = ("opacity", "fillOpacity", "strokeOpacity", "stopOpacity", "floodOpacity")
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
 
 
@@ -99,6 +105,7 @@ def raw_kinds(name: str, value: str, groups: dict[str, str]) -> list[str]:
     """Each problem of one CSS declaration outside the :root rule of ui-base.css, with what to do."""
     value = re.sub(r"\s*!important\s*$", "", value, flags=re.IGNORECASE)
     shown = f"`{name}: {value}`"
+    name = VENDOR.sub("", name)
     raw = [group for group, found in (
         ("colour", COLOUR_PROPERTY.fullmatch(name) and any(not NUMBER.fullmatch(word) and word not in COLOUR_WORDS
                                                            for word in words(value))),
@@ -192,7 +199,7 @@ def check_css(relative: str, text: str, groups: dict[str, str]) -> list[str]:
             failures += [f"{relative}:{line}: {kind}" for kind in raw_kinds(name, value, groups)]
         # Also in the :root rule: an opacity only hides or shows a part.
         plain = re.sub(r"\s*!important\s*$", "", value, flags=re.IGNORECASE)
-        if name.endswith("opacity") and plain.lower() not in ("0", "1", *KEYWORDS):
+        if VENDOR.sub("", name).endswith("opacity") and plain.lower() not in ("0", "1", *KEYWORDS):
             failures.append(f"{relative}:{line}: `{name}: {plain}` gives a part opacity. Use `--faint` for a disabled "
                             "control, or 0 or 1 to hide or show a part.")
         if re.search(r"var\(\s*--accent", value, re.IGNORECASE) and not all(
@@ -291,12 +298,12 @@ def style_expression(blank: str, text: str, places: set[str]) -> list[str]:
     return problems
 
 
-def svg_colour_problem(blank: str, text: str) -> bool:
-    """True when an SVG colour attribute value is other than `none` or `currentColor`."""
+def svg_colour_problem(blank: str, text: str, allowed: tuple[str, ...]) -> bool:
+    """True when an SVG attribute value, a string or each branch in braces, is not one of `allowed`."""
     if blank.startswith("{") and closing(blank, 0) == len(blank):
-        return any(not re.fullmatch(r"[\"'`](none|currentColor)[\"'`]", branch_text)
+        return any(branch_text.strip("\"'`") not in allowed or (branch_text[:1] in "\"'`") != (allowed[0] == "none")
                    for _, branch_text in branches(blank[1:-1], text[1:-1]))
-    return text[1:-1] not in ("none", "currentColor")
+    return text[1:-1] not in allowed
 
 
 def check_script(relative: str, text: str) -> list[str]:
@@ -341,6 +348,11 @@ def check_script(relative: str, text: str) -> list[str]:
             snippet = text[start:start + 40].split("\n")[0].strip()
             failures.append(f"{relative}:{line(start)}: `{snippet}` is a style in another form. Set {PLACES_TEXT} by "
                             "`element.style.NAME` or `style={{…}}`, and each other look by a class of a CSS file.")
+    opacity_remedy = "Use `--faint` by a class for a disabled control, or 0 or 1 to hide or show a part."
+    for match in re.finditer(r"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`]([\w-]*opacity)[\"'`]\s*,\s*", text):
+        if re.match(r"[\"'`][01][\"'`]\s*\)", text[match.end():]) is None:
+            failures.append(f"{relative}:{line(match.start())}: The SVG opacity `{match.group(1)}` is no 0 or 1. "
+                            f"{opacity_remedy}")
     for match in re.finditer(r"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`](fill|stroke)[\"'`]\s*,\s*", text):
         value = re.match(r"[\"'`](none|currentColor)[\"'`]\s*\)", text[match.end():])
         if value is None:
@@ -351,10 +363,23 @@ def check_script(relative: str, text: str) -> list[str]:
                                  blank):
             start = match.end() - 1
             end = closing(blank, start) if match.group(2) == "{" else blank.index(match.group(2), start + 1) + 1
-            if svg_colour_problem(blank[start:end], text[start:end]):
+            if svg_colour_problem(blank[start:end], text[start:end], ("none", "currentColor")):
                 failures.append(f"{relative}:{line(match.start(1))}: The SVG colour `{match.group(1)}="
                                 f"{' '.join(text[start:end].split())}` is no `none` or `currentColor`. Use "
                                 "currentColor, and give the colour by the CSS `color` of a class.")
+        for match in re.finditer(rf"(?<=\s)({'|'.join(SVG_OPACITY)})\s*=\s*([\"'{{])", blank):
+            start = match.end() - 1
+            end = closing(blank, start) if match.group(2) == "{" else blank.index(match.group(2), start + 1) + 1
+            if svg_colour_problem(blank[start:end], text[start:end], ("0", "1")):
+                failures.append(f"{relative}:{line(match.start(1))}: The SVG opacity `{match.group(1)}="
+                                f"{' '.join(text[start:end].split())}` is no 0 or 1. {opacity_remedy}")
+    # A colour value in a string, on a line that no rule above refused.
+    refused = {failure.split(":")[1] for failure in failures}
+    for match in STRING.finditer(text):
+        if COLOUR_VALUE.search(re.sub(r"\$\{[^}]*\}", "", match.group()[1:-1])) \
+                and str(line(match.start())) not in refused:
+            failures.append(f"{relative}:{line(match.start())}: The string {match.group()} is a colour value. Use a "
+                            "class of a CSS file with a colour variable, or currentColor in an SVG.")
     return failures
 
 
@@ -368,10 +393,20 @@ def check_html(relative: str, text: str) -> list[str]:
 def check_base(base: str, standard: str) -> list[str]:
     """The variables of the :root rule of ui-base.css and the rows of the standard are one list with the same values."""
     base = re.sub(r"/\*.*?\*/", lambda match: "\n" * match.group().count("\n"), base, flags=re.DOTALL)
-    defined = {name: (line, value) for line, selector, name, value in declarations(base)
-               if selector == ":root" and name.startswith("--")}
+    defined: dict[str, tuple[int, str]] = {}
     rows = table_rows(standard)
     failures = []
+    for line, selector, name, value in declarations(base):
+        if selector != ":root":
+            continue
+        if not name.startswith("--"):
+            failures.append(f"apps/web/src/{BASE_FILE}:{line}: `{name}: {value}` is in the :root rule, which has only "
+                            "the variables of the tables. Put it in another rule, with the variables of the tables.")
+        elif name in defined:
+            failures.append(f"apps/web/src/{BASE_FILE}:{line}: `{name}` is in the :root rule a second time. Remove one "
+                            "of the two.")
+        else:
+            defined[name] = (line, value)
     for name, (line, value) in defined.items():
         if name not in rows:
             failures.append(f"apps/web/src/{BASE_FILE}:{line}: {name} is in no table of {STANDARD}, \"Base values\": "
