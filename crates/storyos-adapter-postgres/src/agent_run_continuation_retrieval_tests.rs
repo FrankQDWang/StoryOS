@@ -282,9 +282,10 @@ fn synthesis_arguments(summary: &str, sources: &[String]) -> String {
     .to_string()
 }
 
-/// The arguments of a `finish` call whose answer is `ADVISORY` (ADR 0111).
+/// The arguments of a `finish` call of a Run of the author whose answer is `ADVISORY` (ADR 0111,
+/// ADR 0131).
 fn finish_arguments() -> String {
-    json!({ "answer": ADVISORY }).to_string()
+    json!({ "answer": ADVISORY, "used_memory": [] }).to_string()
 }
 
 /// A stream of a `submit_research` call with `arguments` and a `finish` call.

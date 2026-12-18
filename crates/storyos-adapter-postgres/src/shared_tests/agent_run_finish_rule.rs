@@ -91,14 +91,15 @@ pub(crate) fn finish_item(call_id: &str) -> NativeStreamItem {
     answer_item(call_id, FINISH_ANSWER)
 }
 
-/// One complete `finish` call with `call_id` and the final answer `answer` (ADR 0111).
+/// One complete `finish` call of a Run of the author with `call_id`, the final answer `answer`,
+/// and no used Memory Entry (ADR 0111, ADR 0131).
 pub(crate) fn answer_item(call_id: &str, answer: &str) -> NativeStreamItem {
     NativeStreamItem {
         item_id: format!("fc_{call_id}"),
         role: StreamItemRole::Tool,
         text: None,
         call_id: Some(call_id.to_owned()),
-        arguments: Some(json!({ "answer": answer }).to_string()),
+        arguments: Some(json!({ "answer": answer, "used_memory": [] }).to_string()),
         native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
         name: Some("finish".to_owned()),
         ..text_item("")

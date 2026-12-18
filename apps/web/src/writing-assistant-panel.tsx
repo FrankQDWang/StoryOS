@@ -7,6 +7,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
+import { memoryResult } from "./memory-writes.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { useComposerPort } from "./composer-port.ts";
@@ -83,8 +84,8 @@ function answerText(run: ShownRun): string | undefined {
  */
 function answered(run: ShownRun): boolean {
   if (!settledRun(run)) return false;
-  // The memory line of a Run with only Memory writes is no answer (ADR 0130).
-  if (runResults(run)?.some((result) => result.kind !== "memory_write") === true) return true;
+  // The memory line of a Run with only Memory writes and uses is no answer (ADR 0130).
+  if (runResults(run)?.some((result) => !memoryResult(result)) === true) return true;
   if (stoppedWithoutResult(run)) return false;
   switch (run.decision.kind) {
     case "advisory":

@@ -93,6 +93,7 @@ fn uses(calls: &[Call]) -> Vec<ToolUse> {
                 state: *state,
                 arguments,
                 result_text: result.as_deref(),
+                memory_entry_id: None,
             },
         )
         .collect();
@@ -205,11 +206,13 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                 },
                 ToolUse::MemoryRead {
                     state: working,
-                    title: None
+                    title: None,
+                    memory_entry_id: None
                 },
                 ToolUse::MemoryRead {
                     state: done,
-                    title: Some("林舟".to_owned())
+                    title: Some("林舟".to_owned()),
+                    memory_entry_id: None
                 },
                 ToolUse::MemorySearch {
                     state: working,

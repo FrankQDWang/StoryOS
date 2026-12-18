@@ -88,6 +88,7 @@ fn call_step(call: &StoredManuscriptCall<'_>) -> Option<SubrunStep> {
         ToolUse::MemoryRead {
             state: ToolUseState::Done,
             title: Some(title),
+            ..
         } => Some(SubrunStep::MemoryRead { title }),
         ToolUse::MemorySearch {
             state: ToolUseState::Done,

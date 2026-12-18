@@ -167,6 +167,7 @@ async fn read_kinds(
             AgentRunResultInspect::Proposal { .. } => "proposal",
             AgentRunResultInspect::ResearchArtifact { .. } => "research_artifact",
             AgentRunResultInspect::MemoryWrite { .. } => "memory_write",
+            AgentRunResultInspect::MemoryUse { .. } => "memory_use",
             AgentRunResultInspect::Answer { .. } => "answer",
         })
         .collect();

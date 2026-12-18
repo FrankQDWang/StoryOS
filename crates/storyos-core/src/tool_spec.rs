@@ -124,10 +124,21 @@ pub const WEB_FETCH_TOOL_SPEC: ToolSpec = ToolSpec {
     result_text_max_bytes: TOOL_RESULT_TEXT_MAX_BYTES,
 };
 
-/// The Host Tool `finish`: one argument `answer`, the final answer of the Run, and an empty
-/// result when the call counts (ADR 0091, ADR 0111).
+/// The Host Tool `finish` of a Subrun: one argument `answer`, the final answer of the Run, and
+/// an empty result when the call counts (ADR 0091, ADR 0111). A stored call of a Run of the
+/// author before ADR 0131 has this form too.
 pub const FINISH_TOOL_SPEC: ToolSpec = ToolSpec {
     revision: "storyos.tool.finish.v2",
+    operation: ToolOperation::Finish,
+    intake_contract: &[],
+    envelope: None,
+    result_text_max_bytes: 0,
+};
+
+/// The Host Tool `finish` of a Run of the author: the argument `answer` and the required list
+/// `used_memory` of the Memory Entries that the answer used (ADR 0131).
+pub const AUTHOR_FINISH_TOOL_SPEC: ToolSpec = ToolSpec {
+    revision: "storyos.tool.finish.v3",
     operation: ToolOperation::Finish,
     intake_contract: &[],
     envelope: None,
@@ -149,6 +160,7 @@ pub fn tool_spec(revision: &str) -> Option<&'static ToolSpec> {
         &WEB_SEARCH_TOOL_SPEC,
         &WEB_FETCH_TOOL_SPEC,
         &FINISH_TOOL_SPEC,
+        &AUTHOR_FINISH_TOOL_SPEC,
         &PROPOSE_EDIT_TOOL_SPEC,
         &crate::SUBMIT_RESEARCH_TOOL_SPEC,
         &crate::READ_TOOL_RESULT_TOOL_SPEC,
@@ -180,9 +192,11 @@ pub enum ToolIntake {
     WebFetch {
         urls: Vec<String>,
     },
-    /// The final answer of the Run (ADR 0111). It can be empty.
+    /// The final answer of the Run (ADR 0111). It can be empty. `used_memory` is the list of a
+    /// Run of the author (ADR 0131), and a Subrun has none.
     Finish {
         answer: String,
+        used_memory: Option<Vec<crate::UsedMemoryRow>>,
     },
     ProposeEdit(crate::ProposedEdit),
     SubmitResearch {
@@ -272,6 +286,13 @@ struct FinishArguments {
     answer: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthorFinishArguments {
+    answer: String,
+    used_memory: Vec<Value>,
+}
+
 /// The strict JSON Schema of the arguments of an exact search (`search_manuscript` and
 /// `search_memory`).
 pub(crate) fn exact_search_parameters() -> Value {
@@ -352,13 +373,38 @@ impl ToolSpec {
                 Ok(ToolIntake::WebFetch { urls })
             }
             ToolOperation::Finish => {
-                let FinishArguments { answer } = FinishArguments::deserialize(arguments)
-                    .map_err(|_| IntakeRefusal::Malformed)?;
+                let (answer, used_memory) = if self.revision == AUTHOR_FINISH_TOOL_SPEC.revision {
+                    let AuthorFinishArguments {
+                        answer,
+                        used_memory,
+                    } = AuthorFinishArguments::deserialize(arguments)
+                        .map_err(|_| IntakeRefusal::Malformed)?;
+                    // Serde also takes a list for a struct, so each row must be an object.
+                    let rows = (used_memory.into_iter())
+                        .map(|row| match row.is_object() {
+                            true => serde_json::from_value::<crate::UsedMemoryRow>(row)
+                                .map_err(|_| IntakeRefusal::Malformed),
+                            false => Err(IntakeRefusal::Malformed),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    (answer, Some(rows))
+                } else {
+                    let FinishArguments { answer } = FinishArguments::deserialize(arguments)
+                        .map_err(|_| IntakeRefusal::Malformed)?;
+                    (answer, None)
+                };
                 // PostgreSQL refuses U+0000 in `jsonb`, which keeps the arguments.
-                if answer.contains('\0') {
+                let sentences = used_memory.iter().flatten().map(|row| &row.sentence);
+                if std::iter::once(&answer)
+                    .chain(sentences)
+                    .any(|text| text.contains('\0'))
+                {
                     return Err(IntakeRefusal::Malformed);
                 }
-                Ok(ToolIntake::Finish { answer })
+                Ok(ToolIntake::Finish {
+                    answer,
+                    used_memory,
+                })
             }
             ToolOperation::ProposeEdit => crate::ProposedEdit::deserialize(arguments)
                 .map(ToolIntake::ProposeEdit)

@@ -58,7 +58,7 @@ fn synthesis(reference: &str, status: &'static str, cite: Cite) -> Reply {
 
 /// The arguments of a `finish` call with the final answer `ADVISORY` (ADR 0111).
 fn finish_arguments() -> String {
-    json!({ "answer": ADVISORY }).to_string()
+    json!({ "answer": ADVISORY, "used_memory": [] }).to_string()
 }
 
 /// Settles one research Run whose first response requests `call`. The fake MCP server answers

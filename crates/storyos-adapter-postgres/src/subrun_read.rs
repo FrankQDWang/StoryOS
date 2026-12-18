@@ -154,6 +154,7 @@ pub(crate) async fn read(
                 state: call.state,
                 arguments: &call.arguments,
                 result_text: call.result_text.as_deref(),
+                memory_entry_id: call.memory_entry_id.as_deref(),
             };
             (call.decision_position, call.call_position, stored)
         })

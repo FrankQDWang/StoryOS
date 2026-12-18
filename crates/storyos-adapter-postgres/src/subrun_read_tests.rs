@@ -18,7 +18,7 @@ use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::agent_run_retrieval::adapter;
 use crate::shared_tests::agent_run_steering::cancellation;
-use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream, sse};
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, sse, subrun_finish_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::{issued, stores};
@@ -286,7 +286,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
         text("msg_02", "再看结果。"),
     ];
     let mut subrun = vec![response("resp_910_read", Reference::Kept, &output)];
-    subrun.push(finish_stream("resp_910_subrun"));
+    subrun.push(subrun_finish_stream("resp_910_subrun"));
     let (scope, run_id, served) = plan_parent(&store, &admin, "910", subrun).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     (complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim))
@@ -339,7 +339,7 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
         Reference::Kept,
         &[text, read_call("call_read")],
     )];
-    subrun.push(finish_stream("resp_913_subrun"));
+    subrun.push(subrun_finish_stream("resp_913_subrun"));
     let (scope, run_id, served) = plan_parent(&store, &admin, "913", subrun).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     (complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim))

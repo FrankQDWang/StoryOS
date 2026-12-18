@@ -1,7 +1,7 @@
 import type { MemoryEntryInspect, MemoryEntrySourceInspect, MemoryEntryTypeInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DeleteStep, MemoryEntries } from "./memory-entries.ts";
-import type { SettingsSectionProps } from "./project-settings.tsx";
+import type { Landing, SettingsSectionProps } from "./project-settings.tsx";
 
 // The author approved the group names, the origin lines, and the two sentences on 2026-11-16.
 export const GROUP_NAMES: Record<MemoryEntryTypeInspect, string> = {
@@ -56,7 +56,19 @@ export function ReadFailed({ memory }: { memory: MemoryEntries }) {
  * read, except the entries of the type character: the section "人物" shows them (ADR 0101). The only control
  * that changes an entry is its delete control, and a delete has no undo.
  */
-export function MemorySection({ scope, memory }: SettingsSectionProps) {
+/**
+ * The text of an entry. When the card opens at this entry with a sentence that the text has, the first place of that
+ * sentence is one element, which gets the landing mark (ADR 0131).
+ */
+export function EntryText({ entry, landing }: { entry: MemoryEntryInspect; landing: Landing | undefined }) {
+  const sentence = landing?.memoryEntryId === entry.memory_entry_id ? landing.sentence : undefined;
+  const at = sentence === undefined || sentence === "" ? -1 : entry.text.indexOf(sentence);
+  return <p className="memory-entry-text">{at < 0 ? entry.text : <>
+    {entry.text.slice(0, at)}<span data-landing-sentence="">{sentence}</span>{entry.text.slice(at + sentence!.length)}
+  </>}</p>;
+}
+
+export function MemorySection({ scope, memory, landing }: SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
   return (
@@ -75,7 +87,7 @@ export function MemorySection({ scope, memory }: SettingsSectionProps) {
                   data-memory-entry-id={entry.memory_entry_id} tabIndex={-1}>
                   <h4>{entry.title}</h4>
                   <Flag entry={entry} projectId={scope.project_id} />
-                  <p className="memory-entry-text">{entry.text}</p>
+                  <EntryText entry={entry} landing={landing} />
                   <OriginLine entry={entry} projectId={scope.project_id} />
                   <EntryDelete entry={entry} memory={memory} />
                 </li>

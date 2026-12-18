@@ -13,8 +13,11 @@ export type SettingsSources = {
   conversation?: ConversationOpener | undefined;
 };
 
-/** A Memory Entry that the settings card opens: in 人物 when it is a character entry, else in 记忆. */
-export type MemoryEntryTarget = { memoryEntryId: string; character: boolean };
+/**
+ * A Memory Entry that the settings card opens: in 人物 when it is a character entry, else in 记忆. The landing mark is
+ * on `sentence` when the text of the entry has it, else on the entry.
+ */
+export type MemoryEntryTarget = { memoryEntryId: string; character: boolean; sentence?: string };
 
 /** What a workspace view gives to the settings card: the open from the gear control, and its sources. */
 export type SettingsControl = {
