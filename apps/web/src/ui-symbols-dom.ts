@@ -1,4 +1,5 @@
-// The line of each symbol of ui-symbols.tsx, and the symbols that the editor builds with no React.
+// The line of each symbol of ui-symbols.tsx, and the symbols that the editor builds with no React. The style guard
+// takes only the literal `none` or `currentColor` for a `fill` or a `stroke` key.
 
 /** Each line shows 1.3 px wide at each size of its symbol. */
 export const line = { fill: "none", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round",
@@ -13,7 +14,7 @@ const SVG = "http://www.w3.org/2000/svg";
 export function decisionSymbol(kind: "accept" | "reject") {
   const { path, size } = kind === "accept" ? CHECK : CROSS;
   return [`${SVG} svg`, { viewBox: "0 0 16 16", width: size, height: size, "aria-hidden": "true", focusable: "false" },
-    [`${SVG} path`, { d: path, fill: line.fill, stroke: line.stroke,
+    [`${SVG} path`, { d: path, fill: "none", stroke: "currentColor",
       "stroke-width": String(line.strokeWidth), "stroke-linecap": line.strokeLinecap,
       "stroke-linejoin": line.strokeLinejoin, "vector-effect": line.vectorEffect }]] as const;
 }

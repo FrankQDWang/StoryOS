@@ -1,5 +1,5 @@
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
@@ -248,7 +248,8 @@ it.each([
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
   await send("Help.");
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  // The message left the input: it waits.
+  await expect.poll(() => message().value).toBe("");
   const waiting = { runs: workspace.server.runRequests.length, send: document.querySelector("button.send-button") };
   give(saved(answer));
   if (answer === "applied") await expect.poll(() => workspace.server.runRequests.length).toBe(1);
@@ -257,6 +258,118 @@ it.each([
     card: cardShown(), left: message().value, unexpected: workspace.server.unexpected }).toEqual({
     waiting: { runs: 0, send: null }, runs: runs.length === 0 ? [] : [runs], card: answer !== "applied",
     left: answer === "applied" ? "" : left, unexpected: [] });
+});
+
+/**
+ * Opens the workspace with a save of the card and a save of the manuscript that wait, and sends "Help.", which waits for
+ * the two. `give` answers the save of the card, and `release` lets the save of the manuscript go.
+ */
+async function sendDuringTwoSaves() {
+  let give: (response: Response) => void = () => {};
+  const workspace = await openWorkspace((server) => {
+    server.acceptRuns = true;
+    server.acceptEdits = true;
+    server.sessionBases = true;
+    settingsRoutes(server, [], [new Promise<Response>((resolve) => { give = resolve; })]);
+  });
+  await openCard("instruction");
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  workspace.server.hold(AUTHOR_EDITS);
+  await workspace.typeAtEnd("!", CHAPTER);
+  await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+  await send("Help.");
+  await expect.poll(() => message().value).toBe("");
+  return { workspace, give: (answer: string) => give(saved(answer)),
+    release: async () => {
+      workspace.server.release(AUTHOR_EDITS);
+      await expect.poll(workspace.saveState).toBe("saved");
+    } };
+}
+
+// A message waits for each save. When one of them fails, it goes back at that moment, also while the other one runs,
+// and a close of the card after the failure does not send it.
+it("gives a message back when the save of the card fails while the save of the manuscript runs", async () => {
+  const { workspace, give, release } = await sendDuringTwoSaves();
+  give("conflicted");
+  await expect.poll(() => message().value).toBe("Help.");
+  const back = { card: cardShown(), held: workspace.server.isHeld(AUTHOR_EDITS) };
+  // The text of the card is not saved, so the close asks first, and 离开 closes the card.
+  click("[data-return-to-writing]");
+  await expect.poll(() => document.querySelector("[data-settings-leave]") !== null).toBe(true);
+  click("[data-settings-leave]");
+  await expect.poll(cardShown).toBe(false);
+  await release();
+  expect({ back, runs: workspace.server.runRequests.length, left: message().value,
+    unexpected: workspace.server.unexpected }).toEqual({ back: { card: true, held: true }, runs: 0, left: "Help.",
+    unexpected: [] });
+});
+
+it("gives a message back when the save of the manuscript fails while the save of the card runs", async () => {
+  const { workspace, give } = await sendDuringTwoSaves();
+  // The response of the held Author Edit does not arrive, and its outcome needs a reconfirmation of the author: the
+  // save ends with no result, and the page cannot send.
+  workspace.server.reconfirmEdits = true;
+  workspace.server.release(AUTHOR_EDITS);
+  await expect.poll(() => message().value).toBe("Help.");
+  const back = { state: workspace.saveState(), card: workspace.server.answered.includes(`PUT ${INSTRUCTION}`) };
+  give("applied");
+  await expect.poll(() => workspace.server.answered.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  expect({ back, runs: workspace.server.runRequests.length, left: message().value,
+    unexpected: workspace.server.unexpected }).toEqual({ back: { state: "needs_attention", card: false }, runs: 0,
+    left: "Help.", unexpected: [] });
+});
+
+it("sends a message that waits for two saves after the second one applies", async () => {
+  const { workspace, give, release } = await sendDuringTwoSaves();
+  give("applied");
+  await expect.poll(cardShown).toBe(false);
+  await expect.poll(() => workspace.server.answered.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  const afterCard = workspace.server.runRequests.length;
+  await release();
+  await expect.poll(() => workspace.server.runRequests.length).toBe(1);
+  expect({ afterCard, body: workspace.shown().body, left: message().value, unexpected: workspace.server.unexpected })
+    .toEqual({ afterCard: 0, body: "Base!", left: "", unexpected: [] });
+});
+
+// The card gives the first failure of its commands at once: a message that waits for the save of the instruction and
+// for the delete of a Memory entry goes back when the save fails, also while the delete runs.
+it("gives a message back when the save of the instruction fails while a delete of a Memory entry runs", async () => {
+  let give: (response: Response) => void = () => {};
+  let remove: (response: Response) => void = () => {};
+  const id = conversationSource.memory_entry_id;
+  const deleting = `DELETE ${P}/memory-entries/${id}`;
+  const workspace = await openWorkspace((server) => {
+    server.acceptRuns = true;
+    settingsRoutes(server, [conversationSource], [new Promise<Response>((resolve) => { give = resolve; })]);
+    server.routes.set(deleting, () => new Promise<Response>((resolve) => { remove = resolve; }));
+  });
+  await openCard("memory");
+  click('[data-memory-entry="1"] [data-memory-delete]');
+  await expect.poll(() => document.querySelector("[data-memory-delete-confirm]") !== null).toBe(true);
+  click("[data-memory-delete-confirm]");
+  await expect.poll(() => workspace.server.requests.includes(deleting)).toBe(true);
+  click('[data-settings-item="instruction"]');
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  await send("Help.");
+  await expect.poll(() => message().value).toBe("");
+  give(saved("conflicted"));
+  await expect.poll(() => message().value).toBe("Help.");
+  const back = workspace.server.answered.includes(deleting);
+  remove(jsonResponse({ schema_id: "storyos.command.delete-memory-entry.response.v1",
+    correlation_id: "018f0000-0000-7001-8000-0000000a2108", project_scope: SCOPE, effect: { kind: "authoritative_applied",
+      memory_entry_id: id, version: "2", memory_revision: "9", project_activity_position: "7" } }));
+  // At the end of the delete, the card shows again with the section of the failure.
+  await expect.poll(cardShown).toBe(true);
+  expect({ back, runs: workspace.server.runRequests.length, left: message().value,
+    unexpected: workspace.server.unexpected }).toEqual({ back: false, runs: 0, left: "Help.", unexpected: [] });
 });
 
 const SETTINGS = `${WORKSPACE}/settings`;
@@ -325,13 +438,19 @@ it("shows the card at a gear press between the close and its move of the history
   });
   await expect.poll(() => location.pathname).toBe(SETTINGS);
   expect([cardShown(), history.state]).toEqual([true, MARKED]);
-  await move(() => {
-    click("[data-return-to-writing]");
-    click("[data-project-settings-link]");
-    click("[data-return-to-writing]");
-  });
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
-  expect([cardShown(), location.pathname, history.state]).toEqual([false, WORKSPACE, earlier]);
+  // The page takes the `popstate` before `move` does, so each `back()` of the step is called when `move` ends.
+  const back = vi.spyOn(history, "back");
+  try {
+    await move(() => {
+      click("[data-return-to-writing]");
+      click("[data-project-settings-link]");
+      click("[data-return-to-writing]");
+    });
+    await expect.poll(cardShown).toBe(false);
+    expect([back.mock.calls.length, location.pathname, history.state]).toEqual([1, WORKSPACE, earlier]);
+  } finally {
+    back.mockRestore();
+  }
 });
 
 // The focus ring shows after an open from the keyboard, and not after a press of the pointer.

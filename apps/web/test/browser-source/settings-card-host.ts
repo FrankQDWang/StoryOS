@@ -31,7 +31,8 @@ export function renderSettingsCard({ scope, fetchImpl, refuse = () => undefined 
       onClose: (via) => { events.push(`close ${via}`); setShown(false); },
       onStay: (via) => { events.push(`stay ${via}`); },
       onShowAgain: () => { events.push("show again"); setShown(true); },
-      onCommands: (state) => setWaits(state === "waiting"),
+      onCommands: setWaits,
+      onFailed: () => undefined,
       onSource: (source: SettingsSource) => {
         const sentence = refuse();
         if (sentence !== undefined) return { opened: false as const, sentence };

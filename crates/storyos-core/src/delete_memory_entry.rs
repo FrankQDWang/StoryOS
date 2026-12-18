@@ -1,4 +1,4 @@
-//! Pure Core classification of one delete of a Memory Entry by the author on the settings page
+//! Pure Core classification of one delete of a Memory Entry by the author on the settings card
 //! (ADR 0094).
 
 use super::TransitionOutcome;

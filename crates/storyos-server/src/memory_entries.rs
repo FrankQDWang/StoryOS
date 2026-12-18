@@ -1,4 +1,4 @@
-//! The query `listMemoryEntries` of the settings page (ADR 0094).
+//! The query `listMemoryEntries` of the settings card (ADR 0094).
 
 use storyos_application::{MemoryEntrySourceItem, list_memory_entries as list_entries};
 use storyos_core::{MemoryEntryOrigin, MemoryEntryType};

@@ -25,12 +25,8 @@
 .composer-actions { display: flex; flex: none; justify-content: flex-end; width: 0; margin-left: 0; overflow: hidden; transition: width 160ms ease, margin-left 160ms ease; }
 .composer-actions[data-open="true"] { width: 28px; margin-left: 8px; }
 @media (prefers-reduced-motion: reduce) { .composer-actions { transition: none; } }
-.composer-controls .send-button, .composer-controls .stop-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); cursor: pointer; }
-.composer-controls .send-button { background: var(--accent); color: var(--surface); }
-.composer-controls .send-button:hover { background: var(--accent-hover); }
-.composer-controls .stop-button { background: transparent; }
+.composer-controls .stop-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: transparent; cursor: pointer; }
 .composer-controls .stop-button:hover { background: var(--fill); }
 /* The place clips its content while it moves, so the focus line is inside the button. */
-.composer-controls .send-button:focus-visible, .composer-controls .stop-button:focus-visible { outline-offset: -2px; }
-.composer-controls .send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
+.composer-controls .stop-button:focus-visible { outline-offset: -2px; }
 .stop-square { width: 12px; height: 12px; border-radius: var(--radius-4); background: var(--ink); }

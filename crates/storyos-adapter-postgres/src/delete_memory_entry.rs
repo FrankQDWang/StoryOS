@@ -1,4 +1,4 @@
-//! The Delete Memory Entry command of the settings page (ADR 0094). An applied
+//! The Delete Memory Entry command of the settings card (ADR 0094). An applied
 //! delete writes the next version of the entry with the state `deleted` and moves the Memory
 //! revision of the Project. Each earlier version stays. No diagnostic records a title, a
 //! description, or a text of an entry (ADR 0047).

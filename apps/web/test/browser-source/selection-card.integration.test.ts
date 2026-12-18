@@ -52,6 +52,16 @@ function composerPort(change: Partial<ComposerPort> = {}) {
 }
 
 const card = () => document.querySelector<HTMLElement>("[data-selection-card]");
+/**
+ * Sets the selection of the document, waits for its `selectionchange`, at which the editor reads it, and then for two
+ * frames, as `select` does before the card shows.
+ */
+async function setSelection(start: Text, from: number, end: Text, to: number) {
+  const changed = new Promise((resolve) => { document.addEventListener("selectionchange", resolve, { once: true }); });
+  document.getSelection()!.setBaseAndExtent(start, from, end, to);
+  await changed;
+  await frames(2);
+}
 const field = () => card()!.querySelector<HTMLInputElement>('input[name="selection-card-message"]')!;
 const textOf = (editor: HTMLElement, index: number, selector = ":scope > :is(p, h1)") =>
   editor.querySelectorAll(selector)[index]!.firstChild as Text;
@@ -139,9 +149,10 @@ it("shows no card while the pointer is down, and shows it at the end of the pres
   composerPort();
   const { editor } = await showEditor(blocks(LINE));
   editor.focus();
+  // A key makes the next selection one of the author, as in `select`, so that only the press keeps the card.
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   editor.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-  document.getSelection()!.setBaseAndExtent(textOf(editor, 0), 0, textOf(editor, 0), 6);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await setSelection(textOf(editor, 0), 0, textOf(editor, 0), 6);
   const during = card();
   editor.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
   await expect.poll(() => card()?.tagName).toBe("DIV");
@@ -152,9 +163,10 @@ it("shows no card during an input-method composition", async () => {
   composerPort();
   const { editor } = await showEditor(blocks(LINE));
   editor.focus();
+  // A key makes the next selection one of the author, as in `select`, so that only the composition keeps the card.
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
   editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
-  document.getSelection()!.setBaseAndExtent(textOf(editor, 0), 0, textOf(editor, 0), 6);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await setSelection(textOf(editor, 0), 0, textOf(editor, 0), 6);
   expect(card()).toBeNull();
 });
 
