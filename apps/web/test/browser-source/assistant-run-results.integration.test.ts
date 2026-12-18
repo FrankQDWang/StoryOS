@@ -19,7 +19,7 @@ const OPERATION = "018f0000-0000-7001-8000-000000000d22";
 const PROPOSAL_DECISION = "018f0000-0000-7001-8000-000000000d23";
 const ANSWER = "I changed the first passage and checked the tide tables.";
 const PROPOSAL_SENTENCE = "这次修改涉及 1 个章节、1 处文字，具体建议在下方。";
-const LOCATION = "· 第1处修改↗Keep the narrator voice.";
+const LOCATION = "· 第1处修改Keep the narrator voice.";
 
 const changeLocation = {
   chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,

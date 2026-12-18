@@ -1,4 +1,4 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
@@ -570,6 +570,13 @@ it.each([
 
 it("selects the match of a result in the Arriving Chapter when the Chapter read gives a later Revision with the same "
   + "text", async () => {
+  // The page has the look of the writing workspace: the editor is its own scroll box, as for the author. With no style,
+  // the window is the scroll box, and the place of the match depends on the size of each part of the page.
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve) => { styles.onload = resolve; });
+  document.head.append(styles);
+  await loaded;
+  onTestFinished(() => styles.remove());
   const workspace = await openWorkspace(withMatches);
   await workspace.copy(CHAPTER_B);
   workspace.stopIdle();

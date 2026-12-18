@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
+import type { ProposalFocus } from "../../src/proposal-navigation.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
@@ -60,14 +61,15 @@ export async function showEditor(shown: ManuscriptParagraph[], options: { editab
   mounted = { root, page: workspace };
   /**
    * Renders the editor with the options of the call and `change`: `source: false` gives no reference source, and
-   * `arrival` gives the sink of an Arriving Chapter.
+   * `arrival` gives the sink of an Arriving Chapter, and `focusProposal` a jump to a candidate.
    */
-  const render = (change: { editable?: boolean; source?: boolean; arrival?: ArrivalSink } = {}) =>
+  const render = (change: { editable?: boolean; source?: boolean; arrival?: ArrivalSink;
+    focusProposal?: ProposalFocus } = {}) =>
     withActEnvironment(async () => {
       await act(async () => {
         root.render(createElement(ManuscriptEditor, {
           blocks: shown, editable: change.editable ?? options.editable ?? true, proposals: options.proposals ?? [],
-          arrival: change.arrival,
+          arrival: change.arrival, focusProposal: change.focusProposal,
           referenceSource: change.source === false ? undefined : { scope: SCOPE, chapterId: CHAPTER,
             revisionId: REVISION, saved: true,
             tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },

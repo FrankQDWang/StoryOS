@@ -9,7 +9,7 @@ The author approved the complete sample on 2026-12-17. The Git tag `evidence/ui-
 ## Principles
 
 - The page is quiet, literary, warm, and spacious. It is not an IDE dashboard.
-- The page shows only what the author needs at that time. A control that has no effect at that time does not show.
+- The page shows only what the author needs at that time. A control that has no effect at that time does not show. A row of a menu and a button with a fixed place, such as a button of a card, stay and are disabled.
 - An action shows its result at the click ([ADR 0123](../adr/0123-show-an-action-of-the-author-at-the-click.md)).
 - The author asks for a control before it exists. A surface has no switch, label, or status that the author did not approve.
 - Technical receipts, JSON, identifiers, and debugging controls do not show.
@@ -68,9 +68,10 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 ### Button, symbol, and symbol button
 
 - A button of a card is 30 px high (34 px in the foot of the export card), radius 8, `--fill`, with no border. The cancel button has no fill.
+- A disabled control has `--faint` text and keeps its fill. An opacity only hides or shows a part, such as the ⋯ of a row: each property whose name ends in `opacity` is 0 or 1, and the guard refuses each other value. 导出 keeps `--accent` while it shows 正在导出….
 - A symbol button is 28 x 28 px, radius 8, with no border and no fill. The fill shows at hover and while its menu is open. Its name shows at hover and is its accessible name.
 - The name shows 350 ms after the pointer enters the button, 5 px below it, or 5 px above it when the window has no room below, and inside the window: 12 px `--surface` text on `--ink-soft`, radius 6. It shows only while the button is enabled, under the pointer, and has no open menu. A scroll and Esc remove it. In a modal card, it is in the card. The send button, the stop square, the remove buttons of the chips, 项目设置, and each ⋯ button show their name in the same way (`symbol-button.tsx`).
-- Symbols are lines of one weight in the text colour, from one module. An emoji or a letter is not a symbol. ⋯, ↗, ✓, ×, and the arrows of a Volume are symbols.
+- Symbols are lines in the text colour, from one module (`ui-symbols.tsx`). Each line shows 1.3 px wide at each size of its symbol. An emoji or a letter is not a symbol. ⋯ (three points), ↗, ✓, ×, and the arrow of a Volume are symbols.
 - Keyboard focus always shows.
 
 ### Menu
@@ -79,7 +80,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - A group heading has 12 px `--muted` text. A hairline separates groups. A row that deletes is alone in the last group.
 - A sentence about the rows, for example the state of a read, is a status line after the rows of its group in `--muted`, and not a row.
 - A menu opens beside its control, and the control stays marked while it is open. The page does not let a menu leave the window.
-- Up, Down, Enter, and Esc work. A click beside the menu closes it. The focus goes back to the control.
+- Up, Down, Enter, and Esc work. Esc closes only the menu, and not a card or a drawer around it. A click beside the menu closes it. The focus goes back to the control.
 
 ### Card over the workspace
 
@@ -90,12 +91,12 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ### Scroll
 
-- A list or a text that scrolls never touches a fixed element. 8 px stay free, then the text has a soft edge of 4 px, only while more text follows. The scrollbar stays clear.
+- A list or a text that scrolls never touches a fixed element. 8 px stay free, then the text has a soft edge of 4 px in the colour of its ground, only while more text follows. The scrollbar stays clear. A menu, a card, the tree, the matches of the search, the conversation, the chips of the composer, and the Subrun drawer use the one soft edge of `scroll.css`.
 - A list is as high as its rows, up to a limit that cuts a row, so that the author sees that more follows. A scroll at its end does not move the page.
 
 ### Landing mark
 
-- Each jump to a text marks its target with `--mark`, which fades in 1.8 s.
+- Each jump to a text marks its target with `--mark`, which fades in 1.8 s. A jump to a candidate marks the candidate one time.
 
 ## Workspace
 
@@ -110,11 +111,12 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - The Project title opens a menu: the Projects that are not archived (the open one has a check), 全部项目, and 重命名, which edits the title in its place (Enter or blur saves, Esc gives up). A cut title shows in full at hover.
 - The plus opens 创建章, with the place in grey, for example 卷二末尾, and 创建卷.
 - The search symbol (⌘⇧F) puts a search field in the row. The tree stays until the first answer; then the matches take its place. The search is always in the whole manuscript, and the group of the open Chapter is first, with 本章. It starts after a typing pause of 200 ms and not during an IME composition. Up, Down, and Enter open a match, and the matches stay. Esc or the cross gives the tree back. The line above the matches is N 章，N 处, or 没有找到“…”.
-- A ⋯ button or a right click on a Chapter or a Volume opens its menu, 172 px wide, with the left edge on the ⋯ button, or at the pointer. The row stays marked.
+- A ⋯ button or a right click on a Chapter or a Volume opens its menu, 172 px wide, with the left edge on the ⋯ button, or at the pointer. The row stays marked. Each row of the menus of the tree has the line symbol of the sample: 在上方创建章 and 在下方创建章 a plus above or below a line, 创建章 a page, 创建卷 a box, 重命名 a pen, 上移 and 下移 arrows, a delete a bin, and 全部项目 four squares.
 - The bottom has the settings symbol and 导出稿件.
 
 ## Manuscript
 
+- A sentence above the manuscript, for example 无法删除章节。 or the wait for a Chapter switch, is 12 px `--muted` text at the left edge of the manuscript text, in the free place above the title. The text does not move when it comes or goes.
 - The status line below the manuscript has the character count at the right. It shows no 已保存. 保存中 shows only when the state stays `saving` for 5 s with no applied save. 需要处理, 未保存, 正在打开本章…, 正在撤销…, and the sentence of a failed synchronization show as they occur.
 - A short line for each paragraph stands at the right edge, longer for a small heading, at most 24 lines: the small headings first, then paragraphs at equal steps. An empty paragraph has no line. The line of the current place is `--ink`. Hover opens a card of 232 px with the first words of each paragraph that has text, and a click goes there. The card has at most 372 px, then it scrolls. The scrollbar is a 4 px thumb that shows while the pointer is in the editor or while it scrolls.
 - Selected text opens a card of 272 px below the selection, or above it when there is no room: 正文 and 小标题 with the character count; 添加到对话; the Skills; and the field 让助手怎么改这段…, where Enter sends at once with the Selection Reference. 正文 and 小标题 show only for a selection in one paragraph or small heading, because one press is one edit and one Undo step; a selection in a candidate, over several Blocks, or in a paragraph with an open candidate has the count only. A Skill puts the Selection Reference and the Skill in the composer, and the author sends.

@@ -176,7 +176,7 @@ it.each([
 const unconfirmed = (route: Route) => route === "rejections"
   ? { controls: [[ID, "重试拒绝"]], editable: "false",
     statuses: [[ID, "拒绝结果尚未确认。请重试同一操作。重试拒绝", ["重试拒绝"]]] }
-  : { controls: [[ID, "× 拒绝"], [ID, "复制"]], statuses: [[ID, "撤回结果尚未确认。请重试同一操作。重试撤回", ["重试撤回"]]] };
+  : { controls: [[ID, "拒绝"], [ID, "复制"]], statuses: [[ID, "撤回结果尚未确认。请重试同一操作。重试撤回", ["重试撤回"]]] };
 const condition = (sentence: string) => ({ statuses: [[ID, `${RECOVERY}${sentence}`, []]] });
 it.each([
   { route: "rejections" as const, name: "conflicted", answers: [{ kind: "conflicted", reason: "changed_head" }],
@@ -276,7 +276,7 @@ it("keeps the candidate away while the save before a reject makes a new Proposal
     await expect.poll(() => page(view.tab.host).statuses.length).toBe(1);
     expect({ page: page(view.tab.host), text: view.card()!.querySelector(".block-proposal-text")!.textContent,
       revision: view.card()?.getAttribute("data-proposal-revision-id") })
-      .toEqual({ page: { cards: [ID], controls: [[ID, "✓ 接受"], [ID, "× 拒绝"]], editable: "true",
+      .toEqual({ page: { cards: [ID], controls: [[ID, "接受"], [ID, "拒绝"]], editable: "true",
         statuses: [[ID, REJECT_REFUSED, []]] }, text: `${proposalFixture.proposal.candidate_text}!`, revision: REVISED });
   }, { fake: { holdEdits: true, revisions: [REVISED] } });
 });
@@ -646,7 +646,7 @@ it("takes no input and starts no other decision after an applied Accept whose re
   let writing: Writing | undefined;
   await withDisplay(candidateFor, [accepted({ kind: "applied" })],
     async (view, fake) => {
-      await expect.poll(() => page(view.tab.host).controls).toContainEqual([OTHER_PROPOSAL, "✓ 接受"]);
+      await expect.poll(() => page(view.tab.host).controls).toContainEqual([OTHER_PROPOSAL, "接受"]);
       await view.click("accept");
       await expect.poll(fake.held).toBe(1);
       fake.release();

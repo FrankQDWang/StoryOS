@@ -41,7 +41,7 @@ export interface MenuRow {
 export interface MenuGroup { heading?: string; rows: readonly MenuRow[]; status?: string }
 
 /** A text field that keeps the focus and its keys. It owns the highlighted row, and the pointer moves it. */
-export interface MenuField { id: string; active: string; onActive: (key: string) => void }
+interface MenuField { id: string; active: string; onActive: (key: string) => void }
 
 const WINDOW_EDGE = 8;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
@@ -170,7 +170,9 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (field !== undefined) return;
     if (event.key === "Escape") {
+      // Esc closes only the menu, and not a card or a drawer around it.
       event.preventDefault();
+      event.stopPropagation();
       back();
     } else if (active !== undefined && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
@@ -179,7 +181,7 @@ export function Menu({ label, groups: given, deletes, place, control, onClose, m
     }
   };
 
-  return <div ref={box} className="menu" role={field === undefined ? "menu" : "listbox"} aria-label={label}
+  return <div ref={box} className="menu soft-edge" role={field === undefined ? "menu" : "listbox"} aria-label={label}
     id={field?.id} {...{ [marker]: "" }} tabIndex={-1} onKeyDown={onKeyDown}
     // A press in the menu keeps the focus where it is: on the highlighted row, or in the text field.
     onMouseDown={(event) => event.preventDefault()}>

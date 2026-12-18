@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { relativeTime } from "./relative-time.ts";
 import { SymbolButton, useHoverName } from "./symbol-button.tsx";
-import { CopiedSymbol, CopySymbol } from "./ui-symbols.tsx";
+import { CheckSymbol, CopySymbol } from "./ui-symbols.tsx";
 
 /** The sentence of a copy that the browser refused. */
 export const COPY_REFUSED_SENTENCE = "没能复制，请选中文字后手动复制。";
@@ -109,7 +109,7 @@ export function AnswerActions({ sentAt, now, newest }: { sentAt: string | undefi
   return <div className="answer-actions" ref={actions} data-answer-actions="" data-newest={newest ? "" : undefined}
     data-copy-refused={copy === "refused" ? "" : undefined}>
     <SymbolButton name={copy === "copied" ? "已复制" : "复制"} data-copy-answer="" onClick={copyAnswer}>
-      {copy === "copied" ? <CopiedSymbol /> : <CopySymbol />}</SymbolButton>
+      {copy === "copied" ? <CheckSymbol /> : <CopySymbol />}</SymbolButton>
     {shownTime === undefined ? null : <time aria-live="off" dateTime={sentAt} onPointerEnter={full.enter}
       onPointerLeave={full.hide}>
       {relativeTime(shownTime, now)}</time>}

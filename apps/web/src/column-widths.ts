@@ -3,7 +3,7 @@
 export type Side = "tree" | "assistant";
 
 /** The widths that the author gave. A missing side has its standard width. */
-export type KeptWidths = Partial<Record<Side, number>>;
+type KeptWidths = Partial<Record<Side, number>>;
 
 /** One column: its width and the limits of its divider at this window width. */
 export interface Column {

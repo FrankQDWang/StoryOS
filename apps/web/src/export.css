@@ -1,5 +1,5 @@
 /* 导出稿件 and its card (docs/design/ui-standards.md, "Export card"). */
-.tree-footer .export-entry { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-6); background: transparent; color: var(--ink-soft); cursor: pointer; }
+.tree-footer .export-entry { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); cursor: pointer; }
 .export-entry svg { color: var(--muted); }
 .tree-footer .export-entry:hover, .tree-footer .export-entry[aria-expanded="true"] { background: var(--fill); }
 .export-card { width: 420px; }
@@ -11,9 +11,7 @@
 .export-choice-name { color: var(--ink); }
 .export-choice small { margin-left: auto; color: var(--muted); font-size: var(--text-12); }
 .export-card .workspace-card-foot p { flex: 1; min-width: 0; margin: 0; color: var(--ink); }
-.export-card .workspace-card-foot button { height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-8); cursor: pointer; }
-.export-cancel { background: transparent; color: var(--ink-soft); }
-.export-cancel:hover { background: var(--fill); }
-.export-button { min-width: 76px; background: var(--accent); color: var(--surface); }
-.export-button:not([aria-disabled="true"]):hover { background: var(--accent-hover); }
-.export-card .export-button[aria-disabled="true"] { opacity: .72; cursor: default; }
+.export-card .workspace-card-foot button { height: 34px; padding: 0 16px; }
+/* 导出 keeps its colour while it shows 正在导出…. */
+.export-card .workspace-card-foot .export-button { min-width: 76px; background: var(--accent); color: var(--surface); }
+.export-card .workspace-card-foot .export-button:not([aria-disabled="true"]):hover { background: var(--accent-hover); }

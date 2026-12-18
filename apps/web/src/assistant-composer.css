@@ -1,7 +1,4 @@
 .composer-dock { position: relative; padding: 8px 20px 14px; background: var(--assistant-panel); }
-/* The soft edge of 4 px shows only while more of the conversation follows below. It keeps the scrollbar clear. */
-.composer-dock::before { content: ""; position: absolute; right: 20px; bottom: 100%; left: 0; height: 4px; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); opacity: 0; pointer-events: none; }
-.assistant-body[data-conversation-more="true"] .composer-dock::before { opacity: 1; }
 .composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
 .composer:focus-within { border-color: var(--faint); }
 .composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: var(--ink-soft); font-size: var(--text-13); line-height: 1.6; }

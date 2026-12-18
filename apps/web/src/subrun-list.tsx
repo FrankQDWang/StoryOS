@@ -163,7 +163,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   return createPortal(<>
     <div className="subrun-drawer-layer" data-subrun-drawer-layer="" onClick={onClose} />
     {/* A click on the text of the drawer keeps the focus in the drawer. */}
-    <div className="subrun-drawer" role="dialog" aria-modal="true" aria-label="子任务记录" data-subrun-drawer=""
+    <div className="subrun-drawer soft-edge" role="dialog" aria-modal="true" aria-label="子任务记录" data-subrun-drawer=""
       tabIndex={-1}>
       <header>
         <h2>子任务：通读前文</h2>

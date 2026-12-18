@@ -156,6 +156,8 @@ export function ManuscriptEditor({
   const revealedRef = useRef<ManuscriptPlace | undefined>(undefined);
   // The place whose Block got the landing mark in this view. A view shows the mark one time for each place.
   const landedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  // The jump to a Proposal that has its landing mark. Each jump is a new object, so a second click marks again.
+  const landedProposalRef = useRef<ProposalFocus | undefined>(undefined);
   // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
   const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
@@ -432,12 +434,16 @@ export function ManuscriptEditor({
         editor.view.focus();
         focusedProposalRef.current = identity;
       }
+      if (marksLanding && landedProposalRef.current !== focusProposal) {
+        showLandingMark(editor.view, position);
+        landedProposalRef.current = focusProposal;
+      }
       const candidate = editor.view.nodeDOM(position);
       if (candidate instanceof HTMLElement) {
         candidate.scrollIntoView({ block: "nearest" });
       }
     });
-  }, [editor, proposals, focusProposal, editable]);
+  }, [editor, proposals, focusProposal, editable, marksLanding]);
 
   useEffect(() => {
     if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;

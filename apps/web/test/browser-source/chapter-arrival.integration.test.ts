@@ -1710,7 +1710,7 @@ it("accepts no new input while the switch waits for a Challenge rate limit", asy
   await expect.poll(() => workspace.waits.length).toBe(1);
   await workspace.typeAtEnd("?");
   const waiting = { ...workspace.shown(), save: workspace.saveState(),
-    status: workspace.root.querySelector('.editor-panel > [role="status"]')?.textContent };
+    status: workspace.root.querySelector('.manuscript-notice > [role="status"]')?.textContent };
   workspace.server.hold(openProposals(CHAPTER_B));
   workspace.waits[0]!();
   // With no Arrival Input, no hand-over waits for the read of the open suggestions of the editor.
@@ -1745,7 +1745,7 @@ it("keeps the Arrival Input from before a wait for a Challenge rate limit at a s
     // The Arriving Chapter accepts no new input during the wait.
     await workspace.typeAtEnd("!");
     const waiting = { ...workspace.ready(), notice: workspace.notice(),
-      status: workspace.root.querySelector('.editor-panel > [role="status"]')?.textContent };
+      status: workspace.root.querySelector('.manuscript-notice > [role="status"]')?.textContent };
     workspace.server.acceptEdits = true;
     workspace.waits[0]!();
 
