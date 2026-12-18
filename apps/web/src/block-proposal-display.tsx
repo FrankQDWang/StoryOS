@@ -12,7 +12,6 @@ import type { HeldBlock } from "./accepted-at-click.ts";
 import type { OpenCandidate } from "./candidate-input-rule.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
-import { AuthorEditTooLargeError } from "./local-edit-journal.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
@@ -1093,13 +1092,12 @@ export function BlockProposalDisplay({
     // The editor of the earlier Chapter shows the Blocks of this Chapter, with its held Blocks.
     return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
-      marksLanding={false} onEditTooLarge={() => { editorProps.onFailure(new AuthorEditTooLargeError()); }}
+      marksLanding={false} onEditLimit={editorProps.onEditLimit}
       heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
   return (
     <>
       <ManuscriptEditor key="editor" {...editorProps}
-        onEditTooLarge={() => { editorProps.onFailure(new AuthorEditTooLargeError()); }}
         // While a hand-over waits, the input goes to the Arrival Input, and the hand-over waits for the input check.
         editable={editorProps.editable && journalAccepts
           && (editorProps.arrival !== undefined || inputChecked || (locators.length === 0

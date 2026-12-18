@@ -58,25 +58,19 @@ export const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES = 1024 * 1024;
 // The UTF-8 bytes of an Author Edit request apart from its units: its IDs, schemas, and revisions.
 const AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES = 32 * 1024;
 
-/** The editor refused an edit that one Author Edit cannot have (ADR 0136). */
-export class AuthorEditTooLargeError extends Error {
-  constructor() { super("Author Edit too large"); }
-}
-
 /**
  * True when one Author Edit cannot have the edit: more primitives than its limit, or a request above the size limit.
- * The size is measured only for a long text: a UTF-16 code unit has 3 UTF-8 bytes or less, and a primitive has less
- * than 256 bytes apart from its text.
+ * The JSON of the text is measured only for a long text: JSON writes a UTF-16 code unit in 6 UTF-8 bytes or less, and
+ * a primitive has less than 256 bytes apart from its text.
  */
 export function exceedsAuthorEditLimit(edit: CapturedManuscriptEdit): boolean {
   const primitives = edit.kind === "contiguous_replacement" ? edit.primitives : undefined;
   if ((primitives?.length ?? 1) > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) return true;
   const texts = (primitives ?? [edit]).map((primitive) => "text" in primitive ? primitive.text : "");
   const room = AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES;
-  if (texts.reduce((length, text) => length + text.length, 0) * 3 + texts.length * 256 <= room) return false;
-  const encoder = new TextEncoder();
-  return (primitives === undefined ? encoder.encode(texts[0]).byteLength + 256
-    : encoder.encode(JSON.stringify(primitives)).byteLength) > room;
+  if (texts.reduce((length, text) => length + text.length, 0) * 6 + texts.length * 256 <= room) return false;
+  const json = JSON.stringify(primitives ?? texts[0]);
+  return new TextEncoder().encode(json).byteLength + (primitives === undefined ? 256 : 0) > room;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

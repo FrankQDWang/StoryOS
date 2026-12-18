@@ -331,9 +331,18 @@ export function storyosManuscriptExtensions(
   acceptsInput?: (origin: unknown) => boolean,
   /** Gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
   onCandidateRefusal?: (blockIds: string[]) => void,
-  /** Gets each edit that the editor refuses because one Author Edit cannot have it (ADR 0136). */
-  onEditTooLarge?: () => void,
+  /**
+   * Gets true for each edit that one Author Edit cannot have, which the filter refuses, and false for each edit that it
+   * takes (ADR 0136).
+   */
+  onEditLimit?: (exceeded: boolean) => void,
 ) {
+  // The editor tells a taken edit only after a refused large edit, so a normal input does not render the view again.
+  let refusedLarge = false;
+  const editLimit = (exceeded: boolean) => {
+    if (exceeded || refusedLarge) onEditLimit?.(exceeded);
+    refusedLarge = exceeded;
+  };
   return [
     Document.extend({ content: "(paragraph | heading | blockProposal)+" }),
     // A block keeps its line break characters when the editor reads a changed block from the page (#1894).
@@ -397,14 +406,14 @@ export function storyosManuscriptExtensions(
               }
               const edit = captureManuscriptChange(previous, next);
               if (edit !== undefined) {
-                if (exceedsAuthorEditLimit(edit)) {
-                  onEditTooLarge?.();
-                  return false;
-                }
                 if (acceptsInput?.(transaction.getMeta(STORYOS_ORIGIN)) === false) return false;
                 const refused = refusedBlocks(state, undefined, edit);
                 if (refused.length > 0) {
                   onCandidateRefusal?.(refused);
+                  return false;
+                }
+                if (exceedsAuthorEditLimit(edit)) {
+                  editLimit(true);
                   return false;
                 }
               }
@@ -419,10 +428,12 @@ export function storyosManuscriptExtensions(
                   || origin === "drop";
                 if (canAcceptCandidateInput?.(hardBoundary, candidate.edit.proposal) !== true) return false;
                 transaction.setMeta(STORYOS_CANDIDATE_EDIT, candidate.edit);
+                editLimit(false);
                 return true;
               }
               if (edit !== undefined) {
                 transaction.setMeta(STORYOS_CAPTURED_EDIT, edit);
+                editLimit(false);
                 return true;
               }
               return paragraphsEqual(previous, next);

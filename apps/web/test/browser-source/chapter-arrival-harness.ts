@@ -408,10 +408,12 @@ export function arrivalServer() {
       texts[current] = { ...texts[current]!, revision, body, blocks };
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      return jsonResponse(createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
+      // The answer of the Server: this fake keeps no base of the Editor Session, so the state does not move.
+      return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
-        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));
+        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }),
+        schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: null });
     }
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",

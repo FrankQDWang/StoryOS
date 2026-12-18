@@ -44,7 +44,6 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type Chall
   from "./challenge-admission-wait.ts";
 import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
-import { AuthorEditTooLargeError } from "./local-edit-journal.ts";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
@@ -1221,16 +1220,15 @@ function ProjectEditorView({
       setSwitchRecovery(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
       return;
     }
-    if (error instanceof AuthorEditTooLargeError) {
-      setSwitchRecovery(AUTHOR_EDIT_TOO_LARGE_MESSAGE);
-      return;
-    }
     if (error instanceof InputBoundStopError) setSwitchRecovery(INPUT_BOUND_STOP_MESSAGE);
     setReadOnly(true);
     setSaveState("needs_attention");
     setEditorFailure(error instanceof Error ? error.message : "Manuscript editor failed");
   };
   onEditorFailureRef.current = onEditorFailure;
+  // The sentence of a refused large edit shows until the next edit that the editor takes.
+  const onEditLimit = (exceeded: boolean) => setSwitchRecovery((current) => exceeded ? AUTHOR_EDIT_TOO_LARGE_MESSAGE
+    : current === AUTHOR_EDIT_TOO_LARGE_MESSAGE ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
     rememberLocator(locator);
@@ -1453,6 +1451,7 @@ function ProjectEditorView({
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
         onFailure={onEditorFailure}
+        onEditLimit={onEditLimit}
       />
       <div className="editor-status">
       <ManuscriptStatisticsPanel

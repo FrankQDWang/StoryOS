@@ -1,6 +1,7 @@
 import { act } from "react";
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } from "../../src/local-edit-journal.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -10,13 +11,29 @@ import { AUTHOR_EDITS, openWorkspace, useArrivalWorkspace } from "./chapter-arri
 
 useArrivalWorkspace();
 
+// The controlled clock gives each input its time, so the batches do not depend on the speed of the host.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse("2026-08-15T08:00:00.000Z"));
+});
+afterEach(() => { vi.useRealTimers(); });
+
+/** The wait for the state of a large edit: a slow host takes more than the default of 1 s. */
+const LARGE = { timeout: 60_000 };
+
 const TOO_LARGE = "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。";
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
-/** `count` lines, each after a line break, so that each makes a new paragraph after the text of the paragraph. */
-const lines = (count: number, line = (index: number) => `第${index + 1}行`) =>
-  Array.from({ length: count }, (_, index) => `\n${line(index)}`).join("");
+/** The text of `count` lines. */
+const texts = (count: number, line = (index: number) => `第${index + 1}行`) =>
+  Array.from({ length: count }, (_, index) => line(index));
+/**
+ * `count` lines, each after a line break, so that each makes a new paragraph after the text of the paragraph: one
+ * replacement and `count` splits.
+ */
+const lines = (count: number, line?: (index: number) => string) =>
+  texts(count, line).map((text) => `\n${text}`).join("");
 
 /** Pastes or drops `text` as plain text at the end of the editor, as the author does. */
 async function putAtEnd(workspace: Workspace, kind: "paste" | "drop", text: string) {
@@ -39,7 +56,7 @@ async function putAtEnd(workspace: Workspace, kind: "paste" | "drop", text: stri
 const page = (workspace: Workspace) => {
   const paragraphs = [...workspace.editor().querySelectorAll(":scope > p")].map((block) => block.textContent);
   return { line: workspace.footer(), failure: workspace.failure(), alert: workspace.shown().alert,
-    editable: workspace.shown().editable, count: paragraphs.length, last: paragraphs.at(-1) };
+    editable: workspace.shown().editable, paragraphs };
 };
 
 /** The primitives of each Author Edit request, by kind. */
@@ -48,47 +65,52 @@ const sent = (workspace: Workspace) => workspace.server.editRequests.map((reques
     [...unit.normalized_primitives.reduce((counts, { kind }) => counts.set(kind, (counts.get(kind) ?? 0) + 1),
       new Map<string, number>())]));
 
-it.each(["paste", "drop"] as const)("saves a %s of 1,000 lines as one Author Edit, and shows it after a reload",
-  async (kind) => {
-    const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
-    await putAtEnd(workspace, kind, lines(1000));
-    await expect.poll(() => workspace.saveState()).toBe("saved");
-    await expect.poll(() => workspace.server.editRequests.length).toBe(1);
-    const saved = { line: "", failure: "", alert: undefined, editable: true, count: 1001, last: "第1000行" };
-    expect({ page: page(workspace), sent: sent(workspace) }).toEqual({ page: saved,
-      sent: [[[["replace_block_selection", 1], ["split_block", 1000]]]] });
-    await workspace.reload();
-    await expect.poll(() => page(workspace).count).toBe(1001);
-    expect(page(workspace)).toEqual(saved);
-  });
-
-it.each([
-  ["2,001 lines", lines(2001)],
-  ["1,000 lines above the size limit", lines(1000, () => "字".repeat(400))],
-])("refuses a paste of %s with the sentence, and keeps the editor in use", async (_name, text) => {
+it.each([["paste", 1000], ["drop", 1000], ["paste", 1999]] as const)("saves a %s of %i lines as one Author Edit, and "
+  + "shows it after a reload", async (kind, count) => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   const before = page(workspace);
+  await putAtEnd(workspace, kind, lines(count));
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(1);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  const saved = { ...before, paragraphs: [...before.paragraphs, ...texts(count)] };
+  expect({ page: page(workspace), sent: sent(workspace) }).toEqual({ page: saved,
+    sent: [[[["replace_block_selection", 1], ["split_block", count]]]] });
+  await workspace.reload();
+  await expect.poll(() => page(workspace).paragraphs.length, LARGE).toBe(count + 1);
+  expect(page(workspace)).toEqual(saved);
+});
+
+it.each([
+  ["2,001 primitives", lines(2000)],
+  // The text of the Chapter stays below the size limit, but its request with the splits is above it.
+  ["a request above the size limit", lines(1000, () => "字".repeat(320))],
+])("refuses a paste of %s with the sentence, and the next letter removes the sentence", async (_name, text) => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const before = page(workspace);
+  expect(new TextEncoder().encode(`${before.paragraphs.join("\n")}${text}`).byteLength)
+    .toBeLessThan(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES);
   await putAtEnd(workspace, "paste", text);
-  await expect.poll(() => page(workspace).alert).toBe(TOO_LARGE);
+  await expect.poll(() => page(workspace).alert, LARGE).toBe(TOO_LARGE);
   expect({ page: page(workspace), sent: sent(workspace) })
     .toEqual({ page: { ...before, alert: TOO_LARGE }, sent: [] });
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await expect.poll(() => workspace.server.editRequests.length).toBe(1);
   await expect.poll(() => workspace.saveState()).toBe("saved");
-  expect({ ...page(workspace), alert: undefined }).toEqual({ ...before, last: `${before.last}!` });
+  expect(page(workspace)).toEqual({ ...before,
+    paragraphs: [...before.paragraphs.slice(0, -1), `${before.paragraphs.at(-1)}!`] });
 });
 
 it("saves a delete of a selection over 300 paragraphs as one Author Edit", async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
   await putAtEnd(workspace, "paste", lines(300));
-  await expect.poll(() => workspace.server.editRequests.length).toBe(1);
-  await expect.poll(() => workspace.saveState()).toBe("saved");
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(1);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
   await applyTrustedInput({ operation: "select_all" });
   await applyTrustedInput({ operation: "backspace" });
-  await expect.poll(() => workspace.server.editRequests.length).toBe(2);
-  await expect.poll(() => workspace.saveState()).toBe("saved");
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(2);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
   expect({ page: page(workspace), sent: sent(workspace)[1] }).toEqual({
-    page: { line: "", failure: "", alert: undefined, editable: true, count: 1, last: "" },
+    page: { line: "", failure: "", alert: undefined, editable: true, paragraphs: [""] },
     sent: [[["join_blocks", 300], ["replace_block_selection", 1]]] });
 });
 
@@ -116,7 +138,7 @@ it.each([{ inFlight: false }, { inFlight: true }])("puts the letters after a let
   const steps = workspace.server.editRequests.slice(1).map((request) => ({ group: request.undo_group_id,
     units: (request.author_edit_units as { normalized_primitives: { kind: string; text?: string }[] }[]).map((unit) =>
       unit.normalized_primitives.map((primitive) => primitive.text ?? primitive.kind).join("+")) }));
-  expect({ paragraphs: page(workspace).count, last: page(workspace).last, steps: steps.map((step) => step.units),
-    groups: new Set(steps.map((step) => step.group)).size }).toEqual({ paragraphs: 1, last: "Baabcd三",
+  expect({ paragraphs: page(workspace).paragraphs, steps: steps.map((step) => step.units),
+    groups: new Set(steps.map((step) => step.group)).size }).toEqual({ paragraphs: ["Baabcd三"],
     steps: [["join_blocks+a"], ["b", "c", "d"]], groups: 2 });
 });
