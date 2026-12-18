@@ -678,7 +678,9 @@ fn first_line_edit(
     apply_versioned_author_edit(&command)
 }
 
-fn first_lines(outcome: ApplyVersionedAuthorEditOutcome) -> Vec<(String, Option<FirstLine>)> {
+type FirstLines = Vec<(String, Option<FirstLine>)>;
+
+fn first_lines(outcome: ApplyVersionedAuthorEditOutcome) -> FirstLines {
     let TransitionOutcome::Applied(payload) = outcome else {
         panic!("the edit applies: {outcome:?}");
     };
@@ -698,7 +700,7 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
         manuscript_block_id: id("block-left"),
         block_kind: kind,
     };
-    let rows: Vec<(&str, Vec<AuthorEditPrimitive>, u32, u32, Vec<(String, Option<FirstLine>)>)> = vec![
+    let rows: Vec<(&str, Vec<AuthorEditPrimitive>, u32, u32, FirstLines)> = vec![
         (
             "an edit of the text keeps the value",
             vec![AuthorEditPrimitive::ReplaceBlockSelection {
@@ -709,7 +711,10 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
             }],
             0,
             1,
-            vec![(id("block-left"), Some(Flush)), (id("block-right"), Some(Indented))],
+            vec![
+                (id("block-left"), Some(Flush)),
+                (id("block-right"), Some(Indented)),
+            ],
         ),
         (
             "a split keeps the value on the first part, and the new Block has none",
@@ -744,14 +749,20 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
             }],
             0,
             0,
-            vec![(id("block-right"), Some(Indented)), (id("block-left"), Some(Flush))],
+            vec![
+                (id("block-right"), Some(Indented)),
+                (id("block-left"), Some(Flush)),
+            ],
         ),
         (
             "a change to a small heading removes the value",
             vec![retype(ManuscriptBlockKind::Heading)],
             0,
             0,
-            vec![(id("block-left"), None), (id("block-right"), Some(Indented))],
+            vec![
+                (id("block-left"), None),
+                (id("block-right"), Some(Indented)),
+            ],
         ),
         (
             "a change back to a paragraph gives no value",
@@ -761,7 +772,10 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
             ],
             0,
             0,
-            vec![(id("block-left"), None), (id("block-right"), Some(Indented))],
+            vec![
+                (id("block-left"), None),
+                (id("block-right"), Some(Indented)),
+            ],
         ),
         (
             "the first-line edit sets the value of one paragraph",
@@ -771,7 +785,10 @@ fn each_primitive_keeps_moves_or_removes_the_first_line_by_its_rule() {
             }],
             0,
             0,
-            vec![(id("block-left"), Some(Flush)), (id("block-right"), Some(Flush))],
+            vec![
+                (id("block-left"), Some(Flush)),
+                (id("block-right"), Some(Flush)),
+            ],
         ),
     ];
     for (name, primitives, from, to, expected) in rows {
@@ -788,7 +805,10 @@ fn the_first_line_edit_is_refused_for_a_small_heading_and_an_unknown_block() {
     let mut headed = first_line_payload();
     headed.blocks[0].block_kind = ManuscriptBlockKind::Heading;
     headed.blocks[0].first_line = None;
-    for (payload, block) in [(headed, "block-left"), (first_line_payload(), "block-unknown")] {
+    for (payload, block) in [
+        (headed, "block-left"),
+        (first_line_payload(), "block-unknown"),
+    ] {
         assert_eq!(
             first_line_edit(
                 payload,
