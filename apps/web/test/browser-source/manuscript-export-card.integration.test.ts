@@ -669,37 +669,40 @@ it("gives the list its first state when it first shows with the tree", async () 
 });
 
 // `owned-command.ts`: after a Challenge rate limit (status 429), the export waits for Retry-After and one second, and
-// sends the one retry, as the deletes do. The Server gives a Retry-After of 1 or more. The clock of the test ends that
-// wait of 2000 ms at once, and the fake refuses each Challenge until it ends, so a retry with no wait fails.
+// sends the one retry, as the deletes do. The Server gives a Retry-After of 1 or more; 3 gives a wait of 4000 ms, which
+// is not the wait of a header that is absent. The clock of the test ends that wait at once, and the fake refuses each
+// Challenge until it ends, so a retry with no wait fails.
 it("waits after a Challenge rate limit and then exports", async () => {
   let limited = 0;
   let waited = false;
   const waits: number[] = [];
   const realTimeout = globalThis.setTimeout;
-  const clock = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, timeout) => {
-    if (timeout !== 2000) return realTimeout(callback, timeout);
-    waits.push(timeout);
-    return realTimeout(() => { waited = true; callback(); }, 0);
-  });
-  const shown = await exportPage((method, path) => {
-    if (path === EXPORTS && method === "POST") return admitted();
-    return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
-  }, undefined, { challenge: () => {
-    if (waited) return undefined;
-    limited += 1;
-    // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
-    return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-      code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
-    { status: 429, headers: { "content-type": "application/json", "retry-after": "1" } });
-  } });
+  const clock = vi.spyOn(globalThis, "setTimeout");
+  let shown: Awaited<ReturnType<typeof exportPage>> | undefined;
   try {
+    clock.mockImplementation((callback, timeout) => {
+      if (timeout !== 4000) return realTimeout(callback, timeout);
+      waits.push(timeout);
+      return realTimeout(() => { waited = true; callback(); }, 0);
+    });
+    shown = await exportPage((method, path) => {
+      if (path === EXPORTS && method === "POST") return admitted();
+      return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
+    }, undefined, { challenge: () => {
+      if (waited) return undefined;
+      limited += 1;
+      // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
+      return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
+        code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": "3" } });
+    } });
     await shown.open();
     shown.start()?.click();
     await expect.poll(shown.card).toBe("closed");
     expect({ limited, waits, posts: shown.keys.length, files: await shown.files(), unexpected: shown.unexpected })
-      .toEqual({ limited: 1, waits: [2000], posts: 1, files: [FILE], unexpected: [] });
+      .toEqual({ limited: 1, waits: [4000], posts: 1, files: [FILE], unexpected: [] });
   } finally {
     clock.mockRestore();
-    await shown.close();
+    await shown?.close();
   }
 });

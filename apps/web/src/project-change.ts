@@ -80,8 +80,8 @@ export interface ProjectChange {
   /** Asks for the default first line of the paragraphs of the Project. */
   chooseFirstLine: (value: FirstLine) => void;
   /**
-   * Waits for the end of each change of the default first line that shows now. False when one of them did not reach
-   * the Server, so an export does not start (#2366).
+   * Waits for the end of each change of the default first line that shows now. False when one of them has no applied
+   * answer: a failure, a refusal, or a conflict. Then an export does not start (#2366).
    */
   firstLineSaved: () => Promise<boolean>;
   dismiss: () => void;
