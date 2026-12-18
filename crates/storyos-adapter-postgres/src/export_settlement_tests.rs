@@ -366,3 +366,63 @@ async fn an_archive_with_the_source_family_of_an_earlier_package_settles_and_pac
         (Settled::Ready, true, 1)
     );
 }
+
+/// The profile and the text of the Artifact of `export`.
+async fn artifact(admin: &Client, export: &Admitted) -> (String, String) {
+    let row = admin
+        .query_one(
+            "SELECT export_profile, manuscript_utf8 FROM storyos.human_readable_manuscript_exports
+              WHERE export_id = $1::text::uuid",
+            &[&export.export_id],
+        )
+        .await
+        .unwrap();
+    (row.get(/*idx*/ 0), row.get(/*idx*/ 1))
+}
+
+// An export that was admitted with v1 and that the Worker ends after the upgrade gives an Artifact of v1 with the
+// body that was pinned: the Worker takes the profile of the operation and adds no first line (ADR 0127).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_export_admitted_with_v1_ends_as_v1_with_its_pinned_body() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let base = 0xe6f0_u16;
+    let scope = seed_project(&store, &format!("{base:04x}")).await;
+    let earlier = admit(&store, &scope, base + 1, Kind::Readable).await;
+    let later = admit(&store, &scope, base + 2, Kind::Readable).await;
+    // The operation and the pinned body of an admission before the upgrade. The default of the Project is indented.
+    let facts = serde_json::json!({ "volumes": [{ "title": "Volume A",
+        "chapters": [{ "title": "Chapter A", "body": "Hello world" }] }] });
+    let facts_text = storyos_core::canonical_json(&facts);
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.pinned_export_sources SET facts = '{facts_text}'::jsonb, facts_sha256 = '{}'
+              WHERE export_id = '{id}';
+             UPDATE storyos.human_readable_manuscript_export_operations
+                SET export_profile = 'storyos.readable-export.utf8-lf.v1' WHERE export_id = '{id}'",
+            crate::author_edit::sha256_hex(facts_text.as_bytes()),
+            id = earlier.export_id,
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            settle(&store, &earlier).await,
+            artifact(&admin, &earlier).await,
+            settle(&store, &later).await,
+            artifact(&admin, &later).await.0,
+        ),
+        (
+            Settled::Ready,
+            (
+                storyos_core::READABLE_EXPORT_PROFILE_V1.to_owned(),
+                "# Volume A\n\n## Chapter A\n\nHello world\n".to_owned()
+            ),
+            Settled::Ready,
+            storyos_core::READABLE_EXPORT_PROFILE.to_owned(),
+        )
+    );
+}

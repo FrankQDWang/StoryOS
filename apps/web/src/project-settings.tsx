@@ -159,7 +159,6 @@ export function ProjectSettingsCard({
   const [saveFailures, setSaveFailures] = useState(0);
   const [bodyFailures, setBodyFailures] = useState(0);
   const failedSection = useRef("instruction");
-  // The target that waits for the commands, and the number of failures of each kind at its click.
   // The count of the failures of each section at the hold: the saves of the instruction, and the ends of the commands
   // of 记忆 with no effect.
   const [held, setHeld] = useState<{ target: HeldTarget; saves: number; memoryEnds: number }>();

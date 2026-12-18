@@ -442,7 +442,7 @@ const COMMANDS: CommandRows = {
       const project = await createStory(server, { title: "Smoke Readable Export Novel" });
       return { project, input: readableExport(project) };
     },
-    expected: { effect: { kind: "admitted", export_profile: "storyos.readable-export.utf8-lf.v1" } },  },
+    expected: { effect: { kind: "admitted", export_profile: "storyos.readable-export.utf8-lf.v2" } },  },
 };
 
 async function checkCommand<Op extends ProjectCommandId>(operation: Op, row: CommandRow<Op>): Promise<void> {

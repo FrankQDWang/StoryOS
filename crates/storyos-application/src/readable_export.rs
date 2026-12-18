@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use storyos_core::{ReadableExportChapter, ReadableExportVolume};
+use storyos_core::{
+    FirstLine, ManuscriptBlock, ReadableExportChapter, ReadableExportVolume, readable_chapter_body,
+};
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
@@ -75,10 +77,12 @@ pub struct ReadableExportOperation {
 pub type ExportHumanReadableManuscriptAdmission = AdmittedProjectCommand<ReadableExportOperation>;
 
 /// Join live tree titles with canonical Block facts. A live Chapter without a
-/// loadable payload is an explicit gap, never invented prose.
+/// loadable payload is an explicit gap, never invented prose. The body of a Chapter has the
+/// first line of each paragraph, with `default` for a paragraph with no value (profile v2).
 pub fn readable_volumes_from_canonical_facts(
     tree: &CanonicalTreeFacts,
     chapters: &[ManuscriptSearchChapterFact],
+    default: FirstLine,
 ) -> Vec<ReadableExportVolume> {
     tree.volumes
         .iter()
@@ -91,11 +95,17 @@ pub fn readable_volumes_from_canonical_facts(
                     title: chapter.title.clone(),
                     body: chapters.iter().find_map(|fact| {
                         (fact.chapter_id == chapter.chapter_id).then(|| {
-                            fact.blocks
+                            let blocks = fact
+                                .blocks
                                 .iter()
-                                .map(|block| block.text.as_str())
-                                .collect::<Vec<_>>()
-                                .join("\n")
+                                .map(|block| ManuscriptBlock {
+                                    manuscript_block_id: block.manuscript_block_id.clone(),
+                                    block_kind: block.block_kind.clone(),
+                                    text: block.text.clone(),
+                                    first_line: block.first_line,
+                                })
+                                .collect::<Vec<_>>();
+                            readable_chapter_body(&blocks, default)
                         })
                     }),
                 })

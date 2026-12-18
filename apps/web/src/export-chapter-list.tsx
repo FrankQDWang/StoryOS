@@ -78,7 +78,11 @@ function Check({ title, locked, checked, mixed, onChange }: {
     <label className="export-check" title={title}>
       {/* A Volume in the middle state selects each of its Chapters at the next change. */}
       <input ref={input} type="checkbox" checked={checked} aria-disabled={locked}
-        onChange={() => onChange(mixed || !checked)} />
+        onChange={(event) => {
+          // A press clears the middle state of the box. It comes back at once, and a change of the selection sets it.
+          event.currentTarget.indeterminate = mixed;
+          onChange(mixed || !checked);
+        }} />
       <span className="export-check-mark">{mixed ? <BoxPartSymbol /> : checked ? <BoxCheckSymbol /> : null}</span>
       <span className="export-check-name">{title}</span>
     </label>

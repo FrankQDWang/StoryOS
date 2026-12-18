@@ -50,7 +50,7 @@ test("exportHumanReadableManuscript admits and replays", async () => {
   assert.equal("receipt" in sent.response, false);
   if (effect.kind !== "admitted") throw new Error("Human-readable export must admit");
   assert.match(exportId, UUID_V7);
-  assert.equal(effect.export_profile, "storyos.readable-export.utf8-lf.v1");
+  assert.equal(effect.export_profile, "storyos.readable-export.utf8-lf.v2");
   assert.match(effect.source_snapshot.snapshot_id, UUID_V7);
   assert.equal(sent.response.operation_ref?.kind, "human_readable_manuscript_export");
   const inspected = await read();

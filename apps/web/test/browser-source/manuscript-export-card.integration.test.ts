@@ -614,6 +614,8 @@ it("ends the last attempt at a change of the choice or of the selection, and tak
       await expect.poll(shown.held.held).toBe(1);
       chapterCheck("Chapter A")!.click();
       volumeCheck("卷一")!.click();
+      // The Volume in the middle state keeps its dash.
+      volumeCheck("卷二")!.click();
       range("all").click();
       await act(async () => {});
       const during = { card: shown.card(), list: listOf(), selected: range("selected").checked };
@@ -665,16 +667,20 @@ it("gives the list its first state when it first shows with the tree", async () 
 });
 
 // `owned-command.ts`: after a Challenge rate limit (status 429), the export waits for Retry-After and one second, and
-// sends the one retry, as the deletes do.
+// sends the one retry, as the deletes do. The fake refuses each Challenge in the 900 ms after the first refusal, so a
+// retry with no wait fails.
 it("waits after a Challenge rate limit and then exports", async () => {
   let limited = 0;
+  let firstRefusal: number | undefined;
   const shown = await exportPage((method, path) => {
     if (path === EXPORTS && method === "POST") return admitted();
     return path === page(EXPORT_A) && method === "GET" ? ready() : undefined;
   }, undefined, { challenge: () => {
+    firstRefusal ??= performance.now();
+    if (performance.now() - firstRefusal >= 900) return undefined;
     limited += 1;
     // `crates/storyos-server/src/lib.rs`: status 429, Retry-After, and the problem `challenge_rate_limited`.
-    return limited > 1 ? undefined : new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
+    return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
       code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
     { status: 429, headers: { "content-type": "application/json", "retry-after": "0" } });
   } });
@@ -683,7 +689,7 @@ it("waits after a Challenge rate limit and then exports", async () => {
     shown.start()?.click();
     await expect.poll(shown.card, { timeout: 5_000 }).toBe("closed");
     expect({ limited, posts: shown.keys.length, files: await shown.files(), unexpected: shown.unexpected })
-      .toEqual({ limited: 2, posts: 1, files: [FILE], unexpected: [] });
+      .toEqual({ limited: 1, posts: 1, files: [FILE], unexpected: [] });
   } finally {
     await shown.close();
   }

@@ -3,7 +3,10 @@ import { afterEach, expect, it } from "vitest";
 import exportedFixture from "../../../../generated/golden-wire/storyos-public-release-1/export-human-readable-manuscript.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import readyExportFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-human-readable-manuscript-export.json";
+import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import type { GetManuscriptTreeResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
+import { exportRows as rowsOf, selectedChapterIds as idsOf } from "../../src/export-selection.ts";
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
@@ -482,4 +485,27 @@ it("sends the id of its own create for a new Chapter with the title of an earlie
   expect({ rows, named, unexpected: workspace.server.unexpected })
     .toEqual({ rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☐ Chapter D", "☑ Chapter D"],
       named: [[CHAPTER_E]], unexpected: [] });
+});
+
+// Two new Chapters with one title and one place: the first one is selected and waits for its answer, and the second
+// create waits behind it. Each row keeps the key of its own create, so the selection names the id that the first
+// create gives, at each step (#2363). The tree opens one create at a time, so the test gives the rows directly.
+it("names the Chapter of the selected first new row when a second new row has its title and its place", () => {
+  const tree: GetManuscriptTreeResponse = { ...treeFixture,
+    snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" },
+    volumes: [{ volume_id: VOLUME, title: "卷一", order: "1", chapters: [] }] };
+  const create = (key: string) => ({ kind: "create-chapter" as const, key, volumeId: VOLUME, title: "Chapter D" });
+  const newRows = [create("create-first"), create("create-second")];
+  const selected = new Set(["create-first"]);
+  const at = (landed: Map<string, string>) => {
+    const rows = rowsOf(tree, newRows, landed);
+    return { rows: rows.flatMap((volume) => volume.chapters.map((row) => row.key)),
+      ids: idsOf(selected, rows, landed) };
+  };
+  expect([at(new Map()), at(new Map([["create-first", CHAPTER_D]])),
+    at(new Map([["create-first", CHAPTER_D], ["create-second", CHAPTER_E]]))]).toEqual([
+    { rows: ["create-first", "create-second"], ids: [] },
+    { rows: ["create-first", "create-second"], ids: [CHAPTER_D] },
+    { rows: ["create-first", "create-second"], ids: [CHAPTER_D] },
+  ]);
 });

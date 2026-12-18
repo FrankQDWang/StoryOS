@@ -7,7 +7,7 @@ fn utf8_lf_profile_matches_pinned_golden_cases() {
             .expect("the readable-export golden file must be JSON");
     assert_eq!(
         golden["profile"],
-        serde_json::Value::String(READABLE_EXPORT_PROFILE.to_owned())
+        serde_json::Value::String(READABLE_EXPORT_PROFILE_V1.to_owned())
     );
     for case in golden["cases"]
         .as_array()
@@ -39,6 +39,61 @@ fn utf8_lf_profile_matches_pinned_golden_cases() {
         assert!(!rendered.contains('\r'), "{name} must not contain CR");
         assert_eq!(
             rendered,
+            case["expected"].as_str().expect("expected"),
+            "{name}"
+        );
+    }
+}
+
+// The profile v2 makes the body of each Chapter from its Blocks and the default of the Project, and keeps the
+// layout of v1.
+#[test]
+fn utf8_lf_v2_profile_matches_pinned_golden_cases() {
+    let golden: serde_json::Value =
+        serde_json::from_str(include_str!("readable_export_utf8_lf_v2.golden.json"))
+            .expect("the readable-export golden file must be JSON");
+    assert_eq!(
+        golden["profile"],
+        serde_json::Value::String(READABLE_EXPORT_PROFILE.to_owned())
+    );
+    for case in golden["cases"].as_array().expect("golden cases") {
+        let name = case["name"].as_str().expect("case name");
+        let default: FirstLine =
+            serde_json::from_value(case["default"].clone()).expect("default first line");
+        let volumes = case["volumes"]
+            .as_array()
+            .expect("volumes")
+            .iter()
+            .map(|volume| ReadableExportVolume {
+                title: volume["title"].as_str().expect("volume title").to_owned(),
+                chapters: volume["chapters"]
+                    .as_array()
+                    .expect("chapters")
+                    .iter()
+                    .map(|chapter| ReadableExportChapter {
+                        title: chapter["title"].as_str().expect("chapter title").to_owned(),
+                        body: chapter["blocks"].as_array().map(|blocks| {
+                            let blocks = blocks
+                                .iter()
+                                .enumerate()
+                                .map(|(index, block)| ManuscriptBlock {
+                                    manuscript_block_id: format!("block-{index}"),
+                                    block_kind: serde_json::from_value(block["block_kind"].clone())
+                                        .expect("block kind"),
+                                    text: block["text"].as_str().expect("text").to_owned(),
+                                    first_line: block.get("first_line").map(|value| {
+                                        serde_json::from_value(value.clone()).expect("first line")
+                                    }),
+                                })
+                                .collect::<Vec<_>>();
+                            readable_chapter_body(&blocks, default)
+                        }),
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            render_readable_manuscript(&volumes),
             case["expected"].as_str().expect("expected"),
             "{name}"
         );

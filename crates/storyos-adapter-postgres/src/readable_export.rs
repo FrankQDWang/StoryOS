@@ -72,8 +72,24 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         )
         .await
         .map_err(unavailable)?;
+        // The default first line at the admission. The command holds the lock of the Project.
+        let default = client
+            .query_one(
+                "SELECT paragraph_first_line FROM storyos.projects
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
+                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+            )
+            .await
+            .map_err(unavailable)
+            .and_then(|row| {
+                crate::manuscript_block::first_line_from_text(row.get(0)).ok_or_else(|| {
+                    unavailable(std::io::Error::other(
+                        "unknown paragraph_first_line of a Project",
+                    ))
+                })
+            })?;
         Ok(ReadableExportFacts {
-            volumes: readable_volumes_from_canonical_facts(&tree, &chapters),
+            volumes: readable_volumes_from_canonical_facts(&tree, &chapters, default),
             snapshot,
         })
     }

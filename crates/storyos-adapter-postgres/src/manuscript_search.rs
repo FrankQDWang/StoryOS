@@ -212,7 +212,9 @@ pub(crate) async fn read_live_chapter_blocks(
                 .into_iter()
                 .map(|block| ManuscriptSearchBlockFact {
                     manuscript_block_id: block.manuscript_block_id,
+                    block_kind: block.block_kind,
                     text: block.text,
+                    first_line: block.first_line,
                 })
                 .collect(),
         });

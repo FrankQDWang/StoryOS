@@ -115,7 +115,9 @@ impl Default for Work {
 fn index_store(schedule_rows: u64) -> RaceStore {
     let block = |id: &str, text: String| ManuscriptSearchBlockFact {
         manuscript_block_id: id.to_owned(),
+        block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
         text,
+        first_line: None,
     };
     let chapter = ChapterPassageSource {
         head_revision_id: "revision".to_owned(),
