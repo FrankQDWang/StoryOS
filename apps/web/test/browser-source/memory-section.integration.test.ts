@@ -1259,4 +1259,3 @@ it("asks with 这条记忆有未保存的修改 before another entry, another se
   document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
   await expect.poll(() => card.events).toEqual(["close card"]);
 });
-
