@@ -162,15 +162,25 @@ it.each(["change", "removal"] as const)("refuses an IME composition in a paragra
   });
 });
 
-it.each(["change", "removal"] as const)("shows the reason of the %s card in 12 px muted text in its row of actions, with "
-  + "no move of the text, for a screen reader one time, and keeps it while the card is open", async (kind) => {
+// A paragraph of 330 px is the text width of the workspace at 1000 px: there the sentence has two lines.
+it.each([
+  { kind: "change" as const, width: 0, lines: 1 }, { kind: "removal" as const, width: 0, lines: 1 },
+  { kind: "change" as const, width: 330, lines: 2 }, { kind: "removal" as const, width: 330, lines: 2 },
+])("shows the reason of the $kind card in 12 px muted text in its row of actions in $lines lines, with no move of the "
+  + "text, for a screen reader one time, and keeps it while the card is open", async ({ kind, width, lines }) => {
   await withCandidate(kind, async ({ host, editor, writing }) => {
+    if (width > 0) {
+      const gutter = editor.getBoundingClientRect().width - paragraph(editor, 0).getBoundingClientRect().width;
+      editor.style.width = `${width + gutter}px`;
+    }
     const status = host.querySelector<HTMLElement>("[role=status].editor-announcement")!;
     // The editor draws the card again with the sentence, so each read finds it again.
     const card = () => host.querySelector<HTMLElement>(".block-proposal-text, .block-proposal-removal-sentence")!;
     const tops = () => [paragraph(editor, 0), paragraph(editor, 1), card()].map((element) =>
       Math.round(element.getBoundingClientRect().top));
-    const before = { tops: tops(), status: status.textContent };
+    const controls = () => [...host.querySelectorAll(".proposal-actions > button")].map((button) =>
+      Math.round(button.getBoundingClientRect().width));
+    const before = { tops: tops(), controls: controls(), status: status.textContent };
     const announced: string[] = [];
     const watch = new MutationObserver(() => { announced.push(status.textContent ?? ""); });
     watch.observe(status, { childList: true, characterData: true, subtree: true });
@@ -182,13 +192,14 @@ it.each(["change", "removal"] as const)("shows the reason of the %s card in 12 p
     await new Promise(requestAnimationFrame);
     watch.disconnect();
     const sentence = host.querySelector<HTMLElement>("[data-proposal-input-refused]")!;
-    expect({ before, tops: tops(), announced, row: sentence.parentElement?.classList.contains("proposal-actions"),
+    expect({ before, tops: tops(), controls: controls(), announced, row: sentence.parentElement?.classList.contains("proposal-actions"),
       size: getComputedStyle(sentence).fontSize, colour: getComputedStyle(sentence).color,
       hidden: sentence.getAttribute("aria-hidden"),
       lines: Math.round(sentence.getBoundingClientRect().height / parseFloat(getComputedStyle(sentence).lineHeight)),
       save: writing().snapshot().projection.save_state })
-      .toEqual({ before: { tops: before.tops, status: "" }, tops: before.tops, announced: [SENTENCE], row: true,
-        size: "12px", colour: baseColour("--muted"), hidden: "true", lines: 1, save: "saved" });
+      .toEqual({ before: { tops: before.tops, controls: before.controls, status: "" }, tops: before.tops,
+        controls: before.controls, announced: [SENTENCE], row: true,
+        size: "12px", colour: baseColour("--muted"), hidden: "true", lines, save: "saved" });
   });
 });
 
