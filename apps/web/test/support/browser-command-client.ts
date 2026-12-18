@@ -6,6 +6,8 @@ import {
   type ClientSessionCookieResult,
   type ClipboardPermissionRequest,
   type ClipboardPermissionResult,
+  type ReducedMotionRequest,
+  type ReducedMotionResult,
   type CommandChallengeRateWindowsResult,
   type FrameRequestsRequest,
   type ImeCompositionRequest,
@@ -20,6 +22,7 @@ import {
   parseAuthorEditSubmissionHoldResult,
   parseClientSessionCookieResult,
   parseClipboardPermissionResult,
+  parseReducedMotionResult,
   parseCommandChallengeRateWindowsResult,
   parseFrameRequestsResult,
   parseImeCompositionResult,
@@ -72,6 +75,10 @@ export async function applyTrustedInput(
 
 export async function recordTestProgress(request: TestProgressRequest): Promise<TestProgressResult> {
   return parseTestProgressResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.testProgress, request));
+}
+
+export async function updateReducedMotion(request: ReducedMotionRequest): Promise<ReducedMotionResult> {
+  return parseReducedMotionResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.reducedMotion, request));
 }
 
 export async function updateClipboardPermission(

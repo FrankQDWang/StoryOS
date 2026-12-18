@@ -1,6 +1,6 @@
 //! The rule of the current result of an intent pass at a Memory revision (ADR 0101). A
 //! result is current only while the two parts of the Character File are the parts that the pass
-//! read. The settings page reads the rule at the current Memory revision, and a Run of the author
+//! read. The settings card reads the rule at the current Memory revision, and a Run of the author
 //! reads it at the Memory revision that the Run pinned.
 
 /// The kind of one version of a Memory Entry.

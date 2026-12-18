@@ -202,7 +202,7 @@ pub(super) const GET_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
       "correlation_id": "018f0000-0000-7001-8000-000000000920",
       "model": {
         "default_reasoning_effort": "medium",
-        "display_name": "doubao-seed-2.1-pro",
+        "display_name": "豆包 Seed 2.1 Pro",
         "reasoning_efforts": ["minimal", "low", "medium", "high"]
       },
       "project_scope": {

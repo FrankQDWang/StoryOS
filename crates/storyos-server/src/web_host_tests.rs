@@ -575,7 +575,7 @@ async fn page_rules(router: Router, method: &str, uri: &str) -> Vec<Option<Strin
     ]
 }
 
-/// The settings page of a Project has the rules of the writing workspace.
+/// The settings address of a Project has the rules of the writing workspace.
 #[tokio::test]
 async fn the_settings_page_has_the_rules_of_the_project_page() {
     let fixture = Fixture::new();

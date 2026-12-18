@@ -25,3 +25,8 @@ export async function requestOwnedHumanReadableExport(options: {
     send: exportHumanReadableManuscript,
   });
 }
+
+/** Ends the intent of the export of `projectId`: the next request has a new idempotency key. */
+export function forgetHumanReadableExport(projectId: string): void {
+  inFlightExports.delete(projectId);
+}

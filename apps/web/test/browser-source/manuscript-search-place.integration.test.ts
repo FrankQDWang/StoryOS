@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import { ManuscriptEditor, type ManuscriptPlace } from "../../src/manuscript-editor.tsx";
 import type { ProposalFocus } from "../../src/proposal-navigation.ts";
+import { baseColour } from "./base-colour.ts";
 import { withActEnvironment } from "./proposal-display-harness.ts";
 
 const BLOCKS = ["018f0000-0000-7001-8000-000000209221", "018f0000-0000-7001-8000-000000209222",
@@ -71,7 +72,7 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
     blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Two, again.", eligible: true,
     candidateEditable: true, expectedHeads: [PROPOSAL] };
   const end = { blockId: BLOCKS[0]!, offset: 4 };
-  type Act = "none" | "late" | "pointer" | "key" | "body key";
+  type Act = "none" | "late" | "pointer" | "key" | "body key" | "focus";
   const rows: { name: string; blocks: typeof two; caret?: typeof end; act: Act; earlier?: Act }[] = [
     { name: "a second open Proposal", blocks: two, caret: end, act: "none" },
     { name: "a second open Proposal after the start of input", blocks: two, caret: end, act: "late" },
@@ -81,6 +82,8 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
     { name: "a new Chapter", blocks: two, act: "none" },
     { name: "a pointer down", blocks: two, caret: end, act: "pointer" },
     { name: "a key in another control", blocks: two, caret: end, act: "key" },
+    // #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts).
+    { name: "a move of the focus to another control by the page", blocks: two, caret: end, act: "focus" },
     // The same Chapter again in the same editor part, after an earlier editor took the caret or cancelled it.
     { name: "a later editor after the caret was taken", blocks: two, caret: end, earlier: "none", act: "none" },
     { name: "a later editor after a cancel", blocks: two, caret: end, earlier: "pointer", act: "none" },
@@ -106,6 +109,7 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
         other.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
         other.blur();
       }
+      if (act_ === "focus") other.focus();
       await show(true, [second]);
       const editor = host.querySelector("[data-manuscript-editor]");
       const selection = getSelection()!;
@@ -136,6 +140,7 @@ it("gives the caret of an accepted removal when the editor accepts input, and no
     ["a new Chapter", false, null],
     ["a pointer down", false, null],
     ["a key in another control", false, null],
+    ["a move of the focus to another control by the page", false, null],
     ["a later editor after the caret was taken", false, null],
     ["a later editor after a cancel", false, null],
   ]);
@@ -156,7 +161,9 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
     focused: false };
   const focus: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[1]! };
   const observed = [];
+  let muted = "";
   try {
+    muted = baseColour("--muted");
     for (const [name, proposals] of [["the removal card", [removal]],
       ["a replacement card, then the removal card", [replacement, removal]]] as const) {
       const host = document.createElement("div");
@@ -188,7 +195,7 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   } finally {
     styles.remove();
   }
-  const expected = { focused: true, at: [1, 0], inCard: false, mark: "rgb(93, 89, 81)" };
+  const expected = { focused: true, at: [1, 0], inCard: false, mark: muted };
   expect(observed).toEqual([["the removal card", expected], ["a replacement card, then the removal card", expected]]);
 });
 
@@ -224,3 +231,45 @@ it("keeps the caret of an accepted removal after an earlier location link, and f
   await show(true, { ...earlier });
   expect({ afterReopen, afterLink: caret() }).toEqual({ afterReopen: ["One.", 4], afterLink: ["candidate", 0] });
 });
+
+it("shows the landing mark one time for a place when the same view first accepts no input and then accepts input",
+  async () => {
+    const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "开头" },
+      { manuscript_block_id: BLOCKS[2]!, text: "开头星辰结尾" }];
+    const place: ManuscriptPlace = { blockId: BLOCKS[2]!, start: 2, end: 4, text: "星辰" };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    mounted = { root, host };
+    // Each start of the mark: a new round class of a Block.
+    const starts: string[] = [];
+    const rounds = new WeakMap<Element, string>();
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        const block = record.target as Element;
+        const round = [...block.classList].find((name) => /^landing-mark-\d$/.test(name));
+        if (round === undefined || rounds.get(block) === round) continue;
+        rounds.set(block, round);
+        starts.push(block.textContent);
+      }
+    });
+    watch.observe(host, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    const show = (editable: boolean, focusPlace: ManuscriptPlace) => withActEnvironment(async () => {
+      await act(async () => {
+        root.render(createElement(ManuscriptEditor, { blocks, editable, proposals: [], focusPlace }));
+      });
+    });
+    await show(false, place);
+    await expect.poll(() => starts.length).toBe(1);
+    const view = host.querySelector("[contenteditable]");
+    await show(true, place);
+    await expect.poll(() => getSelection()!.toString()).toBe("星辰");
+    const same = { view: host.querySelector("[contenteditable]") === view, starts: [...starts] };
+    // A new place in the same view shows the mark again.
+    await show(true, { ...place, start: 0, end: 2, text: "开头" });
+    await expect.poll(() => getSelection()!.toString()).toBe("开头");
+    await expect.poll(() => starts.length).toBe(2);
+    watch.disconnect();
+
+    expect(same).toEqual({ view: true, starts: ["开头星辰结尾"] });
+  });

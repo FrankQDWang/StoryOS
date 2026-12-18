@@ -13,12 +13,14 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import { relativeTime } from "../../src/relative-time.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { recordPages } from "./at-click-support.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // #1936: a Conversation switch shows the author messages at once and reads the Runs and the Proposals together.
 // Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
@@ -249,7 +251,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   };
   const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
   return {
-    unexpected, opened, hold, click, bodies,
+    host, unexpected, opened, hold, click, bodies,
     /** Shows the panel again on the same session storage, as the next page does. */
     reload: async () => {
       await panelHost.reload();
@@ -304,9 +306,9 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     dispatch: () => host.querySelector("#writing-assistant-panel")!.getAttribute("data-assistant-dispatch"),
     shownRunId: () => host.querySelector("[data-assistant-current-run]") === null ? null
       : host.querySelector("#writing-assistant-panel")!.getAttribute("data-assistant-run-id"),
-    status: () => host.querySelector("[role=status]")?.textContent ?? null,
+    status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
     lines: () => [...host.querySelectorAll(".assistant-status")].map((line) => line.textContent),
-    controls: () => ({ send: !button("button.send-button").disabled,
+    controls: () => ({ send: authorCanSend(host),
       newConversation: !button("[data-assistant-new-conversation]").disabled,
       history: !button("[data-assistant-conversation-history]").disabled }),
   };
@@ -349,6 +351,29 @@ it("shows the selected Conversation before its newest Run answers, and no part o
       unexpected: [],
       unused: [],
     });
+  });
+
+// The place of the send button opens only for a send of the panel, or for a Run that its read shows as working (#2319).
+// A page load and the open of a Conversation whose Runs ended do not move the model button.
+it("keeps the place of the send button closed through a page load and the open of a Conversation whose Runs ended",
+  async () => {
+    const places: string[] = [];
+    const watch = new MutationObserver((records) => {
+      for (const record of records) places.push((record.target as HTMLElement).dataset.open!);
+    });
+    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+    const panel = await openPanel({ conversations: [A], held: [runRoute(STORED)] });
+    const place = () => panel.host.querySelector<HTMLElement>(".composer-actions")!.dataset.open;
+    const loading = place();
+    await panel.release(runRoute(STORED));
+    panel.hold(A_READ, A3);
+    await panel.select(A);
+    await panel.release(A_READ);
+    await panel.release(A3);
+    watch.disconnect();
+
+    expect({ loading, places, opened: panel.exchanges(), unexpected: panel.unexpected })
+      .toEqual({ loading: "false", places: [], opened: A_SHOWN, unexpected: [] });
   });
 
 // A Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
@@ -422,6 +447,22 @@ it("reads only the newest Run of a Conversation of three Runs after its Conversa
   expect({ inFlight, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() })
     .toEqual({ inFlight: [A3], opened: A_SHOWN, unexpected: [], unused: [] });
 });
+
+it("shows the time of each Run row of an opened Conversation below its answer, and no time for a record with none",
+  async () => {
+    const panel = await openPanel({ conversations: [A] });
+    const times = () => [...panel.host.querySelectorAll("[data-answer-actions]")].map((row) => {
+      const time = row.querySelector("time");
+      return time === null ? null : [time.dateTime, time.textContent];
+    });
+    // The stored request of B is from before the time of a send, so its answer has no time.
+    const before = times();
+    await panel.select(A);
+    await expect.poll(() => panel.exchanges()).toEqual(A_SHOWN);
+    const shown = ["2026-11-27T09:30:00.000Z", relativeTime(new Date("2026-11-27T09:30:00.000Z"), new Date())];
+    expect({ before, opened: times(), unexpected: panel.unexpected }).toEqual({ before: [null],
+      opened: [shown, shown, shown], unexpected: [] });
+  });
 
 it.each([
   ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],

@@ -236,7 +236,7 @@ prototype, a complete editor, or a disguised product launch.
 | --- | --- | --- |
 | S1-REQ-001 | Open one controlled Project and a bounded current chapter through the protected StoryOS Web Client and real Server/Core/PostgreSQL boundary. A controlled seed or initialization helper may limit setup, but it cannot replace production authority. | PostgreSQL, Protocol, Web Editor Session, and trust-boundary owners |
 | S1-REQ-002 | Capture supported manual author input, including typing, paste, cut, delete, selection replacement, and the supported Chinese/English IME composition boundary, into the real Editor Session and Project Scope-bound Local Edit Journal. | Web Editor Session and Author Command Admission owners |
-| S1-REQ-003 | Submit one bounded direct edit through the real Author Command Admission and Core transition, producing the existing authoritative revision, Receipt, Project Activity observation, and visible pending-to-settled save state. | Author Command Admission, Core, Protocol, and PostgreSQL owners |
+| S1-REQ-003 | Submit one bounded direct edit through the real Author Command Admission and Core transition, producing the existing authoritative revision, Receipt, Project Activity observation, and the pending-to-settled save state of the status line (section 5.1 of the synchronization semantics gives the shown text). | Author Command Admission, Core, Protocol, and PostgreSQL owners |
 | S1-REQ-004 | Preserve saved and unsettled author work across a bounded reload or process/restart recovery exercise, including the existing reconfirmation meaning where the owning contracts require it. | Web Editor Session, Core, Protocol, and retention owners |
 | S1-REQ-005 | Enforce exact User and Project Scope, protected Host/Origin/session identity, input bounds, forced-RLS authority, and no credential or cross-Scope leakage on the exercised path. | Trust-boundary, PostgreSQL, Protocol, and Admission owners |
 | S1-REQ-006 | Produce attributable evidence that the exercised browser, Server, Core, and PostgreSQL path is the production-shaped path and that no disposable substitute is being treated as authority. | Repository governance and all exercised semantic owners |
@@ -277,8 +277,9 @@ issue's exact baseline and applicable repository instructions.
 2. Type and paste a short Chinese and English passage, exercise the supported
    IME composition and ordinary keyboard/clipboard editing, and observe the
    immediate pending projection.
-3. Submit the bounded direct edit through the normal path and observe
-   author-visible saving followed by durable saved settlement.
+3. Submit the bounded direct edit through the normal path and observe the
+   save state of the status line, `saving` followed by durable `saved`
+   settlement, as in S1-REQ-003.
 4. Interrupt and restart or reload at a contract-owned recovery boundary with
    both settled and unsettled input present.
 5. Recover the unsettled input from the existing Editor Session/Local Edit
@@ -322,13 +323,13 @@ initialization through export, not merely prove one write path.
 | S2-REQ-002 | Create, open, and rename the Project through the existing typed author-command and persistence paths, with exact User and Project Scope binding. | Project domain, Admission, Core, Protocol, and PostgreSQL owners |
 | S2-REQ-003 | Create, rename, reorder, remove, and navigate volumes and chapters without losing pending editor work. An admitted author command can make another eligible Chapter current; install its authorized base and preserve unsettled input in the same Editor Session. Write in more than one Chapter and reopen the Project at its authoritative current Chapter with truthful save state. Presentation selection alone is not the current-Chapter transition. | Web Editor Session, Protocol, Core, and PostgreSQL owners |
 | S2-REQ-004 | Directly write and revise supported manuscript blocks with typing, paste, cut, selection replacement, split, join, move, retype, keyboard navigation, clipboard, undo, and Chinese and English IME behavior. | Web Editor Session, Admission, Core, Artifact, and Protocol owners |
-| S2-REQ-005 | Show durable saving, saved, and needs-attention states; preserve input through network delay, acknowledgement/Event ordering, reload, Web Client crash, Server restart, Project Activity replay-floor resynchronization, two tabs that write, and reconfirmation paths. In an isolated verification environment, also exercise the applicable Recovery Copy/PITR restore path, validate the runtime roles and forced RLS, rebuild disposable projections from canonical facts, apply the applicable lifecycle ranges and gaps, and expose ordinary reads or execution only after Recovery Visibility Proof succeeds. | Web Editor Session, Protocol, Core, PostgreSQL, and retention owners |
-| S2-REQ-006 | Search the current chapter and full manuscript with bounded results and directly replace one visible match. A broader, multi-match, or cross-location change reaches the existing Core classification and returns the approved typed refusal with zero direct authority effect. Stage 2 does not add the full Proposal experience or a second direct-write path. | Protocol, Web Editor Session, Core/Proposal, and search projection owners |
+| S2-REQ-005 | Keep the durable saving, saved, and needs-attention states on the status line, with the shown text of section 5.1 of the synchronization semantics (no text for saved; 保存中 only when the state stays `saving` for 5 s with no applied save); preserve input through network delay, acknowledgement/Event ordering, reload, Web Client crash, Server restart, Project Activity replay-floor resynchronization, two tabs that write, and reconfirmation paths. In an isolated verification environment, also exercise the applicable Recovery Copy/PITR restore path, validate the runtime roles and forced RLS, rebuild disposable projections from canonical facts, apply the applicable lifecycle ranges and gaps, and expose ordinary reads or execution only after Recovery Visibility Proof succeeds. | Web Editor Session, Protocol, Core, PostgreSQL, and retention owners |
+| S2-REQ-006 | Search the full manuscript with bounded results and directly replace one visible match. A broader, multi-match, or cross-location change reaches the existing Core classification and returns the approved typed refusal with zero direct authority effect. Stage 2 does not add the full Proposal experience or a second direct-write path. | Protocol, Web Editor Session, Core/Proposal, and search projection owners |
 | S2-REQ-007 | Show basic word, character, chapter, and manuscript progress statistics and export a deterministic, human-readable manuscript in volume/chapter order with explicit representation of unavailable content. Produce the versioned Project Export Archive only through its existing owner contracts. | Protocol, Web Editor Session, PostgreSQL, retention, and Artifact owners |
 | S2-REQ-008 | Sustain a long writing session with responsive local input, repeated chapter switches, reload, controlled upgrade, and the measured cold-open, search, journal, Snapshot, replay, storage, and restore envelope adopted by the relevant owner. | Web Editor Session, PostgreSQL, retention, protocol, and measurement owners |
 | S2-REQ-009 | Adopt Tiptap and ProseMirror in the production Protected Web Client through a StoryOS-owned adapter, with an exact dependency graph and production adoption decision. Deliver the approved fixed three-column workspace: manuscript tree, central editor, and collapsible adjacent Agent area. Keep the quiet visual direction, stable Block identity, versioned coordinates, and reconstructible projection boundary. Unavailable AI cannot prevent writing. | Web Editor Session and Core owners, consuming the approved workspace design and editor-mechanics evidence |
 
-The [approved workspace](../design/storyos-three-column-writing-workspace.md)
+The [UI standards](../design/ui-standards.md)
 and [Tiptap/ProseMirror research](../research/tiptap-prosemirror-proposal-mechanics.md)
 are required design inputs. Prototype dependencies and successful prototype
 tests do not establish production adoption. The production adapter must join
@@ -395,7 +396,7 @@ does not create it.
 7. Open a second tab and write in both tabs. Each tab accepts input as soon
    as it shows the Chapter, and no tab becomes read-only (ADR 0107). A save
    on an earlier base gets `stale_authoritative_head` and writes no text.
-8. Search the current chapter and full manuscript, replace one visible match
+8. Search the full manuscript, replace one visible match
    directly, and verify that a selected multi-match or cross-location change
    returns the approved inspectable refusal without direct authority.
 9. Navigate among chapters, inspect word, character, chapter, and manuscript

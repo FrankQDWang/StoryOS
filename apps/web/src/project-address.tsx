@@ -1,9 +1,9 @@
 import { useEffect } from "react";
 
-// The address, the tab title, and the way back of the writing workspace.
+// The address and the tab title of the writing workspace.
 
 /** The tab title of the pages with no Project, the same as the title of `index.html`. */
-export const HOME_TAB_TITLE = "StoryOS";
+const HOME_TAB_TITLE = "StoryOS";
 
 /** The address of the writing workspace of a Project (`app.ts` opens it). */
 export const projectPath = (projectId: string) => `/projects/${projectId}`;
@@ -17,9 +17,4 @@ export function workspaceTabTitle(projectTitle: string, chapterTitle: string | u
 export function useTabTitle(title: string): void {
   useEffect(() => { document.title = title; }, [title]);
   useEffect(() => () => { document.title = HOME_TAB_TITLE; }, []);
-}
-
-/** The link of the workspace to the list of Projects. It opens the home page with an ordinary page load. */
-export function ProjectListLink() {
-  return <a className="project-list-link" href="/" aria-label="项目列表" data-project-list-link="">‹</a>;
 }

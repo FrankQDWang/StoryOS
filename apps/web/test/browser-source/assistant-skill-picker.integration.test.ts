@@ -21,6 +21,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // ADR 0089: the author selects Skills with the $ or / picker, Enter sends
 // the message, and no view shows a digest.
@@ -269,7 +270,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       processing: host.querySelector("[data-assistant-current-run] [data-assistant-run-status]") !== null,
       dispatch: host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-dispatch"),
     }),
-    sendDisabled: () => host.querySelector<HTMLButtonElement>("button.send-button")!.disabled,
+    // The send button shows only when the author can send.
+    sendDisabled: () => !authorCanSend(host),
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
       await panelHost.reload();
@@ -296,7 +298,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
         picker: picker === null ? null : {
           role: picker.getAttribute("role"), label: picker.getAttribute("aria-label"),
           options: [...picker.querySelectorAll("[role=option]")].map((option) =>
-            [...option.children].map((part) => part.textContent)),
+            [option.getAttribute("data-skill-option"), option.querySelector(".menu-label")?.textContent]),
           active: picker.querySelector("[aria-selected=true]")?.id ?? null,
         },
         activeDescendant: field().getAttribute("aria-activedescendant"),
@@ -337,24 +339,60 @@ it.each([
   expect({ open: panel.view().picker !== null, text: panel.view().text }).toEqual({ open, text });
 });
 
-it("lists the name and the description of each Skill and filters the entries by a part of the name", async () => {
-  const panel = await openPanel();
+it("lists the Chinese name of each Skill, else its name, and filters the entries by a part of the name", async () => {
+  const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "对白风格：对白的写法。" }, COMMS] });
   await panel.type("$");
   const all = panel.view();
+  const composer = document.querySelector("form.composer")!.getBoundingClientRect();
+  const list = document.querySelector("[data-skill-picker]")!;
+  // The list has the width of the composer, the heading 技能, and the spark at each row.
+  const place = { left: list.getBoundingClientRect().left - composer.left, width: list.getBoundingClientRect().width
+    - composer.width, heading: list.querySelector(".menu-heading")?.textContent,
+  sparks: [...list.querySelectorAll("[role=option]")].map((row) => row.querySelector("svg") !== null) };
   await panel.type("comm");
   const filtered = panel.view().picker;
   await panel.type("x");
 
   expect({ all: { picker: all.picker, activeDescendant: all.activeDescendant, digestShown: all.digestShown },
-    filtered, none: panel.view().picker, reads: panel.skillReads() }).toEqual({
-    all: { picker: { role: "listbox", label: "选择技能", active: "skill-option-dialogue-style-guide",
-      options: [["dialogue-style-guide", DIALOGUE.description], ["internal-comms", COMMS.description]] },
-    activeDescendant: "skill-option-dialogue-style-guide", digestShown: false },
-    filtered: { role: "listbox", label: "选择技能", active: "skill-option-internal-comms",
-      options: [["internal-comms", COMMS.description]] },
+    place, filtered, none: panel.view().picker, reads: panel.skillReads() }).toEqual({
+    all: { picker: { role: "listbox", label: "选择技能", active: "skill-picker-dialogue-style-guide",
+      options: [["dialogue-style-guide", "对白风格"], ["internal-comms", "internal-comms"]] },
+    activeDescendant: "skill-picker-dialogue-style-guide", digestShown: false },
+    place: { left: 0, width: 0, heading: "技能", sparks: [true, true] },
+    filtered: { role: "listbox", label: "选择技能", active: "skill-picker-internal-comms",
+      options: [["internal-comms", "internal-comms"]] },
     none: null,
     reads: 1,
   });
+});
+
+it("trims the Chinese name, shows the name of the Skill when no text stays, and shows the same name in the chip",
+  async () => {
+    const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "  ：对白的写法。" },
+      { ...COMMS, description: " 备忘录 ：语气。" }] });
+    await panel.type("$");
+    const options = panel.view().picker?.options;
+    await panel.press("{ArrowDown}{Enter}");
+
+    expect({ options, chips: panel.view().chips,
+      keys: [...document.querySelectorAll("[data-skill-chip]")].map((chip) => chip.getAttribute("data-skill-chip")) })
+      .toEqual({ options: [["dialogue-style-guide", "dialogue-style-guide"], ["internal-comms", "备忘录"]],
+        chips: [["备忘录", "移除技能"]], keys: ["internal-comms"] });
+  });
+
+it("moves the active entry with the pointer, so that Enter selects the entry that the author sees", async () => {
+  const panel = await openPanel();
+  await panel.type("$");
+  // The panel of this file has no style sheet, so the list is low above the composer: the pointer event comes from
+  // the page.
+  await act(async () => document.querySelector("[data-skill-option=internal-comms]")!
+    .dispatchEvent(new PointerEvent("pointermove", { bubbles: true })));
+  const pointed = [panel.view().picker?.active, panel.view().activeDescendant];
+  await panel.enter();
+
+  expect({ pointed, chips: panel.view().chips, focused: panel.view().focused }).toEqual({
+    pointed: ["skill-picker-internal-comms", "skill-picker-internal-comms"],
+    chips: [["internal-comms", "移除技能"]], focused: true });
 });
 
 it("moves the active entry with the arrow keys, takes no key during a composition, and selects with Enter", async () => {
@@ -377,14 +415,14 @@ it("moves the active entry with the arrow keys, takes no key during a compositio
   expect({ steps, picker: selected.picker, text: selected.text, chips: selected.chips, focused: selected.focused,
     activeDescendant: selected.activeDescendant, left: panel.view().picker?.options, posts: panel.posts }).toEqual({
     steps: [
-      ["skill-option-internal-comms", "skill-option-internal-comms"],
-      ["skill-option-internal-comms", "skill-option-internal-comms"],
-      ["skill-option-dialogue-style-guide", "skill-option-dialogue-style-guide"],
-      ["skill-option-internal-comms", "skill-option-internal-comms"],
+      ["skill-picker-internal-comms", "skill-picker-internal-comms"],
+      ["skill-picker-internal-comms", "skill-picker-internal-comms"],
+      ["skill-picker-dialogue-style-guide", "skill-picker-dialogue-style-guide"],
+      ["skill-picker-internal-comms", "skill-picker-internal-comms"],
     ],
     picker: null, text: "Help ", chips: [["internal-comms", "移除技能"]], focused: true, activeDescendant: null,
     // A Skill with a chip is not in the picker.
-    left: [["dialogue-style-guide", DIALOGUE.description]],
+    left: [["dialogue-style-guide", "dialogue-style-guide"]],
     // The Enter that selects a Skill sends no message.
     posts: [],
   });
@@ -416,8 +454,8 @@ it("finds a Skill by a part of its description, with no case difference", async 
   await panel.type(" $memo");
 
   expect({ dialogue, memo: panel.view().picker?.options }).toEqual({
-    dialogue: [["dialogue-style-guide", "对白的写法。"]],
-    memo: [["internal-comms", "The Tone of Memos."]],
+    dialogue: [["dialogue-style-guide", "dialogue-style-guide"]],
+    memo: [["internal-comms", "internal-comms"]],
   });
 });
 
@@ -525,14 +563,14 @@ it("does not send and adds no line at Enter while the earlier message waits for 
     creates: [["First", null]] });
 });
 
-it("does not pause a Run in progress and adds no line at Enter in an empty field", async () => {
+it("sends no command and adds no line at Enter in an empty field during a Run in progress", async () => {
   const panel = await openPanel({ claimed: true });
   await panel.press("{Enter}");
   const pressed = panel.view().text;
   await panel.type("Shorter.");
   await panel.press("{Enter}");
 
-  // The send button is the pause button for the empty field. A pause would come before the steering input.
+  // A command of the empty field would come before the steering input.
   await expect.poll(() => panel.posts.length).toBeGreaterThanOrEqual(2);
   expect({ pressed, routes: panel.posts.slice(0, 2).map((post) => post.route) }).toEqual({
     pressed: "", routes: ["anti-forgery-challenges", "steering-inputs"] });
@@ -554,7 +592,7 @@ it("opens no picker with 8 chips, removes a chip, and drops the chips at a reloa
   expect({ full: [full.picker, full.chips.length], removed: [removed.chips.length, removed.picker?.options],
     reloaded: panel.view().chips }).toEqual({
     full: [null, 8],
-    removed: [7, [["skill-1", many[0]!.description], ["skill-9", many[8]!.description]]],
+    removed: [7, [["skill-1", "skill-1"], ["skill-9", "skill-9"]]],
     reloaded: [],
   });
 });
@@ -596,9 +634,9 @@ it("sends the Skill chips in skill_selections under the command digest and keeps
     digest: await digestCreateAgentRun(first!.body as CreateAgentRunRequest, crypto),
     second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
       input(second)?.correlation_id),
-    admitted: ["", [], [REFERENCE_LABEL, "$dialogue-style-guide"]],
-    reloaded: [[], [REFERENCE_LABEL, "$dialogue-style-guide"]],
-    turns: [[[REFERENCE_LABEL, "$dialogue-style-guide"]], []],
+    admitted: ["", [], [REFERENCE_LABEL, "dialogue-style-guide"]],
+    reloaded: [[], [REFERENCE_LABEL, "dialogue-style-guide"]],
+    turns: [[[REFERENCE_LABEL, "dialogue-style-guide"]], []],
     digestShown: [false, false, false],
   });
 });
@@ -700,7 +738,7 @@ it("shows a message that waits for the save at the click, sends it after the sav
   await expect.poll(panel.results).toEqual([RESULT]);
 
   expect({ waiting, text: panel.view().text, references: panel.view().references }).toEqual({
-    waiting: { text: "More.", chips: [], references: 0, current: [REFERENCE_LABEL, "$dialogue-style-guide"],
+    waiting: { text: "More.", chips: [], references: 0, current: [REFERENCE_LABEL, "dialogue-style-guide"],
       exchange: { message: "Help.", processing: true, dispatch: "idle" }, posts: 0 },
     text: "More.", references: 0 });
 });

@@ -1,0 +1,12 @@
+/* The symbol button (docs/design/ui-standards.md, "Button, symbol, and symbol button"). */
+.symbol-button { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--muted); cursor: pointer; }
+.symbol-button:is(:hover, [aria-haspopup][aria-expanded="true"]):not(:disabled) { background: var(--fill); color: var(--ink); }
+
+/* The send button of the composer and of the card of selected text (docs/design/ui-standards.md, "Composer"). The
+   focus line is inside the button, because the place of the composer clips its content while it moves. */
+.send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--surface); cursor: pointer; }
+.send-button:hover { background: var(--accent-hover); }
+.send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
+
+/* The name of a control at hover. It is above a menu. */
+.hover-name { position: fixed; z-index: 80; padding: 3px 8px; border-radius: var(--radius-6); background: var(--ink-soft); color: var(--surface); font-family: var(--font-ui); font-size: var(--text-12); line-height: 18px; white-space: nowrap; pointer-events: none; }

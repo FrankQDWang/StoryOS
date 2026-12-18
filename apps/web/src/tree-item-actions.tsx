@@ -1,13 +1,18 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
-import { ChapterCreationMenu } from "./chapter-creation-menu.tsx";
+import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
+import { SymbolButton } from "./symbol-button.tsx";
+import { givesKeyToComposition } from "./composing.ts";
+import { DeleteSymbol, MoreSymbol, MoveDownSymbol, MoveUpSymbol, RenameSymbol } from "./ui-symbols.tsx";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
-import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
+import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
+
+const MENU_WIDTH = 172;
 
 /** The texts and the menu attribute of each kind of tree item. */
 const TREE_ITEM = {
@@ -39,7 +44,7 @@ export function TreeItemActions({
   cryptoImpl,
   changes,
   onUpdated,
-  creationActions,
+  creationRows,
 }: {
   kind: "chapter" | "volume";
   projectId: string;
@@ -61,18 +66,19 @@ export function TreeItemActions({
   changes: TreeChanges;
   /** Runs after an applied answer. It reads the tree. */
   onUpdated: () => void;
-  creationActions?: ReactNode;
+  /** The rows of the first group of the menu, which create a Chapter. */
+  creationRows: readonly MenuRow[];
 }) {
   const text = TREE_ITEM[kind];
-  const data = (name: string, value: string | boolean = itemId) => ({ [`data-${name}`]: value });
+  const data = (name: string, value = itemId): Record<`data-${string}`, string> => ({ [`data-${name}`]: value });
   const [editing, setEditing] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const [menu, setMenu] = useState<MenuOpening>();
+  const control = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const openMenu = (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
-    const rect = event.currentTarget.getBoundingClientRect();
-    setMenu({ x: event.type === "contextmenu" ? event.clientX : rect.left,
-      y: event.type === "contextmenu" ? event.clientY : rect.bottom + 4 });
+    if (event.type !== "contextmenu" && menu !== undefined) { setMenu(undefined); return; }
+    setMenu(event.type === "contextmenu" ? { x: event.clientX, y: event.clientY, flip: event.clientY } : "control");
   };
   const [pendingRemoval, setPendingRemoval] = useState(false);
   // A failed rename gives the typed text back to the form (ADR 0123).
@@ -122,49 +128,39 @@ export function TreeItemActions({
         <label>
           <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
             maxLength={1024} defaultValue={failure?.title ?? title}
-            onBlur={(event) => submitUpdate(event.currentTarget.value, order)}
+            onBlur={(event) => { if (leftField(event.currentTarget)) submitUpdate(event.currentTarget.value, order); }}
             onKeyDown={(event) => {
+              if (givesKeyToComposition(event)) return;
               if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }
             }} />
         </label>
       </form>
-    ) : kind === "volume" || onSelectChapter === undefined ? <span {...data(`${kind}-title`, true)}>{title}</span> : (
-      <button type="button" data-chapter-id={itemId} data-chapter-title
+    ) : kind === "volume" || onSelectChapter === undefined ? <span {...data(`${kind}-title`, "")} title={title}>{title}</span> : (
+      <button type="button" data-chapter-id={itemId} data-chapter-title title={title}
         aria-current={itemId === selectedChapterId} onClick={() => onSelectChapter(itemId)}
         onPointerEnter={() => onChapterPointer?.(itemId, true)}
         onPointerLeave={() => onChapterPointer?.(itemId, false)}>{title}</button>
     )}
-    <button type="button" {...{ [text.menuAttribute]: itemId }} aria-label={text.menuLabel} onClick={openMenu}>⋯</button>
-    {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
-      {creationActions}
-      <button type="button" {...data(`begin-rename-${kind}`)}
-        onClick={() => { setMenu(undefined); setFailure(undefined); setEditing(true); }}>重命名</button>
-      <button
-        type="button"
-        {...data(`${kind}-move`, "up")}
-        disabled={!canMove || currentOrder <= 1}
-        onClick={() => {
-          if (!canMove || currentOrder <= 1) return;
-          submitUpdate(title, String(currentOrder - 1));
-        }}
-      >
-        上移
-      </button>
-      <button
-        type="button"
-        {...data(`${kind}-move`, "down")}
-        disabled={!canMove || currentOrder >= itemCount}
-        onClick={() => {
-          if (!canMove || currentOrder >= itemCount) return;
-          submitUpdate(title, String(currentOrder + 1));
-        }}
-      >
-        下移
-      </button>
-      {onRemove !== undefined ? <button type="button" {...data(`delete-${kind}`)}
-        onClick={() => { setMenu(undefined); setPendingRemoval(true); }}>{text.deleteLabel}</button> : null}
-    </ChapterCreationMenu>}
-    {failure === undefined ? null : <p {...data(`rename-${kind}-error`, true)}>{failure.sentence}</p>}
+    <SymbolButton ref={control} {...{ [text.menuAttribute]: itemId }} name={text.menuLabel}
+      aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}><MoreSymbol /></SymbolButton>
+    {menu === undefined ? null : <Menu label={text.menuLabel} marker="data-tree-item-menu" control={control}
+      onClose={() => setMenu(undefined)}
+      place={() => ({ ...placeOf(menu, control.current), width: MENU_WIDTH, edge: "left", side: "below" })}
+      atPointer={menu !== "control"}
+      groups={[
+        { rows: creationRows },
+        { rows: [
+          { key: "rename", label: "重命名", symbol: <RenameSymbol />, opensField: true, data: data(`begin-rename-${kind}`),
+            onChoose: () => { setFailure(undefined); setEditing(true); } },
+          { key: "up", label: "上移", symbol: <MoveUpSymbol />, disabled: !canMove || currentOrder <= 1, data: data(`${kind}-move`, "up"),
+            onChoose: () => submitUpdate(title, String(currentOrder - 1)) },
+          { key: "down", label: "下移", symbol: <MoveDownSymbol />, disabled: !canMove || currentOrder >= itemCount,
+            data: data(`${kind}-move`, "down"), onChoose: () => submitUpdate(title, String(currentOrder + 1)) },
+        ] },
+      ]}
+      deletes={onRemove === undefined ? undefined : { key: "delete", label: text.deleteLabel, symbol: <DeleteSymbol />,
+        data: data(`delete-${kind}`), onChoose: () => setPendingRemoval(true) }} />}
+    {failure === undefined ? null : <p {...data(`rename-${kind}-error`, "")}>{failure.sentence}</p>}
     {onRemove !== undefined ? (
       pendingRemoval ? (
         <>
@@ -190,6 +186,8 @@ export function TreeItemActions({
     ) : null}
   </>;
   return kind === "chapter"
-    ? <li data-chapter-id={itemId} data-chapter-order={order} onContextMenu={openMenu}>{content}</li>
-    : <div className="volume-row-actions" onContextMenu={openMenu}>{content}</div>;
+    ? <li data-chapter-id={itemId} data-chapter-order={order} data-menu-open={menu === undefined ? undefined : ""}
+      onContextMenu={openMenu}>{content}</li>
+    : <div className="volume-row-actions" data-menu-open={menu === undefined ? undefined : ""}
+      onContextMenu={openMenu}>{content}</div>;
 }

@@ -17,6 +17,7 @@ import { selectionReferences } from "../../src/selection-reference.ts";
 import {
   applyImeComposition, applyTrustedInput, updateClipboardPermission,
 } from "../support/browser-command-client.ts";
+import { baseColour } from "./base-colour.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, proposalTransport, renderTab, withActEnvironment } from "./proposal-display-harness.ts";
 import { ROW_1, shownCandidate } from "../support/proposal-change-shown.ts";
@@ -82,7 +83,8 @@ it("shows the marks and the tick of fixture row 1 and leaves the candidate text 
     text: ROW_1.new, target: targetBlock(plain).outerHTML });
 });
 
-const PAIR_COLOUR = "rgba(52, 50, 46, 0.12)";
+// The pair has the selection colour of ui-base.css.
+const PAIR_COLOUR = () => baseColour("--selection");
 
 /** Moves the mouse pointer out of the editors, to an element below them. */
 async function movePointerOutside(): Promise<void> {
@@ -113,13 +115,13 @@ it("pairs a mark or the tick with its old words in the target Block only while t
     .toEqual([8, tick(), tick()]);
   await userEvent.hover(mark());
   expect(pairs(editor)).toEqual([
-    { place: "target", text: "的眼中闪过一丝复杂的情绪，她", background: PAIR_COLOUR, outline: "none" },
-    { place: "candidate", text: "看了他一眼，", background: PAIR_COLOUR, outline: "none" },
+    { place: "target", text: "的眼中闪过一丝复杂的情绪，她", background: PAIR_COLOUR(), outline: "none" },
+    { place: "candidate", text: "看了他一眼，", background: PAIR_COLOUR(), outline: "none" },
   ]);
   await userEvent.hover(tick());
   expect(pairs(editor)).toEqual([
-    { place: "target", text: "只是默默地", background: PAIR_COLOUR, outline: "none" },
-    { place: "candidate", text: "", background: "rgba(0, 0, 0, 0)", outline: `3px ${PAIR_COLOUR}` },
+    { place: "target", text: "只是默默地", background: PAIR_COLOUR(), outline: "none" },
+    { place: "candidate", text: "", background: "rgba(0, 0, 0, 0)", outline: `3px ${PAIR_COLOUR()}` },
   ]);
   await userEvent.hover(targetBlock(editor));
   expect(pairs(editor)).toEqual([]);

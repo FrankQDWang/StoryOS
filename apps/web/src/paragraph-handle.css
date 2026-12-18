@@ -1,0 +1,14 @@
+/* The handle of a paragraph (docs/design/ui-standards.md, "Manuscript"). It is outside the text of the editor. */
+.paragraph-handle { position: fixed; z-index: 15; color: var(--faint); user-select: none; }
+/* The Block of the open paragraph menu: its fill is a layer under the text, 6 px wider at each side, so the text does
+   not move. The layer takes no pointer. */
+.manuscript-editor > .marked-block { position: relative; isolation: isolate; }
+.manuscript-editor > .marked-block::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--radius-8);
+  background: var(--fill);
+}

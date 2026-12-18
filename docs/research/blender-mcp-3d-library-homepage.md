@@ -23,7 +23,7 @@ The Git tag `evidence/prototypes-and-test-asset-audit-2026-11-20` keeps the remo
 
 ## 当前 StoryOS 中的位置
 
-仓库当前明确的是**项目内部**三栏写作工作区：左侧稿件树、中间编辑器、右侧 Agent 对话；现有可运行原型也是 React 19 + Vite 6 的项目内验证原型。参见 [三栏工作区设计](../design/storyos-three-column-writing-workspace.md) 与 [原型说明](../../prototypes/tiptap-proposal-lab/NOTES.md)。
+仓库当前明确的是**项目内部**三栏写作工作区：左侧稿件树、中间编辑器、右侧 Agent 对话；现有可运行原型也是 React 19 + Vite 6 的项目内验证原型。参见 [三栏工作区设计](../design/ui-standards.md) 与 [原型说明](../../prototypes/tiptap-proposal-lab/NOTES.md)。
 
 新的 3D 图书馆则是**项目外、登录后的宿主首页**，职责只有项目发现、选择、创建和进入。它不应成为 MCP App，也不拥有小说或项目元数据的权威状态；3D 书本只是 StoryOS 项目记录的可视化投影。
 

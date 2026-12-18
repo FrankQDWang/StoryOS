@@ -49,7 +49,8 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
  * of the browser, which can come after a key that comes at once (#1914). The hold makes this order certain.
  */
 async function clickBlockAndPress(frame: HTMLIFrameElement, place: "end" | "start", block: number,
-  key: "backspace" | "delete" | "enter" | "move_block_down" | "move_block_up" | "retype_block"): Promise<void> {
+  key: "backspace" | "delete" | "enter" | "move_block_down" | "move_block_up" | "paragraph_menu" | "retype_block")
+  : Promise<void> {
   const realm = applicationWindow(frame);
   const hold = (event: Event) => { event.stopImmediatePropagation(); };
   realm.addEventListener("selectionchange", hold, true);
@@ -135,6 +136,24 @@ it("moves and retypes the block that has the caret, right after the first click 
   await waitSaved(root(), retyped);
   expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!\n乙段。?", kinds: "paragraph paragraph heading",
     stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!"], ["heading", "乙段。?"]] });
+});
+
+it("opens with ⌘/ the paragraph menu of the clicked block, right after the first click into an editor with no focus", {
+  timeout: 120_000,
+}, async () => {
+  const frame = await openApplicationFrame("Editor first click menu");
+  await openProjectWithChapters(frame, "Editor first click menu", ["Chapter A", "Chapter B"]);
+  const root = () => appRoot(frame);
+  const [chapterA = "", chapterB = ""] = ["Chapter A", "Chapter B"]
+    .map((title) => chapterButton(root(), title)?.getAttribute("data-chapter-id") ?? "");
+  await typeParagraphs(frame, ["甲段。", "乙段。", "丙段。"]);
+  await reopenWithNoFocus(frame, chapterB, chapterA);
+  // The editor has its earlier caret at the end of the last block. The click goes to the second block.
+  await clickBlockAndPress(frame, "end", 1, "paragraph_menu");
+  const editor = manuscriptEditor(root(), applicationWindow(frame));
+  const handle = () => root().querySelector("[data-paragraph-handle]")?.getAttribute("data-paragraph-handle");
+  await expect.poll(() => root().querySelector("[data-paragraph-menu]") !== null).toBe(true);
+  expect(handle()).toBe(editor.getAttribute("data-manuscript-block-ids")?.split(" ")[1]);
 });
 
 it("removes the selected text of the Chapter with Backspace after a select-all, as one Author Edit (#2015)", {

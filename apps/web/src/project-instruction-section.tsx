@@ -18,7 +18,7 @@ const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {
   unknown: "无法确认是否已保存，请再试一次。",
 };
 
-/** The Project Instruction section of the settings page (ADR 0094). It has no automatic save. */
+/** The Project Instruction section of the settings card (ADR 0094). It has no automatic save. */
 export function ProjectInstructionSection({
   scope, baseUrl, fetchImpl, cryptoImpl, onUnsavedChange, onCommand,
 }: SettingsSectionProps) {
@@ -59,9 +59,10 @@ export function ProjectInstructionSection({
     onCommand?.(result.outcome.kind === "applied" || result.outcome.kind === "unchanged" ? "applied" : "failed");
   };
   return (
-    <section className="settings-section" aria-labelledby="project-instruction-heading"
+    <section className="settings-section instruction-section" aria-labelledby="project-instruction-heading"
       data-project-instruction-section="">
       <h2 id="project-instruction-heading">项目指令</h2>
+      <p className="settings-hint">保存后从下一次请求开始生效，进行中的请求不受影响。</p>
       {saved === undefined ? null : saved === "unavailable" ? (
         <p role="alert">无法读取项目指令，请稍后再试。</p>
       ) : (
@@ -71,11 +72,12 @@ export function ProjectInstructionSection({
         }}>
           <textarea aria-labelledby="project-instruction-heading" value={text} readOnly={saving}
             data-project-instruction="" onChange={(event) => setText(event.currentTarget.value)} />
-          <p className="settings-hint">保存后从下一次请求开始生效，进行中的请求不受影响。</p>
-          <button type="submit" disabled={saving} data-project-instruction-save="">保存</button>
-          {outcome === undefined ? null : (
-            <p role="status" data-project-instruction-outcome={outcome}>{OUTCOME_SENTENCES[outcome]}</p>
-          )}
+          <div className="instruction-actions">
+            {outcome === undefined ? null : (
+              <p role="status" data-project-instruction-outcome={outcome}>{OUTCOME_SENTENCES[outcome]}</p>
+            )}
+            <button type="submit" disabled={saving} data-project-instruction-save="">保存</button>
+          </div>
         </form>
       )}
     </section>

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
+
 import type {
   CreateChapterPlacement,
   GetManuscriptTreeResponse,
@@ -82,18 +84,30 @@ export function changedTree(tree: Tree, change: TreeChange): Tree {
  * shows its row, and sends it one time when the wait ends, before a later click. An unmount drops it with no request.
  * `send` gives false when no change can start.
  */
-export function useSubmitThatWaits(changes: TreeChanges, send: (title: string) => boolean,
+export function useSubmitThatWaits(kind: NewTreeItem["kind"], changes: TreeChanges, send: (title: string) => boolean,
   onPendingChanged: (pending: boolean) => void) {
   const [waiting, setWaiting] = useState<string>();
-  const held = useRef<string | undefined>(undefined);
+  // The row shows, so it is work of the page (#2342) until the change of the tree takes it over.
+  const held = useRef<{ title: string; row: WaitingRow } | undefined>(undefined);
   useLayoutEffect(() => {
-    if (held.current !== undefined && !changes.waits() && send(held.current)) {
+    if (held.current !== undefined && !changes.waits() && send(held.current.title)) {
+      held.current.row.sent();
       held.current = undefined;
       setWaiting(undefined);
     }
   });
-  useLayoutEffect(() => () => { if (held.current !== undefined) onPendingChanged(false); }, []);
-  return { waiting, wait: (title: string) => { held.current = title; onPendingChanged(true); setWaiting(title); } };
+  // A row that closes no longer shows.
+  useLayoutEffect(() => () => {
+    if (held.current === undefined) return;
+    held.current.row.end("gone");
+    onPendingChanged(false);
+  }, []);
+  return { waiting, wait: (title: string) => {
+    held.current?.row.end("gone");
+    held.current = { title, row: changes.shows(kind) };
+    onPendingChanged(true);
+    setWaiting(title);
+  } };
 }
 
 /**
@@ -113,6 +127,12 @@ export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
 
 /** An input that comes back takes the focus only from no element, because the author can be typing in the editor. */
 export const focusIsFree = (): boolean => document.activeElement === null || document.activeElement === document.body;
+
+/**
+ * True for the blur of a field that the author left. The matches of the search hide the tree, and the blur of a field
+ * that they hide does not submit it: the field keeps its text until the tree shows again.
+ */
+export const leftField = (field: HTMLElement): boolean => field.checkVisibility();
 
 /** A step after the end changes nothing. */
 export type TreeChangeEnd = {
@@ -147,6 +167,10 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   newItem: NewTreeItem | undefined;
   /** While a change waits, each other tree command sends nothing (ADR 0123). */
   waits: () => boolean;
+  /** Reports a row that waits for its change as work of the page. */
+  shows: (kind: NewTreeItem["kind"]) => WaitingRow;
+  /** The new rows that the page shows and `shown` does not have yet: a create with no identity, and each waiting row. */
+  added: { volumes: number; chapters: number };
   begin: (change: TreeChange) => TreeChangeEnd | undefined;
   /** Gives false for a read older than the taken one. */
   take: (sequence: number, read: Tree) => boolean;
@@ -157,13 +181,33 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
 const newOf = (change: TreeChange): NewTreeItem | undefined =>
   (change.kind === "create-chapter" || change.kind === "create-volume") && change.id === undefined ? change : undefined;
 
+/**
+ * A row that waits for its change. `sent` gives its work to the change that its command started, and `end` ends the
+ * work when the row closes.
+ */
+type WaitingRow = { sent: () => void; end: (end: WorkEnd) => void };
+/**
+ * `work` gets each change as work of the page (#2342). A change that the Server did not apply leaves the tree unknown,
+ * so a tree read that starts after its end is work too: `read` starts it.
+ */
+type TreeWork = { shown: Pick<ShownWork, "start">; read: () => void };
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
-export function useTreeChanges(started: () => number): TreeChanges;
-export function useTreeChanges(started: () => number, initial?: Tree): TreeChanges {
+export function useTreeChanges(started: () => number, initial: undefined, work: TreeWork): TreeChanges;
+export function useTreeChanges(started: () => number, initial?: Tree, work?: TreeWork): TreeChanges {
   const [state, setState] = useState<TreeState>({ tree: initial, taken: 0, record: undefined });
   const current = useRef(state);
   const put = (next: TreeState) => { current.current = next; setState(next); };
+  // The tree read after a change that the Server did not apply: a read that starts after `after` ends it.
+  const unknown = useRef<{ after: number; end: (end: WorkEnd) => void } | undefined>(undefined);
+  // The ends of the work that the change that waits now took over.
+  const following = useRef<((end: WorkEnd) => void)[] | undefined>(undefined);
+  const [waitingRows, setWaitingRows] = useState<readonly { kind: NewTreeItem["kind"] }[]>([]);
+  const readAgain = () => {
+    if (work !== undefined && unknown.current === undefined) {
+      unknown.current = { after: started(), end: work.shown.start(work.read) };
+    }
+  };
   const { tree, record } = state;
   const shown = useMemo(() => record === undefined || tree === undefined ? tree : changedTree(record.base, record.change),
     [tree, record]);
@@ -177,12 +221,41 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
     shown,
     newItem,
     waits: () => current.current.record !== undefined,
+    shows: (kind) => {
+      const row = { kind };
+      setWaitingRows((rows) => [...rows, row]);
+      const end = work?.shown.start();
+      const hide = () => { setWaitingRows((rows) => rows.filter((each) => each !== row)); };
+      return {
+        sent: () => {
+          hide();
+          const followed = following.current;
+          if (end === undefined) return;
+          if (followed === undefined) end("not_saved");
+          else followed.push(end);
+        },
+        end: (result) => {
+          hide();
+          end?.(result);
+        },
+      };
+    },
+    added: [...waitingRows, ...newItem === undefined ? [] : [newItem]].reduce(
+      (count, row) => row.kind === "create-volume" ? { ...count, volumes: count.volumes + 1 }
+        : { ...count, chapters: count.chapters + 1 }, { volumes: 0, chapters: 0 }),
     begin: (next) => {
       const now = current.current;
       if (now.record !== undefined || now.tree === undefined) return undefined;
       const token = {};
       put({ ...now, record: { token, change: next, base: now.tree, clickedAt: started() } });
       let phase: "waiting" | "applied" | "ended" = "waiting";
+      const own = work?.shown.start();
+      const ends = own === undefined ? [] : [own];
+      following.current = ends;
+      const done = (end: WorkEnd) => {
+        if (following.current === ends) following.current = undefined;
+        for (const each of ends) each(end);
+      };
       const mine = () => current.current.record?.token === token ? current.current.record : undefined;
       return {
         revision: now.tree.tree_revision,
@@ -190,6 +263,7 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
           const at = mine();
           if (phase !== "waiting") return;
           phase = "applied";
+          done("saved");
           if (at === undefined) return;
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
@@ -199,6 +273,10 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
           const at = mine();
           const was = phase;
           phase = "ended";
+          if (was === "waiting") {
+            done("not_saved");
+            readAgain();
+          }
           if (was === "ended" || at === undefined) return;
           put(at.answeredAt === undefined ? { ...current.current, record: undefined }
             : kept(current.current, at.answeredAt, at.change));
@@ -208,6 +286,10 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
     take: (sequence, read) => {
       const now = current.current;
       if (sequence <= now.taken) return false;
+      if (unknown.current !== undefined && sequence > unknown.current.after) {
+        unknown.current.end("saved");
+        unknown.current = undefined;
+      }
       const at = now.record;
       put({ tree: read, taken: sequence,
         record: at === undefined || (at.answeredAt !== undefined && sequence > at.answeredAt) ? undefined
@@ -215,6 +297,11 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
       return true;
     },
     readFailed: (sequence) => {
+      if (unknown.current !== undefined && sequence > unknown.current.after) {
+        unknown.current.end("not_saved");
+        unknown.current = undefined;
+        readAgain();
+      }
       const now = current.current;
       const at = now.record;
       if (at?.answeredAt !== undefined && sequence > at.answeredAt) put(kept(now, at.answeredAt, at.change));

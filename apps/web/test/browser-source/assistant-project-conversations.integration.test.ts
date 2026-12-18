@@ -1,5 +1,6 @@
 import { act, createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
@@ -11,11 +12,17 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
   SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
+import { relativeTime } from "../../src/relative-time.ts";
+import {
+  CONVERSATION_BUSY_SENTENCE, WritingAssistantPanel, type ConversationOpener, type OpenResult,
+} from "../../src/writing-assistant-panel.tsx";
+import { WritingWorkspace } from "../../src/writing-workspace.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { baseColour } from "./base-colour.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, emptyActivityStream, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // The author opens an earlier Project Conversation in the panel and continues it (ADR 0094).
 // Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
@@ -49,8 +56,22 @@ type Setup = {
   requested?: string;
   /** The automatic save of the editor is in progress until `saved`. */
   saving?: boolean;
+  /** The list read answers after this promise. */
+  listHeld?: Promise<void>;
+  /** A record of this browser session of a send in this Conversation whose answer was lost: it has no Run ID. */
+  lost?: string;
+  /** The panel is in the writing workspace, which gives this function the opener of a Conversation. */
+  workspace?: (open: ConversationOpener | undefined) => void;
+  /** Each createAgentRun answers after this promise. */
+  createHeld?: Promise<void>;
+  /** The Skills of the deployment. */
+  skills?: object[];
+  /** The earlier exchanges of the stored record. */
+  history?: object[];
 };
 
+/** The relative time of `time` now, as the menu shows it. relative-time.test.ts gives each case of it. */
+const since = (time: string) => relativeTime(new Date(time), new Date());
 const entry = (conversationId: string, label: string, newest: string): ProjectConversationEntry => ({
   conversation_id: conversationId, label, first_run_created_at: "2026-11-16T09:00:00.000Z",
   newest_run_created_at: newest, newest_run_status: "completed" });
@@ -70,7 +91,14 @@ async function openPanel(setup: Setup) {
     runs.push(setup.stored);
     sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({
       scope, message: setup.stored.message, chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"),
-      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId }));
+      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId,
+      ...setup.history === undefined ? {} : { history: setup.history } }));
+  }
+  if (setup.lost !== undefined) {
+    // The search of the Activity finds no Run, and the panel says that the result waits (#2177).
+    sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope, message: "Lost.",
+      chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"), snapshotId: id("f93"),
+      conversationId: setup.lost }));
   }
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
@@ -100,7 +128,7 @@ async function openPanel(setup: Setup) {
     const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : `outside ${path}`}`;
     requests.push(name);
     if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: setup.skills ?? [] });
     if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     // The current exchange reads its research sources, as today. A Run with no research has empty lists.
@@ -108,6 +136,7 @@ async function openPanel(setup: Setup) {
     if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources.runId,
       snapshots: [], gaps: [], unknown_calls: [] });
     if (name === "GET /conversations") {
+      await setup.listHeld;
       if (setup.list === "failed") return problem("project_store_unavailable", 503);
       return jsonResponse({ ...listFixture, conversations: Array.isArray(setup.list) ? setup.list : [],
         completeness: setup.truncated === true ? "truncated" : "complete",
@@ -134,6 +163,7 @@ async function openPanel(setup: Setup) {
     const read = newest(name, "");
     if (read !== undefined) return jsonResponse(runRead(read));
     if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
+    if (setup.lost !== undefined && name === "GET /activity") return emptyActivityStream();
     if (name !== "POST /agent-runs") {
       unexpected.push(name);
       throw new Error(`unexpected request ${name}`);
@@ -141,6 +171,7 @@ async function openPanel(setup: Setup) {
     // createAgentRun: the Host admits the Run in the Conversation that the request names, or in Conversation C.
     const request = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
     creates.push(request);
+    await setup.createHeld;
     const conversation = request.create_agent_run_input.conversation;
     const created: StoredRun = { runId: id(`f2${creates.length}`), message: request.create_agent_run_input.author_message.text,
       conversationId: conversation.kind === "existing" ? conversation.conversation_id : C, status: "completed" };
@@ -154,12 +185,13 @@ async function openPanel(setup: Setup) {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
   const mount = async (requested?: string) => {
+    const context = { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
+      fetchImpl, cryptoImpl: crypto };
     await act(async () => {
-      panelHost.root.render(createElement(WritingAssistantPanel, {
-        collapsed: false, requestedConversationId: requested,
-        context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
-          cryptoImpl: crypto },
-      }));
+      panelHost.root.render(setup.workspace === undefined ? createElement(WritingAssistantPanel, {
+        collapsed: false, requestedConversationId: requested, context })
+        : createElement(WritingWorkspace, { tree: null, editor: null, assistant: context,
+          onConversationOpener: setup.workspace }));
     });
     await settle();
   };
@@ -173,7 +205,8 @@ async function openPanel(setup: Setup) {
     await settle();
   };
   const panel = {
-    requests, creates, runs, click,
+    requests, creates, runs, click, host,
+    sendable: () => authorCanSend(host),
     historyButton: () => host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!,
     openList: () => click("[data-assistant-conversation-history]"),
     open: async (conversationId: string) => {
@@ -192,6 +225,18 @@ async function openPanel(setup: Setup) {
       saving = false;
       await mount();
     },
+    /** Renders the workspace again with another function that gets the opener. */
+    receive: async (next: (open: ConversationOpener | undefined) => void) => {
+      setup.workspace = next;
+      await mount();
+    },
+    /** Opens a Conversation with the function that the workspace gave. */
+    openWith: async (open: ConversationOpener | undefined, conversationId: string) => {
+      let result: OpenResult | undefined;
+      await act(async () => { result = open!(conversationId); });
+      await settle();
+      return result;
+    },
     text: () => host.querySelector("textarea")!.value,
     /** Sends the newest Run of the open Run Watch, as it is now, as one event. */
     refresh: async () => {
@@ -203,22 +248,23 @@ async function openPanel(setup: Setup) {
       await panelHost.reload();
       await mount();
     },
+    /** The menu of 历史对话: each Conversation, the controls of the menu, and the lines that tell its state. */
     list: () => {
       const list = host.querySelector("[data-assistant-conversation-list]");
       return list === null ? null : {
-        entries: [...list.querySelectorAll("[data-assistant-conversation-entry]")].map((button) => [
-          button.querySelector(".assistant-conversation-label")?.textContent,
-          button.querySelector("time")?.getAttribute("datetime"), button.getAttribute("aria-current")]),
-        controls: list.querySelectorAll("button, input, a").length,
-        lines: [...list.querySelectorAll("p")].map((line) => line.textContent),
+        entries: [...list.querySelectorAll("[data-assistant-conversation-entry]")].map((row) => [
+          row.querySelector(".menu-label")?.textContent, row.querySelector("time")?.getAttribute("datetime"),
+          row.querySelector("time")?.textContent, row.getAttribute("aria-checked")]),
+        controls: list.querySelectorAll("button:enabled, input, a").length,
+        lines: [...list.querySelectorAll("[role=status]")].map((line) => line.textContent),
       };
     },
-    /** Each exchange as its author message, its result, its labels, and its notice lines. */
+    /** Each exchange as its notice lines, its labels, its author message, and its result, in the order of the page. */
     exchanges: () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")]
       .map((section) => [...section.querySelectorAll(".assistant-author-message, .assistant-result, "
         + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden]")]
         .map((line) => line.textContent)),
-    status: () => host.querySelector("[role=status]")?.textContent ?? null,
+    status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
     runStatus: () => host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
   };
   return panel;
@@ -252,17 +298,190 @@ it("lists the Project Conversations each time the list opens, and the list has n
 
   expect({ shown, closed, empty, failed, otherScope: panel.list(), requests: panel.requests,
     usable: !panel.historyButton().disabled && !document.querySelector("textarea")!.disabled }).toEqual({
-    shown: { entries: [["B first", "2026-11-16T10:15:00.000Z", "true"], ["A first", "2026-11-16T09:45:00.000Z", null]],
+    shown: { entries: [["B first", "2026-11-16T10:15:00.000Z", since("2026-11-16T10:15:00.000Z"), "true"],
+      ["A first", "2026-11-16T09:45:00.000Z", since("2026-11-16T09:45:00.000Z"), "false"]],
       controls: 2, lines: ["只显示最近的对话。"] },
     closed: null,
     empty: { entries: [], controls: 0, lines: ["还没有对话。"] },
-    failed: { list: { entries: [], controls: 0, lines: ["无法读取历史对话，请稍后再试。"] },
-      status: "无法读取历史对话，请稍后再试。" },
+    // The menu tells the failure, and the status line of the panel stays empty.
+    failed: { list: { entries: [], controls: 0, lines: ["无法读取历史对话，请稍后再试。"] }, status: null },
     otherScope: { entries: [], controls: 0, lines: ["无法读取历史对话，请稍后再试。"] },
     requests: ["GET /conversations", "GET /conversations", "GET /conversations", "GET /conversations"],
     // The panel stays usable after a failed read.
     usable: true,
   });
+});
+
+// The menu of 历史对话 (#2319): a slow read, a long list, a label with no text, a long label, and the keys. The open
+// Conversation comes with the list, below the first view, and the highlight goes to it.
+it("shows 正在读取… until the list answers, scrolls a list of 50 to the open Conversation, keeps the time of a cut"
+  + " label, and opens a Conversation with the keys", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  cleanup.push(async () => { styles.remove(); });
+  let answer = () => {};
+  const listHeld = new Promise<void>((resolve) => { answer = resolve; });
+  const others = Array.from({ length: 46 }, (_, index) => entry(id(`a${String(index).padStart(2, "0")}`),
+    `Other ${index}`, "2026-11-01T09:00:00.000Z"));
+  const LONG = "长".repeat(80);
+  const panel = await openPanel({ runs: earlier, stored: current, listHeld, list: [...others.slice(0, 20),
+    entry(B, "B first", "2026-11-16T10:15:00.000Z"), entry(A, "A first", "2026-11-16T09:45:00.000Z"),
+    entry(id("f97"), "  \n ", "2026-11-15T09:45:00.000Z"), entry(id("f96"), LONG, "2026-11-15T09:40:00.000Z"),
+    ...others.slice(20)] });
+  const menu = () => document.querySelector<HTMLElement>("[data-assistant-conversation-list]");
+  panel.historyButton().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(menu).not.toBeNull();
+  const reading = { ...panel.list(), color: getComputedStyle(menu()!.querySelector("[role=status]")!).color };
+  answer();
+  await expect.poll(() => panel.list()?.entries.length).toBe(50);
+  const box = menu()!.getBoundingClientRect();
+  const row = (conversationId: string) => menu()!.querySelector(`[data-assistant-conversation-entry="${conversationId}"]`)!;
+  const label = row(id("f96")).querySelector<HTMLElement>(".menu-label")!;
+  const time = row(id("f96")).querySelector("time")!.getBoundingClientRect();
+  const open = row(B).getBoundingClientRect();
+  const shown = { heading: menu()!.querySelector(".menu-heading")?.textContent, width: Math.round(box.width),
+    height: Math.round(box.height), scrolls: menu()!.scrollHeight > menu()!.clientHeight,
+    openInView: open.top >= box.top && open.bottom <= box.bottom,
+    timeColor: getComputedStyle(row(A).querySelector("time")!).color,
+    blank: row(id("f97")).querySelector(".menu-label")?.textContent, cut: label.scrollWidth > label.clientWidth,
+    time: time.width > 0 && time.right <= box.right };
+  const focused = document.activeElement?.getAttribute("data-assistant-conversation-entry");
+  await userEvent.keyboard("{ArrowDown}");
+  const next = document.activeElement?.getAttribute("data-assistant-conversation-entry");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(panel.exchanges).toEqual([["dialogue-style-guide", "A first", "Answer to A first"],
+    ["A second", "Answer to A second"]]);
+
+  expect({ reading, shown, focused, next, closed: menu(), back: document.activeElement === panel.historyButton(),
+    outside: panel.requests.filter((request) => request.startsWith("outside")) }).toEqual({
+    reading: { entries: [], controls: 0, lines: ["正在读取…"], color: baseColour("--muted") },
+    shown: { heading: "历史对话", width: 300, height: 405, scrolls: true, openInView: true,
+      timeColor: baseColour("--muted"), blank: "无标题对话", cut: true, time: true },
+    focused: B, next: A, closed: null, back: true, outside: [] });
+});
+
+// After a send whose answer was lost, the author cannot send in the open Conversation. A choice of that Conversation
+// in 历史对话 reads it again, and the author can send again.
+it("reads the open Conversation again when the author chooses it in 历史对话", async () => {
+  const panel = await openPanel({ runs: [...earlier, current], lost: B,
+    list: [entry(B, "B first", "2026-11-16T10:15:00.000Z")] });
+  panel.host.querySelector("textarea")!.focus();
+  await applyTrustedInput({ operation: "insert_text", text: "Again." });
+  const before = { send: panel.sendable(), status: panel.status() };
+  panel.requests.length = 0;
+  await panel.open(B);
+  await expect.poll(panel.sendable).toBe(true);
+
+  expect({ before, requests: panel.requests, exchanges: panel.exchanges(), text: panel.text() }).toEqual({
+    before: { send: false, status: expect.toSatisfy((status: string | null) => status !== null) },
+    requests: ["GET /conversations", `GET /conversations/${B}`, `GET /agent-runs/${current.runId}`,
+      `GET /agent-runs/${current.runId}/research-sources`],
+    exchanges: [["B first", "Answer to B first"]], text: "Again." });
+});
+
+// The workspace gives the function that opens a Conversation in the panel with no page load (the settings card uses
+// it). It opens a collapsed panel, keeps the draft, and refuses during a send, as 历史对话 is locked then: it gives
+// false and changes nothing, so that the settings card shows its own sentence.
+it("opens a Conversation with the function of the workspace, from a collapsed panel, and keeps the draft", async () => {
+  let release = () => {};
+  const createHeld = new Promise<void>((resolve) => { release = resolve; });
+  const given: Array<ConversationOpener | undefined> = [];
+  const panel = await openPanel({ runs: earlier, stored: current, createHeld, workspace: (open) => given.push(open) });
+  const open = given.at(-1);
+  panel.host.querySelector("textarea")!.focus();
+  await applyTrustedInput({ operation: "insert_text", text: "Draft." });
+  await panel.click("[data-assistant-toggle]");
+  const collapsed = panel.host.querySelector(".assistant-body")!.hasAttribute("hidden");
+  panel.requests.length = 0;
+  const first = await panel.openWith(open, A);
+  const opened = { first, shown: !panel.host.querySelector(".assistant-body")!.hasAttribute("hidden"),
+    expanded: panel.host.querySelector("[data-assistant-toggle]")!.getAttribute("aria-expanded"),
+    exchanges: panel.exchanges(), text: panel.text(), requests: [...panel.requests] };
+  await panel.openWith(open, MISSING);
+  const missing = panel.status();
+  await panel.openWith(open, A);
+  await act(async () => { panel.host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
+  await expect.poll(() => panel.creates.length).toBe(1);
+  panel.requests.length = 0;
+  const before = { status: panel.status(), exchanges: panel.exchanges() };
+  const sending = { started: await panel.openWith(open, B), status: panel.status(), exchanges: panel.exchanges(),
+    requests: [...panel.requests] };
+  release();
+  await expect.poll(panel.runStatus).toBe(null);
+  const replaced: Array<ConversationOpener | undefined> = [];
+  await panel.receive((next) => replaced.push(next));
+
+  expect({ collapsed, opened, missing, sending, given: given.map((item) => typeof item),
+    replaced: replaced.map((item) => typeof item) }).toEqual({
+    collapsed: true,
+    opened: { first: { opened: true }, shown: true, expanded: "true", exchanges: [["dialogue-style-guide", "A first", "Answer to A first"],
+      ["A second", "Answer to A second"]], text: "Draft.",
+      requests: [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`, `GET /agent-runs/${id("f12")}/research-sources`] },
+    missing: "无法打开这段对话，请稍后再试。",
+    sending: { started: { opened: false, sentence: CONVERSATION_BUSY_SENTENCE }, ...before, requests: [] },
+    // The earlier function gets `undefined` when the new one gets the opener.
+    given: ["function", "undefined"], replaced: ["function"] });
+});
+
+// The message of the author (docs/design/ui-standards.md, "Writing assistant"): a bubble at the right with the width
+// of its text and at most 85% of the column, with its labels above it. A Skill label has the spark and the name of the
+// Skill list, and a screen reader reads that it is a Skill.
+it("shows the labels above each bubble at the right, keeps the line breaks and a long word in the bubble, and names a"
+  + " Skill as the Skill list does", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  cleanup.push(async () => { styles.remove(); });
+  const [EARLIER, STEERING] = [id("f31"), id("f32")];
+  const [REFERENCE, GUIDANCE_REFERENCE, LINES, WORD] = ["第 1 章 渡口（第 1–2 段）", "第 1 章 渡口（第 3 段）",
+    "第一行\n\n\n第四行", "a".repeat(200)];
+  const listed = { ...skillsFixture.skills[0]!, description: "对话：小说对话的规则。" };
+  const steered = { ...agentRunFixture, project_scope: scope, run_id: EARLIER, conversation_id: B, status: "completed",
+    steering_inputs: [{ steering_input_id: STEERING, input_position: "1", author_message: WORD, input_snapshot_id: null,
+      model_attempt_id: null }] };
+  const panel = await openPanel({ runs: [current], stored: current, skills: [listed], history: [{ requestId: id("f33"),
+    chapterId: CHAPTER, conversationId: B, runId: EARLIER, run: steered, message: LINES, status: "completed",
+    result: "好的。", referenceLabels: [REFERENCE], skillNames: [listed.reference.name, "not-listed"],
+    guidance: [{ steeringInputId: STEERING, labels: [GUIDANCE_REFERENCE], references: [] }] }] });
+  panel.host.style.width = "390px";
+  const symbolOf = (label: Element) => {
+    const path = label.querySelector("svg path")?.getAttribute("d");
+    return path === "M3 4h10M3 8h10M3 12h6" ? "lines" : path === "M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z"
+      ? "spark" : path;
+  };
+  const messages = [...panel.host.querySelectorAll<HTMLElement>(".assistant-author")].map((author) => {
+    const bubble = author.querySelector<HTMLElement>(".assistant-author-message")!;
+    const labels = author.querySelector(".assistant-reference-labels");
+    const column = author.closest(".assistant-exchange")!;
+    const inner = column.getBoundingClientRect().right - parseFloat(getComputedStyle(column).paddingRight);
+    const box = bubble.getBoundingClientRect();
+    return {
+      labels: labels === null ? null : [...labels.children].map((label) => ({ text: label.textContent,
+        symbol: symbolOf(label), read: label.querySelector("[role=img]")?.getAttribute("aria-label") ?? null })),
+      labelsFirst: labels === null || ((labels.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        && labels.getBoundingClientRect().bottom <= box.top),
+      atRight: Math.round(inner - box.right),
+      widthOfColumn: Math.round(box.width / author.getBoundingClientRect().width * 100),
+      lines: Math.round((box.height - 16) / 22),
+      inside: bubble.scrollWidth <= bubble.clientWidth,
+      text: bubble.textContent,
+    };
+  });
+  const look = getComputedStyle(panel.host.querySelector(".assistant-author-message")!);
+
+  expect({ messages, look: { radius: look.borderTopLeftRadius, fill: look.backgroundColor, padding: look.padding } })
+    .toEqual({
+      messages: [
+        { labels: [{ text: REFERENCE, symbol: "lines", read: null }, { text: "对话", symbol: "spark", read: "技能" },
+          { text: "not-listed", symbol: "spark", read: "技能" }], labelsFirst: true, atRight: 0,
+        widthOfColumn: expect.toSatisfy((width: number) => width < 85), lines: 4, inside: true, text: LINES },
+        { labels: [{ text: GUIDANCE_REFERENCE, symbol: "lines", read: null }], labelsFirst: true, atRight: 0,
+          widthOfColumn: 85, lines: expect.toSatisfy((lines: number) => lines > 1), inside: true, text: WORD },
+        { labels: null, labelsFirst: true, atRight: 0, widthOfColumn: expect.toSatisfy((width: number) => width < 25),
+          lines: 1, inside: true, text: "B first" },
+      ],
+      look: { radius: "12px", fill: baseColour("--fill"), padding: "8px 14px" },
+    });
 });
 
 it("opens an earlier Conversation with only its exchanges, the oldest first",
@@ -281,11 +500,11 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
 
     expect({ opened, requests, reloaded: panel.exchanges(), reloadRequests })
       .toEqual({
-        opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
+        opened: [["更早的消息没有显示。", "dialogue-style-guide", "A first", "Answer to A first"],
           ["A second", "Answer to A second"]],
         requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`,
           `GET /agent-runs/${id("f12")}/research-sources`],
-        reloaded: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
+        reloaded: [["更早的消息没有显示。", "dialogue-style-guide", "A first", "Answer to A first"],
           ["A second", "Answer to A second"]],
         // A reload reads the newest Run of the recorded Conversation, and not the Conversation again.
         reloadRequests: [...MOUNTED, `GET /agent-runs/${id("f12")}`],
@@ -303,7 +522,7 @@ it("opens a Conversation of 3 Runs with one Conversation read and one Run read, 
   await panel.open(A);
 
   expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
-    opened: [["A first", "$dialogue-style-guide", "Answer to A first"],
+    opened: [["dialogue-style-guide", "A first", "Answer to A first"],
       ["A second", "已记住：Harbor", "Answer to A second"], ["A third", "Answer to A third"]],
     // The current exchange reads its research sources, as today.
     requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`,
@@ -321,7 +540,7 @@ it("opens an earlier Conversation when the browser storage is full, and only the
   await panel.open(A);
 
   expect({ opened: panel.exchanges(), status: panel.status(), saves: full.mock.calls.length }).toEqual({
-    opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
+    opened: [["更早的消息没有显示。", "dialogue-style-guide", "A first", "Answer to A first"],
       ["A second", "Answer to A second"]],
     status: null,
     saves: 1,
@@ -339,7 +558,7 @@ it("continues the opened Conversation, and `新对话` then starts a new Convers
   expect({ conversations: panel.creates.map((request) => request.create_agent_run_input.conversation),
     continued, last: panel.exchanges().at(-1) }).toEqual({
     conversations: [{ kind: "existing", conversation_id: A }, { kind: "new" }],
-    continued: [["A first", "$dialogue-style-guide", "Answer to A first"], ["A second", "Answer to A second"],
+    continued: [["dialogue-style-guide", "A first", "Answer to A first"], ["A second", "Answer to A second"],
       ["A third", "Answer to A third"]],
     last: ["C first", "Answer to C first"],
   });
@@ -354,13 +573,13 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     // The panel shows the answer of the Run read of the open, so it opens the Run Watch with no second Run read.
     const inProgress = { runStatus: panel.runStatus(), history: panel.historyButton().disabled,
       cancel: document.querySelector("[data-cancel-agent-run]") !== null,
-      send: document.querySelector(".send-button")?.getAttribute("aria-label"),
+      send: authorCanSend(),
       reads: panel.requests.filter((request) => request.startsWith(`GET /agent-runs/${claimed.runId}`)) };
     claimed.status = "completed";
     await panel.refresh();
 
     expect({ inProgress, settled: panel.exchanges().at(-1), history: panel.historyButton().disabled }).toEqual({
-      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: "暂停",
+      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: false,
         reads: [`GET /agent-runs/${claimed.runId}`, `GET /agent-runs/${claimed.runId}/watch`] },
       settled: ["A in progress", "Answer to A in progress"],
       history: false,

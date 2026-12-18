@@ -6,6 +6,7 @@ export const storyOSBrowserCommandNames = {
   frameRequests: "storyosFrameRequests",
   imeComposition: "storyosImeComposition",
   projectReceipts: "storyosProjectReceipts",
+  reducedMotion: "storyosReducedMotion",
   trustedInput: "storyosTrustedInput",
   productionHost: "storyosProductionHost",
   settleWorkerOnce: "storyosSettleWorkerOnce",
@@ -21,16 +22,21 @@ export type ImeCompositionRequest = { readonly operation: "cancel" } | {
 }
 
 type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
-  | "move_block_up" | "move_block_down" | "retype_block" | "select_all" | "undo_latest_author_action";
+  | "move_block_up" | "move_block_down" | "retype_block" | "paragraph_menu" | "select_all" | "undo_latest_author_action";
 
 /**
  * `click_block_end` and `click_block_start` click at the end or at the start of the manuscript block at `block`, then
- * press `key` at once.
+ * press `key` at once when the request has one. `pointer_down` moves the mouse 3 page px inside the left edge of the first element of `selector`
+ * in the test frame, at the middle of its height, and presses its button. `pointer_up` releases the button where the
+ * mouse is. `space_down` and `space_up` press and release Space on the focused element, so a test can change the page
+ * between the two halves of a press.
  */
 export type TrustedInputRequest =
   | Readonly<{ operation: TrustedKey }>
+  | Readonly<{ operation: "pointer_down"; selector: string }>
+  | Readonly<{ operation: "pointer_up" | "space_down" | "space_up" }>
   | Readonly<{ operation: "insert_text"; text: string }>
-  | Readonly<{ operation: "click_block_end" | "click_block_start"; block: number; key: TrustedKey }>;
+  | Readonly<{ operation: "click_block_end" | "click_block_start"; block: number; key?: TrustedKey }>;
 
 export type ClipboardPermissionRequest = Readonly<{ action: "clear" | "grant" }>;
 
@@ -41,6 +47,9 @@ export type ClientSessionCookieRequest =
 export type ImeCompositionResult = Readonly<{ kind: "ime_composition_applied" }>;
 export type TrustedInputResult = Readonly<{ kind: "trusted_input_applied" }>;
 export type ClipboardPermissionResult = Readonly<{ kind: "clipboard_permission_updated" }>;
+/** The `prefers-reduced-motion` value of the page. */
+export type ReducedMotionRequest = Readonly<{ reducedMotion: "reduce" | "no-preference" }>;
+export type ReducedMotionResult = Readonly<{ kind: "reduced_motion_updated" }>;
 export type TestProgressRequest = Readonly<{ step: "start" | "end"; id: string; name: string }>;
 export type TestProgressResult = Readonly<{ kind: "test_progress_recorded" }>;
 export type ClientSessionCookieResult = Readonly<{ kind: "client_session_cookie_updated" }>;
@@ -57,7 +66,7 @@ type AuthorEditSubmissionHoldResult = Readonly<{
 }>;
 export type ProductionHostRequest = Readonly<{
   scenario: "open_edit_reload_two_pages" | "prose_request" | "first_owner_edit"
-    | "conflicted_proposal" | "run_evidence" | "captured_memory" | "multi_proposal" | "removal_proposal" | "composer_controls"
+    | "conflicted_proposal" | "run_evidence" | "captured_memory" | "multi_proposal" | "removal_proposal" | "paragraph_menu" | "composer_controls"
     | "selection_reference" | "research_journey" | "skill_journey" | "plan_journey" | "subrun_journey" | "run_preview_journey" | "stage9_journey" | "project_conversations" | "project_settings"
     | "memory_settings_journey" | "stage7_journey" | "author_voice_journey" | "stage11_journey" | "effort_journey"
     | "chapter_switch_load"
@@ -163,10 +172,20 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
       text: boundedText(property(request, "text"), "trusted input text"),
     };
   }
+  if (operation === "pointer_down") {
+    const request = exactObject(value, ["operation", "selector"], "trusted input request");
+    return { operation, selector: boundedText(property(request, "selector"), "trusted input selector") };
+  }
+  if (operation === "pointer_up" || operation === "space_down" || operation === "space_up") {
+    exactObject(value, ["operation"], "trusted input request");
+    return { operation };
+  }
   if (operation === "click_block_end" || operation === "click_block_start") {
-    const request = exactObject(value, ["operation", "block", "key"], "trusted input request");
-    return { operation, block: boundedIndex(property(request, "block"), 1_048_576, "trusted input block"),
-      key: trustedKey(property(request, "key")) };
+    const keyed = typeof value === "object" && value !== null && "key" in value;
+    const request = exactObject(value, keyed ? ["operation", "block", "key"] : ["operation", "block"],
+      "trusted input request");
+    const block = boundedIndex(property(request, "block"), 1_048_576, "trusted input block");
+    return keyed ? { operation, block, key: trustedKey(property(request, "key")) } : { operation, block };
   }
   exactObject(value, ["operation"], "trusted input request");
   return { operation: trustedKey(operation) };
@@ -176,7 +195,8 @@ function trustedKey(value: unknown): TrustedKey {
   if (value === "backspace" || value === "cut" || value === "delete"
     || value === "enter" || value === "paste"
     || value === "move_block_up" || value === "move_block_down"
-    || value === "retype_block" || value === "select_all" || value === "undo_latest_author_action") {
+    || value === "retype_block" || value === "paragraph_menu" || value === "select_all"
+    || value === "undo_latest_author_action") {
     return value;
   }
   throw new TypeError("trusted input operation is unsupported");
@@ -189,6 +209,15 @@ export function parseClipboardPermissionRequest(value: unknown): ClipboardPermis
     throw new TypeError("clipboard permission action is unsupported");
   }
   return { action };
+}
+
+export function parseReducedMotionRequest(value: unknown): ReducedMotionRequest {
+  const request = exactObject(value, ["reducedMotion"], "reduced motion request");
+  const reducedMotion = property(request, "reducedMotion");
+  if (reducedMotion !== "reduce" && reducedMotion !== "no-preference") {
+    throw new TypeError("reduced motion value is unsupported");
+  }
+  return { reducedMotion };
 }
 
 export function parseClientSessionCookieRequest(value: unknown): ClientSessionCookieRequest {
@@ -235,6 +264,10 @@ export function parseClipboardPermissionResult(value: unknown): ClipboardPermiss
   return parseResult(value, "clipboard_permission_updated", "clipboard permission");
 }
 
+export function parseReducedMotionResult(value: unknown): ReducedMotionResult {
+  return parseResult(value, "reduced_motion_updated", "reduced motion");
+}
+
 export function parseTestProgressRequest(value: unknown): TestProgressRequest {
   const request = exactObject(value, ["id", "name", "step"], "test progress request");
   const step = property(request, "step");
@@ -276,7 +309,7 @@ export function parseAuthorEditSubmissionHoldResult(
 export function parseProductionHostRequest(value: unknown): ProductionHostRequest {
   const request = exactObject(value, ["scenario"], "production host request");
   const scenario = property(request, "scenario");
-  if (scenario !== "open_edit_reload_two_pages" && scenario !== "prose_request" && scenario !== "first_owner_edit" && scenario !== "conflicted_proposal" && scenario !== "run_evidence" && scenario !== "captured_memory" && scenario !== "multi_proposal" && scenario !== "removal_proposal" && scenario !== "composer_controls" && scenario !== "selection_reference" && scenario !== "research_journey" && scenario !== "skill_journey" && scenario !== "plan_journey" && scenario !== "subrun_journey" && scenario !== "run_preview_journey" && scenario !== "stage9_journey" && scenario !== "project_conversations" && scenario !== "project_settings" && scenario !== "memory_settings_journey" && scenario !== "stage7_journey" && scenario !== "author_voice_journey" && scenario !== "stage11_journey" && scenario !== "effort_journey" && scenario !== "chapter_switch_load" && scenario !== "chapter_switch_load_challenge" && scenario !== "chapter_switch_load_outcome" && scenario !== "chapter_switch_load_outcome_unavailable" && scenario !== "history_requests") {
+  if (scenario !== "open_edit_reload_two_pages" && scenario !== "prose_request" && scenario !== "first_owner_edit" && scenario !== "conflicted_proposal" && scenario !== "run_evidence" && scenario !== "captured_memory" && scenario !== "multi_proposal" && scenario !== "removal_proposal" && scenario !== "paragraph_menu" && scenario !== "composer_controls" && scenario !== "selection_reference" && scenario !== "research_journey" && scenario !== "skill_journey" && scenario !== "plan_journey" && scenario !== "subrun_journey" && scenario !== "run_preview_journey" && scenario !== "stage9_journey" && scenario !== "project_conversations" && scenario !== "project_settings" && scenario !== "memory_settings_journey" && scenario !== "stage7_journey" && scenario !== "author_voice_journey" && scenario !== "stage11_journey" && scenario !== "effort_journey" && scenario !== "chapter_switch_load" && scenario !== "chapter_switch_load_challenge" && scenario !== "chapter_switch_load_outcome" && scenario !== "chapter_switch_load_outcome_unavailable" && scenario !== "history_requests") {
     throw new TypeError("production host scenario is unsupported");
   }
   return { scenario };

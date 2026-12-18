@@ -6,6 +6,7 @@ import {
   parseAuthorEditSubmissionHoldRequest,
   parseClientSessionCookieRequest,
   parseClipboardPermissionRequest,
+  parseReducedMotionRequest,
   parseCommandChallengeRateWindowsRequest,
   parseFrameRequestsRequest,
   parseImeCompositionRequest,
@@ -28,6 +29,7 @@ import { verifyProductionComposerControls } from "./production-composer-controls
 
 import { verifyProductionMultiProposal } from "./production-multi-proposal-command.ts";
 import { verifyProductionRemovalProposal } from "./production-removal-proposal-command.ts";
+import { verifyProductionParagraphMenu } from "./production-paragraph-menu-command.ts";
 import { verifyProductionSelectionReference } from "./production-selection-reference-command.ts";
 import { verifyProductionResearchJourney } from "./production-research-journey-command.ts";
 import { verifyProductionSkillJourney } from "./production-skill-journey-command.ts";
@@ -91,6 +93,7 @@ const trustedKeys = {
   move_block_up: `${modifier}+ArrowUp`,
   move_block_down: `${modifier}+ArrowDown`,
   retype_block: `${modifier}+Alt+1`,
+  paragraph_menu: `${modifier}+Slash`,
   select_all: `${modifier}+A`,
   undo_latest_author_action: `${modifier}+Z`,
 } as const;
@@ -218,6 +221,9 @@ export const storyOSBrowserCommands = {
       } else if (request.scenario === "multi_proposal") {
         if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
         await verifyProductionMultiProposal(context.context, process.env.STORYOS_DEV_SERVER);
+      } else if (request.scenario === "paragraph_menu") {
+        if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
+        await verifyProductionParagraphMenu(context.context, process.env.STORYOS_DEV_SERVER);
       } else if (request.scenario === "removal_proposal") {
         if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
         await verifyProductionRemovalProposal(context.context, process.env.STORYOS_DEV_SERVER);
@@ -313,10 +319,27 @@ export const storyOSBrowserCommands = {
         const scale = ((await block.boundingBox())?.width ?? point.width) / point.width;
         const position = { x: point.x * scale, y: point.y * scale };
         await block.click({ position });
-        await context.page.keyboard.press(trustedKeys[request.key]);
+        if (request.key !== undefined) await context.page.keyboard.press(trustedKeys[request.key]);
+        return { kind: "trusted_input_applied" } as const;
+      }
+      if (request.operation === "pointer_down") {
+        // The position is in page pixels, as the box of Playwright is: on the element, and not on a symbol in it.
+        const element = (await context.frame()).locator(request.selector).first();
+        const box = await element.boundingBox();
+        if (box === null) throw new Error(`no box for ${request.selector}`);
+        await element.hover({ position: { x: Math.min(3, box.width / 2), y: box.height / 2 } });
+        await context.page.mouse.down();
+        return { kind: "trusted_input_applied" } as const;
+      }
+      if (request.operation === "pointer_up") {
+        await context.page.mouse.up();
         return { kind: "trusted_input_applied" } as const;
       }
       await focusedApplicationFrame(context);
+      if (request.operation === "space_down" || request.operation === "space_up") {
+        await context.page.keyboard[request.operation === "space_down" ? "down" : "up"]("Space");
+        return { kind: "trusted_input_applied" } as const;
+      }
       if (request.operation === "insert_text") {
         await context.page.keyboard.insertText(request.text);
       } else {
@@ -344,6 +367,12 @@ export const storyOSBrowserCommands = {
       }
       await context.context.clearPermissions();
       return { kind: "clipboard_permission_updated" } as const;
+    },
+  ),
+  [storyOSBrowserCommandNames.reducedMotion]: defineBrowserCommand<[request: unknown]>(
+    async (context, value) => {
+      await context.page.emulateMedia(parseReducedMotionRequest(value));
+      return { kind: "reduced_motion_updated" } as const;
     },
   ),
   [storyOSBrowserCommandNames.clientSessionCookie]: defineBrowserCommand<[request: unknown]>(

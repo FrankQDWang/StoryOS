@@ -50,19 +50,20 @@ async function showContents(unexpected: string[]) {
   await withActEnvironment(async () => {
     await act(async () => {
       // The delete question sends nothing, so no change of the tree starts.
-      const changes = { tree, shown: tree, newItem: undefined, waits: () => false, begin: () => undefined,
+      const changes = { tree, shown: tree, newItem: undefined, waits: () => false,
+        shows: () => ({ sent: () => {}, end: () => {} }), added: { volumes: 0, chapters: 0 }, begin: () => undefined,
         take: () => false, readFailed: () => {} };
       root.render(createElement(ManuscriptTree, { projectId: PROJECT, tree, changes, baseUrl: location.origin, fetchImpl,
         cryptoImpl: crypto, onSelectChapter: () => {}, onChapterCreated: () => {}, onVolumeUpdated: () => {},
         onRemoveChapter: () => {}, onRemoveVolume: () => {} }));
     });
   });
-  // The list just fits in the panel, so the line of the question makes it scroll.
+  // The list just fits in the panel, so the line of the question makes it scroll. 8 px stay free below the list.
   const list = page.querySelector<HTMLElement>(".tree-panel nav > ul")!;
-  const free = page.querySelector("nav")!.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+  const free = page.querySelector("nav")!.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom - 8;
   page.style.height = `${600 - Math.floor(free)}px`;
   expect({ fits: list.scrollHeight <= list.clientHeight, free: Math.floor(page.querySelector("nav")!
-    .getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) }).toEqual({ fits: true, free: 0 });
+    .getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) }).toEqual({ fits: true, free: 8 });
   return page;
 }
 

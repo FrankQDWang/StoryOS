@@ -10,8 +10,8 @@ import { candidateFor, page, type Proposal } from "./proposal-display-harness.ts
 
 // #2183: after an Acceptance or a Rejection that settled with no effect, the next click is a new attempt.
 const DECISIONS = [
-  ["Acceptance", "✓ 接受", "上次接受请求已被拒绝，候选文字仍保留。", { kind: "applied" }, "applied", accepted],
-  ["Rejection", "× 拒绝", "此次拒绝未生效，请检查当前候选文字。", { kind: "resolved" }, "rejected", rejected],
+  ["Acceptance", "接受", "上次接受请求已被拒绝，候选文字仍保留。", { kind: "applied" }, "applied", accepted],
+  ["Rejection", "拒绝", "此次拒绝未生效，请检查当前候选文字。", { kind: "resolved" }, "rejected", rejected],
 ] as const;
 
 it.each(DECISIONS)("%s: keeps the decision controls after a first click that gets `422 challenge_invalid`, and sends "
@@ -25,7 +25,7 @@ it.each(DECISIONS)("%s: keeps the decision controls after a first click that get
       await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain(label);
       await click(label);
       await expect.poll(() => page(tab.host)).toEqual({ editable: "true", cards: [proposal.proposal_id],
-        controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+        controls: [[proposal.proposal_id, "接受"], [proposal.proposal_id, "拒绝"]],
         statuses: [[proposal.proposal_id, sentence, []]] });
       await click(label);
       // The answer resolves the Operation on the Server, and the sentence of rule 4 goes.
@@ -58,10 +58,10 @@ it("shows the Server state after a new attempt of an Acceptance that the Server 
     await expect(acceptDisplayedBlockProposal(call)).rejects.toThrow();
     await expect(retryPendingDisplayedAcceptance(call)).rejects.toMatchObject({ status: 422 });
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("✓ 接受");
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("接受");
       // The first send was admitted in fact: the new command has no second effect, and the Server state has the
       // Operation as applied.
-      await click("✓ 接受");
+      await click("接受");
       // The candidate goes at the click (ADR 0123), so the test waits for the read after the refusal.
       await expect.poll(() => ({ cards: page(tab.host).cards, read: transport.events.includes("command refused")
         && transport.events.slice(transport.events.indexOf("command refused") + 1).includes("read applied") }))
@@ -88,10 +88,10 @@ it("sends one new command at a click on an Acceptance that settled with the effe
   try {
     await acceptDisplayedBlockProposal(acceptCall(test.workspace, proposal, transport.fetchImpl));
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("✓ 接受");
-      await click("✓ 接受");
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("接受");
+      await click("接受");
       await expect.poll(() => transport.commands.length).toBe(2);
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toEqual(["✓ 接受", "× 拒绝"]);
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toEqual(["接受", "拒绝"]);
       expect({ commands: transport.commands.length, challenges: transport.state.challenges,
         key: transport.commands[1]?.key !== transport.commands[0]?.key, unexpected: transport.unexpected,
         failures: tab.failures }).toEqual({ commands: 2, challenges: 2, key: true, unexpected: [], failures: [] });
@@ -108,10 +108,10 @@ it.each(["401", "403 site"] as const)("keeps the decision controls of an Accepta
   const transport = server(test.workspace, proposal, [accepted(answer)]);
   try {
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
-      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("✓ 接受");
-      await click("✓ 接受");
+      await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("接受");
+      await click("接受");
       await expect.poll(() => page(tab.host)).toEqual({ editable: "true", cards: [proposal.proposal_id],
-        controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+        controls: [[proposal.proposal_id, "接受"], [proposal.proposal_id, "拒绝"]],
         statuses: [[proposal.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。", []]] });
       expect({ commands: transport.commands.length, unexpected: transport.unexpected, failures: tab.failures })
         .toEqual({ commands: 1, unexpected: [], failures: [] });

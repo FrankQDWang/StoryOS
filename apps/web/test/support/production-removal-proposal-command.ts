@@ -105,7 +105,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await expect(card.locator(".block-proposal-removal-sentence")).toHaveText("建议删除这一段");
     await expect(card.locator(".block-proposal-explanation")).toHaveText(location.explanation);
     await expect(card).toHaveAttribute("contenteditable", "false");
-    await expect(card.locator("button")).toHaveText(["✓ 接受", "× 拒绝"]);
+    await expect(card.locator("button")).toHaveText(["接受", "拒绝"]);
     await expect(struck).toHaveText([SECOND]);
     expect(await shownBlocks(page)).toEqual([OPENING, FIRST, SECOND]);
     // The look at the browser: the struck Block is grey, and the card has no candidate area.

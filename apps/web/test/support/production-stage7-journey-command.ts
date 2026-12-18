@@ -88,7 +88,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const workspace = `${server.baseUrl}/projects/${project}`;
     const status = (runId: string) => value(`SELECT status FROM storyos.agent_runs WHERE run_id = '${runId}'::uuid`);
     const message = async (text: string) => {
-      // The button is enabled only when the field has text and the panel has read the earlier Run.
+      // The button shows only when the field has text and the panel has read the earlier Run.
       await page.locator('textarea[name="assistant-message"]').fill(text);
       await expect(page.locator(".composer .send-button")).toBeEnabled({ timeout: SEND_ENABLED_TIMEOUT_MS });
       const run = await send(page, text);
@@ -152,8 +152,10 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator("[data-project-instruction]").fill(INSTRUCTION);
     await page.locator("[data-project-instruction-save]").click();
     await expect(page.locator("[data-project-instruction-outcome]")).toHaveText("已保存。新的指令从下一次请求开始生效。");
+    // The cross closes at the click. The card stays mounted until each command of it has its answer.
     await page.locator("[data-return-to-writing]").click();
     await page.waitForURL(workspace);
+    await expect(page.locator("[data-project-settings]")).toHaveCount(0);
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const first = await message("开头这一句怎么样？");
     const firstRun = await inspectRun(server.baseUrl, setup, first.runId);
@@ -235,6 +237,11 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(chapterA).toHaveAttribute("aria-current", "true");
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
     await page.locator(SAVED).waitFor();
+    // The steps of a settled Run are in the fold above its result (ADR 0124).
+    const stepsOf = async (lines: readonly (string | RegExp)[]) => {
+      await current.locator("[data-assistant-steps]").click();
+      await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(lines);
+    };
     const read = await message("回到第一段对话。\nSCRIPT:read_memory_entry 2");
     assert.equal(read.request.create_agent_run_input.conversation.kind, "existing");
     assert.equal(read.conversationId, first.conversationId);
@@ -242,7 +249,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       { kind: "current_chapter", chapter_id: setup.chapterId });
     assert.deepEqual([(await sent(read.runId, "chapter_list")).length, (await sent(read.runId, "memory_index")).length],
       [1, 1]);
-    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(["查看了记忆「林舟与阿禾」"]);
+    await stepsOf(["查看了记忆「林舟与阿禾」"]);
     // The read settles, and its result has the text of entry 2 that the pass of step 3 created.
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state || ' '
         || (result_text LIKE '%林舟与阿禾。%')::text, ', ' ORDER BY call_id)
@@ -252,7 +259,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${recalled.runId}'::uuid AND function_name <> 'finish'`),
     "search_memory settled");
-    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText([/^检索了记忆「铜铃」（\d+ 条）$/u]);
+    await stepsOf([/^检索了记忆「铜铃」（\d+ 条）$/u]);
     await value(`UPDATE storyos.passage_index_work SET not_before = clock_timestamp() - interval '1 second'
       WHERE project_id = '${project}'::uuid`);
     await workUntil("the index work", async () => await value(`SELECT (count(*) > 0
@@ -260,7 +267,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       FROM storyos.passage_index_work WHERE project_id = '${project}'::uuid`) === "true");
     const searched = await message("SCRIPT:search_manuscript 阿禾\nSCRIPT:read_chapter 2\n"
       + "SCRIPT:hybrid_search_manuscript 谁在渡口卖鱼？");
-    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText([
+    await stepsOf([
       /^在全书中搜索了「阿禾」（\d+ 处）$/u, "读了「Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`),
@@ -318,9 +325,11 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await pair.locator("[data-memory-delete]").click();
     await pair.locator("[data-memory-delete-confirm]").click();
     await expect(page.locator('[data-memory-group="relationship"]')).toHaveCount(0);
-    // The entry leaves at the click (ADR 0123). The link waits for the answer of the delete, and a navigation does not.
+    // The entry leaves at the click (ADR 0123), and the cross closes the card at the click. The card stays mounted
+    // until the answer of the delete, so the journey waits for its end before the next message.
     await page.locator("[data-return-to-writing]").click();
     await page.waitForURL(workspace);
+    await expect(page.locator("[data-project-settings]")).toHaveCount(0);
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await message(`再整理一下。\n${capture([scripted("relationship", "林舟与阿禾", 1)])}`);
     await value(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()

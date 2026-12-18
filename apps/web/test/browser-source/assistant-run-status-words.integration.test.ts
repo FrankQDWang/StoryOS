@@ -105,7 +105,8 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
     shown: () => ({
       status: turn()?.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       results: [...turn()?.querySelectorAll(".assistant-result") ?? []].map((line) => line.textContent),
-      buttons: [...turn()?.querySelectorAll("button") ?? []].map((button) => button.textContent),
+      buttons: [...turn()?.querySelectorAll("button") ?? []].map((button) => button.getAttribute("aria-label")
+        ?? button.textContent),
       skills: turn()?.querySelector("[data-assistant-skill-uses]")?.textContent ?? null,
     }),
     text: () => host.textContent ?? "",
@@ -194,5 +195,5 @@ it("names the control back to the Chapter of the request `回到原来的章节`
     selected: true, text: "改了一处。", producer_input: "[]", locations: [location], continuation: { kind: "absent" },
     authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } } }]);
 
-  await expect.poll(() => panel.shown().buttons).toEqual(["· 第1处修改↗保持叙述的语气。", "回到原来的章节"]);
+  await expect.poll(() => panel.shown().buttons).toEqual(["· 第1处修改保持叙述的语气。", "回到原来的章节", "复制"]);
 });

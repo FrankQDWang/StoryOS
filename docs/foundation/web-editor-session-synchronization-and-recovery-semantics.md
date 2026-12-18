@@ -1372,6 +1372,12 @@ The author-facing save state is derived:
 | `saved` | an installed authorized Server base has no unsettled journal work and needs no attention, including a newly installed base with no local records, `AuthoritativeApplied` that has converged through its exact Activity/Snapshot position, or `NoEffect` that has resolved against the already-installed exact durable base without advancing that base |
 | `needs_attention` | a visible zero-authority `Refused` or `Conflicted` result, outcome Query rejection with preserved local work, a converged reconfirmation or other typed result requires an author decision, or current evidence cannot safely reconstruct the surface |
 
+The status line below the manuscript shows this state by the rule of
+[UI standards](../design/ui-standards.md) ("Manuscript"): `saved` has no text,
+`saving` shows 保存中 only when the state stays `saving` for 5 s with no
+applied save, and `needs_attention` shows 需要处理. The attribute
+`data-save-state` of the line always has the state.
+
 `Accepted` HTTP acknowledgement, an exact replay that remains in progress, a
 Receipt without its applicable result visibility or convergence proof, and an
 Event without matching settlement remain `saving` or `needs_attention`; none

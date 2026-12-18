@@ -147,7 +147,8 @@ it("the production page uses the approved workspace without losing writing state
   await expect.poll(() => toggle.getAttribute("aria-expanded")).toBe("true");
   const composer = shell.querySelector<HTMLFormElement>("form[data-writing-assistant-composer]");
   if (composer === null) throw new Error("the writing-assistant composer is missing");
-  expect(composer.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled).toBe(true);
+  // The empty field cannot send, so the send button does not show.
+  expect(composer.querySelector("button[type=submit]")).toBeNull();
   composer.requestSubmit();
   expect(assistant.getAttribute("data-assistant-dispatch")).toBe("idle");
   expect(manuscriptBody(editor)).toBe("Quiet prose");

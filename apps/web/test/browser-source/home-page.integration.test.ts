@@ -5,6 +5,8 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { recordPages } from "./at-click-support.ts";
+import { baseColour } from "./base-colour.ts";
+import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
@@ -15,21 +17,26 @@ const PROJECTS = [
   ["018f0000-0000-7001-8000-000000199302", "Second Novel"],
   ["018f0000-0000-7001-8000-000000199303", "Third Novel"],
 ] as const;
-const INK = "rgb(35, 34, 30)";
-const LINE = "rgb(236, 233, 229)";
-const MUTED = "rgb(119, 117, 110)";
-const CANVAS = "rgb(251, 251, 250)";
-const HOVER = "rgb(240, 238, 234)";
+// The colours of ui-base.css, which `beforeAll` reads from their variables.
+let INK: string, LINE: string, LINE_STRONG: string, MUTED: string, CANVAS: string, HOVER: string, FAINT: string;
+// The system font gives the Latin letters and the digits, then PingFang SC gives the Chinese text.
+const INTERFACE_FONT = ["-apple-system", '"PingFang SC"'];
 
 beforeAll(async () => {
   // The style sheets of index.html, in its order.
-  for (const href of ["/src/writing-workspace.css", "/src/new-project.css", "/src/project-address.css",
-    "/src/home-page.css"]) {
+  for (const href of ["/src/writing-workspace.css", "/src/new-project.css", "/src/home-page.css"]) {
     const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
     const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
     document.head.append(styles);
     await loaded;
   }
+  INK = baseColour("--ink");
+  LINE = baseColour("--line");
+  LINE_STRONG = baseColour("--line-strong");
+  MUTED = baseColour("--muted");
+  CANVAS = baseColour("--canvas");
+  HOVER = baseColour("--fill");
+  FAINT = baseColour("--faint");
 });
 
 afterEach(() => { document.body.replaceChildren(); });
@@ -43,9 +50,10 @@ function centre(element: Element): number {
 /**
  * Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve.
  * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
- * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request.
+ * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request. With
+ * `holdChallenge`, the Challenge of a command of the first Project does not end.
  */
-async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }) {
+async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }, holdChallenge = false) {
   const unexpected: string[] = [];
   const sent: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
@@ -53,8 +61,11 @@ async function openHome(holdOpen = false, failing?: { request: string; gate: Pro
     ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
       correlation_id: "018f0000-0000-7001-8000-000000199304", owner_user_id: OWNER,
       projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
-        title, revision: "1", open: { kind: "empty" } })) })],
+        title, revision: "1", open: { kind: "empty" }, archived: false })) })],
   ]);
+  if (holdChallenge) {
+    routes.set(`POST /api/v1/projects/${PROJECTS[0][0]}/anti-forgery-challenges`, () => new Promise<Response>(() => {}));
+  }
   if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
   if (failing !== undefined) {
     routes.set(failing.request, async () => {
@@ -92,6 +103,7 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     titles: rows.map((row) => row.querySelector("button[data-project-id]")?.textContent),
     column: { width: pageBox.width, centred: Math.abs((pageBox.left - rootBox.left) - (rootBox.right - pageBox.right)) <= 1 },
     heading: style(".home-page h1").fontFamily.startsWith('"Noto Serif SC"'),
+    interface: style(".project-create label").fontFamily.split(", ").filter((name) => INTERFACE_FONT.includes(name)),
     title: { font: getComputedStyle(title).fontFamily.startsWith('"Noto Serif SC"'), colour: getComputedStyle(title).color },
     rows: rows.map((row) => row.getBoundingClientRect().height >= 44),
     list: style(".project-list").borderTopColor,
@@ -110,12 +122,13 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
     titles: PROJECTS.map(([, name]) => name),
     column: { width: 560, centred: true },
     heading: true,
+    interface: INTERFACE_FONT,
     title: { font: true, colour: INK },
     rows: [true, true, true],
     list: LINE,
     between: LINE,
-    create: { beside: true, label: MUTED, input: "rgb(223, 220, 215)",
-      button: { background: "rgb(52, 51, 47)", colour: CANVAS } },
+    create: { beside: true, label: MUTED, input: LINE_STRONG,
+      button: { background: INK, colour: CANVAS } },
     unexpected: [],
   });
 });
@@ -157,6 +170,36 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
   });
 });
 
+it("keeps the ⋯ of a row while its menu is open, and shows its name at hover", async () => {
+  const { root } = await openHome();
+  const row = root.querySelector<HTMLElement>(".project-row")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
+  await userEvent.hover(root.querySelector(".home-page h1")!);
+  await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
+  row.querySelector<HTMLButtonElement>("button[data-project-id]")!.focus();
+  await userEvent.keyboard("{Tab}");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => root.querySelector("[data-project-actions]")).not.toBeNull();
+
+  expect({ inMenu: document.activeElement?.closest("[data-project-actions]") !== null,
+    shown: getComputedStyle(menu).opacity, name: menu.getAttribute("aria-label") }).toEqual({ inMenu: true, shown: "1",
+    name: "项目菜单" });
+});
+
+it("shows 恢复 and the delete of an archived Project as disabled while its archive waits", async () => {
+  const { root, unexpected } = await openHome(false, undefined, true);
+  const id = PROJECTS[0][0];
+  await beginTreeAction(root, `div[data-project-id="${id}"]`, "[data-archive-project]");
+  root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] [data-archive-project]`)!.click();
+  await expect.poll(() => root.querySelector(`[data-archived-project-id="${id}"]`)).not.toBeNull();
+  const row = root.querySelector(`[data-archived-project-id="${id}"]`)!.parentElement!;
+  const buttons = [row.querySelector<HTMLButtonElement>("[data-restore-project]")!,
+    row.querySelector<HTMLButtonElement>("[data-delete-project]")!];
+  await expect.poll(() => buttons.map((button) => button.disabled)).toEqual([true, true]);
+  expect({ buttons: buttons.map((button) => [getComputedStyle(button).color, getComputedStyle(button).cursor]),
+    unexpected }).toEqual({ buttons: [[FAINT, "default"], [FAINT, "default"]], unexpected: [] });
+});
+
 it("shows the title buttons and the create button as disabled while a Project opens", async () => {
   const { root, unexpected } = await openHome(true);
   const titles = [...root.querySelectorAll<HTMLButtonElement>(".project-row > button[data-project-id]")];
@@ -165,16 +208,16 @@ it("shows the title buttons and the create button as disabled while a Project op
     titles: titles.map((title) => ({ disabled: title.disabled, colour: getComputedStyle(title).color,
       cursor: getComputedStyle(title).cursor })),
     create: { disabled: create.disabled, background: getComputedStyle(create).backgroundColor,
-      cursor: getComputedStyle(create).cursor },
+      colour: getComputedStyle(create).color, cursor: getComputedStyle(create).cursor },
   });
   const before = look();
   titles[0]!.click();
   await expect.poll(() => create.disabled).toBe(true);
   expect({ before, waiting: look(), unexpected }).toEqual({
     before: { titles: titles.map(() => ({ disabled: false, colour: INK, cursor: "pointer" })),
-      create: { disabled: false, background: "rgb(52, 51, 47)", cursor: "pointer" } },
-    waiting: { titles: titles.map(() => ({ disabled: true, colour: MUTED, cursor: "default" })),
-      create: { disabled: true, background: "rgb(163, 159, 150)", cursor: "default" } },
+      create: { disabled: false, background: INK, colour: CANVAS, cursor: "pointer" } },
+    waiting: { titles: titles.map(() => ({ disabled: true, colour: FAINT, cursor: "default" })),
+      create: { disabled: true, background: INK, colour: FAINT, cursor: "default" } },
     unexpected: [],
   });
 });

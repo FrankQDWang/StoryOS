@@ -20,6 +20,7 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { authorCanSend } from "./send-control.ts";
 
 // The requests of one send of the writing assistant (#2059).
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -373,7 +374,8 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
 /** The stored request record of the Project. */
 const stored = () => JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as unknown;
 const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
-const sendEnabled = () => !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled;
+// The send button shows only when the author can send.
+const sendEnabled = () => authorCanSend();
 
 it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
   + "again, and the author can send", async () => {
@@ -516,7 +518,7 @@ it("searches again after a reload for a send whose command got no answer, and ke
 // ADR 0123: a send shows its exchange at the click, and a send with no admission gives the composer its message back.
 const SKILL = skillsFixture.skills[0]!;
 const REFERENCE_LABEL = "第 1 章 渡口（第 1 段）";
-const SKILL_LABEL = `$${SKILL.reference.name}`;
+const SKILL_LABEL = SKILL.reference.name;
 const SEND_FAILED = "无法提交请求，请稍后再试。";
 
 /** The exchanges of the Conversation and the composer, as the author sees them. */
@@ -720,8 +722,9 @@ it("sends the same requests as on main: their order, methods, URLs, bodies, and 
   });
 });
 
-// The list marks the Conversation of the exchange that the panel draws. After `新对话`, that is a new Conversation.
-it("marks no Conversation as current in the list at the click of the first send after 新对话", async () => {
+// The menu marks the Conversation of the exchange that the panel draws. After `新对话`, that is a new Conversation. A
+// send locks the menu until it ends.
+it("marks no Conversation as current in the menu after 新对话, also after the first send fails", async () => {
   let trees = 0;
   const panel = await openPanel({ held: [TREE], answers: {
     // The tree read of the second send fails, so that the two Runs of the fake do not have one identity.
@@ -737,19 +740,26 @@ it("marks no Conversation as current in the list at the click of the first send 
   await expect.poll(() => panel.isHeld(TREE)).toBe(true);
   await panel.release(TREE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
-  const current = () => [...document.querySelectorAll("[data-assistant-conversation-entry]")]
-    .map((entry) => entry.getAttribute("aria-current"));
-  await userEvent.click(document.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
-  await expect.poll(current).toEqual(["true"]);
+  const history = () => document.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!;
+  /** Opens the menu, gives the check of each Conversation, and closes the menu. */
+  const current = async () => {
+    await userEvent.click(history());
+    await expect.poll(() => document.querySelector("[data-assistant-conversation-entry]")).not.toBeNull();
+    const checks = [...document.querySelectorAll("[data-assistant-conversation-entry]")]
+      .map((entry) => entry.getAttribute("aria-checked"));
+    await userEvent.keyboard("{Escape}");
+    return checks;
+  };
+  const before = await current();
   await userEvent.click(document.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
-  const fresh = current();
+  const fresh = await current();
   await userEvent.type(document.querySelector("textarea")!, "Again.");
   await userEvent.click(document.querySelector("button.send-button")!);
   await expect.poll(() => panel.isHeld(TREE)).toBe(true);
-  const clicked = { entries: current(), message: lastMessage() };
+  const clicked = { locked: history().disabled, message: lastMessage() };
   await panel.release(TREE);
   await expect.poll(() => seen().status).toBe(SEND_FAILED);
 
-  expect({ fresh, clicked, failed: current() }).toEqual({ fresh: [null],
-    clicked: { entries: [null], message: "Again." }, failed: [null] });
+  expect({ before, fresh, clicked, failed: await current() }).toEqual({ before: ["true"], fresh: ["false"],
+    clicked: { locked: true, message: "Again." }, failed: ["false"] });
 });

@@ -39,6 +39,18 @@ export function filterSkills(skills: readonly SkillCatalogEntry[], query: string
     || skill.description.toLowerCase().includes(part)) && !selected.includes(skill.reference.name));
 }
 
+/** The name of a Skill for the author: its description before the first `：`, else its name. */
+export function skillTitle(skill: SkillCatalogEntry): string {
+  const end = skill.description.indexOf("：");
+  return (end < 0 ? "" : skill.description.slice(0, end).trim()) || skill.reference.name;
+}
+
+/** The name that a Skill shows: its name in the Skill list, from the Skills that the page read, else its package name. */
+export function shownSkillName(name: string, catalog: readonly SkillCatalogEntry[] | undefined): string {
+  const skill = catalog?.find((entry) => entry.reference.name === name);
+  return skill === undefined ? name : skillTitle(skill);
+}
+
 /** True when `createAgentRun` refused because the deployment does not offer a selected Skill. */
 export function skillSelectionUnavailable(error: unknown): boolean {
   if (!(error instanceof StoryOSProtocolError) || error.status !== 422 || typeof error.responseBody !== "string") {

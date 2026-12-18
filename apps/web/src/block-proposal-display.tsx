@@ -9,6 +9,7 @@ import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-edito
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import type { HeldBlock } from "./accepted-at-click.ts";
+import type { ShownWork, WorkEnd } from "./shown-work.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
@@ -32,6 +33,7 @@ import {
 import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead }
   from "./proposal-read-cache.ts";
 import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
+import { RemoveSymbol } from "./ui-symbols.tsx";
 
 /** The sentences of an Acceptance that the Server did not apply because the text or its check changed. */
 const NOT_ACCEPTED_SENTENCES = {
@@ -50,7 +52,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  onAccepted, onDecisionEnd, shownWork, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
   ...editorProps
 }: ManuscriptEditorProps & {
   scope: ProjectScope;
@@ -72,6 +74,8 @@ export function BlockProposalDisplay({
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse, removed?: readonly string[]) => Promise<void>;
   /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
   onDecisionEnd?: (() => void) | undefined;
+  /** Gets each decision as work of the page from its click to its result (#2342). */
+  shownWork?: Pick<ShownWork, "start"> | undefined;
   /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
@@ -291,7 +295,14 @@ export function BlockProposalDisplay({
   const acceptedNotShown = (proposalId: string) => {
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
   };
+  // The work of the decision that runs. The end of the display ends it, when no result came.
+  const decisionWork = useRef<((end: WorkEnd) => void) | undefined>(undefined);
+  const shownWorkRef = useRef(shownWork);
+  shownWorkRef.current = shownWork;
+  useEffect(() => () => { decisionWork.current?.("not_saved"); }, []);
   const startDecision = (proposalId: string) => {
+    decisionWork.current?.("not_saved");
+    decisionWork.current = shownWorkRef.current?.start();
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -305,7 +316,10 @@ export function BlockProposalDisplay({
   };
   const onDecisionEndRef = useRef(onDecisionEnd);
   onDecisionEndRef.current = onDecisionEnd;
-  const finishDecision = () => {
+  /** `done` is false when an Accept or a Reject did not apply, or has no known result. */
+  const finishDecision = (done = true) => {
+    decisionWork.current?.(done ? "saved" : "not_saved");
+    decisionWork.current = undefined;
     onDecisionEndRef.current?.();
     acceptingRef.current = false;
     setAccepting(undefined);
@@ -707,6 +721,8 @@ export function BlockProposalDisplay({
         }[response.effect.kind];
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(target.proposalId);
         applied = response.effect.kind === "applied";
+        // The Server has the text of an applied Acceptance before the reopen shows it.
+        if (applied) decisionWork.current?.("saved");
         if (!applied) endHeld(token, target.proposalId);
         if (response.effect.kind === "applied") {
           refreshedAcceptance.current.add(target.proposalId);
@@ -752,7 +768,7 @@ export function BlockProposalDisplay({
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(applied);
       }
     })();
   };
@@ -817,6 +833,8 @@ export function BlockProposalDisplay({
         }
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(proposalId);
         applied = response.effect.kind === "applied";
+        // The Server has the text of an applied Acceptance before the reopen shows it.
+        if (applied) decisionWork.current?.("saved");
         if (!applied) endHeld(token, proposalId);
         if (response.effect.kind === "applied") {
           refreshedAcceptance.current.add(proposalId);
@@ -851,7 +869,7 @@ export function BlockProposalDisplay({
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(applied);
       }
     })();
   };
@@ -900,6 +918,7 @@ export function BlockProposalDisplay({
     }
     const click = startDecision(target.proposalId);
     const opened = openWait(target.proposalId);
+    let resolved = false;
     void (async () => {
       try {
         if (editorProps.writing?.hasIncompleteInput()) {
@@ -926,6 +945,7 @@ export function BlockProposalDisplay({
             !== JSON.stringify(target.operationIds ?? [target.operationId])) {
           throw new Error("拒绝结果的身份不匹配。");
         }
+        resolved = response.effect.kind === "resolved";
         const message = { resolved: "已拒绝，正文保持不变。",
           conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
@@ -944,7 +964,7 @@ export function BlockProposalDisplay({
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(resolved);
       }
     })();
   };
@@ -954,6 +974,7 @@ export function BlockProposalDisplay({
     if (busy() || workspace === undefined) return;
     startDecision(proposalId);
     const opened = openWait(proposalId);
+    let resolved = false;
     void (async () => {
       try {
         const response = await retryPendingDisplayedRejection({
@@ -965,6 +986,7 @@ export function BlockProposalDisplay({
           || response.receipt.proposal_id !== proposalId) {
           throw new Error("Rejection result identity changed");
         }
+        resolved = response.effect.kind === "resolved";
         const message = { resolved: "已拒绝，正文保持不变。", conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
         setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
@@ -977,7 +999,7 @@ export function BlockProposalDisplay({
         setSettlementRefresh((value) => value + 1);
       } finally {
         opened.close();
-        if (opened.wait.cancelled !== true) finishDecision();
+        if (opened.wait.cancelled !== true) finishDecision(resolved);
       }
     })();
   };
@@ -1053,6 +1075,7 @@ export function BlockProposalDisplay({
     // The editor of the earlier Chapter shows the Blocks of this Chapter, with its held Blocks.
     return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
       arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place}
+      marksLanding={false}
       heldBlocks={arriving.input === undefined ? shownHeld.flatMap((item) => item.blocks) : []} />;
   }
   return (
@@ -1126,7 +1149,7 @@ export function BlockProposalDisplay({
                 revisionId: proposal?.revision_id ?? "", text: item.text,
                 ...(proposal?.bundle_policy === "atomic" ? { operationIds: proposal.operations
                   .filter((operation) => operation.resolution === "pending").map((operation) => operation.operation_id).sort() } : {}) })}>
-              {item.retryRejection ? "重试拒绝" : "× 拒绝"}</button>))}
+              {item.retryRejection ? "重试拒绝" : <><RemoveSymbol />拒绝</>}</button>))}
         </p>
       ))}
     </>

@@ -1345,6 +1345,168 @@ it("reads the list and only the Proposal of a location click, and no other of th
   expect({ requests, unexpected: server.log.unexpected }).toEqual({ requests: expected, unexpected: [] });
 });
 
+it("ends a jump to a Proposal at a later press of the author, so a later editor of its Chapter takes no focus for it",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+    const chapter = (id: string) => workspace.root.querySelector<HTMLButtonElement>(
+      `.tree-panel button[data-chapter-id="${id}"]`)!;
+    const focused = () => [...workspace.root.querySelectorAll<HTMLElement>("[data-proposal-focused='true']")]
+      .map((card) => card.dataset.proposalId);
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    // The switch applies, and the editor part of the Chapter starts.
+    const shows = (title: string, switches: number) => expect.poll(() => ({ ...workspace.shown(),
+      switches: server.count(SWITCH), arrival: arrivalFact(workspace.root), inFlight: server.inFlight() }))
+      .toEqual({ title, save: "saved", failure: "", switches, arrival: "", inFlight: [] });
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await shows("Chapter B", 1);
+    // The jump to the Proposal in Chapter A.
+    link()!.click();
+    await shows("Chapter A", 2);
+    await expect.poll(focused).toEqual([PROPOSAL.proposal_id]);
+    const jumped = editor().contains(document.activeElement);
+    // The press on Chapter B ends the jump. The author comes back to Chapter A. The pointer of the page does not move,
+    // so it starts no read of a Chapter in a later test.
+    const press = (id: string) => {
+      chapter(id).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      chapter(id).click();
+    };
+    press(CHAPTER_B);
+    await shows("Chapter B", 3);
+    press(CHAPTER);
+    await shows("Chapter A", 4);
+    const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
+    await expect.poll(card).not.toBeNull();
+    await new Promise(requestAnimationFrame);
+
+    expect({ jumped, focused: focused(), editor: editor().contains(document.activeElement),
+      unexpected: server.log.unexpected }).toEqual({ jumped: true, focused: [], editor: false, unexpected: [] });
+  });
+
+// #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts). A key or a press of the author during
+// the wait of a jump to a Proposal ends the jump, and a move of the focus by the page keeps the focus where it is.
+it.each([
+  { act: "types in the composer", go: async (message: HTMLTextAreaElement) => {
+    message.focus();
+    await userEvent.keyboard("x");
+  }, focus: "composer", text: "x" },
+  { act: "presses on the page", go: async () => {
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  }, focus: "body", text: "" },
+  { act: "has its focus moved to the composer by the page", go: async (message: HTMLTextAreaElement) => {
+    message.focus();
+  }, focus: "composer", text: "" },
+])("opens the Chapter of a Proposal location with no caret and no focus when the author $act during the wait",
+  async ({ go, focus, text }) => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const message = () => workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+    const shows = (title: string, switches: number) => expect.poll(() => ({ ...workspace.shown(),
+      switches: server.count(SWITCH), arrival: arrivalFact(workspace.root), inFlight: server.inFlight() }))
+      .toEqual({ title, save: "saved", failure: "", switches, arrival: "", inFlight: [] });
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await shows("Chapter B", 1);
+    server.hold([chapterRead(CHAPTER)]);
+    link()!.click();
+    await expect.poll(server.inFlight).toEqual([chapterRead(CHAPTER)]);
+    await go(message());
+    server.release();
+    await shows("Chapter A", 2);
+    // The editor of the Chapter takes input, with the candidate of the jump.
+    await expect.poll(() => [editor().getAttribute("contenteditable"), workspace.root.querySelector(
+      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`) !== null]).toEqual(["true", true]);
+    await new Promise(requestAnimationFrame);
+
+    const active = document.activeElement;
+    expect({ editor: editor().contains(active), landed: workspace.root.querySelector(".landing-mark") !== null,
+      focused: workspace.root.querySelectorAll("[data-proposal-focused='true']").length,
+      focus: active === message() ? "composer" : active === document.body ? "body" : active?.outerHTML.slice(0, 80),
+      text: message().value, unexpected: server.log.unexpected })
+      .toEqual({ editor: false, landed: false, focused: 0, focus, text, unexpected: [] });
+  });
+
+// #2354: a real press on a location leaves the focus on the link, which had it at the choice, so the editor takes the
+// caret of the candidate.
+it("gives the caret of the candidate to the editor after a real press on its location, with the focus on the link",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`)!;
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await expect.poll(() => [workspace.shown().title, server.count(SWITCH), server.inFlight()])
+      .toEqual(["Chapter B", 1, []]);
+    await userEvent.click(link());
+    const atChoice = document.activeElement === link();
+    await expect.poll(() => [workspace.shown().title, editor().getAttribute("contenteditable"), card() !== null])
+      .toEqual(["Chapter A", "true", true]);
+    await expect.poll(() => editor().contains(document.activeElement)).toBe(true);
+
+    expect({ atChoice, caret: card()?.contains(getSelection()!.anchorNode),
+      focused: card()?.getAttribute("data-proposal-focused"), unexpected: server.log.unexpected })
+      .toEqual({ atChoice: true, caret: true, focused: "true", unexpected: [] });
+  });
+
+// #2343: a jump to a Proposal shows the landing mark on its candidate one time.
+it("marks the candidate of a location click one time", async () => {
+  const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
+    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+  proposalResult: true, proposals: true, other: true, another: true, runSource: true });
+  const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+  const link = () => workspace.root.querySelector<HTMLButtonElement>(
+    `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+  const ready = (proposal: { proposal_id: string }) => workspace.root.querySelector(
+    `.block-proposal[data-proposal-id="${proposal.proposal_id}"]`)?.getAttribute("data-proposal-eligibility");
+  await expect.poll(() => [link()?.disabled, ...[PROPOSAL, OTHER, ANOTHER].map(ready)])
+    .toEqual([false, "eligible", "eligible", "eligible"]);
+  await expect.poll(server.inFlight).toEqual([]);
+  // Each change of the marked elements, as the names of their marks. A second mark has the other name.
+  const marks: string[][] = [];
+  const read = () => [...workspace.root.querySelectorAll<HTMLElement>(".landing-mark")]
+    .map((element) => [element.dataset.proposalId ?? element.tagName,
+      ...[...element.classList].filter((name) => name.startsWith("landing-mark"))].join(" "));
+  const watch = new MutationObserver(() => {
+    const now = read();
+    if (JSON.stringify(now) !== JSON.stringify(marks.at(-1) ?? [])) marks.push(now);
+  });
+  watch.observe(workspace.root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+
+  link()!.click();
+
+  await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
+    .toEqual({ title: "Chapter A", save: "saved", failure: "", inFlight: [] });
+  await expect.poll(() => marks.length).toBeGreaterThan(0);
+  // No read is open, so only a render of the mark itself can mark again, and each such render ends before the second
+  // frame after the mark.
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  watch.disconnect();
+  expect({ marks, unexpected: server.log.unexpected })
+    .toEqual({ marks: [[`${PROPOSAL.proposal_id} landing-mark landing-mark-1`]], unexpected: [] });
+});
+
 it("reads only the suggestions after a rejection", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], commands: [SESSION_CREATE, REJECTION],
     proposals: true, other: true });
@@ -1352,8 +1514,20 @@ it("reads only the suggestions after a rejection", async () => {
   const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
   const otherCard = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${OTHER.proposal_id}"]`);
   const reject = () => card()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]");
+  // #2313: this wait failed one time with no reproduction. At a failure, the error has the two cards, with their
+  // attributes and controls, and the editor, so that it tells if the card was not there or its controls were not ready.
+  const recorded = (element: Element | null | undefined) => element === null || element === undefined ? null
+    : Object.fromEntries([...element.attributes].map(({ name, value }) => [name, value]));
+  const cardRecord = (shown: Element | null) => shown === null ? null : { ...recorded(shown),
+    controls: [...shown.querySelectorAll("button")].map((button) => ({ text: button.textContent,
+      disabled: button.disabled, ...recorded(button) })) };
   await expect.poll(() => ({ reject: reject()?.disabled, other: otherCard() !== null }))
-    .toEqual({ reject: false, other: true });
+    .toEqual({ reject: false, other: true }).catch((error: unknown) => {
+      const record = { card: cardRecord(card()), otherCard: cardRecord(otherCard()),
+        editor: recorded(workspace.root.querySelector("[contenteditable]")), shown: workspace.shown() };
+      throw new Error(`${String(error)}\nThe cards and the editor at the end of the wait: ${JSON.stringify(record)}`,
+        { cause: error });
+    });
   const before = server.log.started.length;
 
   reject()!.click();
@@ -2171,12 +2345,12 @@ it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 30,
-    card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}✓ 接受× 拒绝` },
+    card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}接受拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
     // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,
     // so the row has no count and polls the screen (#2139).
     reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 5, transactions: undefined,
-    card: `${OTHER.proposal_id}:${OTHER.candidate_text}✓ 接受× 拒绝` },
+    card: `${OTHER.proposal_id}:${OTHER.candidate_text}接受拒绝` },
 ])("shows the same screen after the $decision with no read that repeats a read of the action", async ({ command,
   button, revision, reads, requests, transactions, card }) => {
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",

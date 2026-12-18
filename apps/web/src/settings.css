@@ -1,0 +1,68 @@
+/* The settings card of a Project (ADR 0094). */
+/* The settings card: 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge. Only the
+   section scrolls; in 人物, the list and the file scroll alone. */
+.settings-card { width: min(920px, calc(100vw - 80px)); height: min(680px, calc(100vh - 80px)); padding: 0; }
+.settings-card > .workspace-card-head { height: 52px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--line); }
+.settings-card > .workspace-card-content { display: flex; overflow: hidden; }
+.settings-body { flex: 1; display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 0; }
+.settings-nav { padding: 14px 12px; border-right: 1px solid var(--line); }
+.settings-nav ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.settings-nav button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); text-align: left; cursor: pointer; }
+.settings-nav button svg { flex: none; color: var(--muted); }
+.settings-nav button:hover { background: var(--fill); }
+.settings-nav button[aria-current="true"] { background: var(--fill); color: var(--ink); }
+.settings-nav button[aria-current="true"] svg { color: var(--ink); }
+.settings-panels { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* 8 px stay free between a scroll area and the edge of the card (docs/design/ui-standards.md, "Scroll"). */
+.settings-panels > [data-settings-panel] { flex: 1; min-height: 0; margin: 8px 0; overflow: auto; }
+.settings-refused { flex: none; margin: 0; padding: 10px 28px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.settings-section { padding: 14px 28px 20px; }
+.settings-section h2 { margin: 0; color: var(--ink); font-size: var(--text-14); font-weight: 600; line-height: 22px; }
+.settings-hint { margin: 2px 0 0; color: var(--muted); }
+.settings-section [role="status"], .settings-section [role="alert"] { margin: 12px 0 0; }
+/* The field of the instruction has the fill and no border. It takes the height of the section, and 120 px or more. */
+.instruction-section { display: flex; flex-direction: column; min-height: 100%; }
+.instruction-section form { flex: 1; display: flex; flex-direction: column; }
+.instruction-section textarea { display: block; flex: 1; width: 100%; min-height: 120px; margin-top: 16px; padding: 14px 16px; border: 1px solid transparent; border-radius: var(--radius-8); outline: 0; background: var(--fill); color: var(--ink); line-height: 24px; resize: none; }
+.instruction-section textarea:focus { border-color: var(--faint); background: var(--surface); }
+.instruction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 30px; margin-top: 14px; }
+.settings-section .instruction-actions p { min-width: 0; margin: 0; color: var(--muted); }
+.memory-group h3 { margin: 16px 0 8px; color: var(--muted); font-size: var(--text-12); font-weight: 600; }
+.memory-group ul { margin: 0; padding: 0; list-style: none; }
+.memory-entry { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.memory-entry:last-child { border-bottom: 0; }
+.memory-entry h4 { margin: 0; font-size: var(--text-14); font-weight: 600; }
+.memory-entry-text { margin: 6px 0; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-entry-origin { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; color: var(--muted); font-size: var(--text-12); }
+.memory-entry-origin a { color: var(--ink); }
+.memory-entry-origin > span { display: inline-flex; gap: 8px; }
+[data-settings-panel="characters"]:has(.character-columns) { overflow: hidden; }
+.character-section:has(.character-columns) { display: flex; flex-direction: column; height: 100%; }
+.character-columns { flex: 1; display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: stretch; min-height: 0; margin-top: 18px; }
+/* The search field stays, and only the names scroll. */
+.character-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-right: 16px; border-right: 1px solid var(--line); }
+.character-list input { flex: none; width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); }
+.character-list ul { flex: 0 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; min-height: 0; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
+.settings-section .character-list button { display: block; width: 100%; height: 32px; padding: 0 12px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+.settings-section .character-list button:hover { background: var(--fill); }
+.settings-section .character-list button[aria-current="true"] { background: var(--fill); color: var(--ink); }
+.character-file { min-width: 0; padding: 0 0 0 24px; overflow: auto; }
+.character-file h3 { margin: 0; overflow-wrap: anywhere; font-size: var(--text-17); font-weight: 500; }
+.character-file h4 { margin: 12px 0 4px; font-size: var(--text-13); font-weight: 500; }
+.character-part { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.character-part:first-child { padding-top: 0; }
+.character-part:last-child, .character-part:has(+ .character-intent) { padding-bottom: 0; border-bottom: 0; }
+.character-part-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.character-part-head > :first-child { flex: 1; min-width: 0; }
+.character-part .memory-entry-origin { margin-top: 4px; overflow-wrap: anywhere; }
+.character-part .memory-entry-origin > * { min-width: 0; }
+.character-part-head > .memory-entry-origin { margin-top: 0; }
+.character-part .memory-entry-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 60%; }
+.character-part .memory-entry-actions p { flex-basis: 100%; margin: 0; text-align: right; }
+.character-part .memory-entry-text { color: var(--ink-soft); font-size: var(--text-13); line-height: 1.7; }
+.character-intent { margin-top: 16px; padding: 10px 12px; border-radius: var(--radius-6); background: var(--fill); overflow-wrap: anywhere; }
+.character-intent + .character-intent { margin-top: 8px; }
+.character-file .character-intent h4 { margin: 0 0 4px; }
+.character-intent-text, .character-intent ul { margin: 0; font-size: var(--text-13); line-height: 1.7; }
+.character-intent ul { padding-left: 18px; }
+.character-intent-chapter { margin: 4px 0 0; color: var(--muted); font-size: var(--text-12); }

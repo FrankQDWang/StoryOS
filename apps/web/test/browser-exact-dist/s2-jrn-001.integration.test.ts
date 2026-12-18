@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { applyTrustedInput, settleWorkerOnce, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { expectedFile, exportThroughCard, shownFile } from "../support/exact-dist-export.ts";
 import {
   focusManuscriptEnd,
   manuscriptBody,
@@ -19,6 +20,7 @@ import {
   reloadProject,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const BODY_A = "Hello 中文";
@@ -79,47 +81,19 @@ it("runs the AI-disabled production journey without losing Chapter work", {
   await reloadProject(frame, projectId);
   expect(manuscriptBody(manuscriptEditor(appRoot(frame), applicationWindow(frame)))).toBe(BODY_B);
 
-  const searchInput = appRoot(frame).querySelector<HTMLInputElement>(
-    'input[name="manuscript-search-query"]',
-  );
-  const searchRadio = appRoot(frame).querySelector<HTMLInputElement>(
-    'input[name="manuscript-search-selection"][value="manuscript"]',
-  );
-  const searchForm = appRoot(frame).querySelector<HTMLFormElement>("form[data-manuscript-search-form]");
-  if (searchInput === null || searchRadio === null || searchForm === null) {
-    throw new Error("the manuscript search form is missing");
-  }
-  searchRadio.click();
-  searchInput.value = "Hello";
-  searchForm.requestSubmit();
-  await expect.poll(() => {
-    const node = appRoot(frame).querySelector("[data-search-outcome='ready']");
-    return node?.getAttribute("data-search-query") === "Hello"
-      ? node.querySelectorAll("[data-search-match]").length
-      : 0;
-  }, { timeout: 10_000 }).toBeGreaterThan(0);
+  const searchOutcome = await searchManuscriptFor(appRoot(frame), "Hello", 10_000);
+  expect({ outcome: searchOutcome.getAttribute("data-search-outcome"),
+    matches: searchOutcome.querySelectorAll("[data-search-match]").length > 0 })
+    .toEqual({ outcome: "ready", matches: true });
   await expect.poll(() =>
     appRoot(frame).querySelector("[data-statistics-outcome='ready']")?.getAttribute("data-statistics-lag")
   ).toBe("0");
   expect(appRoot(frame).querySelector("[data-statistics-outcome='ready']")
     ?.getAttribute("data-statistics-snapshot-id")).toMatch(UUID);
 
-  const exportButton = [...appRoot(frame).querySelectorAll<HTMLButtonElement>(
-    "[data-readable-export] button",
-  )].find((candidate) => candidate.textContent === "导出可读稿件");
-  if (exportButton === undefined) throw new Error("the readable export request button is missing");
-  exportButton.click();
-  await expect.poll(() =>
-    appRoot(frame).querySelector("[data-readable-export]")?.getAttribute("data-export-outcome"),
-  ).toBe("in_progress");
-  expect(appRoot(frame).querySelector("[data-export-id]")?.getAttribute("data-export-id")).toBeTruthy();
-  await settleWorkerOnce();
-  await expect.poll(() =>
-    appRoot(frame).querySelector("[data-readable-export]")?.getAttribute("data-export-outcome"),
-    { timeout: 15_000 },
-  ).toBe("ready");
-  expect(appRoot(frame).querySelector("[data-readable-export-bytes]")?.textContent)
-    .toContain(BODY_A);
+  const exported = await exportThroughCard(frame);
+  expect(shownFile(exported.file)).toEqual(expectedFile("Stage 2 Journey", exported.artifact));
+  expect(shownFile(exported.file).text).toContain(BODY_A);
 
   await reloadProject(frame, projectId);
   const reopenedRoot = appRoot(frame);

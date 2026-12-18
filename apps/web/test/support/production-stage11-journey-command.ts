@@ -89,7 +89,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     const workspace = () => `${server.baseUrl}/projects/${project}`;
     const status = (runId: string) => value(`SELECT status FROM storyos.agent_runs WHERE run_id = '${runId}'::uuid`);
     const message = async (text: string) => {
-      // The button is enabled only when the field has text and the panel has read the earlier Run.
+      // The button shows only when the field has text and the panel has read the earlier Run.
       await page.locator('textarea[name="assistant-message"]').fill(text);
       await expect(page.locator(".composer .send-button")).toBeEnabled({ timeout: SEND_ENABLED_TIMEOUT_MS });
       const run = await send(page, text);
@@ -189,7 +189,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     // 2. The navigation has its three items. The list of the section "人物" has the name, a part of the name keeps it,
     // and other characters give no name.
     await openSection("characters");
-    await expect(page.locator("[data-settings-item]")).toHaveText(["项目说明", "记忆", "人物"]);
+    await expect(page.locator("[data-settings-item]")).toHaveText(["项目指令", "记忆", "人物"]);
     await expect(page.locator("[data-character-section] h2")).toHaveText("人物");
     await expect(page.locator("[data-character-name]")).toHaveText([NAME]);
     await page.locator("[data-character-search]").fill("林");
@@ -250,7 +250,7 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
     await assertNoIntent(page);
 
     // 5. Statement 4 resets the Challenge rate windows. The deployment restarts with no model destination on the same
-    // database. The editor saves a line in Chapter A, and the settings page shows the file that exists.
+    // database. The editor saves a line in Chapter A, and the settings card shows the file that exists.
     await resetChallenges();
     await stopFirst();
     started.splice(started.indexOf(stopFirst), 1);

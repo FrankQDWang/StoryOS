@@ -1682,6 +1682,7 @@ export async function appendAuthorEdit(
       to: edit.to,
       extraUtf8: "",
       inputOrigin: edit.inputOrigin ?? "selection_replacement",
+      ...edit.primitives.some((primitive) => primitive.kind === "retype_block") ? { compareBlockKind: true } : {},
     }, cryptoImpl);
   }
 }

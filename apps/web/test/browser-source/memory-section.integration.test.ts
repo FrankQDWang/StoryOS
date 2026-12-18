@@ -1,27 +1,18 @@
-import { createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import type { GetProjectResponse, MemoryEntryInspect }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { ProjectSettingsView } from "../../src/project-settings.tsx";
+import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { OWNER, jsonResponse } from "./scenario.ts";
 import { heldRequests, recordPages } from "./at-click-support.ts";
+import { cardShown, renderSettingsCard } from "./settings-card-host.ts";
 
-// The Memory section of the settings page (ADR 0094).
+// The Memory section of the settings card (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000d2001";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const MEMORY = `/api/v1/projects/${PROJECT}/memory-entries`;
 const CONVERSATION = "018f0000-0000-7001-8000-0000000d2002";
 const CHAPTER = "018f0000-0000-7001-8000-0000000d2003";
-const PROJECT_VIEW: GetProjectResponse = {
-  schema_id: "storyos.query.project.response.v1",
-  correlation_id: "018f0000-0000-7001-8000-0000000d2010",
-  project_scope: SCOPE,
-  project: { project_id: PROJECT, title: "Memory Novel", open: { kind: "empty" } },
-};
 const MARKUP = "<b>他看灯。</b>\nhttps://example.com/lamp";
 
 function entry(number: number, fields: Partial<MemoryEntryInspect>): MemoryEntryInspect {
@@ -121,22 +112,17 @@ const listed = (entries: MemoryEntryInspect[], scope = SCOPE) => jsonResponse({
 const roots: Root[] = [];
 
 /**
- * Opens the settings page and its section 记忆, as the author sees it before a click. Gives the links that the page
- * followed.
+ * Opens the settings card and its section 记忆, as the author sees it before a click. Gives each close and each source
+ * that the card gave to its owner.
  */
 async function settingsPage(fetchImpl: typeof fetch) {
-  document.body.innerHTML = '<main id="app"></main>';
-  const root = createRoot(document.querySelector("#app")!);
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const { root, events } = renderSettingsCard({ scope: SCOPE, fetchImpl });
   roots.push(root);
-  const navigated: string[] = [];
-  root.render(createElement(ProjectSettingsView, {
-    baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, navigate: (href) => { navigated.push(href); },
-    state: { kind: "project-settings-ready", profile: RELEASE_1_PROTOCOL_PROFILE, project: PROJECT_VIEW },
-  }));
   await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
   document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
   await expect.poll(() => section()?.checkVisibility()).toBe(true);
-  return navigated;
+  return events;
 }
 
 const section = () => document.querySelector<HTMLElement>("[data-memory-section]");
@@ -450,7 +436,7 @@ it("reads again after a failed read, and the Project Instruction section stays u
   expect(server.paths.filter((path) => path === MEMORY).length).toBe(3);
 });
 
-// The section "人物" of the settings page (ADR 0101).
+// The section "人物" of the settings card (ADR 0101).
 const characters = () => document.querySelector<HTMLElement>("[data-character-section]");
 const names = () => [...document.querySelectorAll("[data-character-name]")].map((name) => name.textContent);
 const chosenName = () => document.querySelector('[data-character-name][aria-current="true"]')?.textContent;
@@ -473,10 +459,10 @@ async function confirmDeleteInFile(number: number) {
 async function openCharacters(entries: MemoryEntryInspect[], deletes: (Answer | Promise<Answer>)[] = [],
   later: (Answer | Promise<Answer>)[] = []) {
   const server = fakeServer([listed(entries), ...later], deletes);
-  await settingsPage(server.fetchImpl);
+  const events = await settingsPage(server.fetchImpl);
   document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
   await expect.poll(() => characters()?.checkVisibility()).toBe(true);
-  return server;
+  return Object.assign(server, { events });
 }
 
 const character = (number: number, title: string, fields: Partial<MemoryEntryInspect> = {}) =>
@@ -628,6 +614,61 @@ it("keeps the delete control inside the file column with a long Chapter title at
   }
 });
 
+// docs/design/ui-standards.md, "Settings card": 920 x 680 px, and less in a small window, so that 40 px stay free at each
+// window edge. The navigation stays, and only the section scrolls; in 人物, the names and the file scroll alone, under a
+// search field that stays. "Scroll": 8 px stay free, a soft edge shows only while more follows, and a scroll at the
+// end does not move the page.
+it("keeps the size rules of the settings card at 1440 x 860 and at 1000 x 600", async () => {
+  const [width, height] = [innerWidth, innerHeight];
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  try {
+    await loaded;
+    const names = Array.from({ length: 30 }, (_, index) => `人物${index + 1}`);
+    // The helper `entry` makes the time from the number, and a number above 9 gives no valid time. So these entries
+    // have one time.
+    const changedAt = "2026-11-17T08:30:00.000Z";
+    await openCharacters([...names.map((name, index) => character(10 + index, name, { changed_at: changedAt })),
+      character(90, "人物1", { origin: "author_request", text: "他看灯。\n".repeat(80), changed_at: changedAt })]);
+    await expect.poll(fileEntries).toEqual(["90", "10"]);
+    const measure = () => {
+      const card = document.querySelector("[data-project-settings]")!.getBoundingClientRect();
+      const scrolls = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector)!;
+        return element.scrollHeight > element.clientHeight && getComputedStyle(element).overflowY === "auto";
+      };
+      return { card: [card.width, card.height], edges: [card.left, innerHeight - card.bottom],
+        navigation: document.querySelector('[data-settings-item="characters"]')!.checkVisibility(),
+        panel: getComputedStyle(document.querySelector('[data-settings-panel="characters"]')!).overflowY,
+        list: scrolls("[data-character-names]"), file: scrolls(".character-file") };
+    };
+    await page.viewport(1440, 860);
+    await expect.poll(measure).toEqual({ card: [920, 680], edges: [260, 90], navigation: true, panel: "hidden",
+      list: true, file: true });
+    await page.viewport(1000, 600);
+    await expect.poll(measure).toEqual({ card: [920, 520], edges: [40, 40], navigation: true, panel: "hidden",
+      list: true, file: true });
+    const list = document.querySelector<HTMLElement>("[data-character-names]")!;
+    const search = document.querySelector<HTMLElement>("[data-character-search]")!;
+    const edge = (element: HTMLElement) => getComputedStyle(element, "::after").opacity;
+    const searchTop = search.getBoundingClientRect().top;
+    const start = { edge: edge(list), gap: list.getBoundingClientRect().top - search.getBoundingClientRect().bottom };
+    list.scrollTop = list.scrollHeight;
+    await expect.poll(() => edge(list)).toBe("0");
+    const areas = ["[data-character-names]", ".character-file", '[data-settings-panel="characters"]']
+      .map((selector) => getComputedStyle(document.querySelector(selector)!).overscrollBehaviorY);
+    expect({ start, searchStays: search.getBoundingClientRect().top === searchTop, areas }).toEqual({
+      start: { edge: "1", gap: 8 }, searchStays: true, areas: ["contain", "contain", "contain"] });
+    document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
+    const field = () => document.querySelector("[data-project-instruction]")!.getBoundingClientRect().height;
+    await expect.poll(field).toBeGreaterThanOrEqual(120);
+  } finally {
+    styles.remove();
+    await page.viewport(width, height);
+  }
+});
+
 it("shows 助手还没有记住任何人物。 and no search and no list for a Project with entries and no character", async () => {
   await openCharacters([entry(1, {})]);
   await expect.poll(() => [...characters()!.querySelectorAll("p:not([data-character-source]), input, li")]
@@ -642,7 +683,7 @@ it("shows 这里还没有人物以外的记忆。 and no group in the section �
     .toEqual([["这里还没有人物以外的记忆。"], 0]);
 });
 
-// The intent result of a character on the settings page (ADR 0101).
+// The intent result of a character on the settings card (ADR 0101).
 const INTENT = "他想在涨水前把船修好，再去问母亲那封信的事。";
 const QUESTIONS = ["母亲的信在谁手里？", "他知道阿青要走吗？"];
 const result = (fields: Partial<NonNullable<MemoryEntryInspect["intent"]>> = {}) => ({ text: INTENT,
@@ -836,28 +877,62 @@ it("does not show a read whose reply arrives after the delete of the part of the
       .toEqual([[], ["5"], []]);
   });
 
-// ADR 0123: while a delete waits, a link of the settings page keeps its target and waits. When the delete is applied,
-// the page goes there with no question. When it fails, the page stays and shows the sentence of the failure.
+// docs/design/ui-standards.md, "Settings card": a close while a delete waits closes at the click, and the card stays
+// mounted with the delete. An applied delete ends it with no question. A failure shows the card again with the sentence.
 it.each([
-  { name: "applied", answer: (): Answer => applied(ENTRIES[0]!.memory_entry_id), shown: [] as string[], went: true },
+  { name: "applied", answer: (): Answer => applied(ENTRIES[0]!.memory_entry_id), shown: [] as string[], failed: false },
   { name: "failed", answer: (): Answer => new TypeError("Failed to fetch"),
-    shown: ["删除", "无法删除这条记忆，请稍后再试。"], went: false },
-])("keeps the target of 返回写作 during the wait of a delete, and follows it only when the delete is $name", async ({
-  answer, shown, went }) => {
+    shown: ["删除", "无法删除这条记忆，请稍后再试。"], failed: true },
+])("closes at the click during a delete, and shows the card again only when the delete is $name", async ({
+  answer, shown, failed }) => {
   const reply = held();
   const server = fakeServer([listed(ENTRIES)], [reply.answer]);
-  const navigated = await settingsPage(server.fetchImpl);
+  const events = await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
   await deletesSent(server, 1);
   document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
-  const waiting = { navigated: [...navigated], question: document.querySelector("[data-settings-leave-confirm]") };
+  await expect.poll(cardShown).toBe(false);
+  const waiting = { events: [...events], card: cardShown(), question: document.querySelector("[data-settings-leave-confirm]") };
   reply.give(answer());
   await expect.poll(() => server.answered.deletes).toBe(1);
-  await expect.poll(() => ({ navigated, actions: actions(4) }))
-    .toEqual({ navigated: went ? [`/projects/${PROJECT}`] : [], actions: shown });
+  await expect.poll(() => ({ events, card: cardShown(), actions: actions(4) }))
+    .toEqual({ events: failed ? ["close card", "show again"] : ["close card"], card: failed,
+      actions: failed ? shown : [] });
   expect({ waiting, question: document.querySelector("[data-settings-leave-confirm]") })
-    .toEqual({ waiting: { navigated: [], question: null }, question: null });
+    .toEqual({ waiting: { events: ["close card"], card: false, question: null }, question: null });
+});
+
+// 离开 drops the text that is not saved, also when the card stays mounted after the close for a delete that waits. The
+// next open shows the saved text.
+it("drops the text that is not saved at 离开 while a delete waits, and the next open shows the saved text", async () => {
+  const reply = held();
+  const server = fakeServer([listed(ENTRIES)], [reply.answer]);
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const { root, events, open: openAgain } = renderSettingsCard({ scope: SCOPE, fetchImpl: server.fetchImpl });
+  roots.push(root);
+  const field = () => document.querySelector<HTMLTextAreaElement>("[data-project-instruction]");
+  await expect.poll(() => field()?.value).toBe("");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "Unsaved rule.");
+  field()!.dispatchEvent(new Event("input", { bubbles: true }));
+  await expect.poll(leavePrompt).toBe(true);
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await confirmDelete(4);
+  await deletesSent(server, 1);
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await expect.poll(leaveQuestion).not.toBeNull();
+  document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  await expect.poll(cardShown).toBe(false);
+  // The instruction section starts again: it reads the saved text.
+  await expect.poll(leavePrompt).toBe(false);
+  const closed = { mounted: document.querySelector("[data-project-settings]") !== null, value: field()?.value };
+  openAgain();
+  await expect.poll(cardShown).toBe(true);
+  await expect.poll(() => field()?.value).toBe("");
+  reply.give(applied(ENTRIES[0]!.memory_entry_id));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  expect({ closed, events }).toEqual({ closed: { mounted: true, value: "" }, events: ["close card"] });
 });
 
 const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
@@ -873,18 +948,18 @@ const pageRequests = (server: { paths: string[] }) => server.paths;
 const DELETE_REQUESTS = (entryId: string) => [`/api/v1/projects/${PROJECT}/instruction`, MEMORY,
   `/api/v1/projects/${PROJECT}/anti-forgery-challenges`, `${MEMORY}/${entryId}`];
 
-// When a held link ends because a delete failed, the page stays and shows the section of the delete, so that its
-// sentence is visible. With no held link, the section does not change.
+// When a close ends because a delete failed, the card shows again at the section of the delete, so that its sentence is
+// visible. With no close, the section does not change.
 it.each([
-  { name: "记忆 with a held link", section: "memory", link: true, panel: "memory" },
-  { name: "人物 with a held link", section: "characters", link: true, panel: "characters" },
-  { name: "记忆 with no held link", section: "memory", link: false, panel: "instruction" },
+  { name: "记忆 after a close", section: "memory", link: true, panel: "memory" },
+  { name: "人物 after a close", section: "characters", link: true, panel: "characters" },
+  { name: "记忆 with no close", section: "memory", link: false, panel: "instruction" },
 ])("shows the section of a failed delete in $name", async ({ section, link, panel }) => {
   const reply = held();
   const entries = section === "memory" ? ENTRIES : [character(5, "林舟")];
   const server = section === "memory" ? fakeServer([listed(entries)], [reply.answer])
     : await openCharacters(entries, [reply.answer]);
-  const navigated = section === "memory" ? await settingsPage(server.fetchImpl) : [];
+  const events = "events" in server ? server.events : await settingsPage(server.fetchImpl);
   const deletedId = section === "memory" ? ENTRIES[0]!.memory_entry_id : entries[0]!.memory_entry_id;
   if (section === "memory") {
     await expect.poll(() => actions(4)).toEqual(["删除"]);
@@ -902,33 +977,59 @@ it.each([
   await expect.poll(() => server.answered.deletes).toBe(1);
   const notice = () => document.querySelector(`[data-settings-panel="${section}"] [data-memory-delete-notice]`);
   await expect.poll(notice).not.toBeNull();
-  expect({ navigated, panel: shownPanel(), visible: notice()!.checkVisibility(), text: notice()!.textContent,
-    requests: pageRequests(server) }).toEqual({ navigated: [], panel, visible: panel === section,
+  await expect.poll(cardShown).toBe(true);
+  expect({ events, panel: shownPanel(), visible: notice()!.checkVisibility(), text: notice()!.textContent,
+    requests: pageRequests(server) }).toEqual({ events: link ? ["close card", "show again"] : [], panel,
+    visible: panel === section,
     text: "无法删除这条记忆，请稍后再试。", requests: DELETE_REQUESTS(deletedId) });
 });
 
-// The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. The click
-// of 确认删除 closes the question, and a later link waits for the delete. The text that is not saved then asks again.
-it("closes the leave question at the click of 确认删除, and holds the next link until the delete is applied", async () => {
+// A failed delete in 人物 shows the file of its character with its sentence, also after the author selected another
+// name and typed a search that hides the name.
+it("shows the file of a failed delete in 人物 after another name and a search hid it", async () => {
+  const reply = held();
+  const server = await openCharacters([character(6, "林舟"), character(7, "青石")], [reply.answer]);
+  document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
+  await expect.poll(fileEntries).toEqual(["7"]);
+  await confirmDeleteInFile(7);
+  await deletesSent(server, 1);
+  searchFor("林");
+  await expect.poll(names).toEqual(["林舟"]);
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  await expect.poll(fileEntries).toEqual(["6"]);
+  reply.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  const notice = () => document.querySelector("[data-character-file] [data-memory-delete-notice]");
+  await expect.poll(notice).not.toBeNull();
+  expect({ chosen: chosenName(), file: fileEntries(), names: names(), visible: notice()!.checkVisibility(),
+    text: notice()!.textContent }).toEqual({ chosen: "青石", file: ["7"], names: ["林舟", "青石"], visible: true,
+    text: "无法删除这条记忆，请稍后再试。" });
+});
+
+// The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. A source
+// link that the author clicks after 确认删除 waits for the delete (ADR 0123). The text that is not saved then asks. When the section of the
+// link does not show at that time, 留下 gives the focus to the selected item of the navigation.
+it("holds a link that the author clicks during a delete, then asks, and 留下 focuses the shown section", async () => {
   const reply = held();
   const server = fakeServer([listed(ENTRIES)], [reply.answer]);
-  const navigated = await settingsPage(server.fetchImpl);
+  const events = await settingsPage(server.fetchImpl);
   const textarea = document.querySelector<HTMLTextAreaElement>("[data-project-instruction]")!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Unsaved rule.");
   textarea.dispatchEvent(new Event("input", { bubbles: true }));
   await expect.poll(leavePrompt).toBe(true);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
-  await expect.poll(leaveQuestion).not.toBeNull();
   await confirmDelete(4);
   await deletesSent(server, 1);
-  const atClick = { question: leaveQuestion(), leave: document.querySelector("[data-settings-leave]") };
-  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
-  const waiting = { navigated: [...navigated], question: leaveQuestion() };
+  document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!.click();
+  const waiting = { events: [...events], question: leaveQuestion() };
+  document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
   reply.give(applied(ENTRIES[0]!.memory_entry_id));
   await expect.poll(() => server.answered.deletes).toBe(1);
   await expect.poll(leaveQuestion).not.toBeNull();
-  expect({ atClick, waiting, navigated, titles: titles(), requests: pageRequests(server) }).toEqual({
-    atClick: { question: null, leave: null }, waiting: { navigated: [], question: null }, navigated: [],
-    titles: ["林舟", "阿青", "旧事"], requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
+  document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+  await expect.poll(leaveQuestion).toBeNull();
+  expect({ waiting, events, titles: titles(), focused: document.activeElement?.getAttribute("data-settings-item"),
+    requests: pageRequests(server) }).toEqual({
+    waiting: { events: [], question: null }, events: [], titles: ["林舟", "阿青", "旧事"], focused: "instruction",
+    requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
 });

@@ -304,7 +304,7 @@ it. The rule "no setup before writing" of ADR 0096 applies.
 | S11-REQ-001 | Keep the Memory of one character as a character file with two parts, each one entry of the type character with the name of the character as its title. The part of the author holds what the author told the assistant to remember about the character and that the character knows, and background work never changes its text. The part of the background work holds the view of the character from the manuscript and holds no fact that the character cannot know. A request of the author does not make the part of the background work an entry of the author. A Project has at most one part of each kind for each character. | Context and Memory owners |
 | S11-REQ-002 | After the file of a character changed, start one intent pass for that character with no request of the author. The two parts of that file are the only source of knowledge about the character in the pass. A pass sends one model request. When the Host refuses the reply, the pass sends one more request with that refusal as a Tool result, so that the model can correct the reply. Its result is one intent and at most three questions to the author. The Host keeps the newest result with the part of the background work, and a result changes no text of the file. | Agent Run and Memory owners |
 | S11-REQ-003 | Give the current intent of each character to each Run of the author that pins its Memory revision, as data that is no fact and no instruction. Give no intent to a capture, to a consolidation pass, or to an intent pass, and give the questions to no Run. Show no intent and no question in the writing workspace. | Context and Model Gateway owners |
-| S11-REQ-004 | Give the settings page of a Project a navigation on its left side with the sections "项目说明", "记忆", and "人物". The section "人物" has a search of the names, and for the selected character the file with the part of the author first, the intent with the Chapter at which it was made, and the questions. The page has no control that edits a file, that starts a pass, or that answers a question. | Workspace owner |
+| S11-REQ-004 | Give the settings page of a Project a navigation on its left side with the sections "项目指令", "记忆", and "人物". The section "人物" has a search of the names, and for the selected character the file with the part of the author first, the intent with the Chapter at which it was made, and the questions. The page has no control that edits a file, that starts a pass, or that answers a question. | Workspace owner |
 
 **Author journey S11-JRN-001.**
 
@@ -312,7 +312,7 @@ it. The rule "no setup before writing" of ADR 0096 applies.
    Project has Chapters and one completed Run of the author. The capture of a
    Chapter and a consolidation pass write the part of the background work of
    one character, and an intent pass records one intent and its questions.
-2. Open the settings page. The navigation on the left side has "项目说明",
+2. Open the settings page. The navigation on the left side has "项目指令",
    "记忆", and "人物". Select "人物". The list has the name of the character.
    Type a part of the name into the search: the list keeps the name. Type
    other characters: the list has no name.
@@ -356,7 +356,7 @@ the decision of ADR 0096 completes this local MVP route.
 
 | Surface | Owner and required source |
 | --- | --- |
-| Workspace and browser continuity | [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70): [Web contract](web-editor-session-synchronization-and-recovery-semantics.md) and [approved workspace](../design/storyos-three-column-writing-workspace.md). |
+| Workspace and browser continuity | [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70): [Web contract](web-editor-session-synchronization-and-recovery-semantics.md) and [UI standards](../design/ui-standards.md). |
 | Core/Proposal | [Specify the Manuscript Revision and Proposal State Machine](https://github.com/FrankQDWang/StoryOS/issues/46): [state machine](manuscript-revision-proposal-state-machine.md), ADR 0003, and the approved workspace. |
 | Artifact and authority | [Define the Authoritative-State and Artifact Domain Vocabulary](https://github.com/FrankQDWang/StoryOS/issues/44): [domain model](artifact-domain-model.md), [GLOSSARY](../../GLOSSARY.md), and ADR 0001. |
 | Admission | [Specify Author Command Admission](https://github.com/FrankQDWang/StoryOS/issues/68): [admission](author-command-admission.md) and ADR 0013. |

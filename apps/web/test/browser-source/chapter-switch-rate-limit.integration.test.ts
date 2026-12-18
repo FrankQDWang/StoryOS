@@ -192,7 +192,7 @@ async function clickWhileLimited(limited: string, held = false, chapters = [CHAP
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure"),
     alert: loaded.root.querySelector('[role="alert"]')?.textContent,
-    status: loaded.root.querySelector('.editor-panel > [role="status"]')?.textContent,
+    status: loaded.root.querySelector('.manuscript-notice > [role="status"]')?.textContent,
     waiting: loaded.root.querySelector("[data-chapter-switch-waiting]")?.getAttribute("data-chapter-switch-waiting"),
     arrival: loaded.root.querySelector("[data-arrival-no-open-suggestion]")
       ?.getAttribute("data-arrival-no-open-suggestion") });

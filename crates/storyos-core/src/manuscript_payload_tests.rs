@@ -471,6 +471,60 @@ fn one_to_one_retype_keeps_identity_and_text() {
     );
 }
 
+/// 删除段落 on the first Block: the first Block keeps its identity, with the text and the kind of the second Block.
+/// The second case has no text to replace: an empty small heading before an empty paragraph.
+#[test]
+fn one_unit_joins_replaces_and_retypes_the_first_block() {
+    let block = |id: &str, kind: ManuscriptBlockKind, text: &str| ManuscriptBlock {
+        manuscript_block_id: id.to_owned(),
+        block_kind: kind,
+        text: text.to_owned(),
+    };
+    let payload = |blocks: Vec<ManuscriptBlock>| ManuscriptPayload {
+        schema_version: MANUSCRIPT_SCHEMA_VERSION,
+        coordinate_version: COORDINATE_VERSION,
+        blocks,
+    };
+    for (left, right, to) in [("Hello", "World", 5), ("", "", 0)] {
+        let mut command = split_command();
+        command.current_payload = payload(vec![
+            block("block-left", ManuscriptBlockKind::Heading, left),
+            block("block-right", ManuscriptBlockKind::Paragraph, right),
+        ]);
+        command.author_edit_units = vec![AuthorEditUnit {
+            normalized_primitives: vec![
+                AuthorEditPrimitive::JoinBlocks {
+                    left_manuscript_block_id: "block-left".to_owned(),
+                    right_manuscript_block_id: "block-right".to_owned(),
+                },
+                AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id: "block-left".to_owned(),
+                    from: 0,
+                    to,
+                    text: String::new(),
+                },
+                AuthorEditPrimitive::RetypeBlock {
+                    manuscript_block_id: "block-left".to_owned(),
+                    block_kind: ManuscriptBlockKind::Paragraph,
+                },
+            ],
+            selection_snapshot: SelectionSnapshot {
+                coordinate_profile: UTF16_COORDINATE_PROFILE.to_owned(),
+                from: 0,
+                to,
+            },
+        }];
+        assert_eq!(
+            apply_versioned_author_edit(&command),
+            TransitionOutcome::Applied(payload(vec![block(
+                "block-left",
+                ManuscriptBlockKind::Paragraph,
+                right
+            )]))
+        );
+    }
+}
+
 #[test]
 fn a_stale_head_still_has_zero_authority_effect_for_move() {
     let mut command = split_command();

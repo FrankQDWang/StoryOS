@@ -23,6 +23,7 @@ import {
   openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
+import { searchManuscriptFor } from "../support/manuscript-search.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SETTLED_A = "Alpha 中文 EN";
@@ -104,25 +105,10 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
   const inputMs = Math.round(performance.now() - inputStarted);
 
   const searchStarted = performance.now();
-  const searchInput = appRoot(frame).querySelector<HTMLInputElement>(
-    'input[name="manuscript-search-query"]',
-  );
-  const searchRadio = appRoot(frame).querySelector<HTMLInputElement>(
-    'input[name="manuscript-search-selection"][value="current_chapter"]',
-  );
-  const searchForm = appRoot(frame).querySelector<HTMLFormElement>("form[data-manuscript-search-form]");
-  if (searchInput === null || searchRadio === null || searchForm === null) {
-    throw new Error("the manuscript search form is missing");
-  }
-  searchRadio.click();
-  searchInput.value = "Alpha";
-  searchForm.requestSubmit();
-  await expect.poll(() => {
-    const node = appRoot(frame).querySelector("[data-search-outcome='ready']");
-    return node?.getAttribute("data-search-query") === "Alpha"
-      ? node.querySelectorAll("[data-search-match]").length
-      : 0;
-  }, { timeout: 10_000 }).toBeGreaterThan(0);
+  const searchOutcome = await searchManuscriptFor(appRoot(frame), "Alpha", 10_000);
+  expect({ outcome: searchOutcome.getAttribute("data-search-outcome"),
+    matches: searchOutcome.querySelectorAll("[data-search-match]").length > 0 })
+    .toEqual({ outcome: "ready", matches: true });
   const searchMs = Math.round(performance.now() - searchStarted);
 
   await expect.poll(() =>

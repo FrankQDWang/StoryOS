@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
@@ -14,6 +15,7 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
+import { SEARCH_PAUSE_MS } from "../../src/manuscript-search.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
@@ -86,7 +88,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
- * removal of Chapter C applies, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
+ * removal of Chapter C applies as `deleteElsewhere` does, and a create of a Chapter at the end of Volume A applies as Chapter D. As on the Server
  * (`create_chapter.rs` of `storyos-core`), the create conflicts on an earlier tree revision, and keeps the Current
  * Chapter (`CreateChapterCurrent::PreserveExisting`). `createRevisions` has the tree revision of each create. Each applied
  * tree command gives the next tree revision.
@@ -100,7 +102,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * Chapter of its request, and an Author Edit on a stale head has the conflict `stale_authoritative_head` with no Editor
  * Session state (`crates/storyos-core/src/manuscript_payload.rs:72`). `editElsewhere` is an applied edit of another
  * Editor Session. `deleteElsewhere` is a Delete Chapter of another Editor Session: when the Chapter is current, the
- * next Chapter becomes current, and each base on the Chapter moves to the Current Chapter
+ * next Chapter, or else the previous one, becomes current with a new Snapshot (`successor` of
+ * `crates/storyos-core/src/delete_chapter.rs`), and each base on the Chapter moves to the Current Chapter
  * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). `outcomes` is the answer of the outcome
  * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
  * the Challenge expired unconsumed.
@@ -137,22 +140,39 @@ export function arrivalServer() {
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
     deleted: false,
+    // The other Projects of the list read, and the list reads that `refuse` refused.
+    refusedLists: 0,
+    volumeTitle: "Volume A",
+    otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
+      revision: string; open: { kind: "empty" }; archived: boolean }[],
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
+    // The query of each search, and the completeness of its answer.
+    searchQueries: [] as string[], searchCompleteness: "complete" as "complete" | "truncated",
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
+    /** More routes of a test, as the settings card needs. */
+    routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
+    currentChapter: () => current,
+    /**
+     * The readable manuscript of the state now, as `render_readable_manuscript` of
+     * `crates/storyos-core/src/readable_export.rs` makes it.
+     */
+    manuscript: () => `# ${server.volumeTitle}${Object.values(texts).map((text) => `\n\n## ${text.title}\n\n${text.body}`)
+      .join("")}\n`,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
     },
     deleteElsewhere(chapterId: string) {
       const order = Object.keys(texts);
+      const at = order.indexOf(chapterId);
       Reflect.deleteProperty(texts, chapterId);
-      if (current === chapterId) current = order[order.indexOf(chapterId) + 1] ?? Object.keys(texts)[0]!;
+      if (current === chapterId) current = order[at + 1] ?? order[at - 1] ?? Object.keys(texts)[0]!;
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
       for (const [id, base] of bases) {
         if (base.chapter === chapterId) {
@@ -194,9 +214,15 @@ export function arrivalServer() {
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
     if (name === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (name === "GET /api/v1/projects") {
+      if (server.refuse.has(name)) {
+        server.refusedLists += 1;
+        throw new TypeError("Failed to fetch");
+      }
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
-        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open() }] });
+        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open(),
+          archived: false },
+          ...server.otherProjects] });
     }
     if (server.deleted && name.split(" ")[1]!.startsWith(P)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -213,6 +239,10 @@ export function arrivalServer() {
       return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position,
         chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
     }
+    // The Server does not find a deleted Chapter.
+    if (name === READ_C && server.deleteChapter && texts[CHAPTER_C] === undefined) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
     if (listed !== undefined && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -224,14 +254,15 @@ export function arrivalServer() {
           proposal_id: PROPOSAL, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
             run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } }] });
     }
-    if (name === `GET ${P}/proposals/${PROPOSAL}` && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
+    if (name === `GET ${P}/proposals/${PROPOSAL}` && !server.routes.has(name)
+      && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: String(treeRevision),
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
-        volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: Object.keys(texts)
+        volumes: [{ volume_id: VOLUME, title: server.volumeTitle, order: "1", chapters: Object.keys(texts)
           .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) }] });
     }
     if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
@@ -281,7 +312,10 @@ export function arrivalServer() {
       { status: 200, headers: { "content-type": "text/event-stream" } });
     }
     if (name === SEARCH && (JSON.parse(String(init?.body)) as { selection?: string }).selection === "manuscript") {
-      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
+      server.searchQueries.push((JSON.parse(String(init?.body)) as { query_text: string }).query_text);
+      if (server.refuse.has(name)) throw new TypeError("Failed to fetch");
+      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1",
+        completeness: server.searchCompleteness,
         items: server.search, lag: "0", projection_watermark: "1",
         source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });
     }
@@ -386,6 +420,12 @@ export function arrivalServer() {
         effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
+    // The fake applies a cancellation of the Run.
+    if (server.run !== undefined && name === `POST ${P}/agent-runs/${server.run.run_id}/cancel`) {
+      server.run = { ...server.run, status: "cancelled" };
+      return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope },
+        effect: { ...cancelFixture.effect, run_id: server.run.run_id } });
+    }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/watch`) {
       return server.watch.answer(init);
     }
@@ -411,7 +451,7 @@ export function arrivalServer() {
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
       const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
         PROJECT)) as typeof deleteChapterFixture;
-      delete texts[CHAPTER_C];
+      server.deleteElsewhere(CHAPTER_C);
       treeRevision += 1;
       return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
         effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME, tree_revision: String(treeRevision) } });
@@ -463,6 +503,8 @@ export function arrivalServer() {
       return jsonResponse({ effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
         order: input.order, tree_revision: String(treeRevision) } });
     }
+    const route = server.routes.get(name);
+    if (route !== undefined) return route(init);
     // The tests are not about these panels.
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -550,20 +592,23 @@ export function useArrivalWorkspace() {
 }
 
 /**
- * Opens the workspace of Chapter A with the writer. The stay timers of the pointer wait until the test runs them; each
+ * Opens the workspace of Chapter A with the writer at the address `path`. The stay timers of the pointer wait until the test runs them; each
  * other timer is a real timer.
  */
 export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalServer>["server"]) => void = () => {},
-  { editable = true } = {}) {
+  { editable = true, path = `/projects/${PROJECT}` } = {}) {
   const { scenario, server, fetchImpl } = arrivalServer();
   servers.push(server);
   prepare(server);
   await deleteJournal(scenario.journalName);
   document.body.innerHTML = '<main id="app"></main>';
   const loaded = await loadStoryOSWebState({ documentImpl: document,
-    locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+    locationImpl: { origin: location.origin, pathname: path },
     fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   const stays: Timer[] = [];
+  // After `holdPauses()`, the typing pause of the search ends only when the test calls `pause()`.
+  let pausesHeld = false;
+  const pauses: Timer[] = [];
   // The wait for the Retry-After of a Challenge rate limit, which the test ends.
   const waits: (() => void)[] = [];
   // After `stopIdle()`, an idle timer of the Author Edit batch runs only when the test calls `runIdle()`. Then the
@@ -594,7 +639,15 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       else if (timer > -1_000) stays[-timer - 1]!.cleared = true;
     },
   };
-  let view = mountStage1View(loaded.root, { ...loaded, writingTimers });
+  const searchTimers: Parameters<typeof mountStage1View>[1]["searchTimers"] = {
+    setTimeoutImpl: (callback, timeout) => pausesHeld && timeout === SEARCH_PAUSE_MS
+      ? -pauses.push({ callback, cleared: false, fired: false }) : globalThis.setTimeout(callback, timeout),
+    clearTimeoutImpl: (timer) => {
+      if (typeof timer !== "number" || timer >= 0) globalThis.clearTimeout(timer);
+      else pauses[-timer - 1]!.cleared = true;
+    },
+  };
+  let view = mountStage1View(loaded.root, { ...loaded, writingTimers, searchTimers });
   unmounts.push(() => view.unmount());
   let root = loaded.root;
   let lastLoad = loaded;
@@ -606,12 +659,17 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     lastLoad = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-    view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers });
+    view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers, searchTimers });
     root = lastLoad.root;
     await expect.poll(() => root.querySelector("[data-save-state]")).not.toBeNull();
   };
-  const button = (chapterId: string) =>
-    root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
+  /** The button of a Chapter in the tree. While the matches of a search hide the tree, the author cannot reach it. */
+  const button = (chapterId: string) => {
+    if (root.querySelector<HTMLElement>('nav[aria-label="稿件目录"]')?.hidden) {
+      throw new Error("The matches of the search hide the tree");
+    }
+    return root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
+  };
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
   await expect.poll(() => manuscriptIsEditable(manuscriptEditor(root, window))).toBe(editable);
   const editor = () => manuscriptEditor(root, window);
@@ -667,7 +725,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   };
   // Each read of the open answered before a test starts, so no read of the open comes after `requests.length`. A read
   // that the test holds in `prepare` waits until the test releases it.
-  const openReads = [openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
+  const openReads = [openProposals(server.currentChapter()), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
     ACTIVITY, `GET ${P}/manuscript/statistics`];
   if (editable) {
     await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
@@ -699,7 +757,16 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     else button(chapterId).focus();
     await applyTrustedInput({ operation: "insert_text", text });
   };
+  /** Holds each later typing pause of the search. */
+  const holdPauses = () => { pausesHeld = true; };
+  /** Ends each typing pause that waits, and gives their number. */
+  const pause = () => {
+    const waiting = pauses.filter((timer) => !timer.cleared && !timer.fired);
+    for (const timer of waiting) { timer.fired = true; timer.callback(); }
+    return waiting.length;
+  };
   return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+    holdPauses, pause,
     saveState, failure, activity, footer,
     typeAtEnd, waits, stopIdle, runIdle, reload, page: () => root,
     /** The workspace of the Editor Session of the last load of the page. */
