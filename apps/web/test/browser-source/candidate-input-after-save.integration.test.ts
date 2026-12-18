@@ -214,3 +214,66 @@ it("keeps Enter at the end of a candidate and the typing after it in the candida
       openSpy.mockRestore();
     }
   });
+
+/** Puts the caret at the end of the Chapter Block `blockId`, as a click of the author does. */
+function caretAtEndOf(surface: HTMLElement, blockId: string) {
+  const editor = (surface as HTMLElement & { editor: Editor }).editor;
+  editor.state.doc.forEach((node, offset) => {
+    if (node.type.name !== "blockProposal" && node.attrs.id === blockId) {
+      editor.commands.setTextSelection(offset + 1 + node.content.size);
+    }
+  });
+  editor.view.focus();
+}
+
+// #2358 (ADR 0125): while a save runs, the page draws no card, and the Block of the open candidate still takes no input.
+it("refuses a letter in the paragraph of an open candidate while the save of a letter in another paragraph waits, and "
+  + "shows the reason when the card comes back", async () => {
+  const server = await fakeServer();
+  const { timers, fire } = manualTimers();
+  const databases = new Set<IDBDatabase>();
+  const open = IDBFactory.prototype.open;
+  const openSpy = vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+    const request = open.call(indexedDB, name, version);
+    request.addEventListener("success", () => trackDatabase(request.result, databases));
+    return request;
+  });
+  document.body.innerHTML = '<main id="app"></main>';
+  try {
+    const loaded = await loadStoryOSWebState({ documentImpl: document,
+      locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+      fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+    const view = mountStage1View(loaded.root, { ...loaded, writingTimers: timers });
+    try {
+      const root = loaded.root;
+      const editor = () => manuscriptEditor(root, window);
+      const candidate = () => root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
+      const status = () => root.querySelector("[data-save-state]");
+      const paragraphs = () => [...editor().querySelectorAll(":scope > p")].map((block) => block.textContent);
+      await expect.poll(() => candidate()?.getAttribute("data-proposal-eligibility") === "eligible"
+        && manuscriptIsEditable(editor())).toBe(true);
+
+      caretAtEndOf(editor(), FIRST);
+      await applyTrustedInput({ operation: "insert_text", text: "!" });
+      await expect.poll(candidate).toBeNull();
+      caretAtEndOf(editor(), BLOCK);
+      await applyTrustedInput({ operation: "insert_text", text: "x" });
+      await new Promise(requestAnimationFrame);
+      const during = { paragraphs: paragraphs(), edits: server.edits.length,
+        save: status()?.getAttribute("data-save-state") };
+      await expect.poll(() => { fire(); return [status()?.getAttribute("data-save-state"),
+        status()?.getAttribute("data-authoritative-revision-id")]; }).toEqual(["saved", SAVED_REVISION]);
+      await expect.poll(() => candidate()?.querySelector("[data-proposal-input-refused]")?.textContent)
+        .toBe("请先接受或拒绝。");
+      expect({ during, paragraphs: paragraphs(), heads: server.edits.map((edit) => edit.expected_proposal_head_revision_ids),
+        failure: status()?.getAttribute("data-editor-failure"), unexpected: server.unexpected })
+        .toEqual({ during: { paragraphs: ["雨夜。!", "Base"], edits: 0, save: "saving" },
+          paragraphs: ["雨夜。!", "Base"], heads: [[]], failure: "", unexpected: [] });
+    } finally {
+      view.unmount();
+    }
+  } finally {
+    closeTrackedDatabases(databases);
+    openSpy.mockRestore();
+  }
+});

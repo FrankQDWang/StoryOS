@@ -1,0 +1,541 @@
+import { act } from "react";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import type { ArrivalSink } from "../../src/arrival-input.ts";
+import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
+import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
+import type { EditorReadyState } from "../../src/editor-types.ts";
+import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import { baseColour } from "./base-colour.ts";
+import { BLOCK_IDS, blocks, candidateOf, loadWorkspaceStyles, showEditor, unmountEditor }
+  from "./manuscript-editor-harness.ts";
+import { candidateFor, openBlocksWorkspace, proposalTransport, renderTab, SECOND_BLOCK, withActEnvironment,
+  type Proposal } from "./proposal-display-harness.ts";
+import { jsonResponse, PROJECT } from "./scenario.ts";
+
+// #2358 (ADR 0125): a paragraph with an open candidate takes no input, and its card gives the reason.
+
+const [width, height] = [innerWidth, innerHeight];
+beforeAll(loadWorkspaceStyles);
+afterAll(async () => { await page.viewport(width, height); });
+
+const SENTENCE = "请先接受或拒绝。";
+const INPUT = "请先完成当前输入。";
+const P = `/api/v1/projects/${PROJECT}`;
+const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
+const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
+
+/** The Proposal of the workspace on the Block `blockId`: a change, or a removal of the Block (ADR 0116). */
+function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blockId: string): Proposal {
+  const proposal = candidateFor(workspace);
+  return { ...proposal, manuscript_block_id: blockId, ...kind === "removal" ? { candidate_text: "" } : {},
+    operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: blockId,
+      ...kind === "removal" ? { operation_kind: "removal", candidate_text: "", explanation: "重复。" } : {} })) } as Proposal;
+}
+
+type Writing = ReturnType<typeof createEditorSessionWritingController>;
+type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Record<string, unknown>[];
+  writing: () => Writing; failures: unknown[]; workspace: EditorReadyState };
+
+/**
+ * Opens the Chapter `Base` / `Second` with the candidate of `kind` on `Base`, or on `Second` for `target` 1, and runs
+ * `check`. The fake Server answers the reads of the Proposal and each challenge, and it holds each Author Edit. `routes`
+ * gets each request other than the reads.
+ */
+async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0) {
+  const test = await openBlocksWorkspace();
+  const proposal = proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!.manuscript_block_id);
+  const routes: string[] = [];
+  const edits: Record<string, unknown>[] = [];
+  const transport = proposalTransport(test.workspace, proposal, { proposals: [proposal], completeness: "complete" },
+    async (input, init) => {
+      const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+      routes.push(route);
+      if (route === CHALLENGE) {
+        return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
+          limit_profile_revision: "storyos.foundation.absolute.v1" });
+      }
+      if (route === AUTHOR_EDIT && typeof init?.body === "string") edits.push(JSON.parse(init.body));
+      return new Promise<Response>(() => {});
+    });
+  let writing: Writing | undefined;
+  await withActEnvironment(async () => {
+    const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
+      decisionId: proposal.source.decision_id }], transport.fetchImpl, undefined, (controller) => {
+      writing = controller;
+      return {};
+    });
+    try {
+      const editor = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+      await expect.poll(() => [editor.getAttribute("contenteditable"),
+        tab.host.querySelector(".block-proposal")?.getAttribute("data-proposal-eligibility")])
+        .toEqual(["true", "eligible"]);
+      await check({ host: tab.host, editor, routes, edits, writing: () => writing!, failures: tab.failures,
+        workspace: test.workspace });
+    } finally {
+      await tab.unmount(); await test.close();
+    }
+  });
+}
+
+/** A place in the text: a paragraph of the manuscript (0: `Base`, 1: `Second`) or the candidate text, and an offset. */
+type Place = [number | "candidate", number];
+
+const paragraph = (editor: HTMLElement, index: number) => editor.querySelectorAll<HTMLElement>(":scope > p")[index]!;
+const textOf = (editor: HTMLElement, [where]: Place) => where === "candidate"
+  ? editor.querySelector<HTMLElement>(".block-proposal-text")! : paragraph(editor, where);
+
+/** Selects from `from` to `to`, as a pointer of the author does. */
+async function select(editor: HTMLElement, from: Place, to: Place = from) {
+  editor.focus();
+  const node = (place: Place) => textOf(editor, place).firstChild ?? textOf(editor, place);
+  getSelection()!.setBaseAndExtent(node(from), from[1], node(to), to[1]);
+  document.dispatchEvent(new Event("selectionchange"));
+  await new Promise(requestAnimationFrame);
+}
+
+/**
+ * The offset of `place` in the text that an input method reads: the selected text from the start of the editor, as the
+ * page gives it. It keeps the selection of the page.
+ */
+function imeOffset(editor: HTMLElement, place: Place): number {
+  const selection = getSelection()!;
+  const kept = selection.rangeCount === 0 ? undefined : selection.getRangeAt(0).cloneRange();
+  const [anchor, anchorOffset, focus, focusOffset] = [selection.anchorNode, selection.anchorOffset,
+    selection.focusNode, selection.focusOffset];
+  const text = textOf(editor, place);
+  selection.setBaseAndExtent(editor, 0, text.firstChild ?? text, place[1]);
+  const offset = selection.toString().length;
+  if (kept !== undefined) selection.setBaseAndExtent(anchor!, anchorOffset, focus!, focusOffset);
+  return offset;
+}
+
+/** The place of a point of the page selection: the paragraph, the candidate text, or another element. */
+function placeOf(editor: HTMLElement, node: Node | null, offset: number): [number | string, number] {
+  const element = node instanceof Element ? node : node?.parentElement;
+  const block = element?.closest("[data-manuscript-editor] > p, .block-proposal-text");
+  if (block?.matches(".block-proposal-text") === true) return ["candidate", offset];
+  const index = [...editor.querySelectorAll(":scope > p")].indexOf(block as HTMLElement);
+  return [index < 0 ? element?.tagName ?? "none" : index, offset];
+}
+
+/** What the page shows: the text of each paragraph and of the candidate, the selection, and the sentence. */
+function shown(tab: Tab) {
+  const selection = getSelection()!;
+  return { paragraphs: [...tab.editor.querySelectorAll(":scope > p")].map((block) => block.textContent),
+    candidate: tab.editor.querySelector(".block-proposal-text")?.textContent ?? null,
+    selection: [placeOf(tab.editor, selection.anchorNode, selection.anchorOffset),
+      placeOf(tab.editor, selection.focusNode, selection.focusOffset)],
+    save: tab.writing().snapshot().projection.save_state,
+    sentence: tab.host.querySelector("[data-proposal-input-refused]")?.textContent ?? null };
+}
+
+const sentenceShown = (tab: Tab) => expect.poll(() =>
+  tab.host.querySelector("[data-proposal-input-refused]")?.textContent ?? null).toBe(SENTENCE);
+
+/** Pastes, cuts, or drops `text` with an event of the page, and gives the text that the event wrote to the clipboard. */
+function clipboard(editor: HTMLElement, type: "paste" | "cut" | "drop", text = "雨", at?: Place): string {
+  const data = new DataTransfer();
+  if (type !== "cut") data.setData("text/plain", text);
+  if (type === "drop") {
+    const box = textOf(editor, at!).getBoundingClientRect();
+    editor.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data,
+      clientX: box.right - 2, clientY: box.top + box.height / 2 }));
+  } else {
+    editor.dispatchEvent(new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData: data }));
+  }
+  return type === "cut" ? data.getData("text/plain") : "";
+}
+
+const letter = async () => { await applyTrustedInput({ operation: "insert_text", text: "x" }); };
+const key = (name: string) => async () => { await userEvent.keyboard(name); };
+const selectAll = async () => { await applyTrustedInput({ operation: "select_all" }); };
+
+/** The inputs that each name `Base`. A row with `candidate` needs the candidate text of a change. */
+const INPUTS: { input: string; from: Place; to?: Place; before?: () => Promise<void>; candidate?: true;
+  act: (editor: HTMLElement) => Promise<string | void> }[] = [
+  { input: "a letter", from: [0, 4], act: letter },
+  { input: "Enter", from: [0, 2], act: key("{Enter}") },
+  { input: "Shift-Enter", from: [0, 2], act: key("{Shift>}{Enter}{/Shift}") },
+  { input: "Backspace in the text", from: [0, 4], act: key("{Backspace}") },
+  { input: "Delete in the text", from: [0, 0], act: key("{Delete}") },
+  { input: "a paste", from: [0, 4], act: async (editor) => clipboard(editor, "paste") },
+  { input: "a paste of the same text over the paragraph", from: [0, 0], to: [0, 4],
+    act: async (editor) => clipboard(editor, "paste", "Base") },
+  { input: "a cut", from: [0, 1], to: [0, 3], act: async (editor) => clipboard(editor, "cut") },
+  { input: "a drop in the paragraph, with the caret in the next paragraph", from: [1, 2],
+    act: async (editor) => clipboard(editor, "drop", "雨", [0, 4]) },
+  { input: "Backspace at the start of the next paragraph", from: [1, 0], act: key("{Backspace}") },
+  { input: "Delete at the end of the paragraph", from: [0, 4], act: key("{Delete}") },
+  { input: "a letter over the edge of the paragraph", from: [0, 2], to: [1, 3], act: letter },
+  { input: "a letter from the end of the paragraph", from: [0, 4], to: [1, 3], act: letter },
+  { input: "a paste over the edge of the paragraph", from: [0, 2], to: [1, 3],
+    act: async (editor) => clipboard(editor, "paste") },
+  { input: "Backspace over the edge of the paragraph", from: [0, 2], to: [1, 3], act: key("{Backspace}") },
+  { input: "a paste after ⌘A", from: [1, 2], before: selectAll, act: async (editor) => clipboard(editor, "paste") },
+  { input: "a cut after ⌘A", from: [1, 2], before: selectAll, act: async (editor) => clipboard(editor, "cut") },
+  { input: "Enter after ⌘A", from: [1, 2], before: selectAll, act: key("{Enter}") },
+  { input: "Backspace after ⌘A", from: [1, 2], before: selectAll, act: key("{Backspace}") },
+  { input: "Enter from the paragraph into its candidate text", from: [0, 2], to: ["candidate", 3], candidate: true,
+    act: key("{Enter}") },
+  { input: "a paste from the paragraph into its candidate text", from: [0, 2], to: ["candidate", 3], candidate: true,
+    act: async (editor) => clipboard(editor, "paste", "雨\n夜") },
+  { input: "a cut from the paragraph into its candidate text", from: [0, 2], to: ["candidate", 3], candidate: true,
+    act: async (editor) => clipboard(editor, "cut") },
+  { input: "a letter from the candidate text into the paragraph", from: ["candidate", 3], to: [0, 2],
+    candidate: true, act: letter },
+];
+
+for (const kind of ["change", "removal"] as const) {
+  it(`refuses each input that names a paragraph with an open ${kind} candidate, with no request, no move of the text `
+    + "and the selection, no write of the clipboard, and the reason on the card", async () => {
+    const results: Record<string, unknown> = {};
+    const rows = INPUTS.filter((row) => kind === "change" || row.candidate !== true);
+    for (const { input, from, to, before: prepare, act: run } of rows) {
+      await withCandidate(kind, async (tab) => {
+        await select(tab.editor, from, to);
+        await prepare?.();
+        const before = shown(tab);
+        let written: string | void = "";
+        await act(async () => { written = await run(tab.editor) ?? ""; });
+        await sentenceShown(tab);
+        await new Promise(requestAnimationFrame);
+        results[input] = { change: { ...shown(tab), sentence: before.sentence }, sentence: shown(tab).sentence,
+          written, routes: tab.routes, failures: tab.failures };
+        results[`${input} before`] = before;
+      });
+    }
+    expect(results).toEqual(Object.fromEntries(rows.flatMap(({ input }) => [[input, { change: results[`${input} before`],
+      sentence: SENTENCE, written: "", routes: [], failures: [] }], [`${input} before`, results[`${input} before`]]])));
+  });
+}
+
+/** The page selection, as places. */
+const selectionPlaces = (editor: HTMLElement) => {
+  const selection = getSelection()!;
+  return [placeOf(editor, selection.anchorNode, selection.anchorOffset),
+    placeOf(editor, selection.focusNode, selection.focusOffset)];
+};
+
+/** The compositions that each start over a selection that names the paragraph with the candidate, `target`. */
+const COMPOSITIONS: { start: string; target: 0 | 1; from: Place; to?: Place; candidate?: true;
+  ime?: [Place, Place] }[] = [
+  { start: "the caret in the paragraph", target: 0, from: [0, 4] },
+  { start: "a selection in the paragraph", target: 0, from: [0, 1], to: [0, 3] },
+  { start: "a selection from the paragraph into the next paragraph", target: 0, from: [0, 2], to: [1, 3] },
+  { start: "a selection from the paragraph above into the paragraph", target: 1, from: [0, 2], to: [1, 3] },
+  { start: "a selection from the paragraph into its candidate text", target: 0, from: [0, 2], to: ["candidate", 3],
+    candidate: true },
+  // The input method moves the selection of the page before the editor reads it.
+  { start: "a selection of the input method in the paragraph, with the caret in the next paragraph", target: 0,
+    from: [1, 2], ime: [[0, 1], [0, 3]] },
+];
+
+// The input method of the test replaces the range of its offsets, so the composition starts over that range.
+for (const kind of ["change", "removal"] as const) {
+  it(`refuses an IME composition that starts over a selection that names a paragraph with an open ${kind} candidate, `
+    + "and leaves no text, the start selection, and no open composition", async () => {
+    const results: Record<string, unknown> = {};
+    const rows = COMPOSITIONS.filter((row) => kind === "change" || row.candidate !== true);
+    for (const { start, target, from, to = from, ime } of rows) {
+      const [imeFrom, imeTo]: [Place, Place] = ime ?? [from, to];
+      await withCandidate(kind, async (tab) => {
+        await select(tab.editor, from, to);
+        const before = shown(tab);
+        let atStart: unknown[] = [];
+        tab.editor.addEventListener("compositionstart", () => { atStart = selectionPlaces(tab.editor); },
+          { capture: true, once: true });
+        await applyImeComposition({ text: "zhong", replacementStart: imeOffset(tab.editor, imeFrom),
+          replacementEnd: imeOffset(tab.editor, imeTo), selectionStart: 5, selectionEnd: 5 });
+        const open = tab.writing().hasIncompleteInput();
+        await applyTrustedInput({ operation: "insert_text", text: "中" });
+        await sentenceShown(tab);
+        await new Promise(requestAnimationFrame);
+        const tiptap: { view: { composing: boolean } } = Reflect.get(tab.editor, "editor");
+        results[start] = { open, blocks: atStart.map((place) => (place as unknown[])[0]),
+          after: { ...shown(tab), selection: undefined }, selection: selectionPlaces(tab.editor),
+          composing: tiptap.view.composing || tab.writing().hasIncompleteInput(), routes: tab.routes };
+        results[`${start} start`] = { before: { ...before, selection: undefined }, atStart };
+      }, target);
+    }
+    expect(results).toEqual(Object.fromEntries(rows.flatMap(({ start, from, to = from, ime }) => {
+      const [imeFrom, imeTo]: [Place, Place] = ime ?? [from, to];
+      const { before, atStart } = results[`${start} start`] as { before: unknown; atStart: unknown };
+      return [[start, { open: true, blocks: [imeFrom[0], imeTo[0]], after: { ...before as object, sentence: SENTENCE },
+        selection: atStart, composing: false,
+        routes: [] }], [`${start} start`, results[`${start} start`]]];
+    })));
+  });
+}
+
+it("keeps a refused composition as open input, so a click on 接受 during it shows that the input is not complete",
+  async () => {
+    await withCandidate("change", async (tab) => {
+      await select(tab.editor, [0, 4]);
+      const at = imeOffset(tab.editor, [0, 4]);
+      await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
+        selectionEnd: 5 });
+      const open = tab.writing().hasIncompleteInput();
+      const accept = [...tab.host.querySelectorAll<HTMLButtonElement>(".block-proposal button")]
+        .find((button) => button.textContent === "接受")!;
+      await act(async () => { accept.click(); });
+      await expect.poll(() => tab.host.querySelector("[data-proposal-decision]")?.textContent ?? null).toBe(INPUT);
+      expect({ open, paragraphs: shown(tab).paragraphs, routes: tab.routes })
+        .toEqual({ open: true, paragraphs: ["Base", "Second"], routes: [] });
+    });
+  });
+
+it("takes a composition in the next paragraph after Esc in a refused composition", async () => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, [0, 4]);
+    const at = imeOffset(tab.editor, [0, 4]);
+    await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
+      selectionEnd: 5 });
+    await applyImeComposition({ operation: "cancel" });
+    await sentenceShown(tab);
+    const cancelled = { paragraphs: shown(tab).paragraphs, open: tab.writing().hasIncompleteInput() };
+    await select(tab.editor, [1, 6]);
+    const end = imeOffset(tab.editor, [1, 6]);
+    await applyImeComposition({ text: "zhong", replacementStart: end, replacementEnd: end, selectionStart: 5,
+      selectionEnd: 5 });
+    await applyTrustedInput({ operation: "insert_text", text: "中" });
+    // The offsets of the input method of the test are not those of the page, so the test reads only the Block.
+    await expect.poll(async () => (await readJournalSnapshot(tab.workspace)).records.map((record) =>
+      [record.input_origin, record.author_edit_unit?.normalized_primitives.map((primitive) =>
+        "manuscript_block_id" in primitive && "text" in primitive
+          ? [primitive.kind, primitive.manuscript_block_id, primitive.text] : primitive.kind)]))
+      .toEqual([["composition_confirmation", [["replace_block_selection", SECOND_BLOCK, "中"]]]]);
+    expect({ cancelled, paragraphs: shown(tab).paragraphs.map((text) => text?.replace("中", "")),
+      composed: paragraph(tab.editor, 1).textContent?.includes("中") }).toEqual({
+      cancelled: { paragraphs: ["Base", "Second"], open: false }, paragraphs: ["Base", "Second"], composed: true });
+  });
+});
+
+it("takes a composition from the candidate text into the next paragraph as an edit of the candidate text only",
+  async () => {
+    await withCandidate("change", async (tab) => {
+      const candidate = shown(tab).candidate!;
+      await select(tab.editor, ["candidate", 2], [1, 3]);
+      const [from, to] = [imeOffset(tab.editor, ["candidate", 2]), imeOffset(tab.editor, [1, 3])];
+      await applyImeComposition({ text: "zhong", replacementStart: from, replacementEnd: to, selectionStart: 5,
+        selectionEnd: 5 });
+      await applyTrustedInput({ operation: "insert_text", text: "中" });
+      await expect.poll(async () => (await readJournalSnapshot(tab.workspace)).records.map((record) =>
+        [record.input_origin, record.proposal_target?.proposal_id])).toEqual([["composition_confirmation",
+        candidateFor(tab.workspace).proposal_id]]);
+      expect({ ...shown(tab), selection: undefined, save: undefined }).toEqual({ paragraphs: ["Base", "Second"],
+        candidate: `${candidate.slice(0, 2)}中`, selection: undefined, save: undefined, sentence: null });
+    });
+  });
+
+it("keeps a letter in the other paragraph as one edit of that paragraph with no Proposal head, with no reason on the "
+  + "card", async () => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, [1, 6]);
+    await letter();
+    await expect.poll(() => tab.edits.length).toBe(1);
+    const [edit] = tab.edits;
+    expect({ routes: tab.routes, heads: edit!.expected_proposal_head_revision_ids, target: edit!.proposal_target,
+      stored: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
+        record.author_edit_unit?.normalized_primitives), ...shown(tab), selection: undefined, save: undefined })
+      .toEqual({ routes: [CHALLENGE, AUTHOR_EDIT], heads: [], target: undefined,
+        stored: [[{ kind: "replace_block_selection", manuscript_block_id: SECOND_BLOCK, from: 6, to: 6, text: "x" }]],
+        paragraphs: ["Base", "Secondx"], candidate: shown(tab).candidate, selection: undefined, save: undefined,
+        sentence: null });
+  });
+});
+
+it("keeps a letter in the candidate text, with no reason on the card", async () => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, ["candidate", 5]);
+    await applyTrustedInput({ operation: "insert_text", text: "y" });
+    await expect.poll(() => shown(tab).candidate?.slice(0, 6)).toBe("Guardy");
+    expect({ sentence: shown(tab).sentence, base: paragraph(tab.editor, 0).textContent })
+      .toEqual({ sentence: null, base: "Base" });
+  });
+});
+
+// A move names the Block that the Server sees move: the first Block whose place changes (manuscript-doc.ts).
+it("refuses ⌘⌥1, ⌘↑, and ⌘↓ that name a paragraph with an open candidate, with the reason on the card, and takes ⌘↓ "
+  + "that names only the next paragraph", async () => {
+  const kinds = (tab: Tab) => [...tab.editor.querySelectorAll(":scope > :is(p, h1)")].map((block) =>
+    `${block.tagName}:${block.textContent}`);
+  const results: Record<string, unknown> = {};
+  for (const [name, operation, at, target] of [
+    ["⌘⌥1 in the paragraph", "retype_block", 0, 0],
+    ["⌘↑ in the paragraph", "move_block_up", 1, 1],
+    ["⌘↓ in the paragraph above", "move_block_down", 0, 1],
+  ] as const) {
+    await withCandidate("change", async (tab) => {
+      await select(tab.editor, [at, 2]);
+      await applyTrustedInput({ operation });
+      await sentenceShown(tab);
+      results[name] = { blocks: kinds(tab), routes: tab.routes };
+    }, target);
+  }
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, [0, 2]);
+    await applyTrustedInput({ operation: "move_block_down" });
+    await expect.poll(() => tab.edits.length).toBe(1);
+    results["⌘↓ in the paragraph"] = { blocks: kinds(tab), sentence: shown(tab).sentence,
+      stored: (await readJournalSnapshot(tab.workspace)).records.map((record) =>
+        record.author_edit_unit?.normalized_primitives) };
+  });
+  const unchanged = { blocks: ["P:Base", "P:Second"], routes: [] };
+  expect(results).toEqual({ "⌘⌥1 in the paragraph": unchanged, "⌘↑ in the paragraph": unchanged,
+    "⌘↓ in the paragraph above": unchanged, "⌘↓ in the paragraph": { blocks: ["P:Second", "P:Base"], sentence: null,
+      stored: [[{ kind: "move_block", manuscript_block_id: SECOND_BLOCK, to_index: 0 }]] } });
+});
+
+it("refuses a letter in an empty paragraph and in a small heading with an open candidate, and Backspace at the start "
+  + "of a paragraph with an open candidate", async () => {
+  const results: Record<string, unknown> = {};
+  for (const [name, shownBlocks, target, at, input] of [
+    ["an empty paragraph", blocks("", "乙。"), 0, 0, letter],
+    ["a small heading", blocks({ heading: "甲" }, "乙。"), 0, 1, letter],
+    ["Backspace at the start", blocks("甲。", "乙。"), 1, 0, key("{Backspace}")],
+  ] as const) {
+    const view = await showEditor(shownBlocks, { proposals: [candidateOf(BLOCK_IDS[target]!, "新的。")] });
+    try {
+      const block = view.editor.querySelectorAll(":scope > :is(p, h1)")[target]!;
+      view.editor.focus();
+      getSelection()!.setBaseAndExtent(block.firstChild ?? block, at, block.firstChild ?? block, at);
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise(requestAnimationFrame);
+      await input();
+      await expect.poll(() => view.editor.querySelector("[data-proposal-input-refused]")?.textContent).toBe(SENTENCE);
+      results[name] = [...view.editor.querySelectorAll(":scope > :is(p, h1)")].map((item) => item.textContent);
+    } finally {
+      await unmountEditor();
+    }
+  }
+  expect(results).toEqual({ "an empty paragraph": ["", "乙。"], "a small heading": ["甲", "乙。"],
+    "Backspace at the start": ["甲。", "乙。"] });
+});
+
+/** A card with 接受, 拒绝, and 复制 on the first Block. */
+const cardOf = (removal: boolean, id = BLOCK_IDS[0]!): BlockProposalProjection => ({ ...candidateOf(BLOCK_IDS[0]!, "新的甲。"),
+  proposalId: id, operationId: id, rejectEligible: true, copyEligible: !removal,
+  ...removal ? { removal: true, text: "", explanation: "重复。" } : {} });
+
+// At 1000 px the text of the manuscript is at its narrowest.
+for (const kind of ["change", "removal"] as const) {
+  it(`shows the reason of the ${kind} card at 1000 px in one line of 12 px muted UI text after its `
+    + `${kind === "change" ? "three" : "two"} controls, `
+    + "in its row of 40 px, with no move of the text", async () => {
+    await page.viewport(1000, 860);
+    await expect.poll(() => innerWidth).toBe(1000);
+    const view = await showEditor(blocks("甲。", "乙。"), { proposals: [cardOf(kind === "removal")] });
+    try {
+      const row = () => view.editor.querySelector<HTMLElement>(".proposal-actions")!;
+      const tops = () => [paragraph(view.editor, 0), paragraph(view.editor, 1)].map((block) =>
+        Math.round(block.getBoundingClientRect().top));
+      const controls = () => [...row().querySelectorAll("button")].map((button) =>
+        [button.textContent, Math.round(button.getBoundingClientRect().width)]);
+      const before = { tops: tops(), controls: controls() };
+      await select(view.editor, [0, 2]);
+      await letter();
+      await expect.poll(() => view.editor.querySelector("[data-proposal-input-refused]")).not.toBeNull();
+      const sentence = view.editor.querySelector<HTMLElement>("[data-proposal-input-refused]")!;
+      const style = getComputedStyle(sentence);
+      const ui = view.panel.appendChild(Object.assign(document.createElement("span"),
+        { style: "font-family: var(--font-ui)" }));
+      const font = getComputedStyle(ui).fontFamily;
+      expect({ tops: tops(), controls: controls(), row: Math.round(row().getBoundingClientRect().height),
+        inRow: sentence.parentElement === row(), size: style.fontSize, colour: style.color, font: style.fontFamily,
+        wrap: style.whiteSpace, margin: style.margin, hidden: sentence.getAttribute("aria-hidden"),
+        lines: Math.round(sentence.getBoundingClientRect().height / parseFloat(style.lineHeight)),
+        inside: sentence.getBoundingClientRect().right <= row().getBoundingClientRect().right })
+        .toEqual({ ...before, row: 40, inRow: true, size: "12px", colour: baseColour("--muted"),
+          font, wrap: "nowrap", margin: "0px", hidden: "true", lines: 1, inside: true });
+      expect(before.controls.map(([label]) => label))
+        .toEqual(kind === "change" ? ["接受", "拒绝", "复制"] : ["接受", "拒绝"]);
+    } finally {
+      await unmountEditor();
+      await page.viewport(width, height);
+    }
+  });
+}
+
+it("announces each card one time at its first refusal, keeps the reason while its candidate is open, also when its "
+  + "card goes during a save, and shows no reason on a card that opens again or that is not open", async () => {
+  const other = "018f0000-0000-7001-8000-00000000c0c2";
+  const first = cardOf(false);
+  const second = { ...cardOf(false, other), blockId: BLOCK_IDS[1]! };
+  const open = (...cards: BlockProposalProjection[]) => cards.map(({ blockId, proposalId, operationId }) =>
+    ({ blockId, proposalId, operationId }));
+  const view = await showEditor(blocks("甲。", "乙。", "丙。"), { proposals: [first, second] });
+  try {
+    const status = view.panel.querySelector<HTMLElement>(".editor-announcement[aria-live=polite]")!;
+    const announced: string[] = [];
+    const watch = new MutationObserver(() => { announced.push(status.textContent ?? ""); });
+    watch.observe(status, { childList: true, characterData: true, subtree: true });
+    const reasons = () => [...view.editor.querySelectorAll("[data-proposal-input-refused]")].map((item) =>
+      item.getAttribute("data-proposal-input-refused"));
+    const refuse = async (index: number) => {
+      await select(view.editor, [index, 1]);
+      await letter();
+      await new Promise(requestAnimationFrame);
+    };
+    const steps: Record<string, unknown> = {};
+    await refuse(0);
+    await refuse(0);
+    await expect.poll(reasons).toEqual([first.proposalId]);
+    steps.first = [...announced];
+    // During a save the page draws no card, and the candidates stay open.
+    await view.render({ proposals: [], openCandidates: open(first, second) });
+    await refuse(1);
+    steps.saving = { reasons: reasons(), announced: [...announced] };
+    await view.render({ proposals: [first, second] });
+    await expect.poll(reasons).toEqual([first.proposalId, other]);
+    steps.saved = [...announced];
+    // An Accept closes the first candidate, and an Author Undo opens it again.
+    await view.render({ proposals: [second], openCandidates: open(second) });
+    await view.render({ proposals: [first, second] });
+    steps.reopened = reasons();
+    // A card that is not open takes input.
+    await view.render({ proposals: [first, second], openCandidates: open(second) });
+    await select(view.editor, [0, 1]);
+    await letter();
+    await expect.poll(() => paragraph(view.editor, 0).textContent).toBe("甲x。");
+    watch.disconnect();
+    expect({ ...steps, notOpen: reasons(), announced }).toEqual({
+      first: [SENTENCE], saving: { reasons: [], announced: [SENTENCE, `${SENTENCE} `] },
+      saved: [SENTENCE, `${SENTENCE} `], reopened: [other], notOpen: [other],
+      announced: [SENTENCE, `${SENTENCE} `] });
+  } finally {
+    await unmountEditor();
+  }
+});
+
+// The editor draws no change of the cards during a composition, because a draw replaces the composed text.
+it("draws the cards again at the end of a refused composition", async () => {
+  let composing = false;
+  const sink: ArrivalSink = { capture: () => {}, setComposing: (value) => { composing = value; }, fail: () => {},
+    canAcceptInput: () => true, abandonUndo: () => {}, showSaving: () => {}, accepts: () => true, select: () => {},
+    focus: () => {} };
+  const view = await showEditor(blocks("甲。", "乙。"), { proposals: [candidateOf(BLOCK_IDS[0]!, "新的甲。")] });
+  try {
+    await view.render({ arrival: sink });
+    await select(view.editor, [0, 1]);
+    await letter();
+    await expect.poll(() => view.editor.querySelector("[data-proposal-input-refused]")).not.toBeNull();
+    const at = imeOffset(view.editor, [0, 1]);
+    await applyImeComposition({ text: "zhong", replacementStart: at, replacementEnd: at, selectionStart: 5,
+      selectionEnd: 5 });
+    const open = composing;
+    // A new Revision of the Proposal changes its candidate text.
+    await view.render({ arrival: sink, proposals: [{ ...candidateOf(BLOCK_IDS[0]!, "更新的甲。"),
+      revisionId: "018f0000-0000-7001-8000-0000002324b9" }] });
+    const during = view.editor.querySelector(".block-proposal-text")?.textContent;
+    await applyTrustedInput({ operation: "insert_text", text: "中" });
+    await expect.poll(() => view.editor.querySelector(".block-proposal-text")?.textContent).toBe("更新的甲。");
+    expect({ open, during, composing, paragraphs: [...view.editor.querySelectorAll(":scope > p")].map((block) =>
+      block.textContent), sentence: view.editor.querySelector("[data-proposal-input-refused]")?.textContent })
+      .toEqual({ open: true, during: "新的甲。", composing: false, paragraphs: ["甲。", "乙。"], sentence: SENTENCE });
+  } finally {
+    await unmountEditor();
+  }
+});

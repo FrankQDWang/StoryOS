@@ -35,14 +35,19 @@ export type BlockProposalProjection = {
   removal?: boolean;
   explanation?: string;
   focused?: boolean;
+  /** The editor refused an input in the Block of the candidate (ADR 0125): the card shows the reason. */
+  inputRefused?: boolean;
 };
+
+/** The reason of an input that the editor refused in a paragraph with an open candidate (ADR 0125). */
+export const CANDIDATE_INPUT_REFUSED = "请先接受或拒绝。";
 
 const PROPOSAL_ATTRIBUTES = [
   "proposalId", "operationId", "revisionId", "blockId", "sourceRunId",
   "sourceDecisionId", "eligible", "retryPending", "expectedHeads",
   "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
   "copyEligible", "conditionKind", "validity", "sessionEligible",
-  "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation",
+  "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation", "inputRefused",
 ] as const;
 
 function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
@@ -159,6 +164,7 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         removal: proposal.removal ?? false,
         explanation: proposal.explanation ?? "",
         focused: proposal.focused ?? false,
+        inputRefused: proposal.inputRefused ?? false,
       };
       next.push(candidateType.create(attrs, text.length ? schema.text(text) : undefined));
     }
@@ -294,6 +300,9 @@ export const blockProposalDecoration = TiptapNode.create({
     ...(copyEligible ? [["button", {
       type: "button", class: "block-proposal-copy",
       "data-proposal-copy": node.attrs.proposalId, contenteditable: "false",
-    }, "复制"]] : [])]];
+    }, "复制"]] : []),
+    // A screen reader gets the sentence from the live region of the editor, one time for each card.
+    ...(node.attrs.inputRefused === true ? [["span", { class: "block-proposal-input-refused",
+      "data-proposal-input-refused": node.attrs.proposalId, "aria-hidden": "true" }, CANDIDATE_INPUT_REFUSED]] : [])]];
   },
 });

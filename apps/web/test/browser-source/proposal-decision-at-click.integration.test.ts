@@ -14,7 +14,7 @@ import { applyTrustedInput, updateClipboardPermission } from "../support/browser
 import { accepted, rejected, server, withdrawn, type Answer, type ChallengeAnswer, type FakeOptions, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { SECOND_BLOCK, candidateFor, openTwoBlockWorkspace, page, renderTab, withActEnvironment, type Proposal }
+import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
 import { BLOCK } from "./scenario.ts";
 
@@ -116,7 +116,7 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
   options: { two?: true; challenges?: ChallengeAnswer[]; fake?: FakeOptions;
     props?: Parameters<typeof renderTab>[4]; references?: true; onAccepted?: Parameters<typeof renderTab>[3];
     others?: (workspace: EditorReadyState) => Proposal[] } = {}) {
-  const test = options.two ? await openTwoBlockWorkspace() : await openJournalAppendTestWorkspace();
+  const test = options.two ? await openBlocksWorkspace() : await openJournalAppendTestWorkspace();
   const shownProposal = proposal(test.workspace);
   const fake = server(test.workspace, shownProposal, answers, options.others?.(test.workspace) ?? [],
     options.challenges ?? [],
