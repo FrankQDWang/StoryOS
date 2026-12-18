@@ -303,6 +303,7 @@
               "type": "string"
             },
             "memory_entry_id": {
+              "format": "uuid",
               "type": "string"
             },
             "sentence": {
@@ -320,6 +321,8 @@
               ]
             },
             "title": {
+              "maxLength": 30,
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -2736,6 +2739,7 @@
               "type": "string"
             },
             "memory_entry_id": {
+              "format": "uuid",
               "type": [
                 "string",
                 "null"
