@@ -6,6 +6,7 @@ import {
   readManuscriptParagraphs,
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
+import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
 import {
   capturedManuscriptEditFromTransaction,
   storyosManuscriptExtensions,
@@ -152,6 +153,28 @@ function handleKey(current: Editor, init: KeyboardEventInit): boolean | void {
   return current.view.someProp("handleKeyDown", (handler) =>
     handler(current.view, new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true })));
 }
+
+it("refuses Enter from the selection of the page in a paragraph with an open candidate when the editor did not read it, "
+  + "and takes that selection (#2019, ADR 0125)", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const refused: string[][] = [];
+  const current = new Editor({ element: host, injectCSS: false,
+    editorProps: storyosEditorProps(BLOCK_ID, (blockIds) => { refused.push(blockIds); }),
+    extensions: storyosManuscriptExtensions(BLOCK_ID),
+    content: { type: "doc", content: ["One", "Two", "Three"].map((text, index) => ({ type: "paragraph",
+      attrs: { id: IDS[index] }, content: [{ type: "text", text }] })) } });
+  editor = current;
+  current.view.dispatch(current.state.tr.setMeta(openCandidatesKey,
+    [{ blockId: IDS[2]!, proposalId: "proposal", operationId: "operation" }]));
+  current.commands.setTextSelection(7);
+  // The selection of the page is in "Three", and the editor did not read it.
+  getSelection()?.collapse(current.view.dom.querySelectorAll("p")[2]?.firstChild ?? null, 2);
+
+  expect({ handled: handleKey(current, { key: "Enter" }), refused, selection: current.state.selection.from,
+    texts: readManuscriptParagraphs(current.state.doc)?.map(({ text }) => text) })
+    .toEqual({ handled: true, refused: [[IDS[2]]], selection: 13, texts: ["One", "Two", "Three"] });
+});
 
 it("changes no block on a move key or a retype key when the selection of the page is not in the editor", async () => {
   const current = openWithPageSelectionOutside();
