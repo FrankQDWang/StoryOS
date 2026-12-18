@@ -138,6 +138,7 @@ impl ProjectCommand for AcceptProposal {
         };
         let receipt_named =
             loaded.receipt_id.as_deref() == Some(input.validation_receipt_id.as_str());
+        let chapter = loaded.accepted_chapter(&input.selected_operation_ids);
         let outcome = classify_acceptance(&CoreAccept {
             scope_matches: true,
             admission_valid: true,
@@ -177,12 +178,13 @@ impl ProjectCommand for AcceptProposal {
                 }
             },
             candidate_unaltered: loaded.candidate_unaltered(),
+            accepted_chapter_fits_store: chapter.fits_store,
         });
         let outcome = match outcome {
             TransitionOutcome::Applied(resolution) => TransitionOutcome::Applied((
                 (),
                 AcceptedRevision {
-                    chapter: loaded.accepted_chapter(&input.selected_operation_ids),
+                    chapter,
                     chapter_id: loaded.chapter_id.clone(),
                     resolution,
                 },

@@ -263,7 +263,7 @@ export type NoEffectReason = "content_unchanged";
 
 export type AuthorEditConflictReason = "stale_authoritative_head" | "proposal_head_present" | "ownership_changed";
 
-export type AuthorEditRefusalReason = "unsupported_intent_shape" | "invalid_selection" | "target_mismatch";
+export type AuthorEditRefusalReason = "unsupported_intent_shape" | "invalid_selection" | "target_mismatch" | "chapter_too_large";
 
 export type ApplyAuthorEditEffect = { "kind": "authoritative_applied", authoritative_revision: AuthoritativeChapterRevision, authoritative_commit_id: string, author_action_sequence: string, project_activity_position: string, } | { "kind": "proposal_revised", proposal_revision_id: string, author_action_sequence: string, } | { "kind": "no_effect", reason: NoEffectReason, } | { "kind": "conflicted", reason: AuthorEditConflictReason, current_authoritative_revision_id: string, } | { "kind": "refused", reason: AuthorEditRefusalReason, };
 
@@ -277,7 +277,7 @@ export type AcceptanceReceiptResult = "applied" | "invalid" | "conflicted" | "re
 
 export type AcceptanceReceipt = { receipt_id: string, project_scope: ProjectScope, command_digest: DigestValue, idempotency_key: string, author_command_admission_id: string, proposal_id: string, proposal_revision_id: string, validation_receipt_id: string, selected_operation_ids: Array<string>, prior_authoritative_revision_ids: Array<string>, resulting_authoritative_revision_ids: Array<string>, authoritative_commit_ids: Array<string>, condition_refs: Array<string>, result: AcceptanceReceiptResult, created_at: string, };
 
-export type AcceptProposalRefusalReason = "wrong_scope" | "wrong_admission" | "stale_proposal_revision" | "not_eligible" | "operation_not_pending" | "duplicate_identities" | "missing_required_dependencies" | "incomplete_bundle_closure" | "missing_target";
+export type AcceptProposalRefusalReason = "wrong_scope" | "wrong_admission" | "stale_proposal_revision" | "not_eligible" | "operation_not_pending" | "duplicate_identities" | "missing_required_dependencies" | "incomplete_bundle_closure" | "missing_target" | "chapter_too_large";
 
 export type AcceptProposalInvalidReason = "invalid_validation" | "altered_candidate";
 

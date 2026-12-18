@@ -124,7 +124,8 @@
       "enum": [
         "unsupported_intent_shape",
         "invalid_selection",
-        "target_mismatch"
+        "target_mismatch",
+        "chapter_too_large"
       ],
       "type": "string"
     },

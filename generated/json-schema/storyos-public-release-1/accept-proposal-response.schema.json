@@ -111,7 +111,8 @@
         "duplicate_identities",
         "missing_required_dependencies",
         "incomplete_bundle_closure",
-        "missing_target"
+        "missing_target",
+        "chapter_too_large"
       ],
       "type": "string"
     },

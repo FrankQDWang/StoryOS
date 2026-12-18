@@ -666,10 +666,13 @@ in this order:
    Exact retry returns the same Receipt and result.
 4. A single-owner command whose normalized result equals current durable
    content returns `NoEffect`.
-5. An all-authoritative command returns `AuthoritativeApplied`, appends the
+5. A command whose resulting Chapter is larger than the store holds returns
+   `Refused { reason: chapter_too_large }` with the retained Receipt of step 3
+   ([ADR 0136](../adr/0136-let-one-author-edit-have-2000-primitives-and-refuse-a-larger-edit-in-the-editor.md)).
+6. An all-authoritative command returns `AuthoritativeApplied`, appends the
    required Authoritative Revisions, and creates exactly one Authoritative
    Commit and one Forward Author Action.
-6. A command strictly inside one exact pending Proposal ownership region
+7. A command strictly inside one exact pending Proposal ownership region
    returns `ProposalRevised`, appends exactly one Proposal Revision, and creates
    exactly one Forward Author Action.
 

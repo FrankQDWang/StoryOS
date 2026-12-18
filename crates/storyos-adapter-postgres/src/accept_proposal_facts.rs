@@ -2,7 +2,8 @@
 
 use storyos_application::{AcceptProposalInput, ProjectCommandError, ProjectScope};
 use storyos_core::{
-    AcceptedChange, ManuscriptBlock, ProposalOperationKind, accepted_chapter_blocks,
+    AcceptedChange, CHAPTER_STORED_MAX_BYTES, ManuscriptBlock, ProposalOperationKind,
+    accepted_chapter_blocks, chapter_fits_store,
 };
 
 use crate::command_sequence::unavailable;
@@ -78,13 +79,15 @@ impl LoadedProposal {
             selected_ids.iter().map(String::as_str).collect();
         if self.chapter_blocks.is_empty() {
             // A Chapter Head with no Blocks has no Block identity to keep, so nothing splits.
+            let payload = self
+                .operations
+                .iter()
+                .find(|operation| selected.contains(operation.operation_id.as_str()))
+                .map(|operation| operation.candidate_text.clone())
+                .unwrap_or_else(|| self.candidate_text.clone());
             return AcceptedChapter {
-                payload: self
-                    .operations
-                    .iter()
-                    .find(|operation| selected.contains(operation.operation_id.as_str()))
-                    .map(|operation| operation.candidate_text.clone())
-                    .unwrap_or_else(|| self.candidate_text.clone()),
+                fits_store: payload.len() <= CHAPTER_STORED_MAX_BYTES,
+                payload,
                 split_blocks: None,
             };
         }
@@ -117,6 +120,7 @@ impl LoadedProposal {
                 .iter()
                 .map(|block| &block.manuscript_block_id));
         AcceptedChapter {
+            fits_store: chapter_fits_store(&blocks),
             payload: crate::manuscript_block::persist_canonical_bytes(&blocks),
             split_blocks: members_changed.then_some(blocks),
         }
@@ -127,6 +131,8 @@ impl LoadedProposal {
 /// changed the Block members.
 pub(super) struct AcceptedChapter {
     pub(super) payload: String,
+    /// The store holds `payload` (ADR 0136).
+    pub(super) fits_store: bool,
     /// `None` keeps the Block members of the expected Chapter Head.
     pub(super) split_blocks: Option<Vec<ManuscriptBlock>>,
 }

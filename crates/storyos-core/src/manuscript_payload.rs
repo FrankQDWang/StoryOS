@@ -8,6 +8,9 @@ use crate::{
 
 pub const MANUSCRIPT_SCHEMA_VERSION: u32 = 1;
 pub const COORDINATE_VERSION: u32 = 1;
+pub const VERSIONED_PAYLOAD_FORMAT: &str = "storyos.manuscript-payload.v1";
+/// The largest stored form of one Chapter, in bytes. The store refuses a larger payload (ADR 0136).
+pub const CHAPTER_STORED_MAX_BYTES: usize = 1_048_576;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptPayload {
@@ -116,9 +119,78 @@ pub fn apply_versioned_author_edit(
     }
     if payload == command.current_payload {
         TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
+    } else if !chapter_fits_store(&payload.blocks) {
+        TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge)
     } else {
         TransitionOutcome::Applied(payload)
     }
+}
+
+/// The stored form of the Chapter of `blocks`. One paragraph keeps its raw text when the reader
+/// cannot take that text as a versioned payload (`parse_versioned_payload`).
+pub fn stored_chapter_payload(blocks: &[ManuscriptBlock]) -> String {
+    let only_paragraphs = blocks
+        .iter()
+        .all(|block| block.block_kind == ManuscriptBlockKind::Paragraph);
+    let text = blocks.first().map_or("", |block| block.text.as_str());
+    if blocks.len() <= 1 && only_paragraphs && parse_versioned_payload(text).is_none() {
+        return text.to_owned();
+    }
+    serde_json::json!({
+        "format": VERSIONED_PAYLOAD_FORMAT,
+        "schema_version": 1,
+        "coordinate_version": 1,
+        "blocks": blocks.iter().map(|block| {
+            serde_json::json!({
+                "manuscript_block_id": block.manuscript_block_id,
+                "block_kind": match block.block_kind {
+                    ManuscriptBlockKind::Paragraph => "paragraph",
+                    ManuscriptBlockKind::Heading => "heading",
+                },
+                "text": block.text,
+            })
+        }).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// Whether the store holds the stored form of the Chapter of `blocks` (ADR 0136). The Author Edit
+/// and the Acceptance use this one rule. A Chapter far below the limit is not encoded: JSON
+/// writes at most 6 bytes for one byte of text, and the fields of one Block are below 128 bytes.
+pub fn chapter_fits_store(blocks: &[ManuscriptBlock]) -> bool {
+    let text_bytes: usize = blocks.iter().map(|block| block.text.len()).sum();
+    if text_bytes * 6 + (blocks.len() + 1) * 128 <= CHAPTER_STORED_MAX_BYTES {
+        return true;
+    }
+    stored_chapter_payload(blocks).len() <= CHAPTER_STORED_MAX_BYTES
+}
+
+/// The Blocks of a versioned payload, or `None` when `body` is not one.
+pub fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    if value.get("format")?.as_str()? != VERSIONED_PAYLOAD_FORMAT {
+        return None;
+    }
+    if value.get("schema_version")?.as_u64()? != 1
+        || value.get("coordinate_version")?.as_u64()? != 1
+    {
+        return None;
+    }
+    let encoded = value.get("blocks")?.as_array()?;
+    let mut blocks = Vec::with_capacity(encoded.len());
+    for block in encoded {
+        let kind = match block.get("block_kind")?.as_str()? {
+            "paragraph" => ManuscriptBlockKind::Paragraph,
+            "heading" => ManuscriptBlockKind::Heading,
+            _ => return None,
+        };
+        blocks.push(ManuscriptBlock {
+            manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),
+            block_kind: kind,
+            text: block.get("text")?.as_str()?.to_owned(),
+        });
+    }
+    Some(blocks)
 }
 
 /// Flatten current Block texts for the Chapter body wire field.

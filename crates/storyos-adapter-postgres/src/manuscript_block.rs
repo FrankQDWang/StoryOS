@@ -1,38 +1,11 @@
 use crate::statement_cache::GenericClient;
-use storyos_core::{
-    ManuscriptBlock, ManuscriptBlockKind, chapter_display_body, upgrade_legacy_manuscript,
-};
+use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
 use uuid::Uuid;
 
-const VERSIONED_PAYLOAD_FORMAT: &str = "storyos.manuscript-payload.v1";
-
-/// The stored text of a Chapter. One paragraph keeps its raw text when the reader cannot take
-/// that text as a versioned payload (`blocks_from_stored_payload`).
-pub(crate) fn persist_canonical_bytes(blocks: &[ManuscriptBlock]) -> String {
-    let only_paragraphs = blocks
-        .iter()
-        .all(|block| block.block_kind == ManuscriptBlockKind::Paragraph);
-    let text = blocks.first().map_or("", |block| block.text.as_str());
-    if blocks.len() <= 1 && only_paragraphs && parse_versioned_payload(text).is_none() {
-        return text.to_owned();
-    }
-    serde_json::json!({
-        "format": VERSIONED_PAYLOAD_FORMAT,
-        "schema_version": 1,
-        "coordinate_version": 1,
-        "blocks": blocks.iter().map(|block| {
-            serde_json::json!({
-                "manuscript_block_id": block.manuscript_block_id,
-                "block_kind": match block.block_kind {
-                    ManuscriptBlockKind::Paragraph => "paragraph",
-                    ManuscriptBlockKind::Heading => "heading",
-                },
-                "text": block.text,
-            })
-        }).collect::<Vec<_>>(),
-    })
-    .to_string()
-}
+/// The stored text of a Chapter (`stored_chapter_payload` of the Core, ADR 0136).
+pub(crate) use storyos_core::{
+    parse_versioned_payload, stored_chapter_payload as persist_canonical_bytes,
+};
 
 pub(crate) fn display_body_from_stored(stored: &str, blocks: &[ManuscriptBlock]) -> String {
     if blocks.is_empty() {
@@ -40,33 +13,6 @@ pub(crate) fn display_body_from_stored(stored: &str, blocks: &[ManuscriptBlock])
     } else {
         chapter_display_body(blocks)
     }
-}
-
-fn parse_versioned_payload(body: &str) -> Option<Vec<ManuscriptBlock>> {
-    let value: serde_json::Value = serde_json::from_str(body).ok()?;
-    if value.get("format")?.as_str()? != VERSIONED_PAYLOAD_FORMAT {
-        return None;
-    }
-    if value.get("schema_version")?.as_u64()? != 1
-        || value.get("coordinate_version")?.as_u64()? != 1
-    {
-        return None;
-    }
-    let encoded = value.get("blocks")?.as_array()?;
-    let mut blocks = Vec::with_capacity(encoded.len());
-    for block in encoded {
-        let kind = match block.get("block_kind")?.as_str()? {
-            "paragraph" => ManuscriptBlockKind::Paragraph,
-            "heading" => ManuscriptBlockKind::Heading,
-            _ => return None,
-        };
-        blocks.push(ManuscriptBlock {
-            manuscript_block_id: block.get("manuscript_block_id")?.as_str()?.to_owned(),
-            block_kind: kind,
-            text: block.get("text")?.as_str()?.to_owned(),
-        });
-    }
-    Some(blocks)
 }
 
 pub(crate) async fn insert_paragraph_block(

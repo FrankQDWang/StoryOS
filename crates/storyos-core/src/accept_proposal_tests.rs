@@ -24,6 +24,7 @@ fn exact_eligible() -> AcceptProposal {
         bundle_closure_complete: true,
         base: AcceptanceBase::ExactHead,
         candidate_unaltered: true,
+        accepted_chapter_fits_store: true,
     }
 }
 
@@ -221,6 +222,21 @@ fn refuses_a_block_proposal_whose_target_block_is_missing() {
     );
 }
 
+// ADR 0136: the Acceptance and the Author Edit refuse a Chapter that the store cannot hold.
+#[test]
+fn refuses_an_acceptance_whose_chapter_is_larger_than_the_store_holds() {
+    for command in [exact_eligible(), earlier_base()] {
+        let too_large = AcceptProposal {
+            accepted_chapter_fits_store: false,
+            ..command
+        };
+        assert_eq!(
+            accept_proposal(&too_large),
+            TransitionOutcome::Refused(AcceptProposalRefusal::ChapterTooLarge)
+        );
+    }
+}
+
 #[test]
 fn accepts_a_conflicted_block_revision_and_a_proposal_conflict_condition() {
     let conflicted = AcceptProposal {
@@ -274,6 +290,7 @@ fn every_acceptance_outcome_round_trips_through_its_receipt_codes() {
         TransitionOutcome::Refused(AcceptProposalRefusal::MissingRequiredDependencies),
         TransitionOutcome::Refused(AcceptProposalRefusal::IncompleteBundleClosure),
         TransitionOutcome::Refused(AcceptProposalRefusal::MissingTarget),
+        TransitionOutcome::Refused(AcceptProposalRefusal::ChapterTooLarge),
     ];
     for outcome in outcomes {
         let reason = outcome.reason_code();

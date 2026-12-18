@@ -24,6 +24,8 @@ pub struct AcceptProposal {
     pub bundle_closure_complete: bool,
     pub base: AcceptanceBase,
     pub candidate_unaltered: bool,
+    /// The store holds the Chapter after the Acceptance (`chapter_fits_store`, ADR 0136).
+    pub accepted_chapter_fits_store: bool,
 }
 
 /// The validation of a Proposal Revision or the result of its Validation Receipt.
@@ -95,6 +97,7 @@ pub enum AcceptProposalRefusal {
     MissingRequiredDependencies,
     IncompleteBundleClosure,
     MissingTarget,
+    ChapterTooLarge,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -119,6 +122,7 @@ reason_codes!(AcceptProposalRefusal {
     MissingRequiredDependencies => "missing_required_dependencies",
     IncompleteBundleClosure => "incomplete_bundle_closure",
     MissingTarget => "missing_target",
+    ChapterTooLarge => "chapter_too_large",
 });
 reason_codes!(AcceptProposalInvalid, result "invalid" {
     InvalidValidation => "invalid_validation",
@@ -275,6 +279,9 @@ pub fn accept_proposal(command: &AcceptProposal) -> AcceptProposalOutcome {
     };
     if !command.candidate_unaltered {
         return TransitionOutcome::NoEffect(AcceptProposalInvalid::AlteredCandidate);
+    }
+    if !command.accepted_chapter_fits_store {
+        return TransitionOutcome::Refused(AcceptProposalRefusal::ChapterTooLarge);
     }
     TransitionOutcome::Applied(resolution)
 }

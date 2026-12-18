@@ -682,3 +682,87 @@ fn a_versioned_range_replacement_with_the_same_text_has_no_effect() {
         TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
     );
 }
+
+fn block(id: &str, kind: ManuscriptBlockKind, text: &str) -> ManuscriptBlock {
+    ManuscriptBlock {
+        manuscript_block_id: id.to_owned(),
+        block_kind: kind,
+        text: text.to_owned(),
+    }
+}
+
+// The Web Client test "the stored size of a Chapter is its raw text for one paragraph, and the
+// versioned payload for more Blocks" measures the same Blocks (ADR 0136).
+#[test]
+fn stored_chapter_payload_has_the_bytes_that_the_web_client_measures() {
+    let [first, second] = [10, 11].map(|index| format!("018f0000-0000-7001-8000-2389{index:08x}"));
+    let paragraph = ManuscriptBlockKind::Paragraph;
+    let versioned = r#"{"format":"storyos.manuscript-payload.v1","schema_version":1,"coordinate_version":1,"blocks":[]}"#;
+    let sizes = [
+        vec![block(&first, paragraph.clone(), "雨\"夜\u{1}")],
+        vec![
+            block(&first, paragraph.clone(), "雨\"夜\u{1}"),
+            block(&second, ManuscriptBlockKind::Heading, "渡口"),
+        ],
+        vec![block(&first, paragraph, versioned)],
+        vec![block(&first, ManuscriptBlockKind::Heading, "渡口")],
+    ]
+    .map(|blocks| stored_chapter_payload(&blocks).len());
+    assert_eq!(sizes, [8, 309, 299, 197]);
+}
+
+#[test]
+fn an_author_edit_whose_chapter_is_larger_than_the_store_holds_is_refused() {
+    let at_limit = |extra: usize| {
+        let mut command = versioned_command();
+        let start =
+            stored_chapter_payload(&[block("block-1", ManuscriptBlockKind::Paragraph, "A😀B\n雨")])
+                .len();
+        let AuthorEditPrimitive::ReplaceBlockSelection { text, .. } =
+            &mut command.author_edit_units[0].normalized_primitives[0]
+        else {
+            panic!("versioned command must target one block")
+        };
+        // "😀" (4 bytes) leaves, and the new text fills the store to the limit and `extra` more bytes.
+        *text = "a".repeat(CHAPTER_STORED_MAX_BYTES - start + 4 + extra);
+        apply_versioned_author_edit(&command)
+    };
+    assert!(matches!(at_limit(0), TransitionOutcome::Applied(payload)
+        if stored_chapter_payload(&payload.blocks).len() == CHAPTER_STORED_MAX_BYTES));
+    assert_eq!(
+        at_limit(1),
+        TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge)
+    );
+}
+
+#[test]
+fn the_store_holds_a_chapter_of_the_limit_and_not_one_byte_more() {
+    let blocks = |extra: usize| {
+        let head = block("block-1", ManuscriptBlockKind::Paragraph, "雨夜。");
+        let empty = stored_chapter_payload(&[
+            head.clone(),
+            block("block-2", ManuscriptBlockKind::Paragraph, ""),
+        ]);
+        // JSON writes a double quote in 2 bytes, so the quotes fill the store far above the quick bound.
+        let quotes = "\"".repeat((CHAPTER_STORED_MAX_BYTES - empty.len()) / 2);
+        let fill = CHAPTER_STORED_MAX_BYTES - empty.len() - quotes.len() * 2 + extra;
+        vec![
+            head,
+            block(
+                "block-2",
+                ManuscriptBlockKind::Paragraph,
+                &format!("{quotes}{}", "a".repeat(fill)),
+            ),
+        ]
+    };
+    assert_eq!(
+        [0, 1].map(|extra| (
+            stored_chapter_payload(&blocks(extra)).len(),
+            chapter_fits_store(&blocks(extra))
+        )),
+        [
+            (CHAPTER_STORED_MAX_BYTES, true),
+            (CHAPTER_STORED_MAX_BYTES + 1, false)
+        ]
+    );
+}
