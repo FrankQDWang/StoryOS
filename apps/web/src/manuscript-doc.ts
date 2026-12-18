@@ -405,8 +405,10 @@ function encodeContiguousReplacement(
     && previous[previous.length - 1 - suffix]?.text === next[next.length - 1 - suffix]?.text) {
     suffix += 1;
   }
-  // A deletion of all blocks after an unchanged block joins them into that block (ADR 0017, #2015).
-  if (prefix > 0 && prefix + suffix === next.length) prefix -= 1;
+  // When the change does not start at the same block on both sides, the last unchanged block is its anchor: a deletion
+  // of all blocks after it joins them into it (ADR 0017, #2015), and new paragraphs after it split from it (#2382).
+  if (prefix > 0 && (prefix + suffix === previous.length || prefix + suffix === next.length
+    || previous[prefix]!.manuscript_block_id !== next[prefix]!.manuscript_block_id)) prefix -= 1;
   const prevMiddle = previous.slice(prefix, previous.length - suffix);
   const nextMiddle = next.slice(prefix, next.length - suffix);
   const left = prevMiddle[0];

@@ -4,8 +4,9 @@ import { createRoot } from "react-dom/client";
 
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
-import { captureManuscriptChange, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
+import { readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { captureManuscriptChange, paragraphsFromPlainTextReplacement, type ManuscriptParagraph }
+  from "../../src/manuscript-doc.ts";
 import {
   FIRST_APPEND_EDIT,
   SECOND_APPEND_EDIT,
@@ -63,6 +64,33 @@ it("rebuilds a unit of join, replace, and retype (删除段落 on the first Bloc
     expect({ unit: unit?.kind === "contiguous_replacement" ? unit.primitives.map((primitive) => primitive.kind) : [],
       appended: projection.blocks, rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({
       unit: ["join_blocks", "replace_block_selection", "retype_block"], appended: deleted, rebuilt: deleted });
+  } finally {
+    await test.close();
+  }
+});
+
+// #2382: a paste of a line break and a line at the end of the paragraph keeps the text of the first Block.
+it("stores a paste that makes a new paragraph after the text of a paragraph as one record, and rebuilds it after a "
+  + "reload", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const added = "018f0000-0000-7001-8000-0000000023f3";
+  const undoGroupId = "018f0000-0000-7001-8000-0000000023f4";
+  try {
+    const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
+    const pasted = paragraphsFromPlainTextReplacement(base, 0, 4, 0, 4, "\n二", () => added)!;
+    const edit = captureManuscriptChange(base, pasted)!;
+    const projection = await appendAuthorEdit(test.workspace, { ...edit, inputOrigin: "paste", undoGroupId,
+      createdAt: "2026-08-15T08:00:00.000Z" });
+    const reopened = await test.reopen();
+    const records = (await readJournalSnapshot(reopened)).records;
+    const stored = [base[0], { manuscript_block_id: added, block_kind: "paragraph", text: "二" }];
+    expect({ unit: edit.kind === "contiguous_replacement" ? edit.primitives : [], appended: projection.blocks,
+      rebuilt: (await rebuildPendingProjection(reopened)).blocks,
+      records: records.map((record) => [record.input_origin, record.undo_group_binding]) }).toEqual({
+      unit: [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 4, to: 4, text: "二" },
+        { kind: "split_block", manuscript_block_id: BLOCK, offset: 4, new_manuscript_block_id: added }],
+      appended: stored, rebuilt: stored,
+      records: [["paste", { kind: "direct_author_input", undo_group_id: undoGroupId }]] });
   } finally {
     await test.close();
   }
