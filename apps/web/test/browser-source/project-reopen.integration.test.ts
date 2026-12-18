@@ -1390,6 +1390,85 @@ it("ends a jump to a Proposal at a later press of the author, so a later editor 
       unexpected: server.log.unexpected }).toEqual({ jumped: true, focused: [], editor: false, unexpected: [] });
   });
 
+// #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts). A key or a press of the author during
+// the wait of a jump to a Proposal ends the jump, and a move of the focus by the page keeps the focus where it is.
+it.each([
+  { act: "types in the composer", go: async (message: HTMLTextAreaElement) => {
+    message.focus();
+    await userEvent.keyboard("x");
+  }, focus: "composer", text: "x" },
+  { act: "presses on the page", go: async () => {
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  }, focus: "body", text: "" },
+  { act: "has its focus moved to the composer by the page", go: async (message: HTMLTextAreaElement) => {
+    message.focus();
+  }, focus: "composer", text: "" },
+])("opens the Chapter of a Proposal location with no caret and no focus when the author $act during the wait",
+  async ({ go, focus, text }) => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const message = () => workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+    const shows = (title: string, switches: number) => expect.poll(() => ({ ...workspace.shown(),
+      switches: server.count(SWITCH), arrival: arrivalFact(workspace.root), inFlight: server.inFlight() }))
+      .toEqual({ title, save: "saved", failure: "", switches, arrival: "", inFlight: [] });
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await shows("Chapter B", 1);
+    server.hold([chapterRead(CHAPTER)]);
+    link()!.click();
+    await expect.poll(server.inFlight).toEqual([chapterRead(CHAPTER)]);
+    await go(message());
+    server.release();
+    await shows("Chapter A", 2);
+    // The editor of the Chapter takes input, with the candidate of the jump.
+    await expect.poll(() => [editor().getAttribute("contenteditable"), workspace.root.querySelector(
+      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`) !== null]).toEqual(["true", true]);
+    await new Promise(requestAnimationFrame);
+
+    const active = document.activeElement;
+    expect({ editor: editor().contains(active), landed: workspace.root.querySelector(".landing-mark") !== null,
+      focused: workspace.root.querySelectorAll("[data-proposal-focused='true']").length,
+      focus: active === message() ? "composer" : active === document.body ? "body" : active?.outerHTML.slice(0, 80),
+      text: message().value, unexpected: server.log.unexpected })
+      .toEqual({ editor: false, landed: false, focused: 0, focus, text, unexpected: [] });
+  });
+
+// #2354: a real press on a location leaves the focus on the link, which had it at the choice, so the editor takes the
+// caret of the candidate.
+it("gives the caret of the candidate to the editor after a real press on its location, with the focus on the link",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true, proposals: true,
+    locationB: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`)!;
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const card = () => workspace.root.querySelector(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
+    await expect.poll(() => [link()?.disabled, chapterB(workspace.root)?.disabled]).toEqual([false, false]);
+    chapterB(workspace.root)!.click();
+    await expect.poll(() => [workspace.shown().title, server.count(SWITCH), server.inFlight()])
+      .toEqual(["Chapter B", 1, []]);
+    await userEvent.click(link());
+    const atChoice = document.activeElement === link();
+    await expect.poll(() => [workspace.shown().title, editor().getAttribute("contenteditable"), card() !== null])
+      .toEqual(["Chapter A", "true", true]);
+    await expect.poll(() => editor().contains(document.activeElement)).toBe(true);
+
+    expect({ atChoice, caret: card()?.contains(getSelection()!.anchorNode),
+      focused: card()?.getAttribute("data-proposal-focused"), unexpected: server.log.unexpected })
+      .toEqual({ atChoice: true, caret: true, focused: "true", unexpected: [] });
+  });
+
 // #2343: a jump to a Proposal shows the landing mark on its candidate one time.
 it("marks the candidate of a location click one time", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,

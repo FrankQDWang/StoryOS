@@ -255,7 +255,8 @@ export function useManuscriptSearch({ projectId, baseUrl, fetchImpl, chapterTitl
         {groups.map((group) => <div key={group.chapterId} role="group"
           aria-labelledby={`${MATCHES_ID}-${group.chapterId}`} data-search-group={group.chapterId}>
           <div role="presentation" id={`${MATCHES_ID}-${group.chapterId}`} data-search-heading="">
-            <span data-search-chapter="">{chapterTitles.get(group.chapterId) ?? "章节暂不可读"}</span>
+            <span data-search-chapter="" title={chapterTitles.get(group.chapterId)}>
+              {chapterTitles.get(group.chapterId) ?? "章节暂不可读"}</span>
             {group.chapterId === currentChapterId ? <small>本章</small> : null}
           </div>
           {group.matches.map((match) => {

@@ -1,0 +1,72 @@
+/**
+ * The focus at the open of a Chapter (docs/design/ui-standards.md, "Manuscript"). A choice of the author that opens a
+ * Chapter at a place (a search match, the location of a Proposal, a source link of the settings card) records the
+ * focus of the page for its jump. A later act of the author (a key, a text input, a composition, or a press), or a later
+ * choice, ends the latest jump: its Chapter opens, and the focus and the selection stay where the author is.
+ */
+interface Choice { at: Element | null; ended: boolean }
+
+const choices = new WeakMap<object, Choice>();
+let latest: Choice | undefined;
+const acts = new Set<() => void>();
+let listening = false;
+
+// An ended jump keeps no element.
+const endLatest = () => {
+  if (latest === undefined) return;
+  latest.ended = true;
+  latest.at = null;
+  latest = undefined;
+};
+
+const acted = (event: Event) => {
+  if (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+  endLatest();
+  for (const act of acts) act();
+};
+
+function listen() {
+  if (listening) return;
+  listening = true;
+  for (const kind of ["keydown", "beforeinput", "compositionstart", "pointerdown"]) {
+    document.addEventListener(kind, acted, true);
+  }
+}
+
+/**
+ * Calls `act` at each act of the author, before the key or the press reaches its target, until the returned stop. The
+ * key or the press of a choice reaches its target after this, so its jump starts after the act.
+ */
+export function onAuthorAct(act: () => void): () => void {
+  listen();
+  acts.add(act);
+  return () => { acts.delete(act); };
+}
+
+/** Records the focus of the page at the choice of `jump`. */
+export function chooseJump(jump: object): void {
+  listen();
+  endLatest();
+  latest = { at: document.activeElement, ended: false };
+  choices.set(jump, latest);
+}
+
+/** True when a later act of the author ended the jump. */
+export const jumpEnded = (jump: object | undefined): boolean => jump !== undefined && choices.get(jump)?.ended === true;
+
+/**
+ * True when the focus of the page is free, in an editor, or still on the element that had it at the choice of `jump`.
+ * A move of the focus by the author or by the page keeps the focus where it is.
+ */
+function focusCanMove(jump?: object): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active.closest("[data-manuscript-editor]") !== null
+    || (jump !== undefined && active === choices.get(jump)?.at);
+}
+
+/**
+ * The one decision on each caret or selection that the editor takes when a Chapter opens, at that time: the editor
+ * shows the jump (its caret or selection with the focus, the scroll, the landing mark, and the focused look of a
+ * candidate) only when the author did not end it and the focus can move. A jump that the editor showed keeps its mark.
+ */
+export const showsJump = (jump?: object): boolean => !jumpEnded(jump) && focusCanMove(jump);

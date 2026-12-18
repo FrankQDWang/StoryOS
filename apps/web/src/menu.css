@@ -8,6 +8,8 @@
 .menu-row[data-active]:is(:hover, :focus-visible, [aria-selected="true"]) { background: var(--fill); }
 .menu-row[aria-checked="true"] { color: var(--ink); }
 .menu-row > svg { flex: none; color: var(--muted); }
+/* One width for the symbol of each row, so that the labels of a menu start on one line. */
+.menu-row > svg:first-child { width: 15px; }
 .menu-row > svg:last-child:not(:first-child) { margin-left: auto; color: var(--ink); }
 .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-row small { display: flex; min-width: 0; color: var(--muted); font-size: var(--text-12); }

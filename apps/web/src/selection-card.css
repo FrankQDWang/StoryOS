@@ -6,8 +6,6 @@
 .selection-card > .selection-card-skills { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
 .selection-card-skill-list { min-height: 0; max-height: 135px; overflow-y: auto; }
 .selection-card .menu-row:is(:hover, :focus-visible) { background: var(--fill); }
-/* One width for the symbols of the rows, so that the labels start at one line. */
-.selection-card .menu-row > svg { width: 15px; }
 .selection-card-kinds { display: flex; align-items: center; gap: 2px; min-height: 30px; padding: 0 3px; }
 .selection-card-kinds .symbol-button[aria-pressed="true"] { background: var(--fill); color: var(--ink); }
 .selection-card-count { margin-left: auto; padding-right: 7px; color: var(--muted); font-size: var(--text-12); }

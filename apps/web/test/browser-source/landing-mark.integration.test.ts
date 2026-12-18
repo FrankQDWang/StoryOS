@@ -74,3 +74,36 @@ it("marks the candidate of each jump one time, on its text, and not again after 
   expect({ start, marks }).toEqual({ start: { text: mark, card: 0 },
     marks: [`${first.proposalId} 1`, `${first.proposalId} 0`] });
 });
+
+// #2354: a second jump to the same candidate whose focus the editor cannot take shows nothing: no landing mark and no
+// focused look. The jump that landed kept its mark.
+it("shows no mark and no focused look for a second jump to the same candidate when the page moved the focus", async () => {
+  // The display gives the candidate of the jump its focused look.
+  const first = { ...candidateOf(BLOCK_IDS[0]!, "新的第一段"), focused: true };
+  const view = await showEditor(blocks("第一段", "第二段"), { proposals: [first] });
+  const jump = { proposalId: first.proposalId, operationId: first.operationId, revisionId: first.revisionId,
+    blockId: first.blockId };
+  const card = () => view.editor.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${first.proposalId}"]`)!;
+  const marks: string[] = [];
+  const watch = new MutationObserver(() => {
+    for (const element of view.editor.querySelectorAll<HTMLElement>(".landing-mark")) {
+      const name = `${element.dataset.proposalId ?? element.tagName} ${element.classList.contains("landing-mark-0") ? 0 : 1}`;
+      if (name !== marks.at(-1)) marks.push(name);
+    }
+  });
+  watch.observe(view.editor, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
+
+  await view.render({ focusProposal: jump });
+  const landed = { focused: card().dataset.proposalFocused, editor: view.editor.contains(document.activeElement) };
+  const other = document.createElement("input");
+  document.body.append(other);
+  other.focus();
+  await view.render({ focusProposal: { ...jump } });
+  const second = { focused: card().dataset.proposalFocused, other: document.activeElement === other };
+  watch.disconnect();
+  other.remove();
+  await unmountEditor();
+
+  expect({ landed, second, marks }).toEqual({ landed: { focused: "true", editor: true },
+    second: { focused: "false", other: true }, marks: [`${first.proposalId} 1`] });
+});
