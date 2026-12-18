@@ -22,8 +22,11 @@ export type SettingsSectionProps = {
   cryptoImpl: Crypto;
   /** The one read of the Memory Entries of the card. */
   memory: MemoryEntries;
-  /** The section tells the card when its field has a text that is not saved. */
-  onUnsavedChange: (unsaved: boolean) => void;
+  /**
+   * The section tells the card when its field has a text that is not saved. The memory section also gives the entry of
+   * the fields, so that an open at another entry asks first.
+   */
+  onUnsavedChange: (unsaved: boolean, entry?: string) => void;
   /** The section tells the card when its command waits for its answer, and how it ended. */
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
   /** The entry that the card opens at. The section shows it; the card then marks it. */
@@ -40,8 +43,6 @@ export type SettingsSectionProps = {
    * of a change, and 离开 drops the change, so such a draft has nothing to keep.
    */
   endDraft?: { current: (() => void) | undefined };
-  /** The section puts here the entry whose change is not saved, so that a landing at another entry asks first. */
-  unsavedEntry?: { current: string | undefined };
   /** The clock of the relative times of the card. */
   now: Date;
 };
@@ -103,6 +104,8 @@ export type SettingsCardHandle = {
   hidden: () => void;
   /** The address shows the card again (Forward): a question of Back ends as 留下, with no move of the history. */
   returned: () => void;
+  /** The card that is mounted opens at an entry of a memory line. A new card opens at its `target`. */
+  openAt: (target: Landing) => void;
 };
 
 /**
@@ -121,7 +124,7 @@ function sourceOf(href: string): SettingsSource | undefined {
 }
 
 type Leaving = { kind: "close"; via: SettingsClose } | { kind: "source"; source: SettingsSource }
-  | { kind: "action"; then: () => void };
+  | { kind: "action"; then: () => void; landing?: boolean };
 type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource };
 
 /**
@@ -159,7 +162,10 @@ export function ProjectSettingsCard({
   onFailed: () => void;
   /** Opens the source in the workspace and closes the card, or gives the sentence of a refusal. */
   onSource: (source: SettingsSource) => OpenResult;
-  /** The Memory Entry that the card opens at, from the memory line of an answer. */
+  /**
+   * The Memory Entry that a new card opens at, from the memory line of an answer. A card that is mounted takes a later
+   * open through `openAt` of its handle.
+   */
   target?: Landing | undefined;
   /** The default first line of the paragraphs of the Project, for the section 正文. */
   firstLine?: FirstLineSetting | undefined;
@@ -179,13 +185,15 @@ export function ProjectSettingsCard({
   // The count of the failures of each section at the hold: the saves of the instruction, and the ends of the commands
   // of 记忆 with no effect.
   const [held, setHeld] = useState<{ target: HeldTarget; saves: number; memoryEnds: number }>();
-  const [section, setSection] = useState(SECTIONS[0]!.key);
+  const [section, setSection] = useState(target === undefined ? SECTIONS[0]!.key
+    : target.character ? "characters" : "memory");
   // 离开 drops the text that is not saved: the instruction section starts again with the saved text.
   const [instructionStart, setInstructionStart] = useState(0);
   // 离开 drops the change of an entry in the memory section.
   const [memoryDiscards, setMemoryDiscards] = useState(0);
   const endDraft = useRef<() => void>(undefined);
-  const unsavedEntry = useRef<string>(undefined);
+  // The entry of the fields of 记忆 with a change that is not saved.
+  const [unsavedEntry, setUnsavedEntry] = useState<string>();
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -200,23 +208,21 @@ export function ProjectSettingsCard({
   // The open at an entry: the card shows the section of the type in the result at once. The read of the settings
   // gives the type of the entry now, which can be another, and the card marks the entry after that read. An open at
   // another entry than the one whose change is not saved asks first, as the choice of another entry does (ADR 0132):
-  // 留下 keeps the change and drops the open.
-  const [landing, setLanding] = useState<Landing & { done: boolean }>();
-  const [took, setTook] = useState<number>();
-  if (target !== undefined && target.round !== took) {
-    setTook(target.round);
+  // 留下 keeps the change, drops the open, and shows the fields.
+  const [landing, setLanding] = useState<Landing & { done: boolean } | undefined>(
+    target === undefined ? undefined : { ...target, done: false });
+  const openAt = (at: Landing) => {
     const land = () => {
-      setLanding({ ...target, done: false });
-      setSection(target.character ? "characters" : "memory");
+      setLanding({ ...at, done: false });
+      setSection(at.character ? "characters" : "memory");
       setRefused(undefined);
     };
-    if (unsaved.has("memory") && unsavedEntry.current !== target.memoryEntryId) {
-      leaveFrom.current = null;
-      setLeaving({ kind: "action", then: land });
+    if (unsavedEntry !== undefined && unsavedEntry !== at.memoryEntryId) {
+      setLeaving({ kind: "action", then: land, landing: true });
     } else {
       land();
     }
-  }
+  };
   // The choice of a section by the author and a close end the open at an entry: a later read moves and marks nothing.
   // The card stays mounted after a close while a command waits.
   const endLanding = () => setLanding((open) => open === undefined || open.done ? open : { ...open, done: true });
@@ -246,7 +252,8 @@ export function ProjectSettingsCard({
     entry.focus({ preventScroll: true });
     showLandingMarkOn(mark);
   }, [landing, shown, memory.entries]);
-  const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean) => {
+  const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean, entry?: string) => {
+    if (key === "memory") setUnsavedEntry(value ? entry : undefined);
     setUnsaved((current) => {
       if (current.has(key) === value) return current;
       const next = new Set(current);
@@ -337,7 +344,7 @@ export function ProjectSettingsCard({
     leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLeaving({ kind: "close", via });
   };
-  useImperativeHandle(handle, () => ({ requestClose, hidden, returned: () => {
+  useImperativeHandle(handle, () => ({ requestClose, hidden, openAt, returned: () => {
     if (leaving?.kind === "close" && leaving.via === "back") stay(false);
   } }));
   // Each source link of a Memory entry goes through the confirm step (#1692).
@@ -358,7 +365,13 @@ export function ProjectSettingsCard({
   // After 留下, the focus goes back to the control. When the section of the control does not show now, it goes to the
   // selected item of the navigation.
   const stay = (move = true) => {
-    if (leaveFrom.current?.checkVisibility() !== true) {
+    if (leaving?.kind === "action" && leaving.landing === true) {
+      // 留下 at an open at another entry shows the fields of the change, with the focus in 内容.
+      if (section !== "memory") memory.endRestored();
+      setSection("memory");
+      leaveFrom.current = body.current?.querySelector<HTMLElement>(
+        '[data-settings-panel="memory"] [data-memory-edit-text]') ?? null;
+    } else if (leaveFrom.current?.checkVisibility() !== true) {
       leaveFrom.current = navigation.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
     }
     setLeaving(undefined);
@@ -426,7 +439,7 @@ export function ProjectSettingsCard({
                 memory={memory} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" || key === "body" ? onCommand(key) : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
-                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft, unsavedEntry } : {})} />
+                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft } : {})} />
             </div>
           ))}
         </div>

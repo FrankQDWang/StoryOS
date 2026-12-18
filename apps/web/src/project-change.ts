@@ -3,9 +3,9 @@ import { useRef, useState } from "react";
 import { StoryOSProtocolError, type FirstLine }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-import { UNKNOWN_SAVE_SENTENCE } from "./project-instruction.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable, renameOwnedProject }
   from "./rename-project.ts";
+import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { focusIsFree } from "./tree-change.ts";
 
 export const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";

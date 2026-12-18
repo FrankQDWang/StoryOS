@@ -531,8 +531,11 @@ it("shows the sentence of a used entry in a small card at the left of the panel"
 });
 
 // A sentence of 4,000 characters with no end mark shows in at most 10 lines, and its card stays in the window (#2396).
-it("cuts a long sentence of a used entry at 10 lines in the window", async () => {
-  const long = "铜".repeat(4000);
+// A run of letters and digits with no space breaks too.
+it.each([
+  { name: "of Chinese characters", long: "铜".repeat(4000) },
+  { name: "of letters and digits", long: "a1".repeat(2000) },
+])("cuts a long sentence $name of a used entry at 10 lines in the window", async ({ long }) => {
   const current = completedRun("018f0000-0000-7001-8000-000000000d6b", [{ ...used(BELL, "foreshadowing", "铜铃"),
     sentence: long, sentence_number: 1 }, used(LIN, "character", "林舟"), answer]);
   await inActEnvironment(async () => {

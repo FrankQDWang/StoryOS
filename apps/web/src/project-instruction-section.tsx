@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   readProjectInstruction,
   saveProjectInstruction,
-  UNKNOWN_SAVE_SENTENCE,
   type InstructionSaveFlight,
   type InstructionSaveOutcome,
   type SavedInstruction,
 } from "./project-instruction.ts";
 import type { SettingsSectionProps } from "./project-settings.tsx";
+import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 
 /** The sentence of each save outcome. The author approved these words on 2026-11-16. */
 const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {

@@ -67,45 +67,60 @@ fn agent_run_query_rejects_malformed_captured_settings_revision() {
 }
 
 #[test]
-fn agent_run_query_rejects_a_malformed_memory_use_and_memory_read() {
+fn run_reads_reject_a_malformed_memory_use_and_memory_read() {
     let generated = super::generated_files()
         .into_iter()
         .collect::<std::collections::BTreeMap<_, _>>();
-    let schema: serde_json::Value = serde_json::from_slice(
-        &generated["generated/json-schema/storyos-public-release-1/agent-run-response.schema.json"],
-    )
-    .expect("AgentRun response schema must be JSON");
-    let validator = jsonschema::options()
-        .should_validate_formats(true)
-        .build(&schema)
-        .expect("AgentRun response schema must compile");
-    let mut response: serde_json::Value = serde_json::from_slice(
-        &generated["generated/golden-wire/storyos-public-release-1/get-agent-run.json"],
-    )
-    .expect("positive AgentRun response must be JSON");
-    // A used entry and a read of an entry have the limits of a written entry (#2396).
-    response["results"] = serde_json::json!([{
-        "kind": "memory_use", "decision_id": response["run_id"], "memory_entry_id": response["run_id"],
-        "entry_type": "foreshadowing", "title": "仓门上的旧锁", "current": true
-    }]);
-    response["tool_uses"] = serde_json::json!([{
-        "kind": "memory_read", "state": "done", "title": "仓门上的旧锁", "memory_entry_id": response["run_id"]
-    }]);
-    assert!(validator.is_valid(&response));
-    for (path, value) in [
+    // A used entry and a read of an entry have the limits of a written entry, in the Run read
+    // and in the Conversation read (#2396).
+    for (schema_file, wire_file, run) in [
+        ("agent-run-response.schema.json", "get-agent-run.json", ""),
         (
-            "/results/0/memory_entry_id",
-            serde_json::json!("not-a-uuid"),
-        ),
-        ("/results/0/title", serde_json::json!("锁".repeat(31))),
-        ("/results/0/title", serde_json::json!("")),
-        (
-            "/tool_uses/0/memory_entry_id",
-            serde_json::json!("not-a-uuid"),
+            "project-conversation-response.schema.json",
+            "get-project-conversation.json",
+            "/runs/0",
         ),
     ] {
-        let mut malformed = response.clone();
-        *malformed.pointer_mut(path).expect("the field exists") = value;
-        assert!(!validator.is_valid(&malformed), "{path}");
+        let schema: serde_json::Value = serde_json::from_slice(
+            &generated
+                [format!("generated/json-schema/storyos-public-release-1/{schema_file}").as_str()],
+        )
+        .expect("response schema must be JSON");
+        let validator = jsonschema::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .expect("response schema must compile");
+        let mut response: serde_json::Value = serde_json::from_slice(
+            &generated
+                [format!("generated/golden-wire/storyos-public-release-1/{wire_file}").as_str()],
+        )
+        .expect("positive response must be JSON");
+        let id = "018f0000-0000-7001-8000-000000000d61";
+        // 30 characters, one of them outside the Basic Multilingual Plane.
+        let title = format!("𠀀{}", "锁".repeat(29));
+        let target = response.pointer_mut(run).expect("the Run exists");
+        target["results"] = serde_json::json!([{
+            "kind": "memory_use", "decision_id": id, "memory_entry_id": id,
+            "entry_type": "foreshadowing", "title": title, "current": true
+        }]);
+        target["tool_uses"] = serde_json::json!([{
+            "kind": "memory_read", "state": "done", "title": title, "memory_entry_id": id
+        }]);
+        assert!(validator.is_valid(&response), "{schema_file}");
+        for (path, value) in [
+            ("results/0/memory_entry_id", serde_json::json!("not-a-uuid")),
+            ("results/0/title", serde_json::json!("锁".repeat(31))),
+            ("results/0/title", serde_json::json!("")),
+            (
+                "tool_uses/0/memory_entry_id",
+                serde_json::json!("not-a-uuid"),
+            ),
+        ] {
+            let mut malformed = response.clone();
+            *malformed
+                .pointer_mut(&format!("{run}/{path}"))
+                .expect("the field exists") = value;
+            assert!(!validator.is_valid(&malformed), "{schema_file} {path}");
+        }
     }
 }

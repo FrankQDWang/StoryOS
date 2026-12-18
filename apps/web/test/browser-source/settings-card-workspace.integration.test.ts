@@ -953,56 +953,140 @@ it.each([
   }
 });
 
-// The save of an entry failed after a close while another command waits, and its fields came back with the text. An open
-// at another entry asks first, as the choice of another entry does (ADR 0132): 留下 keeps the fields and marks nothing,
-// and 离开 drops them and marks the entry. An open at the entry of the fields asks nothing and keeps them.
-it("asks before an open at another entry drops the change of an entry", async () => {
-  const RAIN = "018f0000-0000-7001-8000-0000000a2117";
-  let give: (response: Response) => void = () => {};
-  let fail: (response: Response) => void = () => {};
+const RAIN = "018f0000-0000-7001-8000-0000000a2117";
+const fieldsText = () => document.querySelector<HTMLTextAreaElement>("[data-memory-edit-text]");
+/** True when a reload or a close of the tab shows the leave prompt of the browser: the card has a text not saved. */
+function leavePrompt(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  globalThis.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+const focusedField = () => document.activeElement?.hasAttribute("data-memory-edit-text") ?? false;
+/**
+ * The workspace with the entries 铜铃 and 旧雨 on a memory line. `answers` gives the answer of each save of 铜铃 in
+ * order, and `reads` the answer of each read of the list after the first one: a test holds each one until it gives it.
+ */
+async function lineWithTwoEntries() {
+  const saves: ((response: Response) => void)[] = [];
+  const reads: ((ok: boolean) => void)[] = [];
+  let instruction: (response: Response) => void = () => {};
   const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃"),
     storedEntry(RAIN, "2", "foreshadowing", "旧雨")],
   [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(RAIN, "foreshadowing", "旧雨")], (server) => {
-    server.routes.set(`PUT ${INSTRUCTION}`, () => new Promise<Response>((resolve) => { give = resolve; }));
-    server.routes.set(`PUT ${P}/memory-entries/${BELL}`, () => new Promise<Response>((resolve) => { fail = resolve; }));
+    const list = server.routes.get(`GET ${P}/memory-entries`)!;
+    let count = 0;
+    server.routes.set(`GET ${P}/memory-entries`, (...args) => {
+      count += 1;
+      if (count === 1) return list(...args);
+      return new Promise<Response>((resolve) => {
+        reads.push((ok) => { resolve(ok ? list(...args) as Response : storeUnavailable()); });
+      });
+    });
+    server.routes.set(`PUT ${INSTRUCTION}`, () => new Promise<Response>((resolve) => { instruction = resolve; }));
+    server.routes.set(`PUT ${P}/memory-entries/${BELL}`, () => new Promise<Response>((resolve) => { saves.push(resolve); }));
   });
+  return { workspace, saves, reads, instruction: (response: Response) => { instruction(response); } };
+}
+/**
+ * The save of 铜铃 waits while the save of 项目指令 waits; the author goes to 项目指令 and closes the card. The save then
+ * fails, and the fields of 铜铃 come back with the text in the hidden card.
+ */
+async function failedSaveBehindTheCard() {
+  const line = await lineWithTwoEntries();
+  const { workspace } = line;
   click("[data-project-settings-link]");
   await expect.poll(() => field()?.value).toBe("Old rule.");
-  typeInto(field()!, "New rule.");
-  click("[data-project-instruction-save]");
-  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
   click('[data-settings-item="memory"]');
   await expect.poll(() => document.querySelector("[data-memory-edit]")).not.toBeNull();
   click("[data-memory-edit]");
-  const text = () => document.querySelector<HTMLTextAreaElement>("[data-memory-edit-text]");
-  await expect.poll(text).not.toBeNull();
-  typeInto(text()!, "铜铃不会再响。");
+  await expect.poll(fieldsText).not.toBeNull();
+  typeInto(fieldsText()!, "铜铃不会再响。");
   click("[data-memory-save]");
-  await expect.poll(() => workspace.server.requests.includes(`PUT ${P}/memory-entries/${BELL}`)).toBe(true);
+  await expect.poll(() => line.saves.length).toBe(1);
+  await expect.poll(leavePrompt).toBe(false);
+  click('[data-settings-item="instruction"]');
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
-  fail(storeUnavailable());
-  await expect.poll(() => text()?.value).toBe("铜铃不会再响。");
-  const ask = async () => {
-    lineLink(RAIN).click();
-    await expect.poll(() => cardShown() && question()).toBe(true);
-  };
-  await ask();
-  click("[data-settings-stay]");
-  await expect.poll(question).toBe(false);
-  const stayed = { text: text()?.value, marked: landed().marked };
-  lineLink(BELL).click();
-  await expect.poll(() => landed().marked).toEqual([BELL]);
-  const same = { question: question(), text: text()?.value };
-  await ask();
-  click("[data-settings-leave]");
-  await expect.poll(() => landed().marked).toEqual([RAIN]);
-  const left = { text: text()?.value ?? null, focused: landed().focused };
-  give(saved("applied"));
+  line.saves[0]!(storeUnavailable());
+  await expect.poll(() => fieldsText()?.value).toBe("铜铃不会再响。");
+  // The unknown result reads the list again.
+  await expect.poll(() => line.reads.length).toBe(1);
+  line.reads[0]!(true);
+  return line;
+}
+/** The section, the text of the fields, whether 内容 has the focus, and the marked entries. */
+const afterOpen = () => ({ section: landed().section, text: fieldsText()?.value ?? null, inField: focusedField(),
+  marked: landed().marked });
 
-  expect({ stayed, same, left, unexpected: workspace.server.unexpected }).toEqual({
-    stayed: { text: "铜铃不会再响。", marked: [] }, same: { question: false, text: "铜铃不会再响。" },
-    left: { text: null, focused: RAIN }, unexpected: [] });
+// The save of an entry failed after a close while another command waits, and its fields came back with the text. Each
+// case starts from the hidden card, because the card is modal. An open at another entry asks first, as the choice of
+// another entry does (ADR 0132): 留下 shows 记忆 with the fields and the focus in 内容, and marks nothing; 离开 drops
+// the fields and marks the entry. An open at the entry of the fields asks nothing and keeps them.
+it.each([
+  { name: "another entry, then 留下", id: RAIN, answer: "[data-settings-stay]",
+    shown: { section: "memory", text: "铜铃不会再响。", inField: true, marked: [] } },
+  { name: "another entry, then 离开", id: RAIN, answer: "[data-settings-leave]",
+    shown: { section: "memory", text: null, inField: false, marked: [RAIN] } },
+  { name: "the entry of the fields", id: BELL, answer: undefined,
+    shown: { section: "memory", text: "铜铃不会再响。", inField: false, marked: [BELL] } },
+])("asks before an open at $name drops the change of an entry", async ({ id, answer, shown }) => {
+  const line = await failedSaveBehindTheCard();
+  lineLink(id).click();
+  await expect.poll(cardShown).toBe(true);
+  const asked = await expect.poll(question).toBe(answer !== undefined).then(() => question());
+  if (answer !== undefined) {
+    click(answer);
+    await expect.poll(question).toBe(false);
+  }
+  await expect.poll(afterOpen).toEqual(shown);
+  line.instruction(saved("applied"));
+
+  expect({ asked, unexpected: line.workspace.server.unexpected }).toEqual({ asked: answer !== undefined,
+    unexpected: [] });
+});
+
+// The landing is done late: the read of the list failed after the first failed save, the author saved again and
+// closed, and pressed another entry while that save waited (no fields, so no question). The save fails, the fields
+// come back, and then a read gives the list: the fields stay, and the open selects and marks nothing.
+it("keeps the fields that came back before a late landing at another entry", async () => {
+  const line = await lineWithTwoEntries();
+  click("[data-project-settings-link]");
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  click('[data-settings-item="memory"]');
+  await expect.poll(() => document.querySelector("[data-memory-edit]")).not.toBeNull();
+  click("[data-memory-edit]");
+  await expect.poll(fieldsText).not.toBeNull();
+  typeInto(fieldsText()!, "铜铃不会再响。");
+  click("[data-memory-save]");
+  await expect.poll(() => line.saves.length).toBe(1);
+  line.saves[0]!(storeUnavailable());
+  await expect.poll(() => line.reads.length).toBe(1);
+  line.reads[0]!(false);
+  await expect.poll(() => document.querySelector("[data-memory-read-failed]")).not.toBeNull();
+  await expect.poll(() => fieldsText()?.value).toBe("铜铃不会再响。");
+  click("[data-memory-save]");
+  await expect.poll(() => line.saves.length).toBe(2);
+  // The card knows that the change is not unsaved now: a close asks nothing.
+  await expect.poll(leavePrompt).toBe(false);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  lineLink(RAIN).click();
+  await expect.poll(cardShown).toBe(true);
+  line.saves[1]!(storeUnavailable());
+  await expect.poll(() => fieldsText()?.value).toBe("铜铃不会再响。");
+  await expect.poll(() => line.reads.length).toBe(2);
+  line.reads[1]!(true);
+  await expect.poll(() => document.querySelector("[data-memory-read-failed]")).toBeNull();
+  // Two frames for the open and its mark after the read.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  expect({ question: question(), text: fieldsText()?.value, marked: landed().marked,
+    selected: document.querySelector('[data-memory-item][aria-current="true"]')?.textContent,
+    unexpected: line.workspace.server.unexpected }).toEqual({ question: false, text: "铜铃不会再响。", marked: [],
+    selected: "铜铃", unexpected: [] });
 });
 
 // The card stays mounted after a close while a command waits. A close ends the open at an entry, so a read that

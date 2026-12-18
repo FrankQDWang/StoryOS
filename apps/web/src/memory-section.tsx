@@ -4,9 +4,9 @@ import type { MemoryEntryInspect, MemoryEntrySourceInspect, MemoryEntryTypeInspe
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { showLandingMarkOn } from "./landing-mark.ts";
 import type { DeleteStep, MemoryEntries } from "./memory-entries.ts";
-import { UNKNOWN_SAVE_SENTENCE } from "./project-instruction.ts";
 import type { Landing, SettingsSectionProps } from "./project-settings.tsx";
 import { relativeTime } from "./relative-time.ts";
+import { UNKNOWN_SAVE_SENTENCE } from "./save-sentences.ts";
 import { useHoverName } from "./symbol-button.tsx";
 import type { MemorySaveOutcome } from "./update-memory-entry.ts";
 
@@ -183,7 +183,7 @@ type Draft = {
  * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
  * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows (ADR 0133).
  */
-export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft, unsavedEntry }:
+export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft }:
   SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
@@ -208,21 +208,22 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     if (editing === undefined && ended !== draft?.memoryEntryId
       && shown.some((entry) => entry.memory_entry_id === ended)) setChosen({ id: ended! });
   }
-  // An open of the card at an entry selects it, after the read gives the entry. A change that waits stays, and so do
-  // the fields of the entry itself. The card asked before an open at another entry while a change is not saved.
-  const [landed, setLanded] = useState<number>();
-  if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
-    setLanded(landing.round);
-    if (shown.some((entry) => entry.memory_entry_id === landing.memoryEntryId)) {
-      if (editing !== undefined && editing.memoryEntryId !== landing.memoryEntryId) setDraft(undefined);
-      setChosen({ id: landing.memoryEntryId });
-    }
-  }
   // 离开 of the question of the card drops the fields. A change that waits stays.
   const [dropped, setDropped] = useState(discards);
+  let fields = editing;
   if (dropped !== discards) {
     setDropped(discards);
     if (editing !== undefined) setDraft(undefined);
+    fields = undefined;
+  }
+  // An open of the card at an entry selects it, after the read gives the entry. It drops no fields: only 离开 of the
+  // question of the card does. Open fields of another entry stay, and the open selects nothing, also when they came
+  // back after the press.
+  const [landed, setLanded] = useState<number>();
+  if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
+    setLanded(landing.round);
+    if (shown.some((entry) => entry.memory_entry_id === landing.memoryEntryId)
+      && (fields === undefined || fields.memoryEntryId === landing.memoryEntryId)) setChosen({ id: landing.memoryEntryId });
   }
   // A hide of the card ends each draft whose save does not wait: the hide comes after the question of a change, so the
   // draft has nothing to keep. A change that waits stays (ADR 0133).
@@ -244,10 +245,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     : listed === undefined ? SAVE_SENTENCES.deleted
       : listed.entry_type === "character" ? REFUSAL_SENTENCES.memory_entry_character : undefined);
   const unsaved = editing !== undefined && (editing.title !== editing.base.title || editing.text !== editing.base.text);
-  useEffect(() => {
-    onUnsavedChange(unsaved);
-    if (unsavedEntry !== undefined) unsavedEntry.current = unsaved ? editing.memoryEntryId : undefined;
-  }, [unsaved, editing?.memoryEntryId]);
+  useEffect(() => { onUnsavedChange(unsaved, editing?.memoryEntryId); }, [unsaved, editing?.memoryEntryId]);
   const ids = shown.map((entry) => entry.memory_entry_id);
   const wanted = [chosen?.id, ...chosen?.following ?? []].find((id) => ids.includes(id!));
   const selected = shown.find((entry) => entry.memory_entry_id === wanted) ?? shown[0];
