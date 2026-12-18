@@ -13,6 +13,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
+import { EDIT_LIMIT_MESSAGES } from "../../src/stage1-view.tsx";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { baseColour } from "./base-colour.ts";
@@ -784,32 +785,37 @@ it("shows the Blocks of a new Revision that came during a refused composition af
   }
 });
 
-// #2389: a paste into the candidate text whose request is above the size limit of one Author Edit changes nothing,
-// sends nothing, and gives the limit of one Author Edit, which shows its sentence. The Acceptance measures the Chapter
-// of the candidate, so a long candidate text that one Author Edit can have is not refused here.
+// #2389: a paste into the candidate text whose request is above the size limit of one Author Edit, or whose candidate
+// text is above the limit of the Chapter, changes nothing, sends nothing, and gives its limit, which shows its sentence.
+// The Local Edit Journal keeps the whole candidate text, and no Chapter of the store can have a longer one. The
+// Acceptance measures the Chapter of the candidate, so a long candidate text below these limits is not refused here.
 it.each([
-  { name: "600,000 double quotes (JSON 1.2 MB)", text: "\"".repeat(600_000), limit: "edit" },
-  { name: "1,100,000 letters", text: "a".repeat(1_100_000), limit: "edit" },
-  { name: "900,000 letters twice", text: "a".repeat(900_000), twice: true, limit: undefined },
-])("refuses a paste of $name into the candidate text above the limit of one Author Edit", async ({ text, twice,
-  limit }) => {
+  { name: "600,000 double quotes (JSON 1.2 MB)", text: "\"".repeat(600_000), limits: ["edit"] },
+  { name: "1,100,000 letters", text: "a".repeat(1_100_000), limits: ["edit"] },
+  { name: "900,000 letters twice", text: "a".repeat(900_000), limits: [undefined, "chapter"] },
+] as const)("refuses a paste of $name into the candidate text above a limit", async ({ text, limits }) => {
   await withCandidate("change", async (tab) => {
     await select(tab.editor, ["candidate", 5]);
     const before = shown(tab);
-    const pastes = twice === true ? 2 : 1;
     const added = () => (shown(tab).candidate?.length ?? 0) - (before.candidate?.length ?? 0);
-    for (let paste = 1; paste <= pastes; paste += 1) {
+    const unsettled = () => tab.writing().snapshot().projection.unsettled_intent_count;
+    const start = unsettled();
+    const taken = limits.filter((limit) => limit === undefined).length;
+    for (const [index, limit] of limits.entries()) {
       await act(async () => { clipboard(tab.editor, "paste", text); });
-      // The editor gives a limit only for a refused edit.
-      await expect.poll(() => limit === undefined ? added() : tab.limits.length, { timeout: 60_000 })
-        .toBe(limit === undefined ? paste * text.length : paste);
+      // The editor gives a limit only for a refused edit. A taken paste ends when the Journal has it. A failure ends
+      // each wait.
+      const refused = limits.slice(0, index + 1).filter((value) => value !== undefined).length;
+      const kept = limits.slice(0, index + 1).filter((value) => value === undefined).length;
+      await expect.poll(() => tab.failures.length > 0 || (limit === undefined ? unsettled() - start >= kept
+        : tab.limits.length === refused), { timeout: 20_000 }).toBe(true);
     }
     const after = shown(tab);
-    expect({ limits: tab.limits, candidate: added(), failures: tab.failures.map(String) }).toEqual({
-      limits: limit === undefined ? [] : Array.from({ length: pastes }, () => limit),
-      candidate: limit === undefined ? pastes * text.length : 0, failures: [] });
-    if (limit !== undefined) {
-      expect({ save: after.save, edits: tab.edits.length }).toEqual({ save: before.save, edits: 0 });
-    }
+    const refused = limits.filter((limit) => limit !== undefined);
+    expect({ limits: tab.limits, sentences: tab.limits.map((limit) => EDIT_LIMIT_MESSAGES[limit!]),
+      candidate: added(), unsettled: unsettled() - start, failures: tab.failures.map(String) }).toEqual({
+      limits: refused, sentences: refused.map((limit) => EDIT_LIMIT_MESSAGES[limit]), candidate: taken * text.length,
+      unsettled: taken, failures: [] });
+    if (taken === 0) expect({ save: after.save, edits: tab.edits.length }).toEqual({ save: before.save, edits: 0 });
   });
 });

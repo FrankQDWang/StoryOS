@@ -169,8 +169,9 @@ it("refuses a paste that makes the Chapter larger than the store holds", async (
 });
 
 // #2389: two typed inputs whose request is above the size limit together go as two Author Edits. The second one waits
-// until the Server answered the first one, and then it is its own Undo step, so an Undo compensates only the second.
-it("saves two inputs above the size limit together as two Author Edits, and an Undo compensates the second",
+// until the Server answered the first one, and then it is its own Undo step: an Undo compensates the second, and the
+// next Undo the first.
+it("saves two inputs above the size limit together as two Author Edits, and two Undos compensate them in turn",
   async () => {
   const workspace = await openWorkspace((server) => { server.acceptEdits = true; server.undoEdits = true; });
   // 510,000 letters: one request is about 543 KB, two are above 1 MiB, and the Chapter with both is below 1 MiB.
@@ -187,10 +188,13 @@ it("saves two inputs above the size limit together as two Author Edits, and an U
   expect({ lengths: page(workspace).paragraphs.map((text) => text?.length), texts: requests.map(({ texts }) => texts),
     groups: new Set(requests.map(({ group }) => group)).size })
     .toEqual({ lengths: [4 + 2 * part.length], texts: [[[part.length]], [[part.length]]], groups: 2 });
-  await applyTrustedInput({ operation: "undo_latest_author_action" });
-  await expect.poll(() => page(workspace).paragraphs.map((text) => text?.length), LARGE).toEqual([4 + part.length]);
-  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
-  expect({ line: page(workspace).line, failure: page(workspace).failure }).toEqual({ line: "", failure: "" });
+  for (const length of [4 + part.length, 4]) {
+    await applyTrustedInput({ operation: "undo_latest_author_action" });
+    await expect.poll(() => page(workspace).paragraphs.map((text) => text?.length), LARGE).toEqual([length]);
+    await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  }
+  expect({ line: page(workspace).line, failure: page(workspace).failure, paragraphs: page(workspace).paragraphs })
+    .toEqual({ line: "", failure: "", paragraphs: ["Base"] });
 });
 
 // #2389: the Server refuses an Author Edit whose Chapter is larger than the store holds. The page settles the edit as

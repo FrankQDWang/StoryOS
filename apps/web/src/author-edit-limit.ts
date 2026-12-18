@@ -2,8 +2,8 @@ import type { AuthorEditUnit } from "../../../generated/typescript/storyos-publi
 import type { CapturedManuscriptEdit, ManuscriptParagraph } from "./manuscript-doc.ts";
 
 // The limits of one Author Edit and of the stored Chapter (ADR 0136). The Server and the Core own the exact rules. The
-// page measures upper bounds that are never smaller than the real number, so an edit that the page takes does not
-// fail at a limit of the Server.
+// page measures upper bounds that are never smaller than the real number, so a request that the page sends is in the
+// size limit of the Server. The Core can still refuse a Chapter that was above the bound before the edit.
 export const AUTHOR_EDIT_MAX_UNITS = 240;
 /** The primitives of all units of one Author Edit (ADR 0136). */
 export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
@@ -84,6 +84,19 @@ export function candidateUnit(from: number, to: number, text: string): AuthorEdi
 }
 
 /**
+ * The limit that an input into candidate text passes with `heads` known heads of open Proposals, or `undefined`. The
+ * request has the input, and the Local Edit Journal keeps the whole `resultingText`, which is in no Chapter of the store
+ * when its UTF-8 bytes are above the limit of the Chapter: an Acceptance cannot take it.
+ */
+export function candidateEditLimit(heads: number, from: number, to: number, text: string, resultingText: string)
+  : EditLimit | undefined {
+  if (!authorEditFits([candidateUnit(from, to, text)], heads)) return "edit";
+  // UTF-8 writes a UTF-16 code unit in 3 bytes or less.
+  return resultingText.length * 3 <= CHAPTER_STORED_MAX_BYTES
+    || encoder.encode(resultingText).byteLength <= CHAPTER_STORED_MAX_BYTES ? undefined : "chapter";
+}
+
+/**
  * An upper bound of the stored form of the Chapter of `blocks`: the bytes of each text as JSON writes it, and a fixed
  * room for each Block and for the Chapter. The Block identities that StoryOS makes are UUIDs. The Core test
  * `the_bound_of_the_web_client_is_not_smaller_than_the_stored_form` proves the bound.
@@ -92,14 +105,19 @@ export function chapterBound(blocks: readonly ManuscriptParagraph[], bytes = jso
   return CHAPTER_ROOM_BYTES + blocks.reduce((sum, block) => sum + CHAPTER_BLOCK_ROOM_BYTES + bytes(block.text), 0);
 }
 
+const textBytes = (blocks: readonly ManuscriptParagraph[]) => blocks.reduce((sum, block) => sum + jsonBytes(block.text),
+  0);
+
 /**
  * True when the page takes a change of the Chapter from `before` to `after`: the bound of `after` is in the store, or
- * the change does not make the bound larger, so that a Chapter above the limit can become smaller step by step.
+ * the change adds no Block and no byte of the texts as JSON writes them, so that a Chapter above the limit can become
+ * smaller step by step. The bound can become smaller while the stored form becomes larger: the room of a Block in the
+ * bound is larger than in the store. So a smaller bound alone does not pass.
  */
 export function chapterTakes(before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): boolean {
-  if (chapterBound(after, quickJsonBytes) <= CHAPTER_STORED_MAX_BYTES) return true;
-  const bound = chapterBound(after);
-  return bound <= CHAPTER_STORED_MAX_BYTES || bound <= chapterBound(before);
+  if (chapterBound(after, quickJsonBytes) <= CHAPTER_STORED_MAX_BYTES
+    || chapterBound(after) <= CHAPTER_STORED_MAX_BYTES) return true;
+  return after.length <= before.length && textBytes(after) <= textBytes(before);
 }
 
 /**

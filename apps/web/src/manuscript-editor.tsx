@@ -12,7 +12,7 @@ import { showLandingMark } from "./landing-mark.ts";
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
-import { authorEditFits, candidateUnit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
+import { candidateEditLimit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
 import {
   captureManuscriptChange,
   type ManuscriptParagraph,
@@ -714,7 +714,7 @@ export function ManuscriptEditor({
         }
         if (captured.edit !== undefined) {
           const { proposal, priorText, from, to, text, resultingBody } = captured.edit;
-          if (!authorEditFits([candidateUnit(from, to, text)], proposal.expectedHeads.length)) {
+          if (candidateEditLimit(proposal.expectedHeads.length, from, to, text, resultingBody) !== undefined) {
             refuseComposed(event.data);
             return;
           }

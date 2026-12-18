@@ -15,6 +15,7 @@ import {
   authorEditFits,
   authorEditRequestBound,
   authorEditUnitOf,
+  candidateEditLimit,
   candidateUnit,
   chapterBound,
   chapterEditLimit,
@@ -56,6 +57,7 @@ const LARGEST_UNITS: AuthorEditUnit[] = [
   { kind: "move_block", manuscript_block_id: BLOCK, to_index: LARGEST },
   { kind: "retype_block", manuscript_block_id: BLOCK, block_kind: "paragraph" },
   { kind: "replace_selection", from: LARGEST, to: LARGEST, text: "雨\"\u0001" },
+  { kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "indented" },
 ].map((primitive) => ({ normalized_primitives: [primitive as AuthorEditUnit["normalized_primitives"][number]],
   selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: LARGEST, to: LARGEST } }));
 
@@ -86,10 +88,10 @@ test.each([
   { source: "an input into a candidate with 800 heads", known: 800, heads: 800, candidate: true },
   { source: "a head that the page does not know", known: 0, heads: 1, candidate: true },
 ])("the bound of a request is not smaller than the request of $source", ({ known, heads, candidate }) => {
-  // 240 units of each kind, and one unit of 2,000 splits, the longest primitive.
+  // 240 units: one of each kind and the rest replacements. And one unit of 2,000 splits, the longest primitive.
   const splits: AuthorEditUnit = { ...LARGEST_UNITS[1]!, normalized_primitives: Array.from({ length: 2000 },
     () => LARGEST_UNITS[1]!.normalized_primitives[0]!) };
-  for (const units of [[...LARGEST_UNITS, ...Array.from({ length: 234 }, () => LARGEST_UNITS[0]!)], [splits]]) {
+  for (const units of [[...LARGEST_UNITS, ...Array.from({ length: 240 - LARGEST_UNITS.length }, () => LARGEST_UNITS[0]!)], [splits]]) {
     const sent = request(units, heads, candidate);
     assert.ok(bytes(sent) <= authorEditRequestBound(units, known), `${bytes(sent)}`);
   }
@@ -152,16 +154,36 @@ test("the page takes a Chapter whose bound is 1 MiB and not one byte more", () =
   [CHAPTER_STORED_MAX_BYTES, undefined, "chapter"]);
 });
 
-// #2389: a Chapter above the limit of the bound can become smaller step by step.
-test("an edit that does not make the bound of a Chapter larger passes above the limit", () => {
+// #2389: a Chapter above the limit of the bound can become smaller step by step. An edit that removes Blocks and adds
+// text makes the bound smaller and the stored form larger (the store has about 96 bytes for a Block, the bound 130), so
+// it does not pass.
+test("an edit that adds no Block and no byte of the texts passes above the limit", () => {
   const over = withText(`${FULL[1]!.text}abcdef`);
+  const empty = [block(id(30), ""), block(id(31), "")];
   const limits = [withText(`${FULL[1]!.text}abcde`), withText(`${FULL[1]!.text}abcdeg`),
     withText(`${FULL[1]!.text}abcdefg`), []].map((after) => chapterEditLimit(0, over, resulting(after)));
-  assert.deepEqual({ over: chapterBound(over) > CHAPTER_STORED_MAX_BYTES, limits },
-    { over: true, limits: [undefined, undefined, "chapter", undefined] });
+  const joined = [[...over, ...empty], withText(`${FULL[1]!.text}abcdef${"a".repeat(64)}`)] as const;
+  const removed = [[...over, ...empty], over] as const;
+  assert.deepEqual({ over: chapterBound(over) > CHAPTER_STORED_MAX_BYTES, limits,
+    smallerBound: chapterBound(joined[1]) < chapterBound(joined[0]),
+    joined: chapterEditLimit(0, joined[0], resulting(joined[1])),
+    removed: chapterEditLimit(0, removed[0], resulting(removed[1])) },
+  { over: true, limits: [undefined, undefined, "chapter", undefined], smallerBound: true, joined: "chapter",
+    removed: undefined });
 });
 
 test("an input into a candidate passes the limit of one request with the heads of its candidate", () => {
   const text = "a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - authorEditRequestBound([candidateUnit(0, 0, "")], 2));
   assert.deepEqual([2, 3].map((heads) => authorEditFits([candidateUnit(0, 0, text)], heads)), [true, false]);
+});
+
+// The Local Edit Journal keeps the whole candidate text, and no Chapter of the store can have a text above its limit.
+test("an input into a candidate passes when its candidate text is in the limit of the Chapter", () => {
+  const chinese = "中".repeat(Math.floor(CHAPTER_STORED_MAX_BYTES / 3));
+  assert.deepEqual([
+    "a".repeat(CHAPTER_STORED_MAX_BYTES),
+    "a".repeat(CHAPTER_STORED_MAX_BYTES + 1),
+    `${chinese}a`,
+    `${chinese}中`,
+  ].map((result) => candidateEditLimit(1, 0, 0, "a", result)), [undefined, "chapter", undefined, "chapter"]);
 });
