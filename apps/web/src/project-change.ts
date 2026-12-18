@@ -79,11 +79,26 @@ export interface ProjectChange {
   restore: () => void;
   /** Asks for the default first line of the paragraphs of the Project. */
   chooseFirstLine: (value: FirstLine) => void;
+  /**
+   * Waits for the end of each change of the default first line that shows now. False when one of them did not reach
+   * the Server, so an export does not start (#2366).
+   */
+  firstLineSaved: () => Promise<boolean>;
   dismiss: () => void;
 }
 
-/** One action of the author on a Project: what it asks for. */
-type Asked = { command: ProjectCommand; title: string; typed?: string; archived?: boolean; firstLine?: FirstLine };
+/**
+ * One action of the author on a Project: what it asks for. A change of the default first line has its end: true when
+ * the Server has the value, or when a later choice takes its place.
+ */
+type Asked = { command: ProjectCommand; title: string; typed?: string; archived?: boolean; firstLine?: FirstLine;
+  end?: { saved: Promise<boolean>; settle: (saved: boolean) => void } };
+
+const firstLineAsked = (title: string, firstLine: FirstLine): Asked => {
+  let settle: (saved: boolean) => void = () => {};
+  const saved = new Promise<boolean>((resolve) => { settle = resolve; });
+  return { command: "first_line", title, firstLine, end: { saved, settle } };
+};
 
 /** The field of a Project that a command changes. Each field has its own failure. */
 const fieldOf = (command: ProjectCommand) => command === "rename" ? "title"
@@ -140,6 +155,7 @@ export function useProjectChanges(options: {
     const title = command === "rename" ? asked.title : target.title;
     let next: ProjectTarget = target;
     let conflicted = false;
+    let saved = false;
     const fail = (sentence: string) => { failAt(projectId, asked, sentence); };
     void renameOwnedProject({ ...options, projectId, title, expectedProjectRevision: revision,
       ...(archived === undefined ? {} : { archived }),
@@ -152,6 +168,7 @@ export function useProjectChanges(options: {
           ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }),
           ...(effect.kind === "authoritative_applied" ? { title: effect.title, revision: effect.revision } : {}) };
         options.onAnswer(answer);
+        saved = !conflicted;
         if (!conflicted) {
           next = { ...target, title: answer.title, revision: answer.revision,
             ...(archived === undefined ? {} : { archived }),
@@ -166,10 +183,12 @@ export function useProjectChanges(options: {
       .finally(() => {
         const list = actions.current.get(projectId) ?? [];
         list.shift();
+        asked.end?.settle(saved);
         if (conflicted) {
           // The failure of the first action stays for its field. A dropped action of another field shows the sentence.
           for (const dropped of list) {
             if (fieldOf(dropped.command) !== fieldOf(command)) failAt(projectId, dropped, PROJECT_CHANGED_SENTENCE);
+            dropped.end?.settle(false);
           }
           list.length = 0;
         }
@@ -177,7 +196,9 @@ export function useProjectChanges(options: {
         // An action whose value the Project has then needs no command. It is the last wish of the author for its
         // field, so it also ends the sentence of a failure of that field.
         while (list.length > 0 && has(now, list[0]!)) {
-          put(setFailures, failureKey(projectId, list.shift()!.command));
+          const done = list.shift()!;
+          done.end?.settle(true);
+          put(setFailures, failureKey(projectId, done.command));
         }
         if (list.length === 0) actions.current.delete(projectId);
         showAsked(projectId);
@@ -196,8 +217,10 @@ export function useProjectChanges(options: {
     if (target.revision === undefined) return;
     const list = actions.current.get(target.projectId) ?? [];
     // A later choice of the default first line takes the place of a choice that waits and did not go yet.
-    actions.current.set(target.projectId, [...list.filter((each, index) => index === 0
-      || each.command !== "first_line" || asked.command !== "first_line"), asked]);
+    const kept = list.filter((each, index) => index === 0
+      || each.command !== "first_line" || asked.command !== "first_line");
+    for (const each of list) if (!kept.includes(each)) each.end?.settle(true);
+    actions.current.set(target.projectId, [...kept, asked]);
     showAsked(target.projectId);
     if (list.length === 0) start(asked, target);
   };
@@ -236,7 +259,11 @@ export function useProjectChanges(options: {
             put(setFailures, failureKey(target.projectId, "first_line"));
             return;
           }
-          send({ command: "first_line", title: target.title, firstLine: value }, target);
+          send(firstLineAsked(target.title, value), target);
+        },
+        firstLineSaved: async () => {
+          const ends = (actions.current.get(target.projectId) ?? []).flatMap((each) => each.end?.saved ?? []);
+          return !(await Promise.all(ends)).includes(false);
         },
         dismiss: () => {
           put(setFailures, failureKey(target.projectId, "rename"));

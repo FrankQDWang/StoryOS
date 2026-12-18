@@ -59,7 +59,8 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   const first = await exportThroughCard(frame);
   expect(shownFile(first.file)).toEqual(expectedFile("Readable Export Novel", first.artifact));
   // The default of the Project is indented, and the paragraph follows it.
-  expect(shownFile(first.file).text).toBe(`# Volume A\n\n## Chapter A\n\n${INDENT}Hello world\n`);
+  expect([first.artifact.export_profile, shownFile(first.file).text])
+    .toEqual(["storyos.readable-export.utf8-lf.v2", `# Volume A\n\n## Chapter A\n\n${INDENT}Hello world\n`]);
   await submitChapterForm(frame, "Chapter B");
   await expect.poll(() =>
     [...appRoot(frame).querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]

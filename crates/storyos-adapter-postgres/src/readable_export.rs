@@ -51,7 +51,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
-        _project: &LockedProject,
+        project: &LockedProject,
     ) -> Result<ReadableExportFacts, ExportHumanReadableManuscriptError> {
         let scope = &envelope.project_scope;
         let snapshot = crate::snapshot::load_latest_canonical_snapshot(client, scope)
@@ -72,24 +72,12 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         )
         .await
         .map_err(unavailable)?;
-        // The default first line at the admission. The command holds the lock of the Project.
-        let default = client
-            .query_one(
-                "SELECT paragraph_first_line FROM storyos.projects
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-                &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-            )
-            .await
-            .map_err(unavailable)
-            .and_then(|row| {
-                crate::manuscript_block::first_line_from_text(row.get(0)).ok_or_else(|| {
-                    unavailable(std::io::Error::other(
-                        "unknown paragraph_first_line of a Project",
-                    ))
-                })
-            })?;
         Ok(ReadableExportFacts {
-            volumes: readable_volumes_from_canonical_facts(&tree, &chapters, default),
+            volumes: readable_volumes_from_canonical_facts(
+                &tree,
+                &chapters,
+                project.paragraph_first_line,
+            ),
             snapshot,
         })
     }
@@ -138,6 +126,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         .await?;
         Ok(ReadableExportOperation {
             export_id: self.export_id.clone(),
+            export_profile: READABLE_EXPORT_PROFILE.to_owned(),
             source_snapshot: facts.snapshot,
         })
     }
@@ -145,6 +134,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
     fn decode_work(&self, work: &EffectRecord) -> Result<ReadableExportOperation, ReplayFault> {
         Ok(ReadableExportOperation {
             export_id: work.required("export_id")?,
+            export_profile: work.required("export_profile")?,
             source_snapshot: CanonicalSnapshot {
                 snapshot_id: work.required("snapshot_id")?,
                 project_activity_position: work.required_u64("project_activity_position")?,
@@ -166,6 +156,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
 /// The admitted operation and its pinned Snapshot with the current replay floor.
 const READABLE_EXPORT_WORK: &str = "SELECT json_build_object(
         'export_id', operation.export_id::text,
+        'export_profile', operation.export_profile,
         'snapshot_id', snapshot.snapshot_id::text,
         'project_activity_position', snapshot.project_activity_position::text,
         'replay_generation', snapshot.replay_generation::text,

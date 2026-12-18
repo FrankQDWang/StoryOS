@@ -133,6 +133,8 @@ pub(crate) enum ReplayEffect {
 pub(crate) struct LockedProject {
     pub(crate) tree_revision: u64,
     pub(crate) current_chapter_id: Option<String>,
+    /// The default first line of a paragraph with no value of its own.
+    pub(crate) paragraph_first_line: storyos_core::FirstLine,
 }
 
 #[tracing::instrument(skip_all, fields(

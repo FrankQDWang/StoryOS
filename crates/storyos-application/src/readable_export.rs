@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use storyos_core::{
-    FirstLine, ManuscriptBlock, ReadableExportChapter, ReadableExportVolume, readable_chapter_body,
-};
+use storyos_core::{FirstLine, ReadableExportChapter, ReadableExportVolume, readable_chapter_body};
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
@@ -71,6 +69,9 @@ pub fn tree_of_readable_export_extent(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadableExportOperation {
     pub export_id: String,
+    /// The profile of the admission. A replay of a command that was admitted with an earlier
+    /// profile names that profile, as the status read and the Artifact do.
+    pub export_profile: String,
     pub source_snapshot: CanonicalSnapshot,
 }
 
@@ -95,17 +96,12 @@ pub fn readable_volumes_from_canonical_facts(
                     title: chapter.title.clone(),
                     body: chapters.iter().find_map(|fact| {
                         (fact.chapter_id == chapter.chapter_id).then(|| {
-                            let blocks = fact
-                                .blocks
-                                .iter()
-                                .map(|block| ManuscriptBlock {
-                                    manuscript_block_id: block.manuscript_block_id.clone(),
-                                    block_kind: block.block_kind.clone(),
-                                    text: block.text.clone(),
-                                    first_line: block.first_line,
-                                })
-                                .collect::<Vec<_>>();
-                            readable_chapter_body(&blocks, default)
+                            readable_chapter_body(
+                                fact.blocks.iter().map(|block| {
+                                    (&block.block_kind, block.text.as_str(), block.first_line)
+                                }),
+                                default,
+                            )
                         })
                     }),
                 })

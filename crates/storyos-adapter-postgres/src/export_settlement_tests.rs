@@ -381,10 +381,11 @@ async fn artifact(admin: &Client, export: &Admitted) -> (String, String) {
 }
 
 // An export that was admitted with v1 and that the Worker ends after the upgrade gives an Artifact of v1 with the
-// body that was pinned: the Worker takes the profile of the operation and adds no first line (ADR 0127).
+// body that was pinned: the Worker takes the profile of the operation and adds no first line (ADR 0127). A retry of
+// that command answers v1 too.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_export_admitted_with_v1_ends_as_v1_with_its_pinned_body() {
+async fn an_export_admitted_with_v1_answers_and_ends_as_v1_with_its_pinned_body() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let base = 0xe6f0_u16;
@@ -407,18 +408,41 @@ async fn an_export_admitted_with_v1_ends_as_v1_with_its_pinned_body() {
         ),
     )
     .await;
+    // An exact retry with new request and export identities, as the Server sends it.
+    let mut retry = earlier.envelope.clone();
+    retry.ids = storyos_application::AuthorCommandAdmissionIds {
+        command_id: Uuid::now_v7().to_string(),
+        author_command_admission_id: Uuid::now_v7().to_string(),
+        receipt_id: Uuid::now_v7().to_string(),
+    };
+    let replayed = store
+        .export_human_readable_manuscript(
+            &retry,
+            &ExportHumanReadableManuscriptInput {
+                export_id: Uuid::now_v7().to_string(),
+                extent: ReadableExportExtent::EachChapter,
+            },
+        )
+        .await
+        .unwrap()
+        .work;
 
     assert_eq!(
         (
+            (replayed.export_id, replayed.export_profile),
             settle(&store, &earlier).await,
             artifact(&admin, &earlier).await,
             settle(&store, &later).await,
             artifact(&admin, &later).await.0,
         ),
         (
+            (
+                earlier.export_id.clone(),
+                "storyos.readable-export.utf8-lf.v1".to_owned()
+            ),
             Settled::Ready,
             (
-                storyos_core::READABLE_EXPORT_PROFILE_V1.to_owned(),
+                "storyos.readable-export.utf8-lf.v1".to_owned(),
                 "# Volume A\n\n## Chapter A\n\nHello world\n".to_owned()
             ),
             Settled::Ready,

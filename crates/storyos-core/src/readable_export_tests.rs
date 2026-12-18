@@ -7,7 +7,7 @@ fn utf8_lf_profile_matches_pinned_golden_cases() {
             .expect("the readable-export golden file must be JSON");
     assert_eq!(
         golden["profile"],
-        serde_json::Value::String(READABLE_EXPORT_PROFILE_V1.to_owned())
+        serde_json::Value::String("storyos.readable-export.utf8-lf.v1".to_owned())
     );
     for case in golden["cases"]
         .as_array()
@@ -75,18 +75,24 @@ fn utf8_lf_v2_profile_matches_pinned_golden_cases() {
                         body: chapter["blocks"].as_array().map(|blocks| {
                             let blocks = blocks
                                 .iter()
-                                .enumerate()
-                                .map(|(index, block)| ManuscriptBlock {
-                                    manuscript_block_id: format!("block-{index}"),
-                                    block_kind: serde_json::from_value(block["block_kind"].clone())
-                                        .expect("block kind"),
-                                    text: block["text"].as_str().expect("text").to_owned(),
-                                    first_line: block.get("first_line").map(|value| {
-                                        serde_json::from_value(value.clone()).expect("first line")
-                                    }),
+                                .map(|block| {
+                                    let kind: ManuscriptBlockKind =
+                                        serde_json::from_value(block["block_kind"].clone())
+                                            .expect("block kind");
+                                    let first_line: Option<FirstLine> =
+                                        block.get("first_line").map(|value| {
+                                            serde_json::from_value(value.clone())
+                                                .expect("first line")
+                                        });
+                                    (kind, block["text"].as_str().expect("text"), first_line)
                                 })
                                 .collect::<Vec<_>>();
-                            readable_chapter_body(&blocks, default)
+                            readable_chapter_body(
+                                blocks
+                                    .iter()
+                                    .map(|(kind, text, first_line)| (kind, *text, *first_line)),
+                                default,
+                            )
                         }),
                     })
                     .collect(),

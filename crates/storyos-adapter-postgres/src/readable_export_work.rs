@@ -141,7 +141,9 @@ pub(crate) async fn complete_claimed_export(
     else {
         return Err(CompleteReadableExportError::StaleFence);
     };
-    if operation.get::<_, Option<String>>(0).is_some() || operation.get::<_, bool>(2) {
+    if operation.get::<_, Option<String>>(/*idx*/ 0).is_some()
+        || operation.get::<_, bool>(/*idx*/ 2)
+    {
         return Ok(CompleteReadableExport::AlreadySettled);
     }
     let canonical_command_digest: String = client
@@ -206,7 +208,7 @@ pub(crate) async fn complete_claimed_export(
                         claim,
                         &canonical_command_digest,
                         &snapshot,
-                        &operation.get::<_, String>(1),
+                        &operation.get::<_, String>(/*idx*/ 1),
                         &manuscript_utf8,
                     )
                     .await
