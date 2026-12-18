@@ -6,7 +6,7 @@ import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { useComposerPort, type ComposerPort } from "./composer-port.ts";
 import { followEditorPlace } from "./editor-place.ts";
-import { blockEdit, pageBlock, type BlockEditKind } from "./manuscript-tiptap-adapter.ts";
+import { blockEdit, MAC, pageBlock, type BlockEditKind } from "./manuscript-tiptap-adapter.ts";
 import { markBlock } from "./marked-block.ts";
 import { Menu, type MenuGroup, type MenuRow } from "./menu.tsx";
 import { selectedEntries, type EditorReferenceSource } from "./selection-reference-control.tsx";
@@ -22,7 +22,6 @@ const HANDLE = 28;
 const HANDLE_GAP = 8;
 const MENU_WIDTH = 204;
 const MENU_GAP = 4;
-const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 const KEYS = MAC ? { retype: "⌘⌥1", up: "⌘↑", down: "⌘↓" } : { retype: "Ctrl+Alt+1", up: "Ctrl+↑", down: "Ctrl+↓" };
 
 /** A top-level Block of the Chapter: its node and its position. A candidate is none. */
