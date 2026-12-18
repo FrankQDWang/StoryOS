@@ -30,6 +30,8 @@ const DELETE_FAILED_SENTENCE = "无法删除这条记忆，请稍后再试。";
 // The ticket #1589 gives the words and the sentence of a conflict flag. The author approved them on 2026-11-16.
 const FLAG_WORDS = "可能已过时";
 const FLAG_SENTENCE = "可以在对话中告诉助手哪个是对的，或删除这条记忆。";
+// The sentence of a flag in 记忆, where 编辑 is (the sample of the memory page, #2371).
+const FLAG_EDIT_SENTENCE = "改成对的内容，或删除这条记忆。";
 // The ticket #1824 gives the sentence of a Memory with only character entries. The author approved it on 2026-11-22.
 const ONLY_CHARACTERS_SENTENCE = "这里还没有人物以外的记忆。";
 // The coordinator decided the sentences of a change that does not apply on 2026-12-18 (#2371).
@@ -83,156 +85,210 @@ export function EntryText({ entry, landing }: { entry: MemoryEntryInspect; landi
   </>}</p>;
 }
 
-/** The change of the selected entry that the fields show (ADR 0132). */
-type Edit = {
+/** The one change of an entry that the author makes (ADR 0132). It has its own state and does not depend on the read. */
+type Draft = {
   memoryEntryId: string;
+  /** The title, the text, and the version at the open, or of the read after `entry_changed`. */
+  base: { title: string; text: string; version: string };
   title: string;
   text: string;
-  /** The version of the change: the version that the page showed at 编辑, or at the last `entry_changed`. */
-  version: string;
+  /** True from the click of 保存 to its answer. */
+  saving: boolean;
   /** The sentence of the last change that did not apply. */
   sentence?: string;
+  /** A change with no known result is kept: the next 保存 sends, also with the text at the open. */
+  kept?: boolean;
+  /** After `entry_changed`: 保存 waits until a read gives the present version of the entry. */
+  waitsRead?: boolean;
+  /** The present entry from the read after `entry_changed`. */
+  present?: { title: string; text: string } | undefined;
+  /** The sentence of an entry that is not there or that is a character now. 保存 is disabled. */
+  blocked?: string | undefined;
 };
 
 /**
  * The Memory section of the settings card (ADR 0094, ADR 0132): at the left, the titles below their type names; at the
  * right, the selected entry with 编辑 and 删除. The entries of the type character are in the section "人物" (ADR 0101).
- * 编辑 changes the title and the text in place. 保存 shows the change at the click; a change that does not apply opens
- * the fields again with the text of the author and a sentence.
+ * 编辑 opens the one draft of the section. 保存 shows the change at the click; while it waits, 编辑 of each entry and
+ * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
+ * again with the text of the author and a sentence.
  */
-export function MemorySection({ scope, memory, landing, onUnsavedChange, ask, discards }: SettingsSectionProps) {
+export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards }: SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
   // The selected entry. After "确认删除", also the other entries, the next entries first, so that the list at the end
   // of the delete selects among them.
   const [chosen, setChosen] = useState<{ id: string; following?: readonly string[] }>();
-  const [edit, setEdit] = useState<Edit>();
-  // A delete or a change that ended with no effect shows its entry with its sentence, also when the author selected
-  // another entry. A change that the author did not save stays.
+  const [draft, setDraft] = useState<Draft>();
+  const editing = draft?.saving === false ? draft : undefined;
+  // 编辑 after 保存 or 取消, and 内容 when the fields open, get the focus.
+  const column = useRef<HTMLElement>(null);
+  const [focusEdit, setFocusEdit] = useState(0);
+  useEffect(() => {
+    if (focusEdit > 0) column.current?.querySelector<HTMLElement>("[data-memory-edit]")?.focus({ preventScroll: true });
+  }, [focusEdit]);
+  // A delete that ended with no effect shows its entry with its sentence, also when the author selected another entry.
+  // Open fields stay.
   const [ends, setEnds] = useState(memory.failed.length);
   if (ends !== memory.failed.length) {
     setEnds(memory.failed.length);
     const ended = memory.failed.at(-1);
-    if (shown.some((entry) => entry.memory_entry_id === ended) && (edit === undefined || edit.memoryEntryId === ended)) {
-      setChosen({ id: ended! });
-    }
+    if (editing === undefined && ended !== draft?.memoryEntryId
+      && shown.some((entry) => entry.memory_entry_id === ended)) setChosen({ id: ended! });
   }
-  // An open of the card at an entry selects it, after the read gives the entry.
+  // An open of the card at an entry selects it, after the read gives the entry. A change that waits stays.
   const [landed, setLanded] = useState<number>();
   if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
     setLanded(landing.round);
     if (shown.some((entry) => entry.memory_entry_id === landing.memoryEntryId)) {
-      setEdit(undefined);
+      if (editing !== undefined) setDraft(undefined);
       setChosen({ id: landing.memoryEntryId });
     }
   }
-  // 离开 of the question of the card drops the change.
+  // 离开 of the question of the card drops the fields. A change that waits stays.
   const [dropped, setDropped] = useState(discards);
   if (dropped !== discards) {
     setDropped(discards);
-    setEdit(undefined);
+    if (editing !== undefined) setDraft(undefined);
   }
-  const ids = shown.map((entry) => entry.memory_entry_id);
-  const wanted = edit?.memoryEntryId ?? [chosen?.id, ...chosen?.following ?? []].find((id) => ids.includes(id!));
-  const selected = shown.find((entry) => entry.memory_entry_id === wanted) ?? shown[0];
-  const editing = edit !== undefined && edit.memoryEntryId === selected?.memory_entry_id ? edit : undefined;
-  const unsaved = editing !== undefined && (editing.title !== selected!.title || editing.text !== selected!.text);
+  // After `entry_changed`, the first read that gives a new version of the entry is the present entry.
+  const listed = typeof entries === "object" ? entries.find((entry) => entry.memory_entry_id === editing?.memoryEntryId)
+    : undefined;
+  if (editing?.waitsRead === true && listed !== undefined && listed.version !== editing.base.version) {
+    setDraft({ ...editing, waitsRead: false, base: { title: listed.title, text: listed.text, version: listed.version },
+      present: { title: listed.title, text: listed.text } });
+  }
+  // A read with no such entry, or with the entry as a character, disables 保存; the fields stay.
+  const blocked = editing === undefined ? undefined : editing.blocked ?? (typeof entries !== "object" ? undefined
+    : listed === undefined ? SAVE_SENTENCES.deleted
+      : listed.entry_type === "character" ? REFUSAL_SENTENCES.memory_entry_character : undefined);
+  const unsaved = editing !== undefined && (editing.title !== editing.base.title || editing.text !== editing.base.text);
   useEffect(() => { onUnsavedChange(unsaved); }, [unsaved]);
+  const ids = shown.map((entry) => entry.memory_entry_id);
+  const wanted = [chosen?.id, ...chosen?.following ?? []].find((id) => ids.includes(id!));
+  const selected = shown.find((entry) => entry.memory_entry_id === wanted) ?? shown[0];
+  const current = editing?.memoryEntryId ?? selected?.memory_entry_id;
   const choose = (entry: MemoryEntryInspect) => {
+    if (entry.memory_entry_id === current) return;
     const go = () => {
-      setEdit(undefined);
+      if (editing !== undefined) setDraft(undefined);
       setChosen({ id: entry.memory_entry_id });
     };
-    if (unsaved && entry !== selected) ask?.(go); else go();
+    if (unsaved) ask?.(go); else go();
   };
-  const save = (entry: MemoryEntryInspect, change: Edit) => {
+  const open = (entry: MemoryEntryInspect) => {
+    setChosen({ id: entry.memory_entry_id });
+    setDraft({ memoryEntryId: entry.memory_entry_id, base: { title: entry.title, text: entry.text,
+      version: entry.version }, title: entry.title, text: entry.text, saving: false });
+  };
+  const close = () => {
+    setDraft(undefined);
+    setFocusEdit((count) => count + 1);
+  };
+  const save = (change: Draft) => {
     const title = change.title.trim();
     const text = change.text.trim();
-    setEdit(undefined);
-    if (title === entry.title && text === entry.text) return;
-    void memory.saveEntry(entry, { title, text, version: change.version }).then((outcome) => {
-      const sentence = outcome.kind === "applied" || outcome.kind === "unchanged" ? undefined
-        : outcome.kind === "refused" ? REFUSAL_SENTENCES[outcome.code] : SAVE_SENTENCES[outcome.kind];
-      if (sentence === undefined) return;
-      setChosen({ id: entry.memory_entry_id });
-      // After `entry_changed`, the next 保存 goes against the version that the page reads now.
-      setEdit({ ...change, sentence, version: outcome.kind === "changed" ? "" : change.version });
+    if (change.kept !== true && title === change.base.title && text === change.base.text) {
+      close();
+      return;
+    }
+    setDraft({ ...change, saving: true });
+    setFocusEdit((count) => count + 1);
+    void memory.saveEntry(change.memoryEntryId, { title, text, version: change.base.version },
+      new Date().toISOString()).then(({ outcome, kept }) => {
+      if (outcome.kind === "applied" || outcome.kind === "unchanged") {
+        setDraft(undefined);
+        return;
+      }
+      const sentence = outcome.kind === "refused" ? REFUSAL_SENTENCES[outcome.code] : SAVE_SENTENCES[outcome.kind];
+      const gone = outcome.kind === "deleted"
+        || (outcome.kind === "refused" && outcome.code === "memory_entry_character");
+      setChosen({ id: change.memoryEntryId });
+      setDraft({ ...change, saving: false, sentence, kept: outcome.kind === "unknown" && kept,
+        waitsRead: outcome.kind === "changed", present: undefined, blocked: gone ? sentence : undefined });
     });
   };
+  const columns = editing !== undefined || selected !== undefined;
   return (
     <section className="settings-section memory-section" aria-labelledby="memory-heading" data-memory-section="">
       <h2 id="memory-heading">记忆</h2>
       <p className="settings-hint" data-memory-source="">{SOURCE_SENTENCE}</p>
-      {entries === undefined ? null : entries === "failed" ? <ReadFailed memory={memory} />
-        : selected === undefined ? (
-          <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>
-        ) : (
-          <div className="character-columns memory-columns">
-            <div className="character-list memory-list">
-              <ul className="soft-edge" data-memory-list="">
-                {groups(shown).map((group) => [
-                  <li key={group.type} className="memory-list-group" data-memory-group={group.type}>
-                    {GROUP_NAMES[group.type]}
-                  </li>,
-                  ...group.entries.map((entry) => (
-                    <li key={entry.memory_entry_id}>
-                      <button type="button" aria-current={entry === selected ? "true" : undefined}
-                        data-memory-item={entry.entry_number} onClick={() => choose(entry)}>{entry.title}</button>
-                    </li>
-                  )),
-                ])}
-              </ul>
-            </div>
-            <article className="character-file memory-file soft-edge" data-memory-file="">
-              <div className="memory-entry" data-memory-entry={selected.entry_number}
-                data-memory-entry-id={selected.memory_entry_id} tabIndex={-1}>
-                {editing === undefined ? <>
-                  <div className="character-part-head">
-                    <div>
-                      <h3>{selected.title}{selected.flag === undefined ? null
-                        : <span className="memory-tag" data-memory-flag-tag="">{FLAG_WORDS}</span>}</h3>
-                      <OriginLine entry={selected} projectId={scope.project_id} />
-                    </div>
-                    <div className="memory-entry-buttons">
-                      <button type="button" data-memory-edit="" onClick={() => setEdit({
-                        memoryEntryId: selected.memory_entry_id, title: selected.title, text: selected.text,
-                        version: selected.version })}>编辑</button>
-                      <EntryDelete entry={selected} memory={memory} onConfirm={() => {
-                        const at = ids.indexOf(selected.memory_entry_id);
-                        setChosen({ id: selected.memory_entry_id,
+      {entries === "failed" ? <ReadFailed memory={memory} /> : null}
+      {entries === undefined || (entries === "failed" && editing === undefined) ? null : !columns ? (
+        <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>
+      ) : (
+        <div className="character-columns memory-columns">
+          <div className="character-list memory-list">
+            <ul className="soft-edge" data-memory-list="">
+              {groups(shown).map((group) => [
+                <li key={group.type} className="memory-list-group" data-memory-group={group.type}>
+                  {GROUP_NAMES[group.type]}
+                </li>,
+                ...group.entries.map((entry) => (
+                  <li key={entry.memory_entry_id}>
+                    <button type="button" aria-current={entry.memory_entry_id === current ? "true" : undefined}
+                      data-memory-item={entry.entry_number} onClick={() => choose(entry)}>{entry.title}</button>
+                  </li>
+                )),
+              ])}
+            </ul>
+          </div>
+          <article className="character-file memory-file soft-edge" data-memory-file="" ref={column}>
+            {editing !== undefined ? (
+              <div key={editing.memoryEntryId} className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
+                {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
+                <EntryEdit edit={editing} sentence={blocked ?? editing.sentence}
+                  canSave={blocked === undefined && editing.waitsRead !== true} onChange={setDraft} onCancel={close}
+                  onSave={() => save(editing)} />
+              </div>
+            ) : (
+              <div key={selected!.memory_entry_id} className="memory-entry" data-memory-entry={selected!.entry_number}
+                data-memory-entry-id={selected!.memory_entry_id} tabIndex={-1}>
+                <div className="character-part-head">
+                  <div>
+                    <h3>{selected!.title}{selected!.flag === undefined ? null
+                      : <span className="memory-tag" data-memory-flag-tag="">{FLAG_WORDS}</span>}</h3>
+                    <OriginLine entry={selected!} projectId={scope.project_id} now={now} />
+                  </div>
+                  <div className="memory-entry-buttons">
+                    <button type="button" data-memory-edit=""
+                      {...draft === undefined ? {} : { "aria-disabled": true }}
+                      onClick={() => { if (draft === undefined) open(selected!); }}>编辑</button>
+                    <EntryDelete entry={selected!} memory={memory}
+                      disabled={draft?.memoryEntryId === selected!.memory_entry_id} onConfirm={() => {
+                        const at = ids.indexOf(selected!.memory_entry_id);
+                        setChosen({ id: selected!.memory_entry_id,
                           following: [...ids.slice(at + 1), ...ids.slice(0, at).reverse()] });
                       }} />
-                    </div>
                   </div>
-                  <EntryText entry={selected} landing={landing} />
-                  <Flag entry={selected} projectId={scope.project_id} tagged />
-                </> : (
-                  <EntryEdit entry={selected} edit={editing} onChange={setEdit} onCancel={() => setEdit(undefined)}
-                    onSave={() => save(selected, { ...editing, version: editing.version || selected.version })} />
-                )}
+                </div>
+                <EntryText entry={selected!} landing={landing} />
+                <Flag entry={selected!} projectId={scope.project_id} tagged />
               </div>
-            </article>
-          </div>
-        )}
+            )}
+          </article>
+        </div>
+      )}
     </section>
   );
 }
 
 /**
- * The fields of a change in place: 标题, 内容, 取消, and 保存. 保存 is disabled while the title or the text is empty.
- * After `entry_changed`, the present text of the entry shows below the fields.
+ * The fields of a change in place: 标题, 内容, 取消, and 保存, with the focus in 内容. 保存 is disabled while the title
+ * or the text is empty, and while `canSave` is false. After `entry_changed`, the present entry shows below the fields.
  */
-function EntryEdit({ entry, edit, onChange, onCancel, onSave }: {
-  entry: MemoryEntryInspect;
-  edit: Edit;
-  onChange: (edit: Edit) => void;
+function EntryEdit({ edit, sentence, canSave, onChange, onCancel, onSave }: {
+  edit: Draft;
+  sentence: string | undefined;
+  canSave: boolean;
+  onChange: (edit: Draft) => void;
   onCancel: () => void;
   onSave: () => void;
 }) {
   const text = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const field = text.current;
-    if (field === null || edit.sentence !== undefined) return;
+    if (field === null) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
   }, []);
@@ -245,27 +301,25 @@ function EntryEdit({ entry, edit, onChange, onCancel, onSave }: {
         onChange={(event) => onChange({ ...edit, title: event.currentTarget.value })} /></label>
       <label>内容<textarea ref={text} value={edit.text} data-memory-edit-text=""
         onChange={(event) => onChange({ ...edit, text: event.currentTarget.value })} /></label>
-      {edit.sentence === undefined ? null : <p role="alert" data-memory-edit-notice="">{edit.sentence}</p>}
+      {sentence === undefined ? null : <p role="alert" data-memory-edit-notice="">{sentence}</p>}
       <div className="memory-edit-actions">
         <button type="button" className="card-cancel" data-memory-edit-cancel="" onClick={onCancel}>取消</button>
-        <button type="submit" data-memory-save="" disabled={edit.title.trim() === "" || edit.text.trim() === ""}>
-          保存
-        </button>
+        <button type="submit" data-memory-save=""
+          disabled={!canSave || edit.title.trim() === "" || edit.text.trim() === ""}>保存</button>
       </div>
-      {edit.version === "" ? (
+      {edit.present === undefined ? null : (
         <div className="memory-edit-current" data-memory-edit-current="">
-          <h4>{entry.title}</h4>
-          <p className="memory-entry-text">{entry.text}</p>
+          <h4>{edit.present.title}</h4>
+          <p className="memory-entry-text">{edit.present.text}</p>
         </div>
-      ) : null}
+      )}
     </form>
   );
 }
 
 /** The origin line of an entry: one item and the time of its last change, with the full time at hover. */
-export function OriginLine({ entry, projectId }: { entry: MemoryEntryInspect; projectId: string }) {
+export function OriginLine({ entry, projectId, now }: { entry: MemoryEntryInspect; projectId: string; now: Date }) {
   const time = new Date(entry.changed_at);
-  const [now] = useState(() => new Date());
   const full = useHoverName(FULL_TIME.format(time));
   return (
     <p className="memory-entry-origin">
@@ -279,9 +333,11 @@ export function OriginLine({ entry, projectId }: { entry: MemoryEntryInspect; pr
 }
 
 /** The delete control of an entry and the sentence under it after a delete that did not apply. */
-export function EntryDelete({ entry, memory, onConfirm }: {
+export function EntryDelete({ entry, memory, disabled = false, onConfirm }: {
   entry: MemoryEntryInspect;
   memory: MemoryEntries;
+  /** True while a change of the entry waits (ADR 0123). */
+  disabled?: boolean;
   /** Runs when the author presses "确认删除", before the command is sent. */
   onConfirm?: () => void;
 }) {
@@ -290,6 +346,7 @@ export function EntryDelete({ entry, memory, onConfirm }: {
     <div className="memory-entry-actions" data-memory-entry-actions="">
       <DeleteControl
         step={memory.steps.get(id)}
+        disabled={disabled}
         onDelete={() => memory.setStep(id, "confirm")}
         onConfirm={() => {
           onConfirm?.();
@@ -305,8 +362,9 @@ export function EntryDelete({ entry, memory, onConfirm }: {
  * The delete control of one entry: "删除", then "确认删除" and "取消". Only "确认删除" sends the command. After a delete
  * that did not apply, the entry shows one sentence under the control.
  */
-function DeleteControl({ step, onDelete, onConfirm, onCancel }: {
+function DeleteControl({ step, disabled, onDelete, onConfirm, onCancel }: {
   step: DeleteStep | undefined;
+  disabled: boolean;
   onDelete: () => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -318,7 +376,8 @@ function DeleteControl({ step, onDelete, onConfirm, onCancel }: {
         确认删除
       </button>
       <button type="button" className="card-cancel" data-memory-delete-cancel="" disabled={step === "sending"} onClick={onCancel}>取消</button>
-    </> : <button type="button" data-memory-delete="" onClick={onDelete}>删除</button>}
+    </> : <button type="button" data-memory-delete="" {...disabled ? { "aria-disabled": true } : {}}
+      onClick={() => { if (!disabled) onDelete(); }}>删除</button>}
     {sentence === undefined ? null : <p role="alert" data-memory-delete-notice={step}>{sentence}</p>}
   </>;
 }
@@ -348,7 +407,7 @@ function Origin({ entry, projectId }: { entry: MemoryEntryInspect; projectId: st
 export function Flag({ entry, projectId, tagged = false }: {
   entry: MemoryEntryInspect;
   projectId: string;
-  /** The title has 可能已过时 as a tag, so the note has only the reason. */
+  /** The title has 可能已过时 as a tag and the entry has 编辑, so the note has only the reason and asks for a change. */
   tagged?: boolean;
 }) {
   const { flag } = entry;
@@ -358,7 +417,7 @@ export function Flag({ entry, projectId, tagged = false }: {
     <div className="memory-entry-flag" data-memory-entry-flag="flagged">
       <p>{tagged ? null : <><strong>{FLAG_WORDS}</strong> </>}<span data-memory-flag-reason="">{flag.reason}</span></p>
       <p><SourceLine source={flag.source} line={line} projectId={projectId} mark="data-memory-flag-source" /></p>
-      <p>{FLAG_SENTENCE}</p>
+      <p>{tagged ? FLAG_EDIT_SENTENCE : FLAG_SENTENCE}</p>
     </div>
   );
 }

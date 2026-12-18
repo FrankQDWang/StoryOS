@@ -30,7 +30,12 @@ export type SettingsSectionProps = {
   ask?: (then: () => void) => void;
   /** A new number drops the text that is not saved: 离开 of the question of the card. */
   discards?: number;
+  /** The clock of the relative times of the card. */
+  now: Date;
 };
+
+// The step of the clock of the relative times, as in the assistant panel.
+const CLOCK_STEP = 60_000;
 
 /** An open of the card at a Memory Entry. A new round marks the entry again. */
 export type Landing = MemoryEntryTarget & { round: number };
@@ -142,7 +147,9 @@ export function ProjectSettingsCard({
   const [saveWaits, setSaveWaits] = useState(false);
   const [saveFailures, setSaveFailures] = useState(0);
   // The target that waits for the commands, and the number of failures of each kind at its click.
-  const [held, setHeld] = useState<{ target: HeldTarget; saves: number; deletes: number }>();
+  // The count of the failures of each section at the hold: the saves of the instruction, and the ends of the commands
+  // of 记忆 with no effect.
+  const [held, setHeld] = useState<{ target: HeldTarget; saves: number; memoryEnds: number }>();
   // The section of each delete, from its click. A held target that ends with a failure shows the section of the failure.
   const deleteSections = useRef(new Map<string, string>());
   const [section, setSection] = useState(SECTIONS[0]!.key);
@@ -155,6 +162,11 @@ export function ProjectSettingsCard({
   // True from 离开 before a source with a page load: the browser does not ask a second time.
   const dropped = useRef(false);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const clock = setInterval(() => setNow(new Date()), CLOCK_STEP);
+    return () => clearInterval(clock);
+  }, []);
   const body = useRef<HTMLDivElement>(null);
   // The open at an entry: the card shows the section of the type in the result at once. The read of the settings
   // gives the type of the entry now, which can be another, and the card marks the entry after that read.
@@ -202,6 +214,9 @@ export function ProjectSettingsCard({
     });
   }])), []);
   const hasUnsaved = unsaved.size > 0;
+  // The sections whose text that is not saved asks before a close: a text whose save started does not ask, and the
+  // wait of one section does not skip the question of another.
+  const asking = [...unsaved].filter((key) => key !== "instruction" || !saveWaits);
   const commandWaits = saveWaits || memory.waiting;
   useEffect(() => { onCommands(commandWaits); }, [commandWaits]);
   const failures = saveFailures + memory.failed.length;
@@ -218,10 +233,10 @@ export function ProjectSettingsCard({
     deleteSections.current.set(entry.memory_entry_id, key);
     return memory.confirmDelete(entry);
   } });
-  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, deletes: memory.failed.length });
-  const discard = () => {
-    setInstructionStart((count) => count + 1);
-    setMemoryDiscards((count) => count + 1);
+  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, memoryEnds: memory.failed.length });
+  const discard = (keys: readonly string[] = [...unsaved]) => {
+    if (keys.includes("instruction")) setInstructionStart((count) => count + 1);
+    if (keys.includes("memory")) setMemoryDiscards((count) => count + 1);
   };
   const ask = (then: () => void) => {
     leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -241,7 +256,7 @@ export function ProjectSettingsCard({
     if (held === undefined || commandWaits) return;
     setHeld(undefined);
     // At a failure, the card shows the section of the failure: the instruction section when a save failed.
-    const failedDelete = memory.failed.slice(held.deletes).at(-1);
+    const failedDelete = memory.failed.slice(held.memoryEnds).at(-1);
     const failedAt = saveFailures > held.saves ? "instruction"
       : failedDelete === undefined ? undefined : deleteSections.current.get(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
@@ -266,7 +281,7 @@ export function ProjectSettingsCard({
   }, [hasUnsaved]);
   // A text whose save started does not ask: the close is at the click, and a failure shows the card again.
   const requestClose = (via: SettingsClose) => {
-    if (!hasUnsaved || saveWaits) {
+    if (asking.length === 0) {
       close(via);
       return;
     }
@@ -307,7 +322,7 @@ export function ProjectSettingsCard({
     setLeaving(undefined);
     if (leaving.kind === "close") {
       leaveFrom.current = null;
-      discard();
+      discard(asking);
       close(leaving.via);
       return;
     }
@@ -361,14 +376,15 @@ export function ProjectSettingsCard({
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
-                {...(key === "memory" ? { ask, discards: memoryDiscards } : {})} />
+                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards } : {})} />
             </div>
           ))}
         </div>
       </div>
     </WorkspaceCard>
     {leaving === undefined || !shown ? null : (
-      <WorkspaceCard title={unsaved.has("memory") ? "这条记忆有未保存的修改" : "项目指令有未保存的修改"}
+      <WorkspaceCard title={questionTitle(leaving.kind === "action" ? ["memory"]
+        : leaving.kind === "close" ? asking : [...unsaved])}
         className="question-card" question mark="data-settings-leave-confirm"
         opener={leaveFrom} onClose={() => stay()}
         foot={<>
@@ -379,4 +395,11 @@ export function ProjectSettingsCard({
       </WorkspaceCard>
     )}
   </>;
+}
+
+/** The title of the question of the card for the sections `keys` with a text that is not saved. */
+function questionTitle(keys: readonly string[]): string {
+  const memory = keys.includes("memory");
+  if (memory && keys.includes("instruction")) return "项目指令和这条记忆有未保存的修改";
+  return memory ? "这条记忆有未保存的修改" : "项目指令有未保存的修改";
 }

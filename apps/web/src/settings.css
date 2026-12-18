@@ -27,11 +27,6 @@
 .instruction-section textarea:focus { border-color: var(--faint); background: var(--surface); }
 .instruction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-height: 30px; margin-top: 14px; }
 .settings-section .instruction-actions p { min-width: 0; margin: 0; color: var(--muted); }
-.memory-group h3 { margin: 16px 0 8px; color: var(--muted); font-size: var(--text-12); font-weight: 600; }
-.memory-group ul { margin: 0; padding: 0; list-style: none; }
-.memory-entry { padding: 10px 0; border-bottom: 1px solid var(--line); }
-.memory-entry:last-child { border-bottom: 0; }
-.memory-entry h4 { margin: 0; font-size: var(--text-14); font-weight: 600; }
 .memory-entry-text { margin: 6px 0; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-entry-origin { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; color: var(--muted); font-size: var(--text-12); }
 .memory-entry-origin a { color: var(--ink); }
@@ -41,7 +36,8 @@
 .character-columns { flex: 1; display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: stretch; min-height: 0; margin-top: 18px; }
 /* The search field stays, and only the names scroll. */
 .character-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-right: 16px; border-right: 1px solid var(--line); }
-.character-list input { flex: none; width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-8); background: var(--fill); color: var(--ink); }
+.character-list input { flex: none; width: 100%; height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-8); outline: 0; background: var(--fill); color: var(--ink); }
+.character-list input:focus { border-color: var(--faint); background: var(--surface); }
 .character-list ul { flex: 0 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; min-height: 0; margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
 .settings-section .character-list button { display: block; width: 100%; height: 32px; padding: 0 12px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); text-align: left; white-space: nowrap; text-overflow: ellipsis; }
 .settings-section .character-list button:hover { background: var(--fill); }
@@ -67,9 +63,9 @@
 .memory-list ul { flex: 1 1 auto; margin-top: 0; padding-bottom: 20px; }
 .settings-section .memory-list-group { margin: 0; padding: 14px 12px 4px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .settings-section .memory-list-group:first-child { padding-top: 0; }
-.memory-file .memory-entry { padding: 0; border: 0; }
 .memory-file h3 { font-family: var(--font-serif); font-weight: 600; line-height: 30px; }
-.memory-file .memory-entry-origin { gap: 10px; margin-top: 0; }
+.memory-file .memory-entry-origin { gap: 10px; margin-top: 0; overflow-wrap: anywhere; }
+.memory-file .memory-entry-origin > * { min-width: 0; }
 .memory-file .memory-entry-origin a { color: var(--muted); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .memory-file .memory-entry-origin a:hover { color: var(--ink); }
 /* A flag: 可能已过时 as a tag after the title, and a note below the text. */

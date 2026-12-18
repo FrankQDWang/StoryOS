@@ -200,7 +200,8 @@ it("gives a card button, a symbol button, and each disabled control one look wit
   const parts = document.createElement("div");
   parts.innerHTML = '<div class="settings-section"><button type="button">保存</button>'
     + '<button type="button" class="card-cancel">取消</button></div>'
-    + '<div class="memory-group"><h3>人物</h3><p class="memory-entry-origin">3 天前</p></div>'
+    + '<div class="settings-section"><ul><li class="memory-list-group">人物</li></ul>'
+    + '<p class="memory-entry-origin">3 天前</p></div>'
     + '<div class="character-intent"></div>';
   document.body.append(parts);
   const [save, cancelOfCard] = [...parts.querySelectorAll(".settings-section button")];
@@ -211,7 +212,7 @@ it("gives a card button, a symbol button, and each disabled control one look wit
   };
   const shown = { save: button(save!), cancel: button(cancelOfCard!).ground, row,
     symbol: { disabled: newConversation.disabled, ...button(newConversation) },
-    memory: [getComputedStyle(parts.querySelector("h3")!).fontSize,
+    memory: [getComputedStyle(parts.querySelector(".memory-list-group")!).fontSize,
       getComputedStyle(parts.querySelector(".memory-entry-origin")!).fontSize],
     intent: getComputedStyle(parts.querySelector(".character-intent")!).backgroundColor,
     state: getComputedStyle(root.querySelector(".editor-status small[data-save-state]")!).fontSize };

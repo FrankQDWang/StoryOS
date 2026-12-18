@@ -47,12 +47,19 @@ function held() {
 
 type Sent = { method: string; path: string; key: string | null; nonce: string | null; body: unknown };
 
+// The requests that no fake Server of the test expects. Each test ends with none.
+const unexpected: string[] = [];
+const ENTRY_PATH = new RegExp(`^${MEMORY}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`);
+
 /**
  * A fake Server whose answer to each read of the Memory Entries is the next item of `reads`, whose answer to each
- * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`.
+ * delete is the next item of `deletes`, and whose answer to each change is the next item of `updates`. An item of
+ * `challenges` is the answer to the next Command Challenge in place of a nonce. The fake serves only the exact method,
+ * Project, and target of each request of the page; it records each other request in `unexpected`.
  */
 function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = [],
-  updates: (Answer | Promise<Answer>)[] = []) {
+  updates: (Answer | Promise<Answer>)[] = [],
+  { challenges = [], instructionSaves = [] }: { challenges?: Answer[]; instructionSaves?: Promise<Answer>[] } = {}) {
   const paths: string[] = [];
   const sent: Sent[] = [];
   // The number of deletes whose answer the fake gave.
@@ -67,7 +74,10 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       sent.push({ method, path, key: headers.get("idempotency-key"), nonce: headers.get("x-storyos-anti-forgery"),
         body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
+    if (method === "POST" && path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges`) {
+      const refused = challenges.shift();
+      if (refused instanceof Error) throw refused;
+      if (refused !== undefined) return refused;
       // As the Server, one nonce for each idempotency key: "a" * 64 for the first key, then "b" * 64.
       const key = (JSON.parse(String(init?.body)) as { idempotency_key: string }).idempotency_key;
       if (!nonces.has(key)) nonces.set(key, String.fromCharCode(97 + nonces.size).repeat(64));
@@ -75,38 +85,59 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
       return jsonResponse({ nonce, expires_at: "2026-11-17T12:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (path.startsWith(`${MEMORY}/`) && method === "PUT") {
+    if (method === "PUT" && ENTRY_PATH.test(path)) {
       const answer = await updates.shift();
       if (answer === undefined) throw new Error("no update answer");
       if (answer instanceof Error) throw answer;
       return answer;
     }
-    if (path.startsWith(`${MEMORY}/`) && method === "DELETE") {
+    if (method === "DELETE" && ENTRY_PATH.test(path)) {
       const answer = await deletes.shift();
       answered.deletes += 1;
       if (answer === undefined) throw new Error("no delete answer");
       if (answer instanceof Error) throw answer;
       return answer;
     }
-    if (path === `/api/v1/projects/${PROJECT}/instruction`) {
+    if (method === "PUT" && path === `/api/v1/projects/${PROJECT}/instruction`) {
+      const answer = await instructionSaves.shift();
+      if (answer === undefined) throw new Error("no instruction answer");
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
+    if (method === "GET" && path === `/api/v1/projects/${PROJECT}/instruction`) {
       return jsonResponse({ schema_id: "storyos.query.project-instruction.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000000d2011", project_scope: SCOPE, instruction: null });
     }
-    if (path === MEMORY) {
+    if (method === "GET" && path === MEMORY) {
       const answer = await reads.shift();
       if (answer === undefined) throw new Error("no read answer");
       if (answer instanceof Error) throw answer;
       return answer;
     }
+    unexpected.push(`${method} ${path}`);
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
   return { paths, sent, fetchImpl, answered };
 }
 
-function deleted(effect: Record<string, unknown>): Response {
-  return jsonResponse({ schema_id: "storyos.command.delete-memory-entry.response.v1",
-    correlation_id: "018f0000-0000-7001-8000-0000000d2013", project_scope: SCOPE, effect });
+/** The whole answer of the Server to a command of the kind `kind` with the effect `effect`. */
+function commandAnswer(schemaId: string, kind: "deleteMemoryEntry" | "updateMemoryEntry",
+  effect: Record<string, unknown> & { kind: string }): Response {
+  const [command, admission, receipt] = ["2041", "2042", "2043"].map((tail) => `018f0000-0000-7001-8000-0000000d${tail}`);
+  const applied = effect.kind === "authoritative_applied";
+  return jsonResponse({ schema_id: schemaId, correlation_id: "018f0000-0000-7001-8000-0000000d2013",
+    project_scope: SCOPE, command_id: command, author_command_admission_id: admission,
+    receipt: { receipt_id: receipt, project_scope: SCOPE, command_kind: kind,
+      command_digest: { algorithm: "sha256", profile: "storyos.command-digest.v1", value_hex_lowercase: "a".repeat(64) },
+      idempotency_key: "018f0000-0000-7001-8000-0000000d2044", producer_cause: "author_command_admission",
+      author_command_admission_id: admission, expected_heads: [], prior_heads: [], resulting_heads: [],
+      authoritative_revision_ids: [], proposal_revision_ids: [], authoritative_commit_ids: [],
+      author_action_sequence: null, draft_artifact_refs: [], artifact_lifecycle_event_refs: [], condition_refs: [],
+      result: applied ? "authoritative_applied" : effect.kind, created_at: "2026-11-17T12:00:00.000Z" },
+    project: { project_id: PROJECT, title: "渡口", open: { kind: "empty" } }, effect });
 }
+const deleted = (effect: Record<string, unknown> & { kind: string }) =>
+  commandAnswer("storyos.command.delete-memory-entry.response.v1", "deleteMemoryEntry", effect);
 
 const challengeRefused = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
   message: "The challenge is invalid." }, 422);
@@ -167,6 +198,7 @@ const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-so
 
 afterEach(() => {
   for (const root of roots.splice(0)) root.unmount();
+  expect(unexpected.splice(0)).toEqual([]);
   document.body.replaceChildren();
 });
 
@@ -242,7 +274,7 @@ it("shows 可能已过时, the reason, the source, and the sentence on a flagged
       item.querySelector(".memory-entry-text")?.textContent, shownEntry().controls]);
   }
   // 可能已过时 is a tag after the title, and the note below the text has the reason, the source, and the sentence.
-  const lines = (source: string) => ["第三章说桥在下游。", source, "可以在对话中告诉助手哪个是对的，或删除这条记忆。"];
+  const lines = (source: string) => ["第三章说桥在下游。", source, "改成对的内容，或删除这条记忆。"];
   expect(shown.map(([tag, ...rest]) => [tag === "可能已过时", ...rest])).toEqual([
     [true, lines("来自章节《渡口》"), "chapter", `/projects/${PROJECT}?chapter=${CHAPTER}`, "内容1。", ["编辑", "删除"]],
     [true, lines("来自对话"), "conversation", `/projects/${PROJECT}?conversation=${CONVERSATION}`, "内容2。", ["编辑", "删除"]],
@@ -1073,9 +1105,8 @@ it("holds a link that the author clicks during a delete, then asks, and 留下 f
 });
 
 // 编辑 of an entry (ADR 0132).
-const updated = (effect: Record<string, unknown>) => jsonResponse({
-  schema_id: "storyos.command.update-memory-entry.response.v1", correlation_id: "018f0000-0000-7001-8000-0000000d2014",
-  project_scope: SCOPE, effect });
+const updated = (effect: Record<string, unknown> & { kind: string }) =>
+  commandAnswer("storyos.command.update-memory-entry.response.v1", "updateMemoryEntry", effect);
 const changedTo = (version: string) => updated({ kind: "authoritative_applied",
   memory_entry_id: ENTRIES[0]!.memory_entry_id, version, memory_revision: "9", project_activity_position: "7" });
 const refusal = (code: string, status = 422) => jsonResponse({ schema_id: "storyos.problem.v1", code,
@@ -1111,6 +1142,12 @@ const changes = (server: { sent: Sent[] }) => server.sent.filter((item) => item.
   return [item.path, input.expected_version, input.title, input.text, item.key];
 });
 
+/** The state of 编辑 and 删除 of the entry at the right: "on", or "off" when they are disabled. */
+const controlState = () => ["edit", "delete"].map((control) => document.querySelector(
+  `[data-memory-file] [data-memory-${control}]`)?.getAttribute("aria-disabled") === "true" ? "off" : "on");
+const focused = () => ["edit", "edit-text"].find((control) =>
+  document.activeElement?.hasAttribute(`data-memory-${control}`)) ?? null;
+
 it("shows a change at the click of 保存 as a change of the author, and the next 保存 goes against its version",
   async () => {
     const flag = { reason: "第三章说他很吵。", flagged_at: "2026-11-17T09:00:00.000Z",
@@ -1123,7 +1160,7 @@ it("shows a change at the click of 保存 as a change of the author, and the nex
     await press(4, "edit");
     await expect.poll(fields).toEqual({ title: "语气", text: "克制。\n不用感叹号。", save: "enabled", notice: null,
       current: null });
-    expect(document.activeElement?.hasAttribute("data-memory-edit-text")).toBe(true);
+    expect(focused()).toBe("edit-text");
     // 保存 is disabled while the title or the text is empty, also with only spaces.
     type("[data-memory-edit-title]", "  ");
     await expect.poll(() => fields()?.save).toBe("disabled");
@@ -1131,24 +1168,25 @@ it("shows a change at the click of 保存 as a change of the author, and the nex
     type("[data-memory-edit-text]", "\n克制。 ");
     await expect.poll(() => fields()?.save).toBe("enabled");
     save();
-    // At the click, the entry shows the change as a change of the author, with no flag and no source link.
+    // At the click, the entry shows the change as a change of the author at the time of the click, with no flag and
+    // no source link. The focus is on 编辑.
     await expect.poll(() => fields()).toBeNull();
     const shown = () => ({ ...shownEntry(), flag: document.querySelector("[data-memory-entry-flag=flagged]") !== null });
+    await expect.poll(focused).toBe("edit");
     expect([titles(), shown()]).toEqual([["语调", "林舟", "阿青", "旧事"], { title: "语调", text: "克制。",
-      origin: "你改过的", originKind: "author_edit", links: [], time: shortTime("2026-11-14T08:30:00.000Z"),
-      controls: ["编辑", "删除"], flag: false }]);
+      origin: "你改过的", originKind: "author_edit", links: [], time: "刚刚", controls: ["编辑", "删除"], flag: false }]);
     answer.give(changedTo("2"));
-    await expect.poll(() => shownEntry().time).toBe("刚刚");
+    await expect.poll(controlState).toEqual(["on", "on"]);
     await change(4, "语调", "克制。\n短句。");
     save();
     await expect.poll(() => changes(server).length).toBe(2);
     await expect.poll(() => shownEntry().text).toBe("克制。\n短句。");
     const [first, second] = changes(server);
-    expect([changes(server).map((item) => item.slice(0, 4)), first![4] === second![4], shown().origin,
+    expect([changes(server).map((item) => item.slice(0, 4)), first![4] === second![4], shown().origin, shown().time,
       server.paths.filter((path) => path === MEMORY).length]).toEqual([[
       [`${MEMORY}/${ENTRIES[0]!.memory_entry_id}`, "1", "语调", "克制。"],
       [`${MEMORY}/${ENTRIES[0]!.memory_entry_id}`, "2", "语调", "克制。\n短句。"],
-    ], false, "你改过的", 1]);
+    ], false, "你改过的", "刚刚", 1]);
   });
 
 it("shows 你改过的 with no source link for a change of the author that the read gives", async () => {
@@ -1157,7 +1195,25 @@ it("shows 你改过的 with no source link for a change of the author that the r
   expect([shownEntry().originKind, shownEntry().links]).toEqual(["author_edit", []]);
 });
 
-// The coordinator decided each sentence on 2026-12-18 (#2371). The fields open again with the text of the author.
+it("gives the focus to 编辑 after 取消, and shows each entry in a node of its own", async () => {
+  await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  const node = document.querySelector("[data-memory-file] [data-memory-entry]");
+  await press(4, "edit");
+  await expect.poll(focused).toBe("edit-text");
+  document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
+  await expect.poll(focused).toBe("edit");
+  await choose(2);
+  expect([fields(), node === document.querySelector("[data-memory-file] [data-memory-entry]")]).toEqual([null, false]);
+});
+
+const WITHOUT_FIRST = ENTRIES.slice(1);
+const AS_CHARACTER = [{ ...ENTRIES[0]!, entry_type: "character" as const, version: "2" }, ...WITHOUT_FIRST];
+// The coordinator decided each sentence on 2026-12-18 (#2371). The fields open again with the text of the author and
+// the focus in 内容. An entry that is not there or that is a character now, and a change with no known result, read the
+// list again. A read with no such entry, or with the entry as a character, disables 保存.
+const UNKNOWN = "无法确认是否已保存，请再试一次。";
+const GONE = "这条记忆已经删除，你的修改没有保存。";
 it.each([
   { name: "memory_entry_invalid", answer: () => refusal("memory_entry_invalid"),
     sentence: "标题只能写一行，标题和内容都不能为空。" },
@@ -1166,52 +1222,178 @@ it.each([
   { name: "memory_entry_exists", answer: () => refusal("memory_entry_exists"),
     sentence: "这一类里已经有同名的记忆，请换一个标题。" },
   { name: "memory_index_full", answer: () => refusal("memory_index_full"), sentence: "记忆已经满了，请先删掉几条再保存。" },
-  { name: "memory_entry_character", answer: () => refusal("memory_entry_character"),
-    sentence: "这条记忆现在是人物档案，不能在这里编辑。" },
-  { name: "entry_deleted", answer: () => updated({ kind: "conflicted", reason: "entry_deleted" }),
-    sentence: "这条记忆已经删除，你的修改没有保存。" },
-  { name: "an entry that is not there", answer: () => refusal("resource_unavailable", 404),
-    sentence: "这条记忆已经删除，你的修改没有保存。" },
-  { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"),
-    sentence: "无法确认是否已保存，请再试一次。" },
-  { name: "an unknown refusal", answer: () => refusal("memory_entry_unknown"), sentence: "无法确认是否已保存，请再试一次。" },
-])("opens the fields again with the text of the author and one sentence after $name", async ({ answer, sentence }) => {
-  const server = fakeServer([listed(ENTRIES)], [], [answer()]);
-  await settingsPage(server.fetchImpl);
-  await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await change(4, "语调", "克制。");
-  save();
-  await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: sentence, current: null });
-  expect([titles(), server.paths.filter((path) => path === MEMORY).length]).toEqual([ALL, 1]);
-});
+  { name: "memory_entry_character", answer: () => refusal("memory_entry_character"), read: AS_CHARACTER,
+    sentence: "这条记忆现在是人物档案，不能在这里编辑。", save: "disabled", titles: AWAY },
+  { name: "entry_deleted", answer: () => updated({ kind: "conflicted", reason: "entry_deleted" }), read: WITHOUT_FIRST,
+    sentence: GONE, save: "disabled", titles: AWAY },
+  { name: "a 404 of the change", answer: () => refusal("resource_unavailable", 404), read: WITHOUT_FIRST,
+    sentence: GONE, save: "disabled", titles: AWAY },
+  { name: "a 404 of the Challenge", answer: undefined, read: ENTRIES, sentence: UNKNOWN,
+    challenge: () => refusal("resource_unavailable", 404) },
+  { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), read: ENTRIES, sentence: UNKNOWN },
+  { name: "a refused Challenge", answer: () => refusal("challenge_invalid"), read: ENTRIES, sentence: UNKNOWN },
+])("opens the fields again with the text of the author and one sentence after $name",
+  async ({ answer, read, sentence, save: saveState = "enabled", titles: listedTitles = ALL, challenge }) => {
+    const server = fakeServer([listed(ENTRIES), ...read === undefined ? [] : [listed(read)]], [],
+      answer === undefined ? [] : [answer()], { challenges: challenge === undefined ? [] : [challenge()] });
+    await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await change(4, "语调", "克制。");
+    save();
+    await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(read === undefined ? 1 : 2);
+    await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: saveState, notice: sentence, current: null });
+    expect([titles(), focused(), changes(server).length]).toEqual([listedTitles, "edit-text", answer === undefined ? 0 : 1]);
+  });
 
-it("sends the same idempotency key at the next 保存 after a failed request", async () => {
-  const server = fakeServer([listed(ENTRIES)], [], [new TypeError("Failed to fetch"), changedTo("2")]);
-  await settingsPage(server.fetchImpl);
-  await expect.poll(() => actions(4)).toEqual(["删除"]);
-  await change(4, "语调", "克制。");
-  save();
-  await expect.poll(() => fields()?.notice).toBe("无法确认是否已保存，请再试一次。");
-  save();
-  await expect.poll(() => shownEntry().title).toBe("语调");
-  const [first, second] = changes(server);
-  expect([typeof first![4], first![4] === second![4], server.sent.filter((item) => item.method === "POST").length])
-    .toEqual(["string", true, 1]);
-});
+it("sends the same idempotency key at the next 保存 after a failed request, and sends while that change is kept",
+  async () => {
+    const server = fakeServer([listed(ENTRIES), listed(ENTRIES), listed(ENTRIES)], [],
+      [new TypeError("Failed to fetch"), new TypeError("Failed to fetch"), changedTo("2")]);
+    await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await change(4, "语调", "克制。");
+    save();
+    await expect.poll(() => fields()?.notice).toBe(UNKNOWN);
+    save();
+    await expect.poll(() => changes(server).length).toBe(2);
+    await expect.poll(() => fields()?.notice).toBe(UNKNOWN);
+    // The text at the open with a change that is kept: 保存 sends it, with a new key.
+    type("[data-memory-edit-title]", "语气");
+    type("[data-memory-edit-text]", "克制。\n不用感叹号。");
+    save();
+    await expect.poll(() => changes(server).length).toBe(3);
+    await expect.poll(fields).toBeNull();
+    const [first, second, third] = changes(server);
+    expect([typeof first![4], first![4] === second![4], second![4] === third![4], third!.slice(1, 4),
+      server.sent.filter((item) => item.method === "POST").length]).toEqual(
+      ["string", true, false, ["1", "语气", "克制。\n不用感叹号。"], 2]);
+  });
 
-it("shows the present entry below the fields after entry_changed, and the next 保存 goes against it", async () => {
+it("disables 保存 after entry_changed until the read gives the entry, then shows it below the fields", async () => {
   const later = [{ ...ENTRIES[0]!, version: "2", text: "克制。" }, ...ENTRIES.slice(1)];
-  const server = fakeServer([listed(ENTRIES), listed(later)], [],
+  const reread = held();
+  const server = fakeServer([listed(ENTRIES), reread.answer], [],
     [updated({ kind: "conflicted", reason: "entry_changed" }), changedTo("3")]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await change(4, "语调", "克制，短句。");
   save();
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(fields()).toBeNull();
+  reread.give(listed(later));
   await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "enabled",
     notice: "这条记忆有了新的内容（见下方），你的修改没有保存。", current: "语气克制。" });
   save();
   await expect.poll(() => changes(server).map((item) => item[1])).toEqual(["1", "2"]);
   await expect.poll(() => shownEntry().text).toBe("克制，短句。");
+});
+
+it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {
+  const answer = held();
+  const server = fakeServer([listed(ENTRIES)], [], [answer.answer]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(controlState).toEqual(["off", "off"]);
+  await press(4, "delete");
+  await press(4, "edit");
+  const waiting = [actions(4), fields()];
+  // The author can read another entry, and delete it.
+  await choose(2);
+  const other = controlState();
+  await press(2, "edit");
+  const opened = fields();
+  answer.give(changedTo("2"));
+  await expect.poll(controlState).toEqual(["on", "on"]);
+  expect([waiting, other, opened, shownEntry().title, server.sent.filter((item) => item.method === "DELETE").length])
+    .toEqual([[["删除"], null], ["off", "on"], null, "林舟", 0]);
+});
+
+it("keeps the fields when a read has no such entry, and compares the text with the text at the open", async () => {
+  const reply = held();
+  const server = fakeServer([listed(ENTRIES), listed(WITHOUT_FIRST)], [reply.answer]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await confirmDelete(2);
+  await change(4, "语调", "克制。");
+  reply.give(deleted({ kind: "conflicted", reason: "entry_changed" }));
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "disabled", notice: GONE, current: null });
+  expect(leavePrompt()).toBe(true);
+  type("[data-memory-edit-title]", "语气");
+  type("[data-memory-edit-text]", "克制。\n不用感叹号。");
+  await expect.poll(leavePrompt).toBe(false);
+  expect(fields()?.notice).toBe(GONE);
+});
+
+it("does nothing at a press on the selected entry, with and without a change", async () => {
+  await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  const node = () => document.querySelector("[data-memory-file] [data-memory-entry]");
+  const shown = node();
+  document.querySelector<HTMLButtonElement>('[data-memory-item="4"]')!.click();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const same = node() === shown;
+  await change(4, "语调", "克制。");
+  await expect.poll(leavePrompt).toBe(true);
+  const form = node();
+  document.querySelector<HTMLButtonElement>('[data-memory-item="4"]')!.click();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect([same, leaveQuestion(), fields()?.text, node() === form]).toEqual([true, null, "克制。", true]);
+});
+
+it("closes at the click while 保存 waits, and asks for each section with a text that is not saved", async () => {
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const answer = held();
+  const instruction = held();
+  const server = fakeServer([listed(ENTRIES), listed(ENTRIES)], [], [answer.answer],
+    { instructionSaves: [instruction.answer] });
+  const card = renderSettingsCard({ scope: SCOPE, fetchImpl: server.fetchImpl });
+  roots.push(card.root);
+  await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  const question = () => leaveQuestion()?.querySelector("h2")?.textContent ?? null;
+  const instructionText = (text: string) => type("[data-project-instruction]", text);
+  // A close while 保存 of 记忆 waits.
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(controlState).toEqual(["off", "off"]);
+  await expect.poll(leavePrompt).toBe(false);
+  card.close("card");
+  await expect.poll(() => card.events).toEqual(["close card"]);
+  answer.give(changedTo("2"));
+  // With no command that waits, the owner removes the card. The next open reads the list again.
+  await expect.poll(() => section()).toBeNull();
+  card.open();
+  await expect.poll(cardShown).toBe(true);
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(controlState).toEqual(["on", "on"]);
+  await change(2, "林舟", "他怕水。");
+  await expect.poll(leavePrompt).toBe(true);
+  document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
+  await expect.poll(question).toBe("这条记忆有未保存的修改");
+  document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+  await expect.poll(question).toBeNull();
+  expect(card.events).toEqual(["close card"]);
+  const both = [];
+  // The section 项目指令 stays mounted while 记忆 shows, so its text goes in with no question.
+  instructionText("只写短句。");
+  card.close("card");
+  await expect.poll(question).not.toBeNull();
+  both.push(question());
+  document.querySelector<HTMLButtonElement>("[data-settings-stay]")!.click();
+  // The wait of the save of 项目指令 does not skip the question of 记忆.
+  document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")!.click();
+  await expect.poll(() => server.sent.filter((item) => item.method === "PUT").length).toBe(2);
+  card.close("card");
+  await expect.poll(question).not.toBeNull();
+  both.push(question());
+  document.querySelector<HTMLButtonElement>("[data-settings-leave]")!.click();
+  await expect.poll(() => card.events).toEqual(["close card", "stay card", "close card"]);
+  instruction.give(new TypeError("Failed to fetch"));
+  expect(both).toEqual(["项目指令和这条记忆有未保存的修改", "这条记忆有未保存的修改"]);
 });
 
 it("asks with 这条记忆有未保存的修改 before another entry, another section, and a close drop a change", async () => {

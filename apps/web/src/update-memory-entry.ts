@@ -9,7 +9,7 @@ import type { ProjectScope, UpdateMemoryEntryRefusalCode, UpdateMemoryEntryReque
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { sameScope } from "./project-instruction.ts";
-import { challengeRefused } from "./refused-command.ts";
+import { challengeRefused, refusedWith } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 /** The outcome of one change of an entry, as the Memory section shows it (ADR 0132). */
@@ -38,17 +38,7 @@ const REFUSAL_CODES: readonly UpdateMemoryEntryRefusalCode[] = [
 ];
 
 /** The code of a refusal of the change before Admission (status 422), or `undefined`. */
-function refusalCode(error: unknown): UpdateMemoryEntryRefusalCode | undefined {
-  if (!(error instanceof StoryOSProtocolError) || error.status !== 422 || typeof error.responseBody !== "string") {
-    return undefined;
-  }
-  try {
-    const { code } = JSON.parse(error.responseBody) as { code?: unknown };
-    return REFUSAL_CODES.find((known) => known === code);
-  } catch {
-    return undefined;
-  }
-}
+const refusalCode = (error: unknown) => REFUSAL_CODES.find((code) => refusedWith(error, code));
 
 /**
  * Changes the title and the text of the entry `memoryEntryId` at the version `version`. `flight` is the change that has
@@ -84,6 +74,8 @@ export async function updateMemoryEntryOnce(connection: {
   };
   const options = { baseUrl: connection.baseUrl, fetchImpl: connection.fetchImpl,
     projectId: connection.scope.project_id };
+  // Only a 404 of the change itself says that the entry is not there; a 404 of the Challenge is not about the entry.
+  let sent = false;
   try {
     flight.nonce ??= (await createProjectCommandChallenge({ ...options, request: {
       method: RELEASE_1_OPERATIONS.updateMemoryEntry.method,
@@ -92,6 +84,7 @@ export async function updateMemoryEntryOnce(connection: {
       canonical_command_digest: await digestUpdateMemoryEntry(request, connection.cryptoImpl),
       idempotency_key: flight.idempotencyKey,
     } })).nonce;
+    sent = true;
     const saved = await updateMemoryEntry({ ...options, memoryEntryId: connection.memoryEntryId, request,
       idempotencyKey: flight.idempotencyKey, antiForgery: flight.nonce });
     if (!sameScope(saved.project_scope, connection.scope)) return { outcome: { kind: "unknown" }, flight };
@@ -104,7 +97,7 @@ export async function updateMemoryEntryOnce(connection: {
   } catch (error) {
     const code = refusalCode(error);
     if (code !== undefined) return { outcome: { kind: "refused", code }, flight: undefined };
-    if (error instanceof StoryOSProtocolError && error.status === 404) {
+    if (sent && error instanceof StoryOSProtocolError && error.status === 404) {
       return { outcome: { kind: "deleted" }, flight: undefined };
     }
     // A refused Challenge admitted nothing under its key, so the next 保存 is a new flight (#1696).
