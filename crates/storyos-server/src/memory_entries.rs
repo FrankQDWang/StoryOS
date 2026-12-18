@@ -1,9 +1,9 @@
 //! The query `listMemoryEntries` of the settings card (ADR 0094).
 
+use storyos_application::MemoryEntryListOrigin;
 use storyos_application::{
     MemoryEntrySourceItem, list_memory_entries as list_entries, memory_entry_type_inspect,
 };
-use storyos_core::MemoryEntryOrigin;
 
 use super::*;
 
@@ -39,10 +39,7 @@ pub(super) async fn list_memory_entries(
                 title: entry.title,
                 description: entry.description,
                 text: entry.text,
-                origin: match entry.author_edit {
-                    true => contracts::MemoryEntryOriginInspect::AuthorEdit,
-                    false => origin(entry.origin),
-                },
+                origin: origin(entry.origin),
                 source: entry.source.map(source),
                 changed_at: entry.changed_at,
                 flag: entry.flag.map(|flag| contracts::MemoryEntryFlagInspect {
@@ -69,11 +66,12 @@ pub(super) async fn list_memory_entries(
     }))
 }
 
-fn origin(origin: MemoryEntryOrigin) -> contracts::MemoryEntryOriginInspect {
+fn origin(origin: MemoryEntryListOrigin) -> contracts::MemoryEntryOriginInspect {
     match origin {
-        MemoryEntryOrigin::AuthorRequest => contracts::MemoryEntryOriginInspect::AuthorRequest,
-        MemoryEntryOrigin::Conversation => contracts::MemoryEntryOriginInspect::Conversation,
-        MemoryEntryOrigin::Chapter => contracts::MemoryEntryOriginInspect::Chapter,
+        MemoryEntryListOrigin::AuthorRequest => contracts::MemoryEntryOriginInspect::AuthorRequest,
+        MemoryEntryListOrigin::AuthorEdit => contracts::MemoryEntryOriginInspect::AuthorEdit,
+        MemoryEntryListOrigin::Conversation => contracts::MemoryEntryOriginInspect::Conversation,
+        MemoryEntryListOrigin::Chapter => contracts::MemoryEntryOriginInspect::Chapter,
     }
 }
 

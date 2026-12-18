@@ -55,6 +55,37 @@ pub struct MemoryEntryIntentItem {
     pub recorded_at: String,
 }
 
+/// The origin of an entry as the memory page shows it: the stored origin, or a change of the author
+/// when the last version that changed the title or the text came from `updateMemoryEntry` (ADR 0132).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemoryEntryListOrigin {
+    AuthorRequest,
+    AuthorEdit,
+    Conversation,
+    Chapter,
+}
+
+impl MemoryEntryListOrigin {
+    /// The stored origin `origin`, or a change of the author when `author_edit` is true.
+    pub fn new(origin: MemoryEntryOrigin, author_edit: bool) -> Self {
+        match (author_edit, origin) {
+            (true, _) => Self::AuthorEdit,
+            (false, MemoryEntryOrigin::AuthorRequest) => Self::AuthorRequest,
+            (false, MemoryEntryOrigin::Conversation) => Self::Conversation,
+            (false, MemoryEntryOrigin::Chapter) => Self::Chapter,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AuthorRequest => "author_request",
+            Self::AuthorEdit => "author_edit",
+            Self::Conversation => "conversation",
+            Self::Chapter => "chapter",
+        }
+    }
+}
+
 /// The current version of one Memory Entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemoryEntryListItem {
@@ -65,9 +96,7 @@ pub struct MemoryEntryListItem {
     pub title: String,
     pub description: String,
     pub text: String,
-    pub origin: MemoryEntryOrigin,
-    /// The current version is a change of the author with `updateMemoryEntry` (ADR 0132).
-    pub author_edit: bool,
+    pub origin: MemoryEntryListOrigin,
     /// `None` when the version has no source reference that decodes.
     pub source: Option<MemoryEntrySourceItem>,
     /// RFC 3339 in UTC with milliseconds.

@@ -8,7 +8,8 @@ use std::convert::Infallible;
 use serde_json::{Value, json};
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, ConversationSelection, MemoryEntryChanged,
-    ProjectScope, RefusableCommandError, UpdateMemoryEntryInput, list_memory_entries,
+    MemoryEntryListOrigin, ProjectScope, RefusableCommandError, UpdateMemoryEntryInput,
+    list_memory_entries,
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
@@ -67,8 +68,8 @@ async fn update(
     }
 }
 
-/// The title, the description, and the mark of a change of the author of each entry that the
-/// memory page lists in the Project of `scope`.
+/// The title, the description, and whether the origin is a change of the author, of each entry
+/// that the memory page lists in the Project of `scope`.
 async fn listed(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -76,7 +77,10 @@ async fn listed(
     let entries = list_memory_entries(store, scope).await.unwrap().unwrap();
     entries
         .into_iter()
-        .map(|entry| (entry.title, entry.description, entry.author_edit))
+        .map(|entry| {
+            let author_edit = entry.origin == MemoryEntryListOrigin::AuthorEdit;
+            (entry.title, entry.description, author_edit)
+        })
         .collect()
 }
 
@@ -253,7 +257,8 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
 }
 
 /// A changed entry has the origin of the author, so a pass of background work only flags it, as
-/// each other entry of the author. A later change with the flagged version removes the flag.
+/// each other entry of the author. The flag version does not change the mark of the change of the
+/// author in the list. A later change with the flagged version removes the flag.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn background_work_flags_a_changed_entry_and_a_later_change_removes_the_flag() {
@@ -273,18 +278,21 @@ async fn background_work_flags_a_changed_entry_and_a_later_change_removes_the_fl
     )
     .await;
     run_pass(&store, &admin, &scope).await;
+    let flagged = listed(&store, &scope).await;
     let stale = update(&store, &scope, 0xaeb2, (&id, 2), ("渡口", "桥在渡口上游。")).await;
     let cleared = update(&store, &scope, 0xaeb3, (&id, 3), ("渡口", "桥在渡口上游。")).await;
 
     assert_eq!(
         (
             changed.is_ok(),
+            flagged,
             stale,
             cleared.is_ok(),
             flag_lines(&admin, &scope).await
         ),
         (
             true,
+            vec![("渡口".to_owned(), "桥在渡口下游。".to_owned(), true)],
             Ok(TransitionOutcome::Conflicted(
                 UpdateMemoryEntryConflict::EntryChanged
             )),

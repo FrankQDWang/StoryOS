@@ -10,8 +10,9 @@
 use std::collections::{HashMap, HashSet};
 
 use storyos_application::{
-    MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryReader,
-    MemoryEntrySourceItem, MemoryIntentChapterItem, ProjectReadError, ProjectScope,
+    MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryListOrigin,
+    MemoryEntryReader, MemoryEntrySourceItem, MemoryIntentChapterItem, ProjectReadError,
+    ProjectScope,
 };
 use storyos_core::{
     MemoryEntryOrigin, MemoryEntryType, MemorySourceReference, MemoryVersionFacts,
@@ -19,7 +20,7 @@ use storyos_core::{
 };
 
 use super::{PostgresProjectReader, read_error, set_scope};
-use crate::memory_entries::{LAST_CHANGE, TIME_FORM};
+use crate::memory_entries::{LAST_CHANGE, LAST_CHANGE_CAUSE, TIME_FORM};
 
 /// The rows of the current entries, the Conversations of the Project, the title of each live
 /// Chapter, and the current intent results by entry, or `None` when the Project is not visible.
@@ -112,9 +113,11 @@ impl MemoryEntryReader for PostgresProjectReader {
                     title: row.get(4),
                     description: row.get(5),
                     text: row.get(6),
-                    origin: MemoryEntryOrigin::parse(row.get(7))
-                        .ok_or_else(|| damaged("A Memory Entry origin is invalid"))?,
-                    author_edit: row.get(13),
+                    origin: MemoryEntryListOrigin::new(
+                        MemoryEntryOrigin::parse(row.get(7))
+                            .ok_or_else(|| damaged("A Memory Entry origin is invalid"))?,
+                        row.get(13),
+                    ),
                     source: source(row.get(8)),
                     changed_at: row.get(9),
                     flag,
@@ -152,7 +155,7 @@ async fn read_facts(
                         to_char({LAST_CHANGE} AT TIME ZONE 'UTC', '{TIME_FORM}'),
                         flag_reason, flag_source::text,
                         to_char(recorded_at AT TIME ZONE 'UTC', '{TIME_FORM}'),
-                        cause ->> 'kind' IS NOT DISTINCT FROM 'author_edit'
+                        {LAST_CHANGE_CAUSE} IS NOT DISTINCT FROM 'author_edit'
                    FROM (SELECT DISTINCT ON (memory_entry_id) *
                            FROM storyos.memory_entry_versions
                           WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
