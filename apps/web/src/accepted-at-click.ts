@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import { candidateParts } from "./selection-reference-draft.ts";
 import "./accepted-at-click.css";
@@ -15,9 +15,10 @@ export type HeldBlock = { blockId: string; text: string } | { blockId: string; r
 export const heldBlocksKey = new PluginKey<readonly HeldBlock[]>("storyos-held-blocks");
 
 /** A shown part of an accepted candidate. An empty text has the height of one line, as an empty Block has. */
-function shownPart(tag: "span" | "p", text: string): HTMLElement {
+function shownPart(tag: "span" | "p", text: string, part?: string): HTMLElement {
   const shown = document.createElement(tag);
   shown.dataset.acceptedText = "";
+  if (part !== undefined) shown.dataset.acceptedPart = part;
   if (text.length === 0) shown.append(document.createElement("br"));
   else shown.textContent = text;
   return shown;
@@ -48,10 +49,19 @@ function heldParts(state: EditorState) {
   });
 }
 
-/** The Blocks that the page shows, as `heldParts` gives them. A later part has the position of its Block. */
-export function shownBlocks(state: EditorState): { position: number; heading: boolean; text: string }[] {
-  return heldParts(state).flatMap(({ node, position, parts }) => (parts ?? [node.textContent]).map((text, index) =>
-    ({ position, heading: index === 0 && node.type.name === "heading", text })));
+/** A paragraph that the page shows: the part `part` of the Block at `position`. Part 0 shows in the Block. */
+export interface ShownBlock { position: number; part: number; blockId: string | undefined; heading: boolean; text: string }
+
+/** The paragraphs that the page shows, as `heldParts` gives them. */
+export function shownBlocks(state: EditorState): ShownBlock[] {
+  return heldParts(state).flatMap(({ node, position, blockId, parts }) => (parts ?? [node.textContent])
+    .map((text, part) => ({ position, part, blockId, heading: part === 0 && node.type.name === "heading", text })));
+}
+
+/** The element of a paragraph of `shownBlocks`: the Block, or the paragraph that shows a later part. */
+export function shownElement(view: EditorView, block: ShownBlock): Node | null {
+  return block.part === 0 ? view.nodeDOM(block.position)
+    : view.dom.querySelector(`[data-accepted-part="${block.blockId}:${block.part}"]`);
 }
 
 /** The decorations of the held Blocks of `heldParts`. A hidden Block, and the saved text of a held Block, do not show. */
@@ -75,7 +85,7 @@ function heldDecorations(state: EditorState): DecorationSet {
         { side: -1, key: `accepted:${blockId}:${first}` }));
     }
     later.forEach((part, order) => {
-      decorations.push(Decoration.widget(end, () => shownPart("p", part),
+      decorations.push(Decoration.widget(end, () => shownPart("p", part, `${blockId}:${order + 1}`),
         { side: order - later.length, key: `accepted:${blockId}:${order}:${part}` }));
     });
   }

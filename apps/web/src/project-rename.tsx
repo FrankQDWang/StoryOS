@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 
-import { keepsComposition } from "./composing.ts";
+import { givesKeyToComposition } from "./composing.ts";
 import type { ProjectChange } from "./project-change.ts";
 
 /**
@@ -30,7 +30,7 @@ export function useProjectRename(change: ProjectChange, projectId: string) {
     <input autoFocus={failure?.focus ?? true} name="rename-title" aria-label="项目标题" required
       maxLength={1024} defaultValue={failure?.typed ?? change.title}
       onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
-        if (keepsComposition(event) || event.key !== "Escape" || change.waits) return;
+        if (givesKeyToComposition(event) || event.key !== "Escape" || change.waits) return;
         cancelled.current = true; setEditing(false); change.dismiss();
       }} />
   </form> : null;

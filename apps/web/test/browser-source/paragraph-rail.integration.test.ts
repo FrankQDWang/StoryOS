@@ -112,18 +112,29 @@ it("shows the paragraphs of the text from the click of 接受 to the install of 
     return rows;
   };
   const saved = await texts();
-  // 接受 of a removal of 乙, and of a replacement of 丙 by two paragraphs: the page shows them at the click.
-  await render({ blocks, heldBlocks: [{ blockId: blockId(1), removal: true }, { blockId: blockId(2), text: "新丙。\n新段。" }] });
+  // 接受 of a removal of 乙, and of a replacement of 丙 by three paragraphs: the page shows them at the click.
+  await render({ blocks, heldBlocks: [{ blockId: blockId(1), removal: true },
+    { blockId: blockId(2), text: "新丙。\n新段。\n再段。" }] });
   const held = await texts();
   const shown = [...document.querySelectorAll<HTMLElement>("[data-manuscript-editor] > *")]
     .filter((node) => node.getClientRects().length > 0).map((node) => node.innerText);
+  // Each paragraph of the candidate is a row of its own, which goes to its paragraph.
+  const marked: string[][] = [];
+  for (const text of ["再段。", "新段。"]) {
+    (await openCard()).find((row) => row.textContent === text)!.click();
+    await frames();
+    // The mark of the click before still fades.
+    marked.push([...document.querySelectorAll<HTMLElement>(".landing-mark")].map((node) => node.innerText)
+      .filter((mark) => !marked.flat().includes(mark)));
+    await userEvent.unhover(document.querySelector(".paragraph-rail-lines")!);
+  }
   await render({ blocks: [blocks[0]!, { ...blocks[2]!, text: "新丙。" }, { manuscript_block_id: blockId(9), text: "新段。" },
-    blocks[3]!] });
+    { manuscript_block_id: blockId(10), text: "再段。" }, blocks[3]!] });
   const installed = await texts();
 
-  expect({ saved, held, shown, installed }).toEqual({ saved: ["甲。", "乙。", "丙。", "丁。"],
-    held: ["甲。", "新丙。", "新段。", "丁。"], shown: ["甲。", "新丙。", "新段。", "丁。"],
-    installed: ["甲。", "新丙。", "新段。", "丁。"] });
+  expect({ saved, held, shown, marked, installed }).toEqual({ saved: ["甲。", "乙。", "丙。", "丁。"],
+    held: ["甲。", "新丙。", "新段。", "再段。", "丁。"], shown: ["甲。", "新丙。", "新段。", "再段。", "丁。"],
+    marked: [["再段。"], ["新段。"]], installed: ["甲。", "新丙。", "新段。", "再段。", "丁。"] });
 });
 
 it("moves the line of the current place while the author scrolls and writes", async () => {

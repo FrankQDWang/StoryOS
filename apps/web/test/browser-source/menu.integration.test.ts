@@ -54,7 +54,7 @@ async function openMenu(place: MenuPlace, count = 3) {
 }
 
 /** A menu that a text field drives: the field owns the highlighted row. */
-async function openFieldMenu(count: number) {
+async function openFieldMenu(count: number, place: (field: HTMLTextAreaElement) => MenuPlace = () => BELOW) {
   const panel = openPanelHost();
   close = () => panel.close();
   const field = createRef<HTMLTextAreaElement>();
@@ -65,7 +65,7 @@ async function openFieldMenu(count: number) {
     move = setActive;
     return [createElement("textarea", { key: "field", ref: control }),
       createElement(Menu, { key: "menu", label: "Test", marker: "data-test-menu", control,
-        place: () => BELOW, onClose: () => events.push("close"),
+        place: () => place(control.current!), onClose: () => events.push("close"),
         field: { id: "test-list", active, onActive: setActive }, groups: rowsOf(count, events) })];
   }
   await act(async () => panel.root.render(createElement(Owner, { control: field })));
@@ -115,10 +115,14 @@ it("keeps the scroll of the menu at a render", async () => {
 
 const frames = async (count = 3) => { for (let frame = 0; frame < count; frame += 1) await new Promise(requestAnimationFrame); };
 
-it("stays at a scroll of its rows or of another part, and closes when a scroll of the page moves its control", async () => {
+it("stays at a scroll of its rows or of another part after a move of its control with no scroll, and closes when a"
+  + " scroll of the page moves its control", async () => {
   const opened = await openMenu(BELOW, 60);
   const other = document.body.appendChild(Object.assign(document.createElement("div"), { style: "height: 50px; overflow: auto" }));
   other.append(Object.assign(document.createElement("div"), { style: "height: 500px" }));
+  // A change of the layout that comes with the open, as a scroll bar of the page, moves the control.
+  opened.control.style.marginLeft = "8px";
+  await frames();
   opened.menu.scrollTop = 200;
   other.scrollTop = 100;
   await frames();
@@ -135,19 +139,6 @@ it("stays at a scroll of its rows or of another part, and closes when a scroll o
   expect({ kept, scrolled }).toEqual({ kept: [], scrolled: ["close"] });
 });
 
-it("stays when its control moves with no scroll, and moves with its control at a resize of the window", async () => {
-  const place = { ...BELOW };
-  const opened = await openMenu(place);
-  // A change of the layout that comes with the open, as a scroll bar of the page, moves the control.
-  opened.control.style.marginLeft = "8px";
-  await frames();
-  place.x = 120;
-  dispatchEvent(new Event("resize"));
-  await frames();
-
-  expect({ events: opened.events, left: opened.menu.getBoundingClientRect().left }).toEqual({ events: [], left: 120 });
-});
-
 it("closes when a parent hides its control", async () => {
   const opened = await openMenu(BELOW);
   opened.control.style.display = "none";
@@ -157,20 +148,25 @@ it("closes when a parent hides its control", async () => {
   expect(new Set(opened.events)).toEqual(new Set(["close"]));
 });
 
-it("keeps the menu of a text field when the field grows with its text or moves", async () => {
-  const opened = await openFieldMenu(3);
+it("keeps the menu of a text field at its field when the field grows, moves, or scrolls with the page, and closes it"
+  + " when a parent hides the field", async () => {
+  const opened = await openFieldMenu(3, (field) => ({ ...BELOW, y: field.getBoundingClientRect().bottom }));
+  const gap = () => Math.round(opened.menu.getBoundingClientRect().top - opened.field.getBoundingClientRect().bottom);
   opened.field.style.height = "120px";
   opened.field.style.marginTop = "30px";
   await frames();
   document.body.style.height = "3000px";
   scrollTo(0, 50);
   await frames();
+  const scrolled = gap();
   scrollTo(0, 0);
   document.body.style.height = "";
-  // The scroll event comes one frame later: it must not come in the next test.
+  await frames();
+  const kept = [...opened.events];
+  opened.field.style.display = "none";
   await frames();
 
-  expect(opened.events).toEqual([]);
+  expect({ scrolled, kept, hidden: [...new Set(opened.events)] }).toEqual({ scrolled: 0, kept: [], hidden: ["close"] });
 });
 
 it("highlights one row: the selected row at the open, then the row of the keys or of the pointer, which has the focus"

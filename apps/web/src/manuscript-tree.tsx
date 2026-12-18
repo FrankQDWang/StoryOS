@@ -10,7 +10,7 @@ import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
-import { keepsComposition } from "./composing.ts";
+import { givesKeyToComposition } from "./composing.ts";
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges, useCreateRevision, useSubmitThatWaits }
   from "./tree-change.ts";
@@ -95,7 +95,7 @@ function CreateVolumeForm({
         maxLength={1024} defaultValue={failure?.title}
         onBlur={(event) => { if (leftField(event.currentTarget)) submit(event.currentTarget.value); }}
         onKeyDown={(event) => {
-          if (keepsComposition(event)) return;
+          if (givesKeyToComposition(event)) return;
           if (event.key === "Escape" && !pending.current) { closed.current = true; onCancel(); }
         }} />
       {failure === undefined ? null : <p data-create-volume-error>{failure.sentence}</p>}

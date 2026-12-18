@@ -4,9 +4,9 @@ import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
-import { Menu, type MenuRow } from "./menu.tsx";
+import { Menu, placeOf, type MenuOpening, type MenuRow } from "./menu.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { keepsComposition } from "./composing.ts";
+import { givesKeyToComposition } from "./composing.ts";
 import { updateOwnedChapter } from "./update-chapter.ts";
 import { updateOwnedVolume } from "./update-volume.ts";
 import { focusIsFree, leftField, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
@@ -71,16 +71,13 @@ export function TreeItemActions({
   const text = TREE_ITEM[kind];
   const data = (name: string, value = itemId): Record<`data-${string}`, string> => ({ [`data-${name}`]: value });
   const [editing, setEditing] = useState(false);
-  // The place of the menu: below the ⋯ button (above it with no room below), or at the pointer of a right click.
-  const [menu, setMenu] = useState<{ x: number; y: number; flip: number }>();
+  const [menu, setMenu] = useState<MenuOpening>();
   const control = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const openMenu = (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
-    const rect = control.current?.getBoundingClientRect();
     if (event.type !== "contextmenu" && menu !== undefined) { setMenu(undefined); return; }
-    setMenu(event.type === "contextmenu" ? { x: event.clientX, y: event.clientY, flip: event.clientY }
-      : { x: rect?.left ?? 0, y: (rect?.bottom ?? 0) + 4, flip: (rect?.top ?? 0) - 4 });
+    setMenu(event.type === "contextmenu" ? { x: event.clientX, y: event.clientY, flip: event.clientY } : "control");
   };
   const [pendingRemoval, setPendingRemoval] = useState(false);
   // A failed rename gives the typed text back to the form (ADR 0123).
@@ -132,7 +129,7 @@ export function TreeItemActions({
             maxLength={1024} defaultValue={failure?.title ?? title}
             onBlur={(event) => { if (leftField(event.currentTarget)) submitUpdate(event.currentTarget.value, order); }}
             onKeyDown={(event) => {
-              if (keepsComposition(event)) return;
+              if (givesKeyToComposition(event)) return;
               if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }
             }} />
         </label>
@@ -147,7 +144,8 @@ export function TreeItemActions({
       aria-haspopup="menu" aria-expanded={menu !== undefined} onClick={openMenu}>⋯</SymbolButton>
     {menu === undefined ? null : <Menu label={text.menuLabel} marker="data-tree-item-menu" control={control}
       onClose={() => setMenu(undefined)}
-      place={() => ({ ...menu, width: MENU_WIDTH, edge: "left", side: "below" })}
+      place={() => ({ ...placeOf(menu, control.current), width: MENU_WIDTH, edge: "left", side: "below" })}
+      atPointer={menu !== "control"}
       groups={[
         { rows: creationRows },
         { rows: [

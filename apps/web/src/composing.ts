@@ -5,10 +5,10 @@ export const composing = (event: KeyboardEvent<Element>) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
 
 /**
- * True when the key is part of a composition, so a field gives Esc and Enter to the composition. Enter of a
- * composition does not submit the form of the field.
+ * Gives a key of a composition to the composition: Enter of a composition does not submit the form of the field. The
+ * result is true for such a key, so that the field does nothing more with Esc and Enter.
  */
-export function keepsComposition(event: KeyboardEvent<Element>): boolean {
+export function givesKeyToComposition(event: KeyboardEvent<Element>): boolean {
   if (!composing(event)) return false;
   if (event.key === "Enter") event.preventDefault();
   return true;

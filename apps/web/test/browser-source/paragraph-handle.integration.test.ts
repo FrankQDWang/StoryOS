@@ -428,6 +428,7 @@ it("opens the menu of the approved sample beside the handle, and marks its Block
       const style = getComputedStyle(element, "::before");
       const box = element.getBoundingClientRect();
       return style.content === "none" ? "none" : { background: style.backgroundColor, radius: style.borderRadius,
+        pointer: style.pointerEvents,
         wider: [Math.round(parseFloat(style.width) - box.width), Math.round(parseFloat(style.height) - box.height)] };
     };
     const text = (index: number) => {
@@ -456,7 +457,7 @@ it("opens the menu of the approved sample beside the handle, and marks its Block
       keyEnd: Math.round(row.getBoundingClientRect().right - key.right),
       symbols: [...menu()!.querySelectorAll("[data-menu-row]")].map((item) => item.querySelector("svg") !== null),
       cursor: getComputedStyle(handle()!).cursor };
-    const mark = { marked: { background: "rgb(240, 238, 234)", radius: "8px", wider: [12, 12] }, others: "none",
+    const mark = { marked: { background: "rgb(240, 238, 234)", radius: "8px", pointer: "none", wider: [12, 12] }, others: "none",
       moved: false, closed: "none", movedAfter: false };
     expect({ open, marks }).toEqual({
       open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true], cursor: "pointer" },

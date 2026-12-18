@@ -289,6 +289,53 @@ it.each([
       .toEqual({ focus: true, manuscript: false, selection: "", landed: -1, composer: typed });
   });
 
+it.each([
+  { move: "the window gives the focus back to the search field", go: () => {
+    field()!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  } },
+  { move: "the page takes the focus from the search field and gives it back", go: () => {
+    field()!.blur();
+    field()!.focus();
+  } },
+])("selects a clicked match at the open of its Chapter when $move before it opens", async ({ go }) => {
+  const workspace = await openWorkspace((server) => { server.search = [searchMatch(CHAPTER_B, BLOCK, 3, 4)]; });
+  workspace.holdPauses();
+  await search(workspace, "a");
+  workspace.server.hold(READ_B);
+  await userEvent.click(options()[0]!);
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  go();
+  workspace.server.release(READ_B);
+  await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable }))
+    .toEqual({ title: "Chapter B", editable: true });
+  await frames(10);
+
+  expect({ manuscript: workspace.editor().contains(document.activeElement), selected: getSelection()!.toString().length,
+    landed: landed(workspace) }).toEqual({ manuscript: true, selected: 1, landed: 0 });
+});
+
+it("moves the menu of a Chapter with its ⋯ at a resize of the window, and closes the menu at the pointer", async () => {
+  await openWorkspace();
+  const control = document.querySelector<HTMLElement>("[data-chapter-menu]")!;
+  const menu = () => document.querySelector<HTMLElement>("[data-tree-item-menu]");
+  const gap = () => Math.round(menu()!.getBoundingClientRect().top - control.getBoundingClientRect().bottom);
+  await userEvent.click(control, { force: true });
+  const opened = gap();
+  document.body.style.paddingTop = "40px";
+  dispatchEvent(new Event("resize"));
+  await frames();
+  const resized = { gap: gap(), left: Math.round(menu()!.getBoundingClientRect().left - control.getBoundingClientRect().left) };
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(control, { button: "right", force: true });
+  const atPointer = menu() !== null;
+  document.body.style.paddingTop = "";
+  dispatchEvent(new Event("resize"));
+  await frames();
+
+  expect({ opened, resized, atPointer, closed: menu() }).toEqual({ opened: 4, resized: { gap: 4, left: 0 }, atPointer: true,
+    closed: null });
+});
+
 it("closes an open menu of the tree when the matches come, and keeps a field of the tree with its text", async () => {
   const workspace = await openWorkspace((server) => { server.search = MATCHES; });
   workspace.holdPauses();
@@ -503,40 +550,19 @@ it("opens the search at ⌘⇧F from the manuscript with selected text and from 
     selection: "Base", fromManuscript: { focus: true, text: "", body: "Base" }, fromComposer: true });
 });
 
-it.each([
-  { place: "the rename field of the Project", open: async () => {
+/** Each field of the tree, with the name of its input and the steps that open it. */
+const TREE_FIELDS = [
+  { place: "the rename field of the Project", name: "rename-title", open: async () => {
     await userEvent.click(document.querySelector("[data-project-menu]")!);
     await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
   } },
-  { place: "the rename field of a Chapter", open: async () => {
-    await userEvent.click(document.querySelector("[data-chapter-menu]")!, { force: true });
-    await userEvent.click(document.querySelector("[data-begin-rename-chapter]")!);
-  } },
-  { place: "the field of a new Chapter", open: async () => {
-    await userEvent.click(document.querySelector("[data-add-chapter]")!);
-    await userEvent.click(document.querySelector('[data-plus-menu] [data-chapter-placement="append"]')!);
-    await userEvent.keyboard("半");
-  } },
-  { place: "the field of a new Volume", open: async () => {
-    await userEvent.click(document.querySelector("[data-add-chapter]")!);
-    await userEvent.click(document.querySelector("[data-create-volume-action]")!);
-    await userEvent.keyboard("半");
-  } },
-])("opens no search at ⌘⇧F in $place, and creates nothing", async ({ open }) => {
-  const workspace = await openWorkspace();
-  await open();
-  const before = focused();
-  await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
-  await frames();
-
-  expect({ field: field(), focus: focused(), creates: workspace.server.requests.filter((name) => name.startsWith("POST")
-    && /\/(chapters|volumes)$/.test(name)) }).toEqual({ field: null, focus: before, creates: [] });
-});
-
-it.each([
   { place: "the rename field of a Chapter", name: "chapter-title", open: async () => {
     await userEvent.click(document.querySelector("[data-chapter-menu]")!, { force: true });
     await userEvent.click(document.querySelector("[data-begin-rename-chapter]")!);
+  } },
+  { place: "the rename field of a Volume", name: "volume-title", open: async () => {
+    await userEvent.click(document.querySelector("[data-create-chapter-menu]")!, { force: true });
+    await userEvent.click(document.querySelector("[data-begin-rename-volume]")!);
   } },
   { place: "the field of a new Chapter", name: "chapter-title", open: async () => {
     await userEvent.click(document.querySelector("[data-add-chapter]")!);
@@ -546,22 +572,33 @@ it.each([
     await userEvent.click(document.querySelector("[data-add-chapter]")!);
     await userEvent.click(document.querySelector("[data-create-volume-action]")!);
   } },
-  { place: "the rename field of the Project", name: "rename-title", open: async () => {
-    await userEvent.click(document.querySelector("[data-project-menu]")!);
-    await userEvent.click(document.querySelector("[data-begin-rename-project]")!);
-  } },
-])("gives Esc and Enter of an IME composition to the composition in $place", async ({ name, open }) => {
-  await openWorkspace();
+];
+
+it.each(TREE_FIELDS)("opens no search at ⌘⇧F in $place, and creates nothing", async ({ open }) => {
+  const workspace = await openWorkspace();
   await open();
-  const input = () => document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
   await userEvent.keyboard("半");
-  const typed = input()!.value;
-  const keys = (["composing", "229"] as const).flatMap((how) =>
-    ["Escape", "Enter"].map((key) => press(input()!, key, how).defaultPrevented));
+  const before = focused();
+  await userEvent.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
   await frames();
 
-  expect({ field: input()?.value, keys }).toEqual({ field: typed, keys: [false, true, false, true] });
+  expect({ field: field(), focus: focused(), creates: workspace.server.requests.filter((name) => name.startsWith("POST")
+    && /\/(chapters|volumes)$/.test(name)) }).toEqual({ field: null, focus: before, creates: [] });
 });
+
+it.each(TREE_FIELDS)("gives Esc and Enter of an IME composition to the composition in $place",
+  async ({ name, open }) => {
+    await openWorkspace();
+    await open();
+    const input = () => document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+    await userEvent.keyboard("半");
+    const typed = input()!.value;
+    const keys = (["composing", "229"] as const).flatMap((how) =>
+      ["Escape", "Enter"].map((key) => press(input()!, key, how).defaultPrevented));
+    await frames();
+
+    expect({ field: input()?.value, keys }).toEqual({ field: typed, keys: [false, true, false, true] });
+  });
 
 it("opens no search at ⌘⇧F while a card is open, also when the focus is on the page", async () => {
   await openWorkspace();

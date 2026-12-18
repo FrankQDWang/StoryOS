@@ -9,7 +9,6 @@ import { SkillSymbol } from "./ui-symbols.tsx";
 const PICKER_ID = "skill-picker";
 const LIST_HEIGHT = 226;
 
-
 /**
  * The Skill picker of the composer (ADR 0089) and the Skills that the next message
  * selects. The selection is state of the composer only, so a reload of the page drops it.

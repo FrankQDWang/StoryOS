@@ -1345,6 +1345,31 @@ it("reads the list and only the Proposal of a location click, and no other of th
   expect({ requests, unexpected: server.log.unexpected }).toEqual({ requests: expected, unexpected: [] });
 });
 
+it("ends a jump to a Proposal at a later press of the author, as a jump to a search match ends", async () => {
+  const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
+    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+  proposalResult: true, proposals: true, other: true, another: true, runSource: true });
+  const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+  const link = () => workspace.root.querySelector<HTMLButtonElement>(
+    `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
+  const focused = () => [...workspace.root.querySelectorAll<HTMLElement>("[data-proposal-focused='true']")]
+    .map((card) => card.dataset.proposalId);
+  await expect.poll(() => link()?.disabled).toBe(false);
+  await expect.poll(server.inFlight).toEqual([]);
+  link()!.click();
+  await expect.poll(focused).toEqual([PROPOSAL.proposal_id]);
+  const composer = workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+  await userEvent.click(composer);
+  const ended = { focused: focused(), composer: document.activeElement === composer };
+  // A new click on the location is a new jump.
+  link()!.click();
+  await expect.poll(focused).toEqual([PROPOSAL.proposal_id]);
+  await expect.poll(server.inFlight).toEqual([]);
+
+  expect({ ended, unexpected: server.log.unexpected }).toEqual({ ended: { focused: [], composer: true },
+    unexpected: [] });
+});
+
 it("reads only the suggestions after a rejection", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], commands: [SESSION_CREATE, REJECTION],
     proposals: true, other: true });
