@@ -9,7 +9,7 @@ import createChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
-import type { AgentRunStatus } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunStatus, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
@@ -48,8 +48,8 @@ export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapter
 export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
 
 export type Text = { revision: string; title: string; body: string;
-  blocks?: { manuscript_block_id: string; text: string }[] };
-export type Primitive = { kind: string; from: number; to: number; text: string };
+  blocks?: { manuscript_block_id: string; text: string }[]; firstLine?: FirstLine };
+export type Primitive = { kind: string; from: number; to: number; text: string; first_line?: FirstLine };
 export type Timer = { callback: () => void; cleared: boolean; fired: boolean };
 
 export async function sha256(body: string): Promise<string> {
@@ -59,7 +59,8 @@ export async function sha256(body: string): Promise<string> {
 
 /** The Revision of `text`: one Block `BLOCK`, or the Blocks of `text.blocks`. */
 export function revisionOf(text: Text) {
-  return text.blocks === undefined ? chapterRevision(text.revision, text.body) : { revision_id: text.revision,
+  return text.blocks === undefined ? chapterRevision(text.revision, text.body, undefined, text.firstLine)
+    : { revision_id: text.revision,
     body: text.body, blocks: text.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) };
 }
 
@@ -385,16 +386,22 @@ export function arrivalServer() {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
+      // The one Block of the text keeps its first line, as the Server keeps it (ADR 0126).
+      let firstLine = texts[current]!.firstLine;
       const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
+        if (primitive.kind === "set_first_line") {
+          firstLine = primitive.first_line;
+          return text;
+        }
         if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
         return `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
       }, texts[current]!.body);
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000096${server.editRequests.length}`;
-      texts[current] = { ...texts[current]!, revision, body };
+      texts[current] = { ...texts[current]!, revision, body, ...firstLine === undefined ? {} : { firstLine } };
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      return jsonResponse(createAppliedAuthorEditResponse({ request, body, priorRevisionId: prior,
+      return jsonResponse(createAppliedAuthorEditResponse({ request, body, firstLine, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));

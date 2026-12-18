@@ -215,7 +215,6 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
 
-/** The blocks of a Pending Edit Projection, as the editor shows them. */
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
  * assistant panel stay on the screen, and only the editor part starts again with the new Chapter or base (#1876).

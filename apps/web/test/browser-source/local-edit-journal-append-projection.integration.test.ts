@@ -175,6 +175,49 @@ it("stores Enter over a selection from the end of a paragraph into the next one 
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });
 
+// ADR 0126: a first-line change is its own group, and the next letter starts a later one. One replay of the Journal
+// after a reload gives the text and the first line.
+it("rebuilds a first-line change and the typing after it in one replay after a reload", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
+  const { applyTrustedInput } = await import("../support/browser-command-client.ts");
+  const { userEvent } = await import("vitest/browser");
+  let failure: unknown;
+  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+    fetchImpl: () => new Promise<Response>(() => {}), onFailure: (error) => { failure = error; } });
+  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    function View() {
+      const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
+      return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
+    }
+    await act(async () => { root.render(createElement(View)); });
+    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    surface.focus();
+    const text = surface.querySelector("p")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 0);
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise(requestAnimationFrame);
+    await userEvent.keyboard("{Backspace}");
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(2);
+    const records = (await readJournalSnapshot(test.workspace)).records;
+    const reopened = await test.reopen();
+    expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
+      groups: new Set(records.map((record) => record.undo_group_binding.undo_group_id)).size,
+      rebuilt: (await rebuildPendingProjection(reopened)).blocks, failure }).toEqual({ records: [
+      ["set_first_line", [{ kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "flush" }]],
+      ["typing", [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 0, to: 0, text: "x" }]]],
+    groups: 2, rebuilt: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "xBase", first_line: "flush" }],
+    failure: undefined });
+  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
+});
+
 // The first owner of the selection is the Block of the candidate, so the confirmation is refused as a whole (ADR 0125).
 it("refuses one Tiptap IME intent over a crossing selection from the Block of a candidate and ignores cancellation", async () => {
   const test = await openJournalAppendTestWorkspace();
