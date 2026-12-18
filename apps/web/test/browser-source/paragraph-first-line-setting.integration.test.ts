@@ -32,7 +32,8 @@ type Sent = { title: string; paragraph_first_line?: string; expected_project_rev
 /**
  * A model of the Project of the Server for the Update Project commands of the page: it applies a command at the current
  * revision, and it answers each other command with a conflict. A retry with the key of an applied command gets the
- * replay of its answer (`crates/storyos-core/src/command_sequence/skeleton.rs`). `faults` gives the next answers that
+ * replay of its answer (`crates/storyos-adapter-postgres/src/command_sequence/skeleton.rs`). A command whose
+ * Challenge the fake did not issue is unexpected: it has the keys of a command of an earlier test. `faults` gives the next answers that
  * are a refusal of the Server (status 503), a refusal of the Challenge of the attempt (status 422), or no answer, before
  * the command applies, or no answer (`lost`) or a 200 whose body is not JSON (`garbled`) after it applies. A promise in
  * `holds` holds the next answer.
@@ -52,6 +53,10 @@ function projectModel(server: Server) {
     model.sent.push({ title: input.title, ...(input.paragraph_first_line === undefined ? {}
       : { paragraph_first_line: input.paragraph_first_line }), expected_project_revision: input.expected_project_revision,
     key: new Headers(init?.headers).get("idempotency-key") });
+    if (!server.challengeKeys.has(new Headers(init?.headers).get("idempotency-key") ?? "")) {
+      server.unexpected.push(`${UPDATE} with a Challenge that the fake did not issue`);
+      throw new Error("the Update Project has a Challenge that the fake did not issue");
+    }
     model.open += 1;
     try {
       return await modelAnswer(input, new Headers(init?.headers).get("idempotency-key") ?? "");
@@ -111,6 +116,14 @@ async function openSection() {
   await expect.poll(() => document.querySelector('[data-settings-item="body"]')).not.toBeNull();
   click('[data-settings-item="body"]');
 }
+// The revision of the Project at the start of each test is `offset + 1`, and each test has its own `offset`. A command
+// that fails keeps its keys in the module for a new press of the same intent, so a test does not take the keys of the
+// command of an earlier test.
+let offsets = 0;
+let offset = 0;
+/** The revision `revision` of a test, counted from 1 at its start. */
+const at = (revision: number) => String(offset + revision);
+
 /**
  * Opens the workspace with the model and the section 正文. The model holds the first answer until `end`, and gives
  * `faults` before it applies a command.
@@ -119,6 +132,8 @@ async function start(faults: Fault[] = [], prepare: (server: Server) => void = (
   let end!: () => void;
   let model!: ReturnType<typeof projectModel>;
   const workspace = await openWorkspace((server) => {
+    offset = offsets += 10;
+    server.projectRevision = offset + 1;
     model = projectModel(server);
     model.holds.push(new Promise<void>((resolve) => { end = resolve; }));
     model.faults.push(...faults);
@@ -164,7 +179,9 @@ async function clickExport() {
   click("[data-export-start]");
   await expect.poll(outcome).toBe("waiting");
 }
-const ask = (title: string, revision: string, firstLine?: string) => ({ title, expected_project_revision: revision,
+/** The arguments of `ask`. A table of `it.each` keeps them, because `ask` reads the revisions of the test. */
+type Ask = [title: string, revision: string, firstLine?: string];
+const ask = (title: string, revision: string, firstLine?: string) => ({ title, expected_project_revision: at(Number(revision)),
   ...(firstLine === undefined ? {} : { paragraph_first_line: firstLine }) });
 const without = ({ key: _key, ...rest }: Sent) => rest;
 
@@ -185,7 +202,7 @@ it("shows each press at the click and sends a second press after the answer of t
   await settled(model);
 
   expect({ before, clicked, second, last: shown(), sent: model.sent.map(without), server: [workspace.server.firstLine,
-    workspace.server.projectRevision], unexpected: workspace.server.unexpected }).toEqual({
+    workspace.server.projectRevision - offset], unexpected: workspace.server.unexpected }).toEqual({
     before: { manuscript: "indented", pressed: ["indented"], failure: undefined },
     clicked: { manuscript: "flush", pressed: ["flush"], failure: undefined },
     second: { shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 1 },
@@ -213,7 +230,7 @@ const reads = (server: Server) => server.requests.filter((name) => name === `GET
 // the value of the Server that waits needs no command: it ends the sentence (#2395, decision A).
 it("reads the Project after a conflict, and ends a press back to the value of the Server with no command", async () => {
   const { workspace, model, end } = await start([]);
-  workspace.server.projectRevision = 2;
+  workspace.server.projectRevision = offset + 2;
   const before = reads(workspace.server);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
@@ -252,7 +269,7 @@ it.each([
   await settled(model);
   await new Promise(requestAnimationFrame);
   expect({ duringRead, shown: shown(), reads: reads(workspace.server) - before, sent: model.sent.map(without),
-    server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
+    server: [workspace.server.firstLine, workspace.server.projectRevision - offset], unexpected: workspace.server.unexpected })
     .toEqual({ duringRead: { manuscript: "indented", pressed: ["indented"], failure: undefined },
       shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, reads: 1,
       sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "2", "indented")],
@@ -272,7 +289,7 @@ it("sends the choice that waits after the replay of an applied change, with no r
   await settled(model);
   await new Promise(requestAnimationFrame);
   expect({ shown: shown(), reads: reads(workspace.server) - before, sent: model.sent.map(without),
-    server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
+    server: [workspace.server.firstLine, workspace.server.projectRevision - offset], unexpected: workspace.server.unexpected })
     .toEqual({ shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, reads: 0,
       sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "2", "indented")],
       server: ["indented", 3], unexpected: [] });
@@ -293,7 +310,7 @@ it("reads the Project after no answer and a refused retry, and ends the choice t
     await settled(model);
     await new Promise(requestAnimationFrame);
     expect({ shown: shown(), sent: model.sent.map(without),
-      server: [workspace.server.firstLine, workspace.server.projectRevision], unexpected: workspace.server.unexpected })
+      server: [workspace.server.firstLine, workspace.server.projectRevision - offset], unexpected: workspace.server.unexpected })
       .toEqual({ shown: { manuscript: "indented", pressed: ["indented"], failure: undefined },
         sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush")], server: ["indented", 1],
         unexpected: [] });
@@ -357,18 +374,18 @@ it.each([
 // page reads the Project, and the action that waits goes with the title and the revision of the read (#2395).
 it.each([
   { name: "a choice, then a rename", order: ["choice", "rename"] as const,
-    sent: [ask("Project A", "1", "flush"), ask("Project C", "2")],
+    sent: [["Project A", "1", "flush"], ["Project C", "2"]] as Ask[],
     last: { heading: "Project C", rename: undefined,
       shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE } } },
   { name: "a rename, then a choice", order: ["rename", "choice"] as const,
-    sent: [ask("Project C", "1"), ask("Project B", "2", "flush")],
+    sent: [["Project C", "1"], ["Project B", "2", "flush"]] as Ask[],
     last: { heading: undefined, rename: PROJECT_CHANGED_SENTENCE,
       shown: { manuscript: "flush", pressed: ["flush"], failure: undefined } } },
 ])("reads the Project after a conflict of $name in another tab, and sends the action that waits after the read",
   async ({ order, sent, last }) => {
     const { workspace, model, end } = await start();
     workspace.server.projectTitle = "Project B";
-    workspace.server.projectRevision = 2;
+    workspace.server.projectRevision = offset + 2;
     for (const action of order) {
       if (action === "choice") click('[data-first-line-choice="flush"]');
       else await rename(workspace.root, "Project C");
@@ -380,16 +397,17 @@ it.each([
     await new Promise(requestAnimationFrame);
     expect({ last: { heading: heading(workspace.root),
       rename: workspace.root.querySelector("[data-rename-error]")?.textContent ?? undefined, shown: shown() },
-    sent: model.sent.map(without), unexpected: workspace.server.unexpected }).toEqual({ last, sent, unexpected: [] });
+    sent: model.sent.map(without), unexpected: workspace.server.unexpected }).toEqual({ last,
+      sent: sent.map((each) => ask(...each)), unexpected: [] });
   });
 
 // A rename and a choice of one tab wait for each other, so the later one names the revision of the earlier answer and
 // gets no conflict. A rename sends no first line, and a choice sends the title that the tab holds.
 it.each([
   { name: "a rename, then a choice", order: ["rename", "choice"] as const,
-    sent: [ask("Project B", "1"), ask("Project B", "2", "flush")] },
+    sent: [["Project B", "1"], ["Project B", "2", "flush"]] as Ask[] },
   { name: "a choice, then a rename", order: ["choice", "rename"] as const,
-    sent: [ask("Project A", "1", "flush"), ask("Project B", "2")] },
+    sent: [["Project A", "1", "flush"], ["Project B", "2"]] as Ask[] },
 ])("applies $name of one tab with no conflict", async ({ order, sent }) => {
   const { workspace, model, end } = await start();
   for (const action of order) {
@@ -404,10 +422,11 @@ it.each([
   await settled(model);
 
   expect({ waiting, heading: heading(workspace.root), shown: shown(), sent: model.sent.map(without),
-    server: [workspace.server.projectTitle, workspace.server.firstLine, workspace.server.projectRevision],
+    server: [workspace.server.projectTitle, workspace.server.firstLine, workspace.server.projectRevision - offset],
     unexpected: workspace.server.unexpected }).toEqual({
     waiting: { heading: "Project B", shown: { manuscript: "flush", pressed: ["flush"], failure: undefined } },
-    heading: "Project B", shown: { manuscript: "flush", pressed: ["flush"], failure: undefined }, sent,
+    heading: "Project B", shown: { manuscript: "flush", pressed: ["flush"], failure: undefined },
+    sent: sent.map((each) => ask(...each)),
     server: ["Project B", "flush", 3], unexpected: [] });
 });
 
@@ -495,9 +514,6 @@ it.each([
   else if (unknown) workspace.server.holdAnswer(`GET ${P}`);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
-  // The section tells the card of the wait after the render of the press. A command of an earlier test can keep its
-  // keys, and then the press sends at once.
-  await new Promise(requestAnimationFrame);
   click('[data-settings-item="memory"]');
   if (unknown && !refuseRead) {
     end();
@@ -514,10 +530,12 @@ it.each([
   await expect.poll(() => shown().manuscript).toBe(expected.manuscript);
   await expect.poll(cardShown).toBe(card);
   if (card) await expect.poll(() => shown().failure).toBe(expected.failure);
-  expect({ panel: card ? document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel")
-    : undefined, shown: card ? shown() : expected, manuscript: shown().manuscript,
-  unexpected: workspace.server.unexpected }).toEqual({ panel: card ? "body" : undefined, shown: expected,
-    manuscript: expected.manuscript, unexpected: [] });
+  // A card that stays closed is not on the page: nothing of it waits.
+  expect({ card: document.querySelector("[data-project-settings]") !== null,
+    panel: document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel"),
+    shown: shown(), unexpected: workspace.server.unexpected }).toEqual({ card,
+    panel: card ? "body" : undefined, shown: card ? expected
+      : { manuscript: expected.manuscript, pressed: [], failure: undefined }, unexpected: [] });
 });
 
 // The Activity event has only the title and the revision, so the tab reads the Project for the default. A read that

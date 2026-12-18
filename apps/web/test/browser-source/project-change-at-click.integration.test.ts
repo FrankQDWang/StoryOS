@@ -395,7 +395,6 @@ it.each([
   page.release();
   await expect.poll(() => page.page().sentence).toBe(CHANGED);
   await nothingWaits(page.root);
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
   expect(page.lists() - lists).toBe(1);
 });
 

@@ -143,7 +143,9 @@ export function arrivalServer() {
     activity: [] as ProjectActivityEvent[], assistance: false, undo: false, undoAnswer: undefined as unknown,
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
-    answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
+    answered: [] as string[], acceptEdits: false,
+    // The idempotency key of each Command Challenge that the fake issued.
+    challengeKeys: new Set<string>(), editRequests: [] as Record<string, unknown>[], truncated: false,
     editRefusal: undefined as string | undefined, undoEdits: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
@@ -307,6 +309,7 @@ export function arrivalServer() {
         editDigest = requireDigestValue(request.canonical_command_digest, "command digest");
       }
       if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
+      if (typeof request.idempotency_key === "string") server.challengeKeys.add(request.idempotency_key);
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
