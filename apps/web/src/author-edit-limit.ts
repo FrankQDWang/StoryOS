@@ -108,7 +108,7 @@ export function chapterBound(blocks: readonly ManuscriptParagraph[], bytes = jso
 const textBytes = (blocks: readonly ManuscriptParagraph[], bytes: (text: string) => number) =>
   blocks.reduce((sum, block) => sum + bytes(block.text), 0);
 const utf8Bytes = (text: string) => encoder.encode(text).byteLength;
-/** True when the Core stores `blocks` as the text itself and not as JSON: one paragraph with no first line. */
+/** True when the Core stores `blocks` as the text itself and not in the JSON form: one paragraph with no first line. */
 const storedAsText = (blocks: readonly ManuscriptParagraph[]) => blocks.length === 1
   && (blocks[0]!.block_kind ?? "paragraph") === "paragraph" && blocks[0]!.first_line === undefined;
 

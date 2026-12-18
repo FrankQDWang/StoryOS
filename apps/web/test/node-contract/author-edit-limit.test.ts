@@ -175,7 +175,7 @@ test("an edit that adds no Block and no byte of the texts passes above the limit
 });
 
 // #2389: above the bound, an edit that adds no text can still make the stored form larger: a first line, a heading that
-// becomes a paragraph, and a Chapter of one plain paragraph, which the Core stores as its text and not as JSON. A join
+// becomes a paragraph, and a Chapter of one plain paragraph, which the Core stores as its text and not in the JSON form. A join
 // with no new text passes.
 test.each([
   { name: "a first line", before: over(), after: [{ ...over()[0]!, first_line: "indented" as const }, over()[1]!],
