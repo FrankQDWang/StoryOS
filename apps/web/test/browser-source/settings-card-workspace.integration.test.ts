@@ -963,7 +963,7 @@ function leavePrompt(): boolean {
 }
 const focusedField = () => document.activeElement?.hasAttribute("data-memory-edit-text") ?? false;
 /**
- * The workspace with the entries 铜铃 and 旧雨 on a memory line. `answers` gives the answer of each save of 铜铃 in
+ * The workspace with the entries 铜铃 and 旧雨 on a memory line. `saves` gives the answer of each save of 铜铃 in
  * order, and `reads` the answer of each read of the list after the first one: a test holds each one until it gives it.
  */
 async function lineWithTwoEntries() {
@@ -1050,7 +1050,8 @@ it.each([
 
 // The landing is done late: the read of the list failed after the first failed save, the author saved again and
 // closed, and pressed another entry while that save waited (no fields, so no question). The save fails, the fields
-// come back, and then a read gives the list: the fields stay, and the open selects and marks nothing.
+// come back, and then a read gives the list: the fields stay, and the open selects and marks nothing. While the
+// fields are open the list shows their entry, so the selection shows after 取消.
 it("keeps the fields that came back before a late landing at another entry", async () => {
   const line = await lineWithTwoEntries();
   click("[data-project-settings-link]");
@@ -1083,10 +1084,13 @@ it("keeps the fields that came back before a late landing at another entry", asy
   // Two frames for the open and its mark after the read.
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-  expect({ question: question(), text: fieldsText()?.value, marked: landed().marked,
-    selected: document.querySelector('[data-memory-item][aria-current="true"]')?.textContent,
-    unexpected: line.workspace.server.unexpected }).toEqual({ question: false, text: "铜铃不会再响。", marked: [],
-    selected: "铜铃", unexpected: [] });
+  const shown = { question: question(), text: fieldsText()?.value, marked: landed().marked };
+  click("[data-memory-edit-cancel]");
+  await expect.poll(fieldsText).toBeNull();
+
+  expect({ shown, selected: document.querySelector('[data-memory-item][aria-current="true"]')?.textContent,
+    unexpected: line.workspace.server.unexpected }).toEqual({
+    shown: { question: false, text: "铜铃不会再响。", marked: [] }, selected: "铜铃", unexpected: [] });
 });
 
 // The card stays mounted after a close while a command waits. A close ends the open at an entry, so a read that
