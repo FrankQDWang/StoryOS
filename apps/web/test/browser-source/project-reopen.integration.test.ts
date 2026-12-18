@@ -19,6 +19,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { openControlledProject } from "../../src/boot.ts";
 import { acceptedProjectState } from "../../src/editor-session.ts";
+import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
@@ -27,8 +28,9 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import {
-  BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
-  createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestResult, trackDatabase,
+  BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision,
+  closeTrackedDatabases, createBrowserScenario, deleteJournal, jsonResponse, projectUpdatedEvent, requestResult,
+  trackDatabase,
 } from "./scenario.ts";
 
 // A Project opens, and opens again after a command, with fewer requests in series (#1875).
@@ -152,10 +154,9 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * operation_not_pending`; these refusals change nothing. `other` adds a second open Proposal. Each created Editor
  * Session is an open Session that can write (ADR 0107). A rename of Chapter A changes its title in the tree and advances
  * the tree revision. A rename of the Project changes its title, advances its revision, and records the expected
- * revision. `renameElsewhere` is a rename of the Project in another tab. `switchElsewhere` is a switch to Chapter A in
- * another tab, so the Session base follows the switch. `failNext(names)` answers the next request of each given name
- * with a 503 problem. `omitFromNextList()` gives the next list read with no Project, as after a deletion in another
- * tab. `releaseOnly(names)` releases only the held requests of the given names. `requestsEnded(count)` resolves when
+ * revision. `renameElsewhere` is a rename of the Project in another tab, and `announce` gives its Activity event.
+ * `switchElsewhere` is a switch to Chapter A in another tab, so the Session base follows the switch. `failNext(names)`
+ * answers the next request of each given name with a 503 problem. `releaseOnly(names)` releases only the held requests of the given names. `requestsEnded(count)` resolves when
  * `count` requests started and no request is in flight. With `proposalResult`,
  * the Run of the Conversation has a Proposal result with a change in Chapter A. With `locationB`, it also has a
  * Proposal result with a change in Chapter B, which the open suggestions of Chapter B list. With `third`, the Project also has
@@ -186,7 +187,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     rejected: false, revised: false, edited: false, switches: 0, title: "Chapter A", treeRevision: 3,
     projectTitle: "Project A", projectRevision: 1, projectRenames: [] as string[],
     late: undefined as { chapter: boolean; session: boolean } | undefined, earlierB: false,
-    storedBase: undefined as GetEditorSessionResponse | undefined };
+    storedBase: undefined as GetEditorSessionResponse | undefined,
+    events: [] as Promise<ProjectActivityEvent>[] };
   const project = () => ({ ...scenario.project.project, title: state.projectTitle, open: open() });
   const revisionA = () => state.accepted ? chapterRevision(ACCEPTED_REVISION, PROPOSAL.candidate_text)
     : state.edited ? chapterRevision(EDITED_REVISION, PROPOSAL.candidate_text) : chapterRevision(REVISION, "Base");
@@ -197,7 +199,6 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   let holdEach = false;
   let answerFirst = new Set<string>();
   const failing = new Set<string>();
-  let omitList = false;
   const held: { name: string; resolve: () => void }[] = [];
   // Each wait for the end of the requests up to a count.
   const endWaits: { count: number; resolve: () => void }[] = [];
@@ -255,11 +256,9 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     }
     if (name === PROTOCOL) return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (name === LIST) {
-      const omitted = omitList;
-      omitList = false;
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
-        projects: omitted ? [] : [{ project_scope: scope, title: state.projectTitle,
+        projects: [{ project_scope: scope, title: state.projectTitle,
           revision: String(state.projectRevision), open: open() }] });
     }
     if (name === PROJECT_READ) {
@@ -312,7 +311,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       return jsonResponse({ schema_id: "storyos.query.snapshot.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000015", project_scope: scope, snapshot: canonical() });
     }
-    if (name === `GET ${P}/activity`) return emptyActivityStream();
+    if (name === `GET ${P}/activity`) return activityStream(await Promise.all(state.events), init);
     if (name === ASSISTANCE && assistant !== undefined) {
       return jsonResponse({ ...assistanceFixture, project_scope: scope,
         assistance: { ...assistanceFixture.assistance, availability: assistant } });
@@ -550,13 +549,17 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       else state.rejected = true;
     },
     renameElsewhere(title: string) { state.projectTitle = title; state.projectRevision += 1; },
+    // The Activity event `project_updated` of the last rename in another tab.
+    announce() {
+      state.events.push(projectUpdatedEvent(state.projectTitle, String(state.projectRevision),
+        String(state.events.length + 1)));
+    },
     switchElsewhere() {
       state.current = CHAPTER;
       settle(ELSEWHERE_SWITCH_SNAPSHOT);
     },
     changeTreeElsewhere() { state.treeRevision += 1; },
     failNext(names: string[]) { for (const name of names) failing.add(name); },
-    omitFromNextList() { omitList = true; },
     earlierChapterB(on: boolean) { state.earlierB = on; },
     holdAfter(trigger: string, names: string[]) { armed = { trigger, names }; },
     hold(names: string[]) { holding = new Set(names); },
@@ -1878,9 +1881,11 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
       authorEdits: 0, editable: "true", unexpected: [] });
   });
 
-// Another tab renamed the Project before the Acceptance (#1967). The response has the new title and no Project revision.
-it("shows the title of a Project rename in another tab after an applied acceptance whose response has the Editor "
-  + "Session state, and the next rename names the current revision", async () => {
+// Another tab renamed the Project before the Acceptance (#1967). The response has the new title and no Project
+// revision, so the acceptance takes no Project field. The Activity read that the acceptance starts gives the event of the
+// rename, and the Project read after it gives the new title and revision.
+it("shows the title of a Project rename in another tab after an applied acceptance, from the Project read after the "
+  + "Activity read that the acceptance starts, and the next rename names the current revision", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE, ACCEPTANCE,
     PROJECT_RENAME], proposals: true, acceptance: "applied", responseState: true });
   const workspace = await openWorkspace(server);
@@ -1889,6 +1894,7 @@ it("shows the title of a Project rename in another tab after an applied acceptan
   await expect.poll(() => accept()?.disabled).toBe(false);
   const before = server.log.started.length;
   server.renameElsewhere("Project A, other tab");
+  server.announce();
 
   accept()!.click();
 
@@ -1896,62 +1902,24 @@ it("shows the title of a Project rename in another tab after an applied acceptan
     .querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id"),
   editable: workspace.root.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable") });
   await expect.poll(shown).toEqual({ heading: "Project A, other tab", revision: ACCEPTED_REVISION, editable: "true" });
-  // The Challenge, the command, and the list read for the Project revision, in this order. The reads of the view
-  // start after them. No read of the Project, the Chapter, or the Editor Session follows.
-  const requests = () => stepsThenView(server, before, 3);
-  const expected = { steps: [CHALLENGE, ACCEPTANCE, LIST], view: [...VIEW_READS].sort() };
+  // The Challenge and the command, in this order, with no list read. The reads of the view start after them, and the
+  // Project read follows their Activity read.
+  const requests = () => stepsThenView(server, before, 2);
+  const expected = { steps: [CHALLENGE, ACCEPTANCE], view: [...VIEW_READS, PROJECT_READ].sort() };
   await settledRequests(server, requests, expected);
-  expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
+  const started = server.log.started.slice(before);
+  expect({ ...requests(), projectReadAfterActivity: started.indexOf(PROJECT_READ) > started.indexOf(ACTIVITY_READ),
+    unexpected: server.log.unexpected }).toEqual({ ...expected, projectReadAfterActivity: true, unexpected: [] });
 
   await renameProject(workspace.root, "Project A, renamed");
   expect({ revisions: server.projectRenames, unexpected: server.log.unexpected })
     .toEqual({ revisions: ["2"], unexpected: [] });
 });
 
-// The list read for the Project revision fails or has no Project, so the page opens the Project again with each check
-// of the first open. Both orders: the Project read of the open answers before or after its list read.
-it.each([["fails", "failed", PROJECT_READ], ["fails", "failed", LIST], ["has no Project", "omitted", PROJECT_READ],
-  ["has no Project", "omitted", LIST]] as const)(
-  "opens the Project again when the list read after an applied acceptance with a renamed Project %s, with the %s "
-  + "response of the open first", async (_name, list, first) => {
-  const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE,
-    ACCEPTANCE, PROJECT_RENAME], proposals: true, acceptance: "applied", responseState: true });
-  const workspace = await openWorkspace(server);
-  const accept = () => workspace.root.querySelector<HTMLButtonElement>(
-    `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
-  await expect.poll(() => accept()?.disabled).toBe(false);
-  const before = server.log.started.length;
-  server.renameElsewhere("Project A, other tab");
-  if (list === "failed") server.failNext([LIST]);
-  else server.omitFromNextList();
-  server.holdAfter(LIST, [PROJECT_READ, LIST]);
-
-  accept()!.click();
-
-  await expect.poll(() => server.held()).toBe(2);
-  server.releaseOnly([first]);
-  await expect.poll(() => server.held()).toBe(1);
-  server.release();
-  await expect.poll(() => projectHeading(workspace.root)).toBe("Project A, other tab");
-  // Each request from the click: the Challenge, the command, and the list read, in this order. Then the four reads of
-  // the open start at the same time, and the reads of the view start after them.
-  const requests = () => {
-    const started = server.log.started.slice(before);
-    return { steps: started.slice(0, 3), open: started.slice(3, 7).sort(), view: started.slice(7).sort() };
-  };
-  const expected = { steps: [CHALLENGE, ACCEPTANCE, LIST], open: reopenReads(CHAPTER).sort(),
-    view: [...VIEW_READS].sort() };
-  await settledRequests(server, requests, expected);
-  expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
-
-  await renameProject(workspace.root, "Project A, renamed");
-  expect({ revisions: server.projectRenames, unexpected: server.log.unexpected })
-    .toEqual({ revisions: ["2"], unexpected: [] });
-});
-
-// This tab renamed the Project, and another tab renamed it back to the title of the last open of this tab.
-it("shows the title of a rename back in another tab after an applied acceptance whose response has the Editor Session "
-  + "state", async () => {
+// This tab renamed the Project, and another tab renamed it back to the title of the last open of this tab. The
+// acceptance keeps the title of this tab: only the Project read after the Activity read has a newer revision.
+it("shows the title of a rename back in another tab after an applied acceptance, from the Project read after the "
+  + "Activity read that the acceptance starts", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE, ACCEPTANCE,
     PROJECT_RENAME], proposals: true, acceptance: "applied", responseState: true });
   const workspace = await openWorkspace(server);
@@ -1960,15 +1928,20 @@ it("shows the title of a rename back in another tab after an applied acceptance 
   await expect.poll(() => accept()?.disabled).toBe(false);
   await renameProject(workspace.root, "Project A, renamed");
   server.renameElsewhere("Project A");
+  server.announce();
   const before = server.log.started.length;
+  server.holdAfter(ACCEPTANCE, [ACTIVITY_READ]);
 
   accept()!.click();
 
-  await expect.poll(() => ({ heading: projectHeading(workspace.root), revision: workspace.root
-    .querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id") }))
-    .toEqual({ heading: "Project A", revision: ACCEPTED_REVISION });
-  const requests = () => stepsThenView(server, before, 3);
-  const expected = { steps: [CHALLENGE, ACCEPTANCE, LIST], view: [...VIEW_READS].sort() };
+  const shown = () => ({ heading: projectHeading(workspace.root), revision: workspace.root
+    .querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id") });
+  await expect.poll(() => server.held()).toBe(1);
+  await expect.poll(shown).toEqual({ heading: "Project A, renamed", revision: ACCEPTED_REVISION });
+  server.release();
+  await expect.poll(shown).toEqual({ heading: "Project A", revision: ACCEPTED_REVISION });
+  const requests = () => stepsThenView(server, before, 2);
+  const expected = { steps: [CHALLENGE, ACCEPTANCE], view: [...VIEW_READS, PROJECT_READ].sort() };
   await settledRequests(server, requests, expected);
   expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 

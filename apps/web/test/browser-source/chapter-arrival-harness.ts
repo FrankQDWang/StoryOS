@@ -10,6 +10,7 @@ import deleteChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import type { AgentRunStatus, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
@@ -21,7 +22,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
-  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
+  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, activityStream, chapterRevision, closeTrackedDatabases,
   createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
   requireDigestValue, trackDatabase,
 } from "./scenario.ts";
@@ -134,7 +135,7 @@ export function arrivalServer() {
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
-    activity: [] as { stream_sequence: string }[], assistance: false, undo: false, undoAnswer: undefined as unknown,
+    activity: [] as ProjectActivityEvent[], assistance: false, undo: false, undoAnswer: undefined as unknown,
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
@@ -314,16 +315,9 @@ export function arrivalServer() {
       return jsonResponse({ ...await session(), schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === ACTIVITY && server.refuse.has(name)) throw new TypeError("Failed to fetch");
-    if (name === ACTIVITY) {
-      // As the Server does, the read gives each event after the position of its cursor, or after the Snapshot
-      // (`crates/storyos-server/src/snapshot.rs:73-83`). The cursor of an event is `cursor-<sequence>`.
-      const cursor = new Headers(init?.headers).get("last-event-id");
-      const after = cursor === null ? 0 : Number(cursor.slice("cursor-".length));
-      return new Response(server.activity.filter((event) => Number(event.stream_sequence) > after).map((event) =>
-        `id: cursor-${event.stream_sequence}\nevent: storyos.project-activity\ndata: ${JSON.stringify(event)}\n\n`)
-        .join(""),
-      { status: 200, headers: { "content-type": "text/event-stream" } });
-    }
+    // As the Server does, the read gives each event after the position of its cursor, or after the Snapshot
+    // (`crates/storyos-server/src/snapshot.rs:73-83`).
+    if (name === ACTIVITY) return activityStream(server.activity, init);
     if (name === SEARCH && (JSON.parse(String(init?.body)) as { selection?: string }).selection === "manuscript") {
       server.searchQueries.push((JSON.parse(String(init?.body)) as { query_text: string }).query_text);
       if (server.refuse.has(name)) throw new TypeError("Failed to fetch");

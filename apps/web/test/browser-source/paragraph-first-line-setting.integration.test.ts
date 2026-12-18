@@ -4,8 +4,8 @@ import type { FirstLine } from "../../../../generated/typescript/storyos-public-
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
 import { PROJECT_CHANGED_SENTENCE } from "../../src/project-change.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { ACTIVITY, P, openWorkspace, sha256, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER, OWNER, PROJECT, REVISION, createAppliedActivityEvent, jsonResponse } from "./scenario.ts";
+import { P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse, projectUpdatedEvent } from "./scenario.ts";
 import { cardShown } from "./settings-card-host.ts";
 
 // The section 正文 of the settings card: the default first line of the paragraphs of the Project (ADR 0126,
@@ -209,7 +209,7 @@ it("gets a conflict for a choice after a rename in another tab, and sends the ti
   await expect.poll(() => shown().failure).toBe(PROJECT_CHANGED_SENTENCE);
   await settled(model);
   const conflicted = { shown: shown(), heading: heading(workspace.root), server: workspace.server.projectTitle };
-  workspace.server.activity = [await projectUpdated("Project B")];
+  workspace.server.activity = [await projectUpdatedEvent("Project B", "2")];
   // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
@@ -293,18 +293,6 @@ it("shows the card again at 正文 after a close when the change fails", async (
     shown: { manuscript: "indented", pressed: ["indented"], failure: "段落首行未保存。请重试。" }, unexpected: [] });
 });
 
-/** The event of an Update Project of another tab that gives the Project the revision 2. */
-async function projectUpdated(title = "Project A") {
-  const payload = { kind: "project_updated", title, revision: "2" };
-  const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-0000002365b1",
-    commandId: "018f0000-0000-7001-8000-0000002365b2", receiptId: "018f0000-0000-7001-8000-0000002365b3",
-    correlationId: "018f0000-0000-7001-8000-0000002365b4", revisionId: REVISION,
-    commitId: "018f0000-0000-7001-8000-0000002365b5", sequence: "1", occurredAt: "2026-08-20T04:00:01.000Z" });
-  return { ...base, event_schema: "storyos.event.project-updated.v1", event_kind: "project_updated",
-    aggregate_ref: { kind: "project", id: PROJECT }, payload,
-    payload_digest: { ...base.payload_digest, value_hex_lowercase: await sha256(JSON.stringify(payload)) } };
-}
-
 // The Activity event has only the title and the revision, so the tab reads the Project for the default. A read that
 // fails is owed: the next Activity read reads the Project again.
 it.each([{ refused: false, projectReads: 1 }, { refused: true, projectReads: 2 }])(
@@ -315,7 +303,7 @@ it.each([{ refused: false, projectReads: 1 }, { refused: true, projectReads: 2 }
       ?.getAttribute("data-activity-processed-through")).toBe("0");
     workspace.server.firstLine = "flush";
     workspace.server.projectRevision = 2;
-    workspace.server.activity = [await projectUpdated()];
+    workspace.server.activity = [await projectUpdatedEvent("Project A", "2")];
     if (refused) workspace.server.refuse.add(`GET ${P}`);
     const reads = () => workspace.server.requests.filter((name) => name === `GET ${P}`).length;
     const before = reads();

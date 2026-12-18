@@ -335,10 +335,6 @@ export async function createAppliedActivityEvent(
     authoritative_commit_id: options.commitId,
     author_action_sequence: options.authorActionSequence ?? options.sequence,
   };
-  const digest = new Uint8Array(await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify(canonicalJson(payload))),
-  ));
   return {
     envelope_version: 1,
     activity_profile: "storyos.project-activity.v1",
@@ -364,11 +360,36 @@ export async function createAppliedActivityEvent(
     payload_digest: {
       algorithm: "sha256",
       profile: "storyos.event-payload.jcs.v1",
-      value_hex_lowercase: [...digest]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join(""),
+      value_hex_lowercase: await payloadDigest(payload),
     },
     application_wire_record_ref: options.eventId,
     limit_profile_revision: "storyos.foundation.absolute.v1",
   };
+}
+
+async function payloadDigest(payload: unknown): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode(JSON.stringify(canonicalJson(payload)))));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The Activity event of an Update Project of another tab, which gives the Project `title` at `revision`. */
+export async function projectUpdatedEvent(title: string, revision: string, sequence = "1"): Promise<ProjectActivityEvent> {
+  const payload = { kind: "project_updated", title, revision } as unknown as ProjectActivityEvent["payload"];
+  const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-0000002365b1",
+    commandId: "018f0000-0000-7001-8000-0000002365b2", receiptId: "018f0000-0000-7001-8000-0000002365b3",
+    correlationId: "018f0000-0000-7001-8000-0000002365b4", revisionId: REVISION,
+    commitId: "018f0000-0000-7001-8000-0000002365b5", sequence, occurredAt: "2026-08-20T04:00:01.000Z" });
+  return { ...base, event_schema: "storyos.event.project-updated.v1", event_kind: "project_updated",
+    aggregate_ref: { kind: "project", id: PROJECT }, payload,
+    payload_digest: { ...base.payload_digest, value_hex_lowercase: await payloadDigest(payload) } };
+}
+
+/** The Activity stream of `events` after the cursor of the read, as the Server gives it. The cursor is `cursor-<sequence>`. */
+export function activityStream(events: readonly ProjectActivityEvent[], init: RequestInit | undefined): Response {
+  const cursor = new Headers(init?.headers).get("last-event-id");
+  const after = cursor === null ? 0 : Number(cursor.slice("cursor-".length));
+  return new Response(events.filter((event) => Number(event.stream_sequence) > after).map((event) =>
+    `id: cursor-${event.stream_sequence}\nevent: storyos.project-activity\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+  { status: 200, headers: { "content-type": "text/event-stream" } });
 }
