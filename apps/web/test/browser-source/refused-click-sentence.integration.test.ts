@@ -789,11 +789,9 @@ it.each([
     path: () => `${OTHER_PROJECT}/anti-forgery-challenges`,
     body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }) },
   { name: "a Challenge with an empty body", plan: "edits", method: "POST",
-    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "",
-    reason: "unreadable: Failed to execute 'json' on 'Request': Unexpected end of JSON input" },
+    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "", reason: "unreadable" },
   { name: "a Challenge whose body is not JSON", plan: "edits", method: "POST",
-    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "route_template",
-    reason: "unreadable: Failed to execute 'json' on 'Request': Unexpected token 'r', \"route_template\" is not valid JSON" },
+    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "route_template", reason: "unreadable" },
   { name: "a Challenge of another route", plan: "edits", method: "POST",
     path: ({ project }: Paths) => `${project}/anti-forgery-challenges`,
     body: JSON.stringify({ route_template: "/api/v1/projects/{project_id}/chapters" }), reason: "challenge" },
@@ -823,12 +821,16 @@ it.each([
     }
     if (plan === "hold") transport.control.hold = "rejections";
     const before = { ...transport.control, held: transport.control.held.length };
+    // The fake gives the error of the browser for a body that is not JSON, and its text changes with the browser.
+    const browserError = await new Request(location.origin, { method, body: body ?? null }).json()
+      .then(() => "", (error: Error) => error.message);
+    const unreadable = reason === "unreadable" ? `unreadable: ${browserError}` : reason;
     await expect(transport.fetchImpl(`${location.origin}${target}`,
       { method, ...body === undefined ? {} : { body, headers: JSON_TYPE } })).rejects.toThrow();
     expect({ control: { ...transport.control, held: transport.control.held.length }, authorEdits: transport.authorEdits,
       requests: transport.requests, unexpected: transport.unexpected })
       .toEqual({ control: before, authorEdits: [], requests: [`${method} ${target}`],
-        unexpected: [`${method} ${location.origin}${target} ${reason}`] });
+        unexpected: [`${method} ${location.origin}${target} ${unreadable}`] });
   } finally {
     await test.close();
   }
