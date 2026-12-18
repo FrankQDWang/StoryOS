@@ -1,4 +1,5 @@
 import {
+  StoryOSProtocolError,
   createProjectCommandChallenge,
   deleteMemoryEntry,
   digestDeleteMemoryEntry,
@@ -12,12 +13,16 @@ import { challengeRefused } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 
-/** The outcome of one delete, as the Memory section shows it. */
-type MemoryDeleteOutcome = "deleted" | "changed" | "failed";
+/**
+ * The outcome of one delete, as the Memory section shows it. `gone`: the Server does not have the entry (a 404 of the
+ * delete itself).
+ */
+type MemoryDeleteOutcome = "deleted" | "gone" | "changed" | "failed";
 
 /**
- * One delete intent of an entry at a version. A delete that has no known outcome keeps its flight. The next confirm
- * of the same entry at the same version then sends the same idempotency key. Thus the Host applies the delete one time.
+ * One delete intent of an entry at a version. A delete that has no known outcome keeps its flight. The next send of a
+ * delete of the same entry at the same version then has the same idempotency key. Thus the Host applies the delete one
+ * time.
  */
 export type MemoryDeleteFlight = {
   identity: string;
@@ -51,6 +56,8 @@ export async function deleteMemoryEntryOnce(connection: Connection & {
   };
   const options = { baseUrl: connection.baseUrl, fetchImpl: connection.fetchImpl,
     projectId: connection.scope.project_id };
+  // Only a 404 of the delete itself says that the entry is not there; a 404 of the Challenge is not about the entry.
+  let sent = false;
   try {
     flight.nonce ??= (await createProjectCommandChallenge({ ...options, request: {
       method: RELEASE_1_OPERATIONS.deleteMemoryEntry.method,
@@ -59,13 +66,17 @@ export async function deleteMemoryEntryOnce(connection: Connection & {
       canonical_command_digest: await digestDeleteMemoryEntry(request, connection.cryptoImpl),
       idempotency_key: flight.idempotencyKey,
     } })).nonce;
+    sent = true;
     const deleted = await deleteMemoryEntry({ ...options, memoryEntryId: connection.memoryEntryId, request,
       idempotencyKey: flight.idempotencyKey, antiForgery: flight.nonce });
     if (!sameScope(deleted.project_scope, connection.scope)) return { outcome: "failed", flight };
     return { outcome: deleted.effect.kind === "conflicted" ? "changed" : "deleted", flight: undefined };
   } catch (error) {
+    if (sent && error instanceof StoryOSProtocolError && error.status === 404) {
+      return { outcome: "gone", flight: undefined };
+    }
     // A refused Challenge admitted nothing under its key, and the delete carries the version of its entry. So the
-    // next confirm is a new flight with a new idempotency key and a new Challenge (#1696).
+    // next send is a new flight with a new idempotency key and a new Challenge (#1696).
     return { outcome: "failed", flight: challengeRefused(error) ? undefined : flight };
   }
 }

@@ -6,7 +6,6 @@ use storyos_application::{
     ProjectReadError, ProjectScope, ReadableExportWorkStore, UserId,
     render_readable_manuscript_from_pinned_source,
 };
-use storyos_core::READABLE_EXPORT_PROFILE;
 use uuid::Uuid;
 
 use super::*;
@@ -117,6 +116,7 @@ pub(crate) async fn complete_claimed_export(
     let Some(operation) = client
         .query_opt(
             "SELECT operation.settled_result,
+                    operation.export_profile,
                     EXISTS (
                       SELECT 1 FROM storyos.human_readable_manuscript_exports AS output
                        WHERE output.owner_user_id = operation.owner_user_id
@@ -141,7 +141,9 @@ pub(crate) async fn complete_claimed_export(
     else {
         return Err(CompleteReadableExportError::StaleFence);
     };
-    if operation.get::<_, Option<String>>(0).is_some() || operation.get::<_, bool>(1) {
+    if operation.get::<_, Option<String>>(/*idx*/ 0).is_some()
+        || operation.get::<_, bool>(/*idx*/ 2)
+    {
         return Ok(CompleteReadableExport::AlreadySettled);
     }
     let canonical_command_digest: String = client
@@ -198,12 +200,15 @@ pub(crate) async fn complete_claimed_export(
             .map_err(complete_read_error)?
             {
                 PinnedExportSourceLoad::Available(source) => {
+                    // The body was made at the admission with the profile of the operation, and the
+                    // Artifact keeps that profile: an operation of v1 that ends after an upgrade stays v1.
                     let manuscript_utf8 = render_readable_manuscript_from_pinned_source(&source);
                     persist_ready_export(
                         client,
                         claim,
                         &canonical_command_digest,
                         &snapshot,
+                        &operation.get::<_, String>(/*idx*/ 1),
                         &manuscript_utf8,
                     )
                     .await
@@ -240,6 +245,7 @@ async fn persist_ready_export(
     claim: &ClaimedReadableExport,
     canonical_command_digest: &str,
     snapshot: &storyos_application::CanonicalSnapshot,
+    export_profile: &str,
     manuscript_utf8: &str,
 ) -> Result<CompleteReadableExport, CompleteReadableExportError> {
     let receipt_id = Uuid::now_v7().to_string();
@@ -316,7 +322,7 @@ async fn persist_ready_export(
                 &receipt_id,
                 &snapshot.snapshot_id,
                 &snapshot.project_activity_position.to_string(),
-                &READABLE_EXPORT_PROFILE,
+                &export_profile,
                 &manuscript_utf8,
                 &content_sha256,
             ],

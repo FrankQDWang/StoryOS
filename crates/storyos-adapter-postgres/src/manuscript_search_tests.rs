@@ -354,11 +354,15 @@ async fn several_live_chapters_load_membership_in_one_statement() {
         vec![
             super::ManuscriptSearchBlockFact {
                 manuscript_block_id: BLOCK_A.to_owned(),
+                block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
                 text: "Alpha".to_owned(),
+                first_line: None,
             },
             super::ManuscriptSearchBlockFact {
                 manuscript_block_id: BLOCK_B.to_owned(),
+                block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
                 text: "Beta".to_owned(),
+                first_line: None,
             },
         ]
     );

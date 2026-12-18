@@ -44,7 +44,7 @@ function exportRoutes(server: Server, named: (readonly string[] | undefined)[] =
     return jsonResponse(forProject(exportedFixture), 202);
   });
   server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`, () =>
-    jsonResponse({ ...forProject(readyExportFixture), manuscript_utf8: made.at(-1) }));
+    jsonResponse({ ...forProject(readyExportFixture), export_profile: exportedFixture.effect.export_profile, manuscript_utf8: made.at(-1) }));
   return made;
 }
 
@@ -482,4 +482,32 @@ it("sends the id of its own create for a new Chapter with the title of an earlie
   expect({ rows, named, unexpected: workspace.server.unexpected })
     .toEqual({ rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☐ Chapter D", "☑ Chapter D"],
       named: [[CHAPTER_E]], unexpected: [] });
+});
+
+// Two new Chapters with one title and one place (#2363). The page has one create at a time: the first create landed,
+// so its Chapter is in the tree, and the second create waits. The selected first row sends its own id after the wait
+// for the second create, not the id of the other row with its title.
+it("sends the id of the selected landed new Chapter while a new Chapter with its title and place waits", async () => {
+  const workspace = await openWorkspace((server) => { server.deleteChapter = true; });
+  const named = [] as (readonly string[] | undefined)[];
+  exportRoutes(workspace.server, named);
+  files = captureDownloads(window);
+  await createChapterD();
+  await expect.poll(() => document.querySelector(`.tree-panel li[data-chapter-id="${CHAPTER_D}"]`)).not.toBeNull();
+  workspace.server.holdAnswer(CREATE);
+  await createChapterD();
+  await selectInCard();
+  for (const input of document.querySelectorAll<HTMLInputElement>("[data-export-chapter] input:checked")) input.click();
+  [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")].find((row) => row.textContent === "Chapter D")!
+    .querySelector("input")!.click();
+  const rows = exportRows();
+  click("[data-export-start]");
+  await expect.poll(outcome).toBe("waiting");
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  const atCreate = named.length;
+  workspace.server.release(CREATE);
+  await expect.poll(() => files!.count()).toBe(1);
+  expect({ rows, atCreate, named, unexpected: workspace.server.unexpected })
+    .toEqual({ rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☑ Chapter D", "☐ Chapter D"], atCreate: 0,
+      named: [[CHAPTER_D]], unexpected: [] });
 });

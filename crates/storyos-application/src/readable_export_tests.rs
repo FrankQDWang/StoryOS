@@ -58,7 +58,9 @@ fn search_chapter(id: &str, text: &str) -> ManuscriptSearchChapterFact {
         head_revision_id: "revision".to_owned(),
         blocks: vec![ManuscriptSearchBlockFact {
             manuscript_block_id: format!("{id}-block"),
+            block_kind: storyos_core::ManuscriptBlockKind::Paragraph,
             text: text.to_owned(),
+            first_line: None,
         }],
     }
 }
@@ -68,11 +70,12 @@ fn live_tree_order_joins_block_text_and_marks_unavailable_chapters() {
     let volumes = readable_volumes_from_canonical_facts(
         &tree(vec![("chapter-a", "Chapter A"), ("chapter-b", "Chapter B")]),
         &[search_chapter("chapter-a", "Hello world")],
+        storyos_core::FirstLine::Indented,
     );
     assert_eq!(
         render_readable_manuscript(&volumes),
         format!(
-            "# Volume A\n\n## Chapter A\n\nHello world\n\n## Chapter B\n\n{READABLE_EXPORT_UNAVAILABLE_MARKER}\n"
+            "# Volume A\n\n## Chapter A\n\n\u{3000}\u{3000}Hello world\n\n## Chapter B\n\n{READABLE_EXPORT_UNAVAILABLE_MARKER}\n"
         )
     );
 }

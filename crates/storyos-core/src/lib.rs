@@ -355,7 +355,7 @@ pub use read_tool_result::{
 };
 pub use readable_export::{
     READABLE_EXPORT_PROFILE, READABLE_EXPORT_UNAVAILABLE_MARKER, ReadableExportChapter,
-    ReadableExportVolume, render_readable_manuscript,
+    ReadableExportVolume, readable_chapter_body, render_readable_manuscript,
 };
 pub use rebuild_expired_reference::{
     ContinuationReferenceCondition, ExpiryRebuildBlock, ExpiryRebuildDecision,

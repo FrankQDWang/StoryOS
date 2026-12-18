@@ -20,6 +20,7 @@ const INSTRUCTION = "每次回答都用中文，语气克制。";
 const BELL = "铜铃是师父留下的，林舟从不离身。";
 const CONFLICT_REASON = "第一章写林舟把铜铃丢进了河里。";
 const CHANGED_BELL = "铜铃已经丢进了河里。";
+const CHANGED_FIRE = "渡口的火是从船头的灯笼烧起来的。";
 const QUESTION = "Which wording should stay in this sentence?";
 
 /** A `create` operation of a consolidation pass for the observations `observations` of its input. */
@@ -341,16 +342,39 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(await bell.locator(".memory-entry-text").textContent(), CHANGED_BELL);
     await choose(2);
 
-    // 7. The author deletes entry 2. A later capture asks for it again, statement 9 makes the Conversation row due,
-    // and statement 10 makes the pass due. The pass refuses the create, and entry 2 stays deleted.
+    // 7. The author changes the text of entry 3 in place (ADR 0132). Then the author deletes entry 2 and entry 3, takes
+    // back the last delete with 撤销, and closes the card: the close sends the one held delete (ADR 0133). The Server
+    // has entry 1, entry 3 with the change of the author, and no entry 2. A later capture asks for entry 2 again,
+    // statement 9 makes the Conversation row due, and statement 10 makes the pass due. The pass refuses the create, and
+    // entry 2 stays deleted.
+    await choose(3);
+    await fire.locator("[data-memory-edit]").click();
+    await page.locator("[data-memory-edit-text]").fill(CHANGED_FIRE);
+    const changed = page.waitForResponse((reply) => reply.request().method() === "PUT"
+      && new URL(reply.url()).pathname.includes("/memory-entries/"));
+    await page.locator("[data-memory-save]").click();
+    assert.equal((await changed).status(), 200);
+    await expect(fire.locator('[data-memory-entry-origin="author_edit"]')).toHaveText("你改过的");
+    await choose(2);
     await pair.locator("[data-memory-delete]").click();
-    await pair.locator("[data-memory-delete-confirm]").click();
+    await fire.locator("[data-memory-delete]").click();
+    await expect(page.locator("[data-memory-foot]")).toHaveText("已删除 2 条。撤销");
+    await page.locator("[data-memory-undo]").click();
+    await expect(page.locator("[data-memory-foot]")).toHaveText("已删除。撤销");
     await expect(page.locator('[data-memory-group="relationship"]')).toHaveCount(0);
-    // The entry leaves at the click (ADR 0123), and the cross closes the card at the click. The card stays mounted
-    // until the answer of the delete, so the journey waits for its end before the next message.
+    const deleted = page.waitForResponse((reply) => reply.request().method() === "DELETE"
+      && new URL(reply.url()).pathname.includes("/memory-entries/"));
+    // The cross closes the card at the click. The card stays mounted until the answer of the delete, so the journey
+    // waits for its end before the next message.
     await page.locator("[data-return-to-writing]").click();
+    assert.equal((await deleted).status(), 200);
     await page.waitForURL(workspace);
     await expect(page.locator("[data-project-settings]")).toHaveCount(0);
+    assert.equal(await value(`SELECT string_agg(entry_number || ' ' || state || ' ' || (cause ->> 'kind')
+        || CASE WHEN text = '${CHANGED_FIRE}' THEN ' changed' ELSE '' END, ', ' ORDER BY entry_number)
+      FROM (SELECT DISTINCT ON (entry_number) * FROM storyos.memory_entry_versions
+             WHERE project_id = '${project}'::uuid ORDER BY entry_number, version DESC) AS last`),
+    "1 current author_request, 2 deleted author_delete, 3 current author_edit changed");
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await message(`再整理一下。\n${capture([scripted("relationship", "林舟与阿禾", 1)])}`);
     await value(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
@@ -377,7 +401,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     // The editor can send the typed lines in one or more Author Edits, so the count leaves out that kind.
     await assertProjectReceipts([project], { projects: 1, kinds: "listed", receipts: { createProject: 1,
       updateProjectAssistance: 1, createVolume: 1, createChapter: 2, updateProjectInstruction: 1, createAgentRun: 10,
-      deleteMemoryEntry: 1 } });
+      updateMemoryEntry: 1, deleteMemoryEntry: 1 } });
   } finally {
     for (const close of started.reverse()) await close();
   }

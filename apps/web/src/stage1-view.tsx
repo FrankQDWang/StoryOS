@@ -305,9 +305,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [shownTree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
-  // The state that a click of 导出 shows: the end of each work that the page shows, then the save of the input of the
-  // editor part that is present at that time (#2342).
-  const shownSaved = async () => await shownWork.ended() && await (editor.current?.saved() ?? true);
+  // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
+  // first line (#2366), then the save of the input of the editor part that is present at that time (#2342).
+  const shownSaved = async () => await shownWork.ended() && await name.firstLineSaved()
+    && await (editor.current?.saved() ?? true);
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
@@ -358,7 +359,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       tree={(
         <>
           <TreeTop plusSlot={setPlusSlot}
-            title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl} />}
+            title={<ProjectTitle change={name} projectId={projectId} baseUrl={baseUrl} fetchImpl={fetchImpl}
+              leave={props.settingsControl.leave} />}
             search={search} />
           {search.matches}
           {shownTree === undefined ? null : (
@@ -1610,7 +1612,7 @@ function EmptyProjectReadyView({
         <>
           <TreeTop plusSlot={setPlusSlot}
             title={<ProjectTitle change={name} projectId={project.project.project_id} baseUrl={baseUrl}
-              fetchImpl={fetchImpl} />}
+              fetchImpl={fetchImpl} leave={settingsControl.leave} />}
             search={search} />
           {search.matches}
           {(volumeRemoval ?? addressNotice) === undefined ? null : (

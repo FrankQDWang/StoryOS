@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use storyos_core::{ReadableExportChapter, ReadableExportVolume};
+use storyos_core::{FirstLine, ReadableExportChapter, ReadableExportVolume, readable_chapter_body};
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
@@ -69,16 +69,21 @@ pub fn tree_of_readable_export_extent(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadableExportOperation {
     pub export_id: String,
+    /// The profile of the admission. A replay of a command that was admitted with an earlier
+    /// profile names that profile, as the status read and the Artifact do.
+    pub export_profile: String,
     pub source_snapshot: CanonicalSnapshot,
 }
 
 pub type ExportHumanReadableManuscriptAdmission = AdmittedProjectCommand<ReadableExportOperation>;
 
 /// Join live tree titles with canonical Block facts. A live Chapter without a
-/// loadable payload is an explicit gap, never invented prose.
+/// loadable payload is an explicit gap, never invented prose. The body of a Chapter has the
+/// first line of each paragraph, with `default` for a paragraph with no value (profile v2).
 pub fn readable_volumes_from_canonical_facts(
     tree: &CanonicalTreeFacts,
     chapters: &[ManuscriptSearchChapterFact],
+    default: FirstLine,
 ) -> Vec<ReadableExportVolume> {
     tree.volumes
         .iter()
@@ -91,11 +96,12 @@ pub fn readable_volumes_from_canonical_facts(
                     title: chapter.title.clone(),
                     body: chapters.iter().find_map(|fact| {
                         (fact.chapter_id == chapter.chapter_id).then(|| {
-                            fact.blocks
-                                .iter()
-                                .map(|block| block.text.as_str())
-                                .collect::<Vec<_>>()
-                                .join("\n")
+                            readable_chapter_body(
+                                fact.blocks.iter().map(|block| {
+                                    (&block.block_kind, block.text.as_str(), block.first_line)
+                                }),
+                                default,
+                            )
                         })
                     }),
                 })
