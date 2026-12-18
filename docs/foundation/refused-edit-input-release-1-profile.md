@@ -22,7 +22,8 @@ command or result. The Project archive format has no Draft table family.
 These rules also apply:
 
 - The batch policy `storyos.author-edit-batch.release-1.preview.v1` keeps its
-  legacy 250 ms, 240-unit, and 240-primitive selection. Its retained synthetic
+  legacy 250 ms and 240-unit selection. One Author Edit has 2,000 primitives or
+  less in all its units (ADR 0136). Its retained synthetic
   browser measurements and their exact
   [retained policy source](../research/author-edit-batch-prerelease-policy-source.v1.json)
   cover the legacy primitive workload only.

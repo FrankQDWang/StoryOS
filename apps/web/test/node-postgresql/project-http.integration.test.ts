@@ -409,8 +409,9 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         suffix: "081",
         author_edit_units: [{
           ...firstAuthorEditUnit,
+          // One more than the 2,000 primitives of one Author Edit (ADR 0136).
           normalized_primitives: Array.from(
-            { length: 241 }, () => firstAuthorEditPrimitive,
+            { length: 2_001 }, () => firstAuthorEditPrimitive,
           ),
         }],
       },

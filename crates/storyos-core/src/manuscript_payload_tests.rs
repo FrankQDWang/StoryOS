@@ -391,6 +391,55 @@ fn one_unit_replaces_then_splits_so_pasted_paragraphs_receive_new_identities() {
     );
 }
 
+/// A paste of many lines: each split keeps no capacity of the text that left its Block (ADR 0136).
+#[test]
+fn splits_of_a_paste_keep_no_capacity_of_the_text_that_left_each_block() {
+    let lines: Vec<String> = (0..50).map(|index| format!("第{index}行")).collect();
+    let mut command = split_command();
+    command.current_payload = upgrade_legacy_manuscript("Hello", "block-left");
+    let mut primitives = vec![AuthorEditPrimitive::ReplaceBlockSelection {
+        manuscript_block_id: "block-left".to_owned(),
+        from: 5,
+        to: 5,
+        text: lines.concat(),
+    }];
+    let mut left = ("block-left".to_owned(), 5_u32);
+    for (index, line) in lines.iter().enumerate() {
+        let new_manuscript_block_id = format!("block-{index}");
+        primitives.push(AuthorEditPrimitive::SplitBlock {
+            manuscript_block_id: left.0.clone(),
+            offset: left.1,
+            new_manuscript_block_id: new_manuscript_block_id.clone(),
+        });
+        left = (new_manuscript_block_id, line.encode_utf16().count() as u32);
+    }
+    command.author_edit_units = vec![AuthorEditUnit {
+        normalized_primitives: primitives,
+        selection_snapshot: SelectionSnapshot {
+            coordinate_profile: UTF16_COORDINATE_PROFILE.to_owned(),
+            from: 5,
+            to: 5,
+        },
+    }];
+    let TransitionOutcome::Applied(payload) = apply_versioned_author_edit(&command) else {
+        panic!("the paste did not apply");
+    };
+    assert_eq!(
+        payload
+            .blocks
+            .iter()
+            .map(|block| (
+                block.text.as_str(),
+                block.text.capacity() == block.text.len()
+            ))
+            .collect::<Vec<_>>(),
+        std::iter::once("Hello")
+            .chain(lines.iter().map(String::as_str))
+            .map(|text| (text, true))
+            .collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn one_unit_moves_a_block_and_keeps_both_identities() {
     let mut command = split_command();

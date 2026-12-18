@@ -235,6 +235,8 @@ interface AppliedAuthorEditResponseOptions {
   readonly authoritativeCommitId?: string;
   readonly authoritativeRevisionId?: string;
   readonly body?: string;
+  /** The Blocks of the Revision, when they are not one Block with `body`. */
+  readonly blocks?: readonly { manuscript_block_id: string; text: string; first_line?: FirstLine }[];
   readonly commandDigest: DigestValue;
   /** The first line of the one paragraph of the Revision. */
   readonly firstLine?: FirstLine;
@@ -288,7 +290,10 @@ export function createAppliedAuthorEditResponse(
     },
     effect: {
       kind: "authoritative_applied",
-      authoritative_revision: chapterRevision(revisionId, options.body ?? "Base!?", BLOCK, options.firstLine),
+      authoritative_revision: options.blocks === undefined
+        ? chapterRevision(revisionId, options.body ?? "Base!?", BLOCK, options.firstLine)
+        : { revision_id: revisionId, body: options.body ?? "",
+          blocks: options.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) },
       authoritative_commit_id: commitId,
       author_action_sequence: position,
       project_activity_position: position,
