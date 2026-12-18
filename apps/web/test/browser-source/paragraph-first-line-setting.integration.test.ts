@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
 import { PROJECT_CHANGED_SENTENCE } from "../../src/project-change.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { P, RUN_START, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse, projectUpdatedEvent } from "./scenario.ts";
 import { cardShown } from "./settings-card-host.ts";
 
@@ -86,6 +87,7 @@ const shown = () => ({
   failure: document.querySelector("[data-paragraph-first-line-failure]")?.textContent,
 });
 const heading = (root: HTMLElement) => root.querySelector(".project-heading h1")?.textContent;
+const renameInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>("form[data-rename] input")?.value;
 async function openSection() {
   click("[data-project-settings-link]");
   await expect.poll(() => document.querySelector('[data-settings-item="body"]')).not.toBeNull();
@@ -208,11 +210,15 @@ it("gets a conflict for a choice after a rename in another tab, and sends the ti
   end();
   await expect.poll(() => shown().failure).toBe(PROJECT_CHANGED_SENTENCE);
   await settled(model);
-  const conflicted = { shown: shown(), heading: heading(workspace.root), server: workspace.server.projectTitle };
+  const conflicted = { shown: shown(), heading: heading(workspace.root), server: workspace.server.projectTitle,
+    rename: workspace.root.querySelector("[data-rename-error]")?.textContent };
   workspace.server.activity = [await projectUpdatedEvent("Project B", "2")];
   // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
+  // The author ends the rename form with Escape.
+  workspace.root.querySelector<HTMLInputElement>("form[data-rename] input")!.focus();
+  await userEvent.keyboard("{Escape}");
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.saveState).toBe("saved");
   await expect.poll(() => heading(workspace.root)).toBe("Project B");
@@ -224,7 +230,7 @@ it("gets a conflict for a choice after a rename in another tab, and sends the ti
   expect({ conflicted, last: shown(), sent: model.sent.map(without), server: [workspace.server.projectTitle,
     workspace.server.firstLine], unexpected: workspace.server.unexpected }).toEqual({
     conflicted: { shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE },
-      heading: "Project A", server: "Project B" },
+      heading: undefined, server: "Project B", rename: PROJECT_CHANGED_SENTENCE },
     last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
     sent: [ask("Project A", "1", "flush"), ask("Project B", "2", "flush")], server: ["Project B", "flush"],
     unexpected: [] });
@@ -258,7 +264,7 @@ it.each([
     server: ["Project B", "flush", 3], unexpected: [] });
 });
 
-// A choice that waits after a failed rename still goes, with its own result.
+// A choice that waits after a failed rename still goes, with its own result. The sentence of the rename stays.
 it("sends a choice that waits after a rename that fails", async () => {
   const { workspace, model, end } = await start(["refused", "refused"]);
   await rename(workspace.root, "Project B");
@@ -268,12 +274,61 @@ it("sends a choice that waits after a rename that fails", async () => {
   await expect.poll(() => model.sent.length).toBe(3);
   await settled(model);
 
-  expect({ heading: heading(workspace.root), shown: shown(),
+  // The rename form keeps the typed title with the sentence.
+  expect({ typed: renameInput(workspace.root), shown: shown(),
     renameFailure: workspace.root.querySelector("[data-rename-error]")?.textContent, sent: model.sent.map(without),
-    unexpected: workspace.server.unexpected }).toEqual({ heading: "Project A",
+    unexpected: workspace.server.unexpected }).toEqual({ typed: "Project B",
     shown: { manuscript: "flush", pressed: ["flush"], failure: undefined },
-    renameFailure: undefined, sent: [ask("Project B", "1"), ask("Project B", "1"), ask("Project A", "1", "flush")],
+    renameFailure: "重命名未确认，标题已保留。请按 Enter 重试。",
+    sent: [ask("Project B", "1"), ask("Project B", "1"), ask("Project A", "1", "flush")],
     unexpected: [] });
+});
+
+// The first action fails, and the next one waits after it. Each field keeps its own sentence, and the card that the
+// author closed shows again at 正文: the choice failed with a refusal, or it ended at the conflict of the rename.
+it.each([
+  { name: "a choice that fails, then a rename", first: "choice", sentence: "段落首行未保存。请重试。",
+    title: { heading: "Project B", failure: undefined } },
+  { name: "a rename with a conflict, then a choice", first: "rename", sentence: PROJECT_CHANGED_SENTENCE,
+    title: { heading: undefined, failure: PROJECT_CHANGED_SENTENCE } },
+])("shows the card again at 正文 after a close at $name", async ({ first, sentence, title }) => {
+  const { workspace, model, end } = await start(first === "choice" ? ["refused", "refused"] : []);
+  if (first === "rename") workspace.server.projectRevision = 2;
+  for (const action of first === "choice" ? ["choice", "rename"] : ["rename", "choice"]) {
+    if (action === "choice") click('[data-first-line-choice="flush"]');
+    else await rename(workspace.root, "Project B");
+    await expect.poll(() => model.sent.length).toBe(1);
+  }
+  await new Promise(requestAnimationFrame);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  end();
+  await expect.poll(cardShown).toBe(true);
+  await settled(model);
+  expect({ panel: document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel"),
+    shown: shown(), title: { heading: heading(workspace.root),
+      failure: workspace.root.querySelector("[data-rename-error]")?.textContent },
+    unexpected: workspace.server.unexpected }).toEqual({
+    panel: "body", shown: { manuscript: "indented", pressed: ["indented"], failure: sentence }, title,
+    unexpected: [] });
+});
+
+// A Run does not read the first line, so a message goes while a change of the default first line waits.
+it("sends a message to the writing assistant while a change of the default first line waits", async () => {
+  const { workspace, model, end } = await start([], (server) => { server.acceptRuns = true; });
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click("[data-return-to-writing]");
+  const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
+  message.dispatchEvent(new Event("input", { bubbles: true }));
+  message.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => workspace.server.requests.includes(RUN_START)).toBe(true);
+  const waits = model.open;
+  end();
+  await settled(model);
+  expect({ waits, unexpected: workspace.server.unexpected }).toEqual({ waits: 1, unexpected: [] });
 });
 
 // A close while a change waits closes at the click. A failure of the change shows the card again at 正文 with its

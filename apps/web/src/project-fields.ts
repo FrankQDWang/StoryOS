@@ -26,28 +26,35 @@ export function fieldsOf(state: ControlledProjectState): ProjectFields | undefin
  * - the answer of a Project command of the page: the effect gives the title and the revision, and the first line is the
  *   sent one, else the held one, because the Project of a command response has no first line;
  * - the read after an Activity event `project_updated` of another tab: `getProject` gives the three.
- * A failed read after `project_updated` is owed: each next Activity read reads again until a read succeeds.
+ * A failed read after `project_updated` is owed: each next Activity read reads again until a read succeeds. A take of
+ * another Project ends the owed read and the read that runs.
  */
 export function useProjectFields(options: { baseUrl: string; fetchImpl: typeof fetch; opened: ControlledProjectState }) {
   const held = useRef(fieldsOf(options.opened));
   const [shown, setShown] = useState(held.current);
   // The revision of the last `project_updated` that no read gave yet.
   const owed = useRef<string>(undefined);
-  const reading = useRef(false);
+  // The read that runs. A take of another Project ends it, and its answer then goes away.
+  const reading = useRef<object>(undefined);
   const hold = (next: ProjectFields | undefined) => {
     const now = held.current;
     if (next !== undefined && now?.projectId === next.projectId && BigInt(next.revision) < BigInt(now.revision)) return;
+    if (now?.projectId !== next?.projectId) {
+      owed.current = undefined;
+      reading.current = undefined;
+    }
     held.current = next;
     setShown(next);
   };
   const read = (projectId: string) => {
-    if (reading.current) return;
-    reading.current = true;
+    if (reading.current !== undefined) return;
+    const flight = {};
+    reading.current = flight;
     void getProject({ baseUrl: options.baseUrl, fetchImpl: options.fetchImpl, projectId }).then((answer) => {
-      if (held.current?.projectId !== projectId) return;
+      if (reading.current !== flight) return;
       if (owed.current !== undefined && BigInt(answer.revision) >= BigInt(owed.current)) owed.current = undefined;
       hold({ projectId, title: answer.project.title, revision: answer.revision, firstLine: answer.paragraph_first_line });
-    }).catch(() => {}).finally(() => { reading.current = false; });
+    }).catch(() => {}).finally(() => { if (reading.current === flight) reading.current = undefined; });
   };
   return {
     /** The fields that the page shows now. */

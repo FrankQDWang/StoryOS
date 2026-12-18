@@ -106,7 +106,8 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * waits (ADR 0123): when each command is applied, the workspace opens the source, and when one fails, the card shows
  * the section of the failure with its sentence. A close in that time closes at the click: the owner keeps the card
  * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
- * `onFailed` tells each failure at once, also while another command waits.
+ * `onFailed` tells each failure of the instruction or of an entry at once, also while another command waits. A change
+ * in 正文 holds the card, and no message: a Run does not read the first line.
  * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
  */
 export function ProjectSettingsCard({
@@ -126,8 +127,8 @@ export function ProjectSettingsCard({
   onStay: (via: SettingsClose) => void;
   /** A command that waited after a close failed: the card shows again at its section. */
   onShowAgain: () => void;
-  /** True while a command of the card waits. */
-  onCommands: (waits: boolean) => void;
+  /** True while a command of the card waits, and true in `run` while a command that a Run reads waits. */
+  onCommands: (waits: boolean, run: boolean) => void;
   onFailed: () => void;
   /** Opens the source in the workspace and closes the card, or gives the sentence of a refusal. */
   onSource: (source: SettingsSource) => OpenResult;
@@ -146,6 +147,7 @@ export function ProjectSettingsCard({
   const [bodyWaits, setBodyWaits] = useState(false);
   // The failures of a save of 项目指令 and of a change in 正文, and the section of the last one.
   const [saveFailures, setSaveFailures] = useState(0);
+  const [bodyFailures, setBodyFailures] = useState(0);
   const failedSection = useRef("instruction");
   // The target that waits for the commands, and the number of failures of each kind at its click.
   const [held, setHeld] = useState<{ target: HeldTarget; saves: number; deletes: number }>();
@@ -205,7 +207,8 @@ export function ProjectSettingsCard({
   }])), []);
   const hasUnsaved = unsaved.size > 0;
   const commandWaits = saveWaits || bodyWaits || memory.waiting;
-  useEffect(() => { onCommands(commandWaits); }, [commandWaits]);
+  const runWaits = saveWaits || memory.waiting;
+  useEffect(() => { onCommands(commandWaits, runWaits); }, [commandWaits, runWaits]);
   const failures = saveFailures + memory.failed.length;
   const toldFailures = useRef(failures);
   useEffect(() => {
@@ -216,13 +219,14 @@ export function ProjectSettingsCard({
     (key === "body" ? setBodyWaits : setSaveWaits)(state === "waiting");
     if (state !== "failed") return;
     failedSection.current = key;
-    setSaveFailures((count) => count + 1);
+    (key === "body" ? setBodyFailures : setSaveFailures)((count) => count + 1);
   };
   const sectionMemory = (key: string): MemoryEntries => ({ ...memory, confirmDelete: (entry) => {
     deleteSections.current.set(entry.memory_entry_id, key);
     return memory.confirmDelete(entry);
   } });
-  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, deletes: memory.failed.length });
+  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures + bodyFailures,
+    deletes: memory.failed.length });
   const discard = () => setInstructionStart((count) => count + 1);
   const open = (source: SettingsSource) => {
     const result = onSource(source);
@@ -239,7 +243,7 @@ export function ProjectSettingsCard({
     setHeld(undefined);
     // At a failure, the card shows the section of the failure: 项目指令 or 正文 when a command of it failed.
     const failedDelete = memory.failed.slice(held.deletes).at(-1);
-    const failedAt = saveFailures > held.saves ? failedSection.current
+    const failedAt = saveFailures + bodyFailures > held.saves ? failedSection.current
       : failedDelete === undefined ? undefined : deleteSections.current.get(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
       // An open after the close ended the close: the author reads the section of their choice.
@@ -249,7 +253,7 @@ export function ProjectSettingsCard({
       if (hasUnsaved) setLeaving(held.target);
       else open(held.target.source);
     }
-  }, [held, commandWaits, saveFailures, memory.failed, hasUnsaved]);
+  }, [held, commandWaits, saveFailures, bodyFailures, memory.failed, hasUnsaved]);
   useEffect(() => {
     if (!hasUnsaved) return;
     dropped.current = false;

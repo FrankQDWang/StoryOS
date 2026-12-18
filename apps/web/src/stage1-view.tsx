@@ -1950,11 +1950,10 @@ function Stage1View({
   // The tree shows the failure of a rename, and the section 正文 the failure of a change of the default first line.
   // A change of the default first line that waits does not stop a rename: the rename goes after it.
   const name = change === undefined ? undefined : { ...change,
-    waits: change.waitsFor.some((command) => command !== "first_line"),
-    failure: change.failure?.command === "first_line" ? undefined : change.failure };
+    waits: change.waitsFor.some((command) => command !== "first_line") };
   const firstLine: FirstLineSetting = { shown: change?.firstLine ?? "indented",
     waits: change?.waitsFor.includes("first_line") ?? false,
-    failure: change?.failure?.command === "first_line" ? change.failure.sentence : undefined,
+    failure: change?.firstLineFailure?.sentence,
     choose: (value) => { change?.chooseFirstLine(value); } };
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [unsaved, setUnsaved] = useState<UnsavedArrival>();

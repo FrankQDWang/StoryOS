@@ -70,7 +70,10 @@ export interface ProjectChange {
   waits: boolean;
   /** The commands that wait: the one whose answer the page waits for, and the ones after it. */
   waitsFor: readonly ProjectCommand[];
+  /** The failure of the title or of the section, the later one when both failed. */
   failure: ProjectFailure | undefined;
+  /** The failure of the default first line. */
+  firstLineFailure: ProjectFailure | undefined;
   rename: (typed: string) => void;
   archive: () => void;
   restore: () => void;
@@ -81,6 +84,11 @@ export interface ProjectChange {
 
 /** One action of the author on a Project: what it asks for. */
 type Asked = { command: ProjectCommand; title: string; typed?: string; archived?: boolean; firstLine?: FirstLine };
+
+/** The field of a Project that a command changes. Each field has its own failure. */
+const fieldOf = (command: ProjectCommand) => command === "rename" ? "title"
+  : command === "first_line" ? "first_line" : "archived";
+const failureKey = (projectId: string, command: ProjectCommand) => `${projectId}\n${fieldOf(command)}`;
 
 /** True when the Project `target` has what `asked` asks for, so the command would change nothing. */
 function has(target: ProjectTarget, asked: Asked): boolean {
@@ -94,7 +102,8 @@ function has(target: ProjectTarget, asked: Asked): boolean {
  * sentence. The owner stays through each change of the view or of the row during the wait. It takes each answer in
  * `onAnswer`. The Project commands of the page have one guard: an action while a command of its Project waits shows at
  * the click and goes after the answer, at the revision of `current`, when the Project does not have its value then
- * (rule 6). A conflict ends the actions that wait with its sentence.
+ * (rule 6). A conflict ends the actions that wait, and each of them shows the sentence of the conflict. The title,
+ * the section, and the first line have each their own failure, and an action ends only the failure of its field.
  */
 export function useProjectChanges(options: {
   baseUrl: string;
@@ -106,7 +115,9 @@ export function useProjectChanges(options: {
 }) {
   const [requests, setRequests] = useState(new Map<string, Partial<Omit<Asked, "command" | "typed">> & {
     commands: ProjectCommand[] }>());
-  const [failures, setFailures] = useState(new Map<string, ProjectFailure>());
+  // The failure of each field of each Project, by `failureKey`.
+  const [failures, setFailures] = useState(new Map<string, ProjectFailure & { order: number }>());
+  const failed = useRef(0);
   // The action whose command waits for its answer, and the actions after it, for each Project.
   const actions = useRef(new Map<string, Asked[]>());
   // The asked state of all actions of the Project, the later over the earlier.
@@ -122,18 +133,14 @@ export function useProjectChanges(options: {
   const start = (asked: Asked, target: ProjectTarget) => {
     const { projectId, revision } = target;
     if (revision === undefined) return;
-    put(setFailures, projectId);
     const { command } = asked;
+    put(setFailures, failureKey(projectId, command));
     const archived = command === "rename" || command === "first_line" ? undefined : command === "archive";
     // A change of the default first line keeps the title of the Project.
     const title = command === "rename" ? asked.title : target.title;
     let next: ProjectTarget = target;
     let conflicted = false;
-    const fail = (sentence: string) => {
-      put(setFailures, projectId, { command, sentence, ...(asked.typed === undefined ? {} : { typed: asked.typed }),
-        ...(archived === undefined ? {} : { archived }),
-        ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }), focus: focusIsFree() });
-    };
+    const fail = (sentence: string) => { failAt(projectId, asked, sentence); };
     void renameOwnedProject({ ...options, projectId, title, expectedProjectRevision: revision,
       ...(archived === undefined ? {} : { archived }),
       ...(asked.firstLine === undefined ? {} : { paragraphFirstLine: asked.firstLine }) })
@@ -159,17 +166,28 @@ export function useProjectChanges(options: {
       .finally(() => {
         const list = actions.current.get(projectId) ?? [];
         list.shift();
-        if (conflicted) list.length = 0;
+        if (conflicted) {
+          for (const dropped of list) failAt(projectId, dropped, PROJECT_CHANGED_SENTENCE);
+          list.length = 0;
+        }
         const now = options.current?.(projectId) ?? next;
         // An action whose value the Project has then needs no command. It is the last wish of the author for its
         // field, so it also ends the sentence of a failure of that field.
         while (list.length > 0 && has(now, list[0]!)) {
-          if (list.shift()!.command === command) put(setFailures, projectId);
+          put(setFailures, failureKey(projectId, list.shift()!.command));
         }
         if (list.length === 0) actions.current.delete(projectId);
         showAsked(projectId);
         if (list.length > 0) start(list[0]!, now);
       });
+  };
+  const failAt = (projectId: string, asked: Asked, sentence: string) => {
+    const archived = asked.command === "archive" || asked.command === "restore" ? asked.archived : undefined;
+    failed.current += 1;
+    put(setFailures, failureKey(projectId, asked.command), { command: asked.command, sentence,
+      ...(asked.typed === undefined ? {} : { typed: asked.typed }), ...(archived === undefined ? {} : { archived }),
+      ...(asked.firstLine === undefined ? {} : { firstLine: asked.firstLine }), focus: focusIsFree(),
+      order: failed.current });
   };
   const send = (asked: Asked, target: ProjectTarget) => {
     if (target.revision === undefined) return;
@@ -184,8 +202,14 @@ export function useProjectChanges(options: {
     /** The Project `target` with the asked state of the waiting actions over it. */
     of(target: ProjectTarget): ProjectChange {
       const request = requests.get(target.projectId);
-      const failure = failures.get(target.projectId);
       const firstLine = request?.firstLine ?? target.firstLine;
+      // The sentence of a field goes when a later read or answer shows the asked state: the Server applied it.
+      const titleFailure = failures.get(failureKey(target.projectId, "rename"));
+      const sectionFailure = failures.get(failureKey(target.projectId, "archive"));
+      const lineFailure = failures.get(failureKey(target.projectId, "first_line"));
+      const shown = [titleFailure?.typed?.trim() === target.title ? undefined : titleFailure,
+        sectionFailure?.archived === target.archived ? undefined : sectionFailure]
+        .filter((each) => each !== undefined).sort((one, other) => other.order - one.order);
       return {
         title: request?.title ?? target.title,
         revision: target.revision,
@@ -193,10 +217,8 @@ export function useProjectChanges(options: {
         firstLine,
         waits: request !== undefined,
         waitsFor: request?.commands ?? [],
-        // The sentence goes when a later read or answer shows the asked state: the Server applied it.
-        failure: failure?.archived !== undefined && failure.archived === target.archived ? undefined
-          : failure?.typed !== undefined && failure.typed.trim() === target.title ? undefined
-          : failure?.firstLine !== undefined && failure.firstLine === target.firstLine ? undefined : failure,
+        failure: shown[0],
+        firstLineFailure: lineFailure?.firstLine === target.firstLine ? undefined : lineFailure,
         rename: (typed) => {
           const title = typed.trim();
           if (title) send({ command: "rename", title, typed }, target);
@@ -208,12 +230,15 @@ export function useProjectChanges(options: {
           // is the one of the last press, also before the next render.
           const asked = [...actions.current.get(target.projectId) ?? []].reverse().find((each) => each.command === "first_line");
           if (value === (asked?.firstLine ?? target.firstLine)) {
-            put(setFailures, target.projectId);
+            put(setFailures, failureKey(target.projectId, "first_line"));
             return;
           }
           send({ command: "first_line", title: target.title, firstLine: value }, target);
         },
-        dismiss: () => { put(setFailures, target.projectId); },
+        dismiss: () => {
+          put(setFailures, failureKey(target.projectId, "rename"));
+          put(setFailures, failureKey(target.projectId, "archive"));
+        },
       };
     },
   };

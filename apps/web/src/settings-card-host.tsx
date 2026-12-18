@@ -59,10 +59,12 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   firstLine: FirstLineSetting;
 }): { card: ReactNode; control: SettingsControl; moved: () => boolean } {
   const [shown, setShown] = useState(initiallyShown);
+  // A command of the card waits, and a command that a Run reads waits.
   const [commandsWait, setCommandsWait] = useState(false);
+  const [runWaits, setRunWaits] = useState(false);
   // From a failure of a command to the next close of the card or the next start of a command.
   const [failed, setFailed] = useState(false);
-  const commands: SettingsCommands = failed ? "failed" : commandsWait ? "waiting" : "idle";
+  const commands: SettingsCommands = failed ? "failed" : runWaits ? "waiting" : "idle";
   // The card that the address agrees with, at once. `shown` follows it at the next render.
   const wanted = useRef(initiallyShown);
   // True from a move of the history that the card started (`back()` or `go(1)`) until its `popstate`.
@@ -180,9 +182,10 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
         globalThis.history.go(1);
       }}
       onShowAgain={() => show(true)}
-      onCommands={(waits) => {
+      onCommands={(waits, run) => {
         setCommandsWait(waits);
-        if (waits) setFailed(false);
+        setRunWaits(run);
+        if (run) setFailed(false);
       }}
       onFailed={() => setFailed(true)}
       onSource={openSource} />
