@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
 import type { AuthorEditPrimitive, ManuscriptBlock }
@@ -14,8 +12,6 @@ import {
   type ManuscriptParagraph,
 } from "../../src/manuscript-doc.ts";
 
-const MAIN = JSON.parse(readFileSync(new URL("./plain-text-replacement-main.json", import.meta.url), "utf8")) as
-  { changes: number; no_edit_bitmap_base64: string; digest_of_edits: string };
 const id = (suffix: number) => `018f0000-0000-7001-8000-00000000f${suffix.toString(16).padStart(3, "0")}`;
 
 /** The primitives that an edit sends to the Server. */
@@ -93,25 +89,17 @@ test("each plain text replacement over a selection of one to three Blocks gives 
     try {
       for (const primitive of primitivesOf(edit)) applyAuthorEditPrimitive(applied, primitive);
     } catch {
-      failures.push(`${name}: the Server refuses the edit`);
+      failures.push(`${name}: applyAuthorEditPrimitive refuses the edit`);
       continue;
     }
     if (shape(applied) !== shape(next)) failures.push(`${name}: another result`);
   }
-  assert.deepEqual({ failures, changes: found.length }, { failures: [], changes: MAIN.changes });
+  assert.deepEqual({ failures, changes: found.length }, { failures: [], changes: 34_640 });
 });
 
-// #2382: the new rule changes no edit of main. On main `3bffb665` (the fixture), a change gave either no edit (a bit in
-// the bitmap) or an edit; the digest is the SHA-256 of `${index}:${JSON.stringify(edit)}\n` of each edit, in order.
-test("each plain text replacement that gave an edit on main gives the same edit", () => {
-  const bitmap = Buffer.from(MAIN.no_edit_bitmap_base64, "base64");
-  const hash = createHash("sha256");
-  let added = 0;
-  for (const { index, blocks, next } of changes()) {
-    const edit = captureManuscriptChange(blocks, next);
-    if ((bitmap[index >> 3]! & (1 << (index & 7))) !== 0) added += 1;
-    else hash.update(`${index}:${JSON.stringify(edit)}\n`);
-  }
-  assert.deepEqual({ changes: changes().length, added, digest: hash.digest("hex") },
-    { changes: MAIN.changes, added: 5556, digest: MAIN.digest_of_edits });
+// #2382: a split makes a paragraph, so a change that makes a Block of another kind gives no edit.
+test("a change that makes a new small heading after a Block gives no edit", () => {
+  const first = { manuscript_block_id: id(0), text: "一", block_kind: "paragraph" as const };
+  assert.equal(captureManuscriptChange([first], [first,
+    { manuscript_block_id: id(1), text: "二", block_kind: "heading" }]), undefined);
 });

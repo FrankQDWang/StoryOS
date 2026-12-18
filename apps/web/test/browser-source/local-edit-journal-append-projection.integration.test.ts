@@ -84,16 +84,74 @@ it("stores a paste that makes a new paragraph after the text of a paragraph as o
     const reopened = await test.reopen();
     const records = (await readJournalSnapshot(reopened)).records;
     const stored = [base[0], { manuscript_block_id: added, block_kind: "paragraph", text: "二" }];
+    const unit = [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 4, to: 4, text: "二" },
+      { kind: "split_block", manuscript_block_id: BLOCK, offset: 4, new_manuscript_block_id: added }];
     expect({ unit: edit.kind === "contiguous_replacement" ? edit.primitives : [], appended: projection.blocks,
       rebuilt: (await rebuildPendingProjection(reopened)).blocks,
-      records: records.map((record) => [record.input_origin, record.undo_group_binding]) }).toEqual({
-      unit: [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 4, to: 4, text: "二" },
-        { kind: "split_block", manuscript_block_id: BLOCK, offset: 4, new_manuscript_block_id: added }],
-      appended: stored, rebuilt: stored,
-      records: [["paste", { kind: "direct_author_input", undo_group_id: undoGroupId }]] });
+      records: records.map((record) => [record.input_origin, record.undo_group_binding,
+        record.author_edit_unit?.normalized_primitives]) }).toEqual({ unit, appended: stored, rebuilt: stored,
+      records: [["paste", { kind: "direct_author_input", undo_group_id: undoGroupId }, unit]] });
   } finally {
     await test.close();
   }
+});
+
+// #2382: Enter over a selection from the end of a paragraph into the next one gives a join, a replacement, and a split.
+it("stores Enter over a selection from the end of a paragraph into the next one as a split with its own Undo step, "
+  + "and the next letter in a new step", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
+  const { applyTrustedInput } = await import("../support/browser-command-client.ts");
+  const { userEvent } = await import("vitest/browser");
+  let failure: unknown;
+  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+    fetchImpl: () => new Promise<Response>(() => {}), onFailure: (error) => { failure = error; } });
+  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    function View() {
+      const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
+      return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
+    }
+    await act(async () => { root.render(createElement(View)); });
+    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const place = async (from: [number, number], to = from) => {
+      surface.focus();
+      const text = (index: number) => surface.querySelectorAll(":scope > p")[index]!.firstChild!;
+      window.getSelection()!.setBaseAndExtent(text(from[0]), from[1], text(to[0]), to[1]);
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise(requestAnimationFrame);
+    };
+    await place([0, 2]);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => [...surface.querySelectorAll("p")].map((block) => block.textContent)).toEqual(["Ba", "se"]);
+    // From the end of "Ba" to after the "s" of "se".
+    await place([0, 2], [1, 1]);
+    await userEvent.keyboard("{Enter}");
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    await expect.poll(() => [...surface.querySelectorAll("p")].map((block) => block.textContent)).toEqual(["Ba", "xe"]);
+    const ids = [...surface.querySelectorAll("p")].map((block) => block.getAttribute("data-id"));
+    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(3);
+    const records = (await readJournalSnapshot(test.workspace)).records;
+    const groups = records.map((record) => record.undo_group_binding.undo_group_id);
+    expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
+      groups: new Set(groups).size, failure }).toEqual({ records: [
+      ["split_block", [{ kind: "split_block", manuscript_block_id: BLOCK, offset: 2,
+        new_manuscript_block_id: records[0]!.author_edit_unit!.normalized_primitives[0]!.kind === "split_block"
+          ? records[0]!.author_edit_unit!.normalized_primitives[0]!.new_manuscript_block_id : "" }]],
+      ["split_block", [
+        { kind: "join_blocks", left_manuscript_block_id: BLOCK,
+          right_manuscript_block_id: (records[0]!.author_edit_unit!.normalized_primitives[0] as
+            { new_manuscript_block_id: string }).new_manuscript_block_id },
+        { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 2, to: 3, text: "" },
+        { kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: ids[1] }]],
+      ["typing", [{ kind: "replace_block_selection", manuscript_block_id: ids[1], from: 0, to: 0, text: "x" }]]],
+    groups: 3, failure: undefined });
+  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });
 
 // The first owner of the selection is the Block of the candidate, so the confirmation is refused as a whole (ADR 0125).

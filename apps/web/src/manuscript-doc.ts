@@ -405,8 +405,7 @@ function encodeContiguousReplacement(
     && previous[previous.length - 1 - suffix]?.text === next[next.length - 1 - suffix]?.text) {
     suffix += 1;
   }
-  // When the change does not start at the same block on both sides, the last unchanged block is its anchor: a deletion
-  // of all blocks after it joins them into it (ADR 0017, #2015), and new paragraphs after it split from it (#2382).
+  // A change that does not start at the same block on both sides has the last unchanged block as its anchor (#2382).
   if (prefix > 0 && (prefix + suffix === previous.length || prefix + suffix === next.length
     || previous[prefix]!.manuscript_block_id !== next[prefix]!.manuscript_block_id)) prefix -= 1;
   const prevMiddle = previous.slice(prefix, previous.length - suffix);
@@ -418,7 +417,9 @@ function encodeContiguousReplacement(
     return undefined;
   }
   const previousIds = new Set(previous.map((block) => block.manuscript_block_id));
-  if (nextMiddle.slice(1).some((block) => previousIds.has(block.manuscript_block_id))) {
+  // A split makes a paragraph, so each new Block must be one.
+  if (nextMiddle.slice(1).some((block) => previousIds.has(block.manuscript_block_id)
+    || blockKind(block) !== "paragraph")) {
     return undefined;
   }
   const primitives: ContiguousReplacementPrimitive[] = [];

@@ -5,6 +5,7 @@ import { userEvent } from "vitest/browser";
 import {
   manuscriptJson,
   readManuscriptParagraphs,
+  type CapturedManuscriptEdit,
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
 import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
@@ -228,7 +229,8 @@ it("deletes a select-all with Ctrl-h as with Backspace, and keeps the first bloc
 });
 
 /** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
-function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[]) {
+function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[],
+  edits: CapturedManuscriptEdit[] = []) {
   const host = document.createElement("div");
   document.body.append(host);
   const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
@@ -238,6 +240,7 @@ function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading",
     onTransaction({ transaction }) {
       const edit = capturedManuscriptEditFromTransaction(transaction);
       if (edit !== undefined) captured.push(edit.kind);
+      if (edit !== undefined) edits.push(edit);
     } });
   editor = current;
   return current;
@@ -337,4 +340,22 @@ it.each([
   const shown = (readManuscriptParagraphs(current.state.doc) ?? []).map((block) => [
     before.has(block.manuscript_block_id) ? block.manuscript_block_id : "new", block.block_kind, block.text]);
   expect({ shown, captured }).toEqual({ shown: after, captured: ["contiguous_replacement"] });
+});
+
+it("gives the whole edit of a paste of a line break and a line at the end of a paragraph", () => {
+  const edits: CapturedManuscriptEdit[] = [];
+  const current = openBlocks([[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "三"]], [], edits);
+  current.commands.setTextSelection({ from: 2, to: 2 });
+  current.view.focus();
+
+  plainText(current, "paste", "\n二");
+
+  const added = readManuscriptParagraphs(current.state.doc)![1]!.manuscript_block_id;
+  const resultingBlocks = [{ manuscript_block_id: BLOCK_ID, block_kind: "paragraph", text: "一" },
+    { manuscript_block_id: added, block_kind: "paragraph", text: "二" },
+    { manuscript_block_id: SECOND_ID, block_kind: "paragraph", text: "三" }];
+  expect(edits).toEqual([{ kind: "contiguous_replacement", from: 1, to: 1, primitives: [
+    { kind: "replace_block_selection", manuscript_block_id: BLOCK_ID, from: 1, to: 1, text: "二" },
+    { kind: "split_block", manuscript_block_id: BLOCK_ID, offset: 1, new_manuscript_block_id: added }],
+  resultingBlocks, resultingBody: "一\n二\n三" }]);
 });
