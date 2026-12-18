@@ -12,8 +12,8 @@
 .project-row:has(form[data-rename]) > div { flex: 1; padding-left: 8px; }
 .project-row form[data-rename] { flex: 1; min-width: 0; }
 .project-row form[data-rename] input { width: 100%; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-14) var(--font-serif); }
-.project-row [data-project-row-menu] { opacity: 0; }
-.project-row:hover [data-project-row-menu], .project-row [data-project-row-menu]:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+.project-row [data-project-menu] { opacity: 0; }
+.project-row:hover [data-project-menu], .project-row [data-project-menu]:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
 /* The archived Projects: a collapsed section under the list, each row with its restore control (ADR 0120). */
 .archived-projects { margin: 0 0 24px; }
 .archived-projects summary { margin: 0 0 8px; color: var(--muted); font-size: var(--text-12); cursor: pointer; }

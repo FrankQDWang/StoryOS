@@ -211,7 +211,7 @@ const BEFORE = { listed: ["First Novel", "Second Novel"], archived: ["Old Novel"
   sentence: undefined, input: undefined };
 
 async function menu(root: HTMLElement, id: string, action: string) {
-  root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] [data-project-row-menu]`)!.click();
+  root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] [data-project-menu]`)!.click();
   await expect.poll(() => root.querySelector(`div[data-project-id="${id}"] ${action}`) != null).toBe(true);
   root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] ${action}`)!.click();
 }
@@ -374,7 +374,7 @@ it.each(WAITS)("waits with each action of a Project during $name, and sends an a
     const page = await home();
     await action(name).act(page.root);
     await expect.poll(page.held).toBe(1);
-    if (name !== "an archive") page.root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] [data-project-row-menu]`)!.click();
+    if (name !== "an archive") page.root.querySelector<HTMLButtonElement>(`div[data-project-id="${id}"] [data-project-menu]`)!.click();
     await expect.poll(() => buttons(page.root).length).toBe(name === "an archive" ? 2 : 3);
     const waiting = buttons(page.root).map((button) => button.disabled);
     await menu(page.root, SECOND, "[data-archive-project]");

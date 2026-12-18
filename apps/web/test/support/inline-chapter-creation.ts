@@ -31,9 +31,9 @@ export async function beginInlineVolumeCreation(root: ParentNode | null | undefi
 
 export async function beginTreeAction(root: ParentNode | null | undefined, rowSelector: string, action: string) {
   await nothingWaits(root);
-  await expect.poll(() => root?.querySelector(rowSelector)?.querySelector("[data-project-menu], [data-project-row-menu], [data-create-chapter-menu], [data-chapter-menu]")?.tagName).toBe("BUTTON");
+  await expect.poll(() => root?.querySelector(rowSelector)?.querySelector("[data-project-menu], [data-create-chapter-menu], [data-chapter-menu]")?.tagName).toBe("BUTTON");
   const row = root?.querySelector(rowSelector);
-  row?.querySelector<HTMLButtonElement>("[data-project-menu], [data-project-row-menu], [data-create-chapter-menu], [data-chapter-menu]")?.click();
+  row?.querySelector<HTMLButtonElement>("[data-project-menu], [data-create-chapter-menu], [data-chapter-menu]")?.click();
   await expect.poll(() => row?.querySelector<HTMLButtonElement>(action)?.disabled).toBe(false);
 }
 

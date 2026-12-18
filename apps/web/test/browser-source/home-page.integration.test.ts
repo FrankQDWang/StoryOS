@@ -137,7 +137,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
   const { root, unexpected } = await openHome();
   const row = root.querySelector<HTMLElement>(".project-row")!;
   const title = row.querySelector<HTMLButtonElement>("button[data-project-id]")!;
-  const menu = row.querySelector<HTMLButtonElement>("[data-project-row-menu]")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
   // An earlier step or test can leave the pointer over the row. Move it to the heading, outside each row (#2013).
   await userEvent.hover(root.querySelector(".home-page h1")!);
   await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
@@ -173,7 +173,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
 it("keeps the ⋯ of a row while its menu is open, and shows its name at hover", async () => {
   const { root } = await openHome();
   const row = root.querySelector<HTMLElement>(".project-row")!;
-  const menu = row.querySelector<HTMLButtonElement>("[data-project-row-menu]")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
   await userEvent.hover(root.querySelector(".home-page h1")!);
   await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
   row.querySelector<HTMLButtonElement>("button[data-project-id]")!.focus();

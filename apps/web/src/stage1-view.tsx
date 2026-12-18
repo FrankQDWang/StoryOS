@@ -1521,7 +1521,7 @@ function RenameProjectForm({ change, projectId, onDelete }: {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, flip: event.clientY });
     }}>
       {rename.form}
-      <SymbolButton ref={control} data-project-row-menu="" name="项目菜单" aria-haspopup="menu"
+      <SymbolButton ref={control} data-project-menu="" name="项目菜单" aria-haspopup="menu"
         aria-expanded={menu !== undefined} onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         setMenu(menu === undefined ? { x: rect.left, y: rect.bottom + 4, flip: rect.top - 4 } : undefined);
