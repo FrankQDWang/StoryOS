@@ -487,15 +487,43 @@ it("shows the sentence of a used entry in a small card at the left of the panel"
       await userEvent.keyboard("{Escape}");
       const afterEsc = card();
       await act(async () => link.blur());
+      // The scroll that the focus makes to show a line out of view does not close the card; a later scroll does.
+      const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const view = { height: panel.host.style.height, overflow: panel.host.style.overflow };
+      Object.assign(panel.host.style, { overflow: "auto",
+        height: `${link.getBoundingClientRect().top - panel.host.getBoundingClientRect().top - 4}px` });
+      panel.host.scrollTop = 0;
+      await frames();
       await act(async () => link.focus());
+      await frames();
+      const scrolled = () => { for (let box = link.parentElement; box !== null; box = box.parentElement) {
+        if (box.scrollTop > 0) return true;
+      } return false; };
+      const focusScroll = [scrolled(), card()?.textContent];
+      Object.assign(panel.host.style, view);
       await act(async () => { globalThis.dispatchEvent(new Event("scroll")); });
       const afterScroll = card();
       await act(async () => deleted.focus());
 
-      expect({ hovered, focused, afterEsc, afterScroll, deleted: [document.activeElement === deleted,
-        card()?.textContent] }).toEqual({
+      expect({ hovered, focused, afterEsc, focusScroll, afterScroll, deleted: [document.activeElement === deleted,
+        card()?.textContent, deleted.getAttribute("role"), deleted.getAttribute("aria-disabled"),
+        deleted.getAttribute("aria-describedby") === card()?.id] }).toEqual({
         hovered: { left: true, inside: true, described: true, focus: false }, focused: SENTENCE, afterEsc: null,
-        afterScroll: null, deleted: [true, SENTENCE] });
+        focusScroll: [true, SENTENCE], afterScroll: null, deleted: [true, SENTENCE, "button", "true", true] });
+      // A line at the top edge or at the bottom edge of the window has its card in the window.
+      const edges = [];
+      for (const edge of ["top", "bottom"] as const) {
+        const box = link.getBoundingClientRect();
+        const top = Number.parseFloat(panel.host.style.top);
+        panel.host.style.top = `${edge === "top" ? top - box.top + 1
+          : top + document.documentElement.clientHeight - 1 - box.bottom}px`;
+        await userEvent.hover(link);
+        await expect.poll(() => card()?.textContent).toBe(SENTENCE);
+        edges.push(place().inside);
+        await userEvent.unhover(link);
+        await expect.poll(card).toBeNull();
+      }
+      expect(edges).toEqual([true, true]);
     } finally {
       await panel.remove();
     }

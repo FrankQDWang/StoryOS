@@ -4,7 +4,8 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    MemoryEntrySourceItem, ProjectId, ProjectScope, UserId, list_memory_entries,
+    MemoryEntryListOrigin, MemoryEntrySourceItem, ProjectId, ProjectScope, UserId,
+    list_memory_entries,
 };
 use storyos_core::{
     MEMORY_CHARACTER_TEXT_MAX_CHARS, MEMORY_DESCRIPTION_MAX_CHARS, MEMORY_TITLE_MAX_CHARS,
@@ -90,7 +91,13 @@ async fn listed(store: &PostgresProjectReader, scope: &ProjectScope) -> Option<V
                 format!("chapter {chapter_id} {title:?} {available}")
             }
         };
-        let (kind, origin) = (entry.entry_type.as_str(), entry.origin.as_str());
+        let origin = match entry.origin {
+            MemoryEntryListOrigin::AuthorRequest => "author_request",
+            MemoryEntryListOrigin::AuthorEdit => "author_edit",
+            MemoryEntryListOrigin::Conversation => "conversation",
+            MemoryEntryListOrigin::Chapter => "chapter",
+        };
+        let kind = entry.entry_type.as_str();
         let (number, version, title, text) = (entry.number, entry.version, entry.title, entry.text);
         format!("{number} {version} {kind} {origin} {title} {text} {source}")
     };

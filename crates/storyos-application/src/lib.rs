@@ -174,8 +174,9 @@ pub use manuscript_tree::{
 pub use memory_capture::{MemoryCaptureSource, MemoryCaptureStartRefusal, StartedMemoryCapture};
 pub use memory_consolidation::{StartedIntentPass, StartedMemoryConsolidation};
 pub use memory_entries::{
-    MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryReader,
-    MemoryEntrySourceItem, MemoryIntentChapterItem, list_memory_entries, memory_entry_type_inspect,
+    MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryListOrigin,
+    MemoryEntryReader, MemoryEntrySourceItem, MemoryIntentChapterItem, list_memory_entries,
+    memory_entry_type_inspect,
 };
 pub use memory_work_schedule::{
     ClaimedMemoryWork, MemoryWorkOutcome, MemoryWorkScheduleStore, MemoryWorkSource,

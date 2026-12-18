@@ -34,7 +34,7 @@ function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryE
  * The section "人物" of the settings card (ADR 0101): a search, the list of the names, and the file of the
  * selected character. The only control that changes an entry is its delete control.
  */
-export function CharacterSection({ scope, memory, landing }: SettingsSectionProps) {
+export function CharacterSection({ scope, memory, landing, now }: SettingsSectionProps) {
   const [search, setSearch] = useState("");
   // The selected name. After "确认删除" in its file, also the other names of all names, the next names first, so that
   // the search at the end of the delete selects among them.
@@ -109,10 +109,10 @@ export function CharacterSection({ scope, memory, landing }: SettingsSectionProp
                 data-memory-entry-id={entry.memory_entry_id} tabIndex={-1}>
                 <div className="character-part-head">
                   {index === 0 ? <h3 id="character-file-name">{selected}</h3>
-                    : <OriginLine entry={entry} projectId={scope.project_id} />}
+                    : <OriginLine entry={entry} projectId={scope.project_id} now={now} />}
                   <EntryDelete entry={entry} memory={memory} onConfirm={keep} />
                 </div>
-                {index === 0 ? <OriginLine entry={entry} projectId={scope.project_id} /> : null}
+                {index === 0 ? <OriginLine entry={entry} projectId={scope.project_id} now={now} /> : null}
                 <Flag entry={entry} projectId={scope.project_id} />
                 {index === 0 ? <h4>{FILE_HEADING}</h4> : null}
                 <EntryText entry={entry} landing={landing} />

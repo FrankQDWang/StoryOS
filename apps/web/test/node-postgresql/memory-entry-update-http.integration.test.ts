@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { afterAll, test } from "vitest";
 
+import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { UpdateMemoryEntryRefusalCode } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { USER_A, createStory, deleteMemoryEntryInput, drainLeftoverWork, problemOf, seedMemoryEntry, serverForFile,
   updateMemoryEntryInput } from "../support/http-harness.ts";
@@ -24,22 +25,27 @@ test("updateMemoryEntry refuses before Admission with the code of each refusal",
   assert.deepEqual([elsewhere.status, elsewhere.code], [404, "resource_unavailable"]);
   assert.ok(!elsewhere.body.includes(USER_A));
 
-  const cases: [string, string, UpdateMemoryEntryRefusalCode][] = [
-    [" ", "文。", "memory_entry_invalid"],
+  const cases: [string, string, string, UpdateMemoryEntryRefusalCode][] = [
+    ["1", " ", "文。", "memory_entry_invalid"],
     // PostgreSQL cannot keep U+0000, so the Server refuses it before it writes the request.
-    ["渡\u0000口", "文。", "memory_entry_invalid"],
-    ["渡口", "文\u0000。", "memory_entry_invalid"],
-    ["渡口", "长".repeat(601), "memory_entry_too_long"],
+    ["1", "渡\u0000口", "文。", "memory_entry_invalid"],
+    ["1", "渡口", "文\u0000。", "memory_entry_invalid"],
+    ["1", "渡口", "长".repeat(601), "memory_entry_too_long"],
     // The seeded entry 2 has the title 阿青 and the same type.
-    ["阿青", "文。", "memory_entry_exists"],
+    ["1", "阿青", "文。", "memory_entry_exists"],
   ];
   const refused = [];
-  for (const [title, text] of cases) {
-    const problem = await problemOf(story.send("updateMemoryEntry", updateMemoryEntryInput(story, entry, "1", title,
-      text)));
+  for (const [version, title, text] of cases) {
+    const problem = await problemOf(story.send("updateMemoryEntry", updateMemoryEntryInput(story, entry, version,
+      title, text)));
     refused.push([problem.status, problem.code]);
   }
-  assert.deepEqual(refused, cases.map(([, , code]) => [422, code]));
+  // Also with a version that would give a conflict: the entry is at version 2, and the change goes against version 1.
+  const changed = await story.send("updateMemoryEntry", updateMemoryEntryInput(story, entry, "1", "渡口", "文。"));
+  const stale = await problemOf(story.send("updateMemoryEntry",
+    updateMemoryEntryInput(story, entry, "1", "渡\u0000口", "文。")));
+  assert.deepEqual([refused, changed.response.effect.kind, stale.status, stale.code],
+    [cases.map(([, , , code]) => [422, code]), "authoritative_applied", 422, "memory_entry_invalid"]);
 });
 
 test("updateMemoryEntry applies with the canonical identity and an exact retry replays", async () => {
@@ -62,6 +68,11 @@ test("updateMemoryEntry applies with the canonical identity and an exact retry r
   assert.match(position, /^[1-9][0-9]*$/);
   assert.ok(!first.body.includes("渡口"));
   assert.deepEqual(await first.command.send(), { response: first.response, body: first.body });
+  // The list read gives the change of the author as its origin (ADR 0132).
+  const listed = await listMemoryEntries({ baseUrl: story.baseUrl, projectId: story.projectId,
+    fetchImpl: story.fetchImpl });
+  assert.deepEqual(listed.entries.map((item) => [item.title, item.version, item.origin]),
+    [["渡口", "2", "author_edit"]]);
 
   const again = await story.send("updateMemoryEntry",
     updateMemoryEntryInput(story, entry, "2", " 渡口 ", "渡口在桥的上游。\n船在渡口。"));

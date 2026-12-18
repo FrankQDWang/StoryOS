@@ -47,13 +47,13 @@ fn update(version: u64, state: MemoryEntryState, entry_type: MemoryEntryType) ->
 }
 
 /// The outcome of a change of the entry 3 to `title` and `text`, with the entries 1 to `count`.
-/// An applied change shows its title, description, text, and flag.
+/// An applied change shows its title, description, and text.
 fn change(
     title: &str,
     text: &str,
     count: u64,
 ) -> TransitionOutcome<
-    (String, String, String, bool),
+    (String, String, String),
     UpdateMemoryEntryNoEffect,
     UpdateMemoryEntryConflict,
     UpdateMemoryEntryRefusal,
@@ -66,12 +66,9 @@ fn change(
         ..update(2, MemoryEntryState::Current, MemoryEntryType::Foreshadowing)
     };
     match update_memory_entry(&command) {
-        TransitionOutcome::Applied(version) => TransitionOutcome::Applied((
-            version.title,
-            version.description,
-            version.text,
-            version.flag.is_some(),
-        )),
+        TransitionOutcome::Applied(version) => {
+            TransitionOutcome::Applied((version.title, version.description, version.text))
+        }
         TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
         TransitionOutcome::Conflicted(reason) => TransitionOutcome::Conflicted(reason),
         TransitionOutcome::Refused(refusal) => TransitionOutcome::Refused(refusal),
@@ -109,16 +106,11 @@ fn the_checks_of_the_outcome_table_come_in_order() {
 /// The rules of the title and the text come first. Then a change that keeps the trimmed title and
 /// the exact text is `unchanged`, also with 301 entries, which is above the limit of the Memory
 /// Index; a change of a value then is refused as `memory_index_full`. A change of the title alone
-/// keeps the description, and the new version of a flagged entry has no flag.
+/// keeps the description.
 #[test]
 fn unchanged_comes_after_the_rules_of_the_values_and_before_the_room_of_the_index() {
     let applied = |title: &str, description: &str, text: &str| {
-        TransitionOutcome::Applied((
-            title.to_owned(),
-            description.to_owned(),
-            text.to_owned(),
-            false,
-        ))
+        TransitionOutcome::Applied((title.to_owned(), description.to_owned(), text.to_owned()))
     };
     let write = |refusal| TransitionOutcome::Refused(UpdateMemoryEntryRefusal::Write(refusal));
     let unchanged = TransitionOutcome::NoEffect(UpdateMemoryEntryNoEffect::Unchanged);
@@ -152,7 +144,7 @@ fn the_description_is_the_start_of_the_new_text_as_one_line() {
     let long = "长".repeat(MEMORY_DESCRIPTION_MAX_CHARS + 1);
     let descriptions = ["钥匙在井底。\n\n  阿青\t知道。", long.as_str()].map(|text| {
         match change("铜钥匙", text, 3) {
-            TransitionOutcome::Applied((_, description, _, _)) => description,
+            TransitionOutcome::Applied((_, description, _)) => description,
             other => panic!("the change must apply: {other:?}"),
         }
     });

@@ -125,9 +125,10 @@
       "type": "object"
     },
     "MemoryEntryOriginInspect": {
-      "description": "What made the current version of an entry.",
+      "description": "What made the current version of an entry. `author_edit`: the last version that changed the title\nor the text is a change of the author with `updateMemoryEntry` (ADR 0132); its stored origin is\n`author_request`.",
       "enum": [
         "author_request",
+        "author_edit",
         "conversation",
         "chapter"
       ],
