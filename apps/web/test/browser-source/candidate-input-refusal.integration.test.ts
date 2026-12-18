@@ -417,12 +417,13 @@ it("refuses a letter in an empty paragraph and in a small heading with an open c
 
 /** A card with 接受, 拒绝, and 复制 on the first Block. */
 const cardOf = (removal: boolean, id = BLOCK_IDS[0]!): BlockProposalProjection => ({ ...candidateOf(BLOCK_IDS[0]!, "新的甲。"),
-  proposalId: id, operationId: id, rejectEligible: true, copyEligible: true,
+  proposalId: id, operationId: id, rejectEligible: true, copyEligible: !removal,
   ...removal ? { removal: true, text: "", explanation: "重复。" } : {} });
 
 // At 1000 px the text of the manuscript is at its narrowest.
 for (const kind of ["change", "removal"] as const) {
-  it(`shows the reason of the ${kind} card at 1000 px in one line of 12 px muted UI text after its three controls, `
+  it(`shows the reason of the ${kind} card at 1000 px in one line of 12 px muted UI text after its `
+    + `${kind === "change" ? "three" : "two"} controls, `
     + "in its row of 40 px, with no move of the text", async () => {
     await page.viewport(1000, 860);
     await expect.poll(() => innerWidth).toBe(1000);
@@ -449,7 +450,8 @@ for (const kind of ["change", "removal"] as const) {
         inside: sentence.getBoundingClientRect().right <= row().getBoundingClientRect().right })
         .toEqual({ ...before, row: 40, inRow: true, size: "12px", colour: baseColour("--muted"),
           font, wrap: "nowrap", margin: "0px", hidden: "true", lines: 1, inside: true });
-      expect(before.controls.map(([label]) => label)).toEqual(["接受", "拒绝", "复制"]);
+      expect(before.controls.map(([label]) => label))
+        .toEqual(kind === "change" ? ["接受", "拒绝", "复制"] : ["接受", "拒绝"]);
     } finally {
       await unmountEditor();
       await page.viewport(width, height);
