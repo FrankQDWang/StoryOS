@@ -449,8 +449,9 @@ it.each([
     await userEvent.click(document.querySelector("[data-all-projects]")!);
     const held = { first, waits: [...document.querySelectorAll("[data-leave-waits]")].map((row) => row.textContent),
       loads: [...pages.loads] };
-    remove(applied ? deleteApplied(id) : jsonResponse({ schema_id: "storyos.problem.v1", code: "internal_error",
-      message: "Failed." }, 500));
+    // The answer of the Server when its Project store is not available (`project_reader`).
+    remove(applied ? deleteApplied(id) : jsonResponse({ schema_id: "storyos.problem.v1",
+      code: "project_store_unavailable", message: "The Project store is unavailable." }, 503));
     if (applied) await expect.poll(() => pages.loads).toEqual(["/"]);
     else await expect.poll(cardShown).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 100));
