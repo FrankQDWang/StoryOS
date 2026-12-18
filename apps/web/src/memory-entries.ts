@@ -26,7 +26,10 @@ export type MemoryEntries = {
    * are not in `entries`. They are no command that waits: only `flush` sends them.
    */
   held: readonly HeldDelete[];
-  /** The section of a 撤销 that took back the last held delete, until the next press of 删除 or the next `flush`. */
+  /**
+   * The section of a 撤销 that took back the last held delete, until the next `flush`. A press of 删除 shows the count
+   * in its place.
+   */
   restored: string | undefined;
   /** Holds the delete of `entry`, which the author pressed in the section `section`. */
   hold: (entry: MemoryEntryInspect, section: string) => void;
@@ -122,7 +125,6 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     if (heldRef.current.some((item) => item.entry.memory_entry_id === entry.memory_entry_id)) return;
     // The sentence of an earlier delete of the entry ends at the new press.
     setStep(entry.memory_entry_id, undefined);
-    setRestored(undefined);
     setHeld([...heldRef.current, { entry, section }]);
   };
   const undo = () => {
