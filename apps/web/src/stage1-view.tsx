@@ -108,8 +108,11 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   proposalNotice: string | undefined;
   proposalLocatorStore: Map<string, ProposalLocator[]>;
   onProposalOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
-  /** Ends the jump to a Proposal, at a later key or press of the author. */
-  onProposalJumpEnd: () => void;
+  /**
+   * The jump to a Proposal that a later key or press of the author ended. Its candidate keeps its mark in the editor of
+   * the jump, and an editor part that starts after the end takes no focus for it.
+   */
+  endedProposalJump: { current: ProposalFocus | undefined };
   onReopened: (state: ControlledProjectState) => void;
   onLocalRecoveryContinued: (state: ControlledProjectState) => void;
   /** The title and the revision of the Project, with a waiting rename over them. */
@@ -416,7 +419,7 @@ const focusCanMove = (place: SearchPlace): boolean => {
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  onProposalJumpEnd, proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
+  endedProposalJump, proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
   unsavedNotice,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
 }: ProjectEditorViewProps) {
@@ -512,6 +515,9 @@ function ProjectEditorView({
   // A key, a text input, an IME composition, or a pointer press of the author after a click on a search result or on
   // the location of a Proposal is a later choice of the author, so it ends the jump, also of a waiting selection
   // (#2092). The press or the key that chooses a result or a location sets its jump after this.
+  const proposalFocusRef = useRef(proposalFocus);
+  proposalFocusRef.current = proposalFocus;
+  const [endedAtStart] = useState(() => endedProposalJump.current);
   useEffect(() => {
     const act = (event: Event) => {
       if (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
@@ -520,7 +526,7 @@ function ProjectEditorView({
       setPlace(undefined);
       const waiting = waitingStore.current;
       if (waiting?.place !== undefined) waitingStore.current = { ...waiting, place: undefined };
-      onProposalJumpEnd();
+      endedProposalJump.current = proposalFocusRef.current;
     };
     const kinds = ["keydown", "beforeinput", "compositionstart", "pointerdown"];
     for (const kind of kinds) document.addEventListener(kind, act, true);
@@ -1383,7 +1389,7 @@ function ProjectEditorView({
         authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
           && pending !== null ? pending.authoritative_revision_id
           : selectedChapter.chapter.current_revision.revision_id}
-        focusProposal={proposalFocus}
+        focusProposal={proposalFocus === endedAtStart ? undefined : proposalFocus}
         focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id && focusCanMove(place) ? place : undefined}
         onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
         locators={proposalLocators}
@@ -1981,7 +1987,7 @@ function Stage1View({
   const [noticeActions] = useState(() => ({ show: setUnsaved, close: () => { setUnsaved(undefined); } }));
   const unsavedNotice: ArrivalNotice = { current: unsaved, ...noticeActions };
   const [proposalFocus, setProposalFocus] = useState<ProposalFocus>();
-  const endProposalJump = useCallback(() => { setProposalFocus(undefined); }, []);
+  const endedProposalJump = useRef<ProposalFocus>(undefined);
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
@@ -2071,7 +2077,7 @@ function Stage1View({
         writingTimers={writingTimers}
         searchTimers={searchTimers}
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
-        onProposalJumpEnd={endProposalJump}
+        endedProposalJump={endedProposalJump}
         onReopened={take}
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
         name={nameOf(projectName(current)!)}
