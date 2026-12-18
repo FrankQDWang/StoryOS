@@ -96,6 +96,31 @@ it("stores a paste that makes a new paragraph after the text of a paragraph as o
   }
 });
 
+// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit.
+it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters below the size limit", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
+  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, exceedsAuthorEditLimit } = await import("../../src/local-edit-journal.ts");
+  let minted = 0;
+  try {
+    const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
+    const text = Array.from({ length: 2000 }, (_, index) => String.fromCodePoint(0x4e00 + index).repeat(100)).join("\n");
+    const pasted = paragraphsFromPlainTextReplacement(base, 0, 4, 0, 4, text,
+      () => `018f0000-0000-7001-8000-2385${(minted += 1).toString(16).padStart(8, "0")}`)!;
+    const edit = captureManuscriptChange(base, pasted)!;
+    await appendAuthorEdit(test.workspace, { ...edit, inputOrigin: "paste",
+      undoGroupId: "018f0000-0000-7001-8000-0000000023f5", createdAt: "2026-08-15T08:00:00.000Z" });
+    const group = await freezeOneIntentSubmission(test.workspace);
+    const bytes = new TextEncoder().encode(JSON.stringify(group.frozen_request_body)).byteLength;
+    expect({ characters: [...text.replaceAll("\n", "")].length, blocks: pasted.length,
+      primitives: edit.kind === "contiguous_replacement" ? edit.primitives.length : 0,
+      refused: exceedsAuthorEditLimit(edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES })
+      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: false, fits: true });
+  } finally {
+    await test.close();
+  }
+});
+
 // #2382: Enter over a selection from the end of a paragraph into the next one gives a join, a replacement, and a split.
 it("stores Enter over a selection from the end of a paragraph into the next one as a split with its own Undo step, "
   + "and the next letter in a new step", async () => {
@@ -128,6 +153,7 @@ it("stores Enter over a selection from the end of a paragraph into the next one 
     await place([0, 2]);
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => [...surface.querySelectorAll("p")].map((block) => block.textContent)).toEqual(["Ba", "se"]);
+    const split = surface.querySelectorAll(":scope > p")[1]!.getAttribute("data-id");
     // From the end of "Ba" to after the "s" of "se".
     await place([0, 2], [1, 1]);
     await userEvent.keyboard("{Enter}");
@@ -139,13 +165,9 @@ it("stores Enter over a selection from the end of a paragraph into the next one 
     const groups = records.map((record) => record.undo_group_binding.undo_group_id);
     expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
       groups: new Set(groups).size, failure }).toEqual({ records: [
-      ["split_block", [{ kind: "split_block", manuscript_block_id: BLOCK, offset: 2,
-        new_manuscript_block_id: records[0]!.author_edit_unit!.normalized_primitives[0]!.kind === "split_block"
-          ? records[0]!.author_edit_unit!.normalized_primitives[0]!.new_manuscript_block_id : "" }]],
+      ["split_block", [{ kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: split }]],
       ["split_block", [
-        { kind: "join_blocks", left_manuscript_block_id: BLOCK,
-          right_manuscript_block_id: (records[0]!.author_edit_unit!.normalized_primitives[0] as
-            { new_manuscript_block_id: string }).new_manuscript_block_id },
+        { kind: "join_blocks", left_manuscript_block_id: BLOCK, right_manuscript_block_id: split },
         { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 2, to: 3, text: "" },
         { kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: ids[1] }]],
       ["typing", [{ kind: "replace_block_selection", manuscript_block_id: ids[1], from: 0, to: 0, text: "x" }]]],

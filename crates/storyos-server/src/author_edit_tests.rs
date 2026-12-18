@@ -35,6 +35,26 @@ fn request() -> contracts::ApplyAuthorEditRequest {
     }
 }
 
+/// The limit of the primitives is for all units of one Author Edit (ADR 0136).
+#[test]
+fn request_validation_counts_the_primitives_of_all_units() {
+    let mut request = request();
+    let unit = request.author_edit_units[0].clone();
+    request.author_edit_units = vec![
+        contracts::AuthorEditUnit {
+            normalized_primitives: vec![unit.normalized_primitives[0].clone(); 1_999],
+            ..unit.clone()
+        },
+        unit,
+    ];
+    assert!(validate_request(&request).is_ok());
+    let primitive = request.author_edit_units[1].normalized_primitives[0].clone();
+    request.author_edit_units[1]
+        .normalized_primitives
+        .push(primitive);
+    assert!(validate_request(&request).is_err());
+}
+
 #[test]
 fn request_validation_rejects_a_foreign_target() {
     let mut request = request();

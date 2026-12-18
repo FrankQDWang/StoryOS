@@ -44,6 +44,7 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type Chall
   from "./challenge-admission-wait.ts";
 import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
+import { AuthorEditTooLargeError } from "./local-edit-journal.ts";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
@@ -203,6 +204,9 @@ function compositionEnded(typed: ArrivalInput): Promise<void> {
 
 /** A source link of the settings card while a structure command works, as the delete of a Chapter. */
 const CHAPTER_BUSY_SENTENCE = "现在不能打开这个章节，请等当前的章节操作完成。";
+
+/** The sentence of an edit that one Author Edit cannot have (ADR 0136). */
+const AUTHOR_EDIT_TOO_LARGE_MESSAGE = "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。";
 
 export const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
@@ -1215,6 +1219,10 @@ function ProjectEditorView({
     }
     if (error instanceof AuthorUndoUnavailableError) {
       setSwitchRecovery(AUTHOR_UNDO_UNAVAILABLE_MESSAGES[error.reason]);
+      return;
+    }
+    if (error instanceof AuthorEditTooLargeError) {
+      setSwitchRecovery(AUTHOR_EDIT_TOO_LARGE_MESSAGE);
       return;
     }
     if (error instanceof InputBoundStopError) setSwitchRecovery(INPUT_BOUND_STOP_MESSAGE);

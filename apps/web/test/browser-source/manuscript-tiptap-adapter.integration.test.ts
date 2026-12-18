@@ -228,7 +228,10 @@ it("deletes a select-all with Ctrl-h as with Backspace, and keeps the first bloc
       captured: ["contiguous_replacement"] });
 });
 
-/** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
+/**
+ * An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit in `captured`, and
+ * the whole edit in `edits`.
+ */
 function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[],
   edits: CapturedManuscriptEdit[] = []) {
   const host = document.createElement("div");

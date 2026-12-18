@@ -117,6 +117,8 @@ export interface ManuscriptEditorProps {
    * suggestions show. A pointer down, or a key in another control, before that cancels it.
    */
   acceptedCaret?: { current: BlockCaret | undefined } | undefined;
+  /** Gets each edit that the editor refuses because one Author Edit cannot have it (ADR 0136). */
+  onEditTooLarge?: (() => void) | undefined;
 }
 
 const ignoreChanges = () => () => {};
@@ -156,7 +158,10 @@ export function ManuscriptEditor({
   arrival,
   initialSelection,
   acceptedCaret,
+  onEditTooLarge,
 }: ManuscriptEditorProps) {
+  const onEditTooLargeRef = useRef(onEditTooLarge);
+  onEditTooLargeRef.current = onEditTooLarge;
   const observedBlocksRef = useRef<ManuscriptParagraph[]>(blocks.map((block) => ({ ...block })));
   const capturedInputRef = useRef(0);
   const composingRef = useRef(false);
@@ -227,7 +232,8 @@ export function ManuscriptEditor({
         () => composingRef.current
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
         (origin) => arrivalRef.current?.accepts(origin) !== false,
-        (blockIds) => refuseInputRef.current(blockIds)),
+        (blockIds) => refuseInputRef.current(blockIds),
+        () => onEditTooLargeRef.current?.()),
     ],
     content: manuscriptBlocksJson(blocks),
     editable,

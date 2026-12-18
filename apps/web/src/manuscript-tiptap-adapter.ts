@@ -28,6 +28,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
+import { exceedsAuthorEditLimit } from "./local-edit-journal.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
 const STORYOS_ORIGIN = "storyos.origin";
@@ -330,6 +331,8 @@ export function storyosManuscriptExtensions(
   acceptsInput?: (origin: unknown) => boolean,
   /** Gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
   onCandidateRefusal?: (blockIds: string[]) => void,
+  /** Gets each edit that the editor refuses because one Author Edit cannot have it (ADR 0136). */
+  onEditTooLarge?: () => void,
 ) {
   return [
     Document.extend({ content: "(paragraph | heading | blockProposal)+" }),
@@ -394,6 +397,10 @@ export function storyosManuscriptExtensions(
               }
               const edit = captureManuscriptChange(previous, next);
               if (edit !== undefined) {
+                if (exceedsAuthorEditLimit(edit)) {
+                  onEditTooLarge?.();
+                  return false;
+                }
                 if (acceptsInput?.(transaction.getMeta(STORYOS_ORIGIN)) === false) return false;
                 const refused = refusedBlocks(state, undefined, edit);
                 if (refused.length > 0) {
