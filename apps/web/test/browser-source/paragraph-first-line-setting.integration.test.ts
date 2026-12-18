@@ -331,31 +331,30 @@ async function projectUpdated(title = "Project A") {
 
 // The Activity event has only the title and the revision, so the tab reads the Project for the default. A read that
 // fails is owed: the next Activity read reads the Project again.
-it.each([
-  { name: "", refused: false, projectReads: 1 },
-  { name: ", after a Project read that fails", refused: true, projectReads: 2 },
-])("shows the default of another tab after the Activity event of its change$name", async ({ refused, projectReads }) => {
-  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
-  await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
-    ?.getAttribute("data-activity-processed-through")).toBe("0");
-  workspace.server.firstLine = "flush";
-  workspace.server.projectRevision = 2;
-  workspace.server.activity = [await projectUpdated()];
-  if (refused) workspace.server.refuse.add(`GET ${P}`);
-  const reads = () => workspace.server.requests.filter((name) => name === `GET ${P}`).length;
-  const before = reads();
-  // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
-  await workspace.typeAtEnd("!");
-  await expect.poll(workspace.saveState).toBe("saved");
-  await expect.poll(reads).toBe(before + 1);
-  const afterFirstRead = shown().manuscript;
-  if (refused) {
-    workspace.server.refuse.delete(`GET ${P}`);
-    workspace.server.activity = [];
-    await workspace.typeAtEnd("?");
+it.each([{ refused: false, projectReads: 1 }, { refused: true, projectReads: 2 }])(
+  "shows the default of another tab after the Activity event of its change, with a failed first read: $refused",
+  async ({ refused, projectReads }) => {
+    const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+    await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
+      ?.getAttribute("data-activity-processed-through")).toBe("0");
+    workspace.server.firstLine = "flush";
+    workspace.server.projectRevision = 2;
+    workspace.server.activity = [await projectUpdated()];
+    if (refused) workspace.server.refuse.add(`GET ${P}`);
+    const reads = () => workspace.server.requests.filter((name) => name === `GET ${P}`).length;
+    const before = reads();
+    // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
+    await workspace.typeAtEnd("!");
     await expect.poll(workspace.saveState).toBe("saved");
-  }
-  await expect.poll(() => shown().manuscript).toBe("flush");
-  expect({ afterFirstRead, projectReads: reads() - before, unexpected: workspace.server.unexpected })
-    .toEqual({ afterFirstRead: refused ? "indented" : "flush", projectReads, unexpected: [] });
-});
+    await expect.poll(reads).toBe(before + 1);
+    const afterFirstRead = shown().manuscript;
+    if (refused) {
+      workspace.server.refuse.delete(`GET ${P}`);
+      workspace.server.activity = [];
+      await workspace.typeAtEnd("?");
+      await expect.poll(workspace.saveState).toBe("saved");
+    }
+    await expect.poll(() => shown().manuscript).toBe("flush");
+    expect({ afterFirstRead, projectReads: reads() - before, unexpected: workspace.server.unexpected })
+      .toEqual({ afterFirstRead: refused ? "indented" : "flush", projectReads, unexpected: [] });
+  });
