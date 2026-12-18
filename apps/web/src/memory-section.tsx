@@ -189,7 +189,8 @@ export function MemorySection({ scope, memory, landing, onUnsavedChange, ask, di
                 {editing === undefined ? <>
                   <div className="character-part-head">
                     <div>
-                      <h3>{selected.title}</h3>
+                      <h3>{selected.title}{selected.flag === undefined ? null
+                        : <span className="memory-tag" data-memory-flag-tag="">{FLAG_WORDS}</span>}</h3>
                       <OriginLine entry={selected} projectId={scope.project_id} />
                     </div>
                     <div className="memory-entry-buttons">
@@ -203,8 +204,8 @@ export function MemorySection({ scope, memory, landing, onUnsavedChange, ask, di
                       }} />
                     </div>
                   </div>
-                  <Flag entry={selected} projectId={scope.project_id} />
                   <EntryText entry={selected} landing={landing} />
+                  <Flag entry={selected} projectId={scope.project_id} tagged />
                 </> : (
                   <EntryEdit entry={selected} edit={editing} onChange={setEdit} onCancel={() => setEdit(undefined)}
                     onSave={() => save(selected, { ...editing, version: editing.version || selected.version })} />
@@ -344,13 +345,18 @@ function Origin({ entry, projectId }: { entry: MemoryEntryInspect; projectId: st
  * The conflict flag of an entry below its title (ADR 0094): "可能已过时", the reason, the source of the conflict,
  * and the sentence that tells the author what to do. An entry with no flag has an empty place. No control removes a flag.
  */
-export function Flag({ entry, projectId }: { entry: MemoryEntryInspect; projectId: string }) {
+export function Flag({ entry, projectId, tagged = false }: {
+  entry: MemoryEntryInspect;
+  projectId: string;
+  /** The title has 可能已过时 as a tag, so the note has only the reason. */
+  tagged?: boolean;
+}) {
   const { flag } = entry;
   if (flag === undefined) return <div className="memory-entry-flag" data-memory-entry-flag="" />;
   const line = flag.source.kind === "chapter" ? chapterLine(flag.source) : ORIGIN_LINES.conversation;
   return (
     <div className="memory-entry-flag" data-memory-entry-flag="flagged">
-      <p><strong>{FLAG_WORDS}</strong> <span data-memory-flag-reason="">{flag.reason}</span></p>
+      <p>{tagged ? null : <><strong>{FLAG_WORDS}</strong> </>}<span data-memory-flag-reason="">{flag.reason}</span></p>
       <p><SourceLine source={flag.source} line={line} projectId={projectId} mark="data-memory-flag-source" /></p>
       <p>{FLAG_SENTENCE}</p>
     </div>

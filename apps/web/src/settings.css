@@ -72,6 +72,11 @@
 .memory-file .memory-entry-origin { gap: 10px; margin-top: 0; }
 .memory-file .memory-entry-origin a { color: var(--muted); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .memory-file .memory-entry-origin a:hover { color: var(--ink); }
+/* A flag: 可能已过时 as a tag after the title, and a note below the text. */
+.memory-tag { margin-left: 8px; padding: 1px 8px; border-radius: var(--radius-12); background: var(--fill); color: var(--muted); font-family: var(--font-ui); font-size: var(--text-12); font-weight: 400; line-height: 18px; vertical-align: 3px; }
+.memory-file [data-memory-entry-flag="flagged"] { display: grid; gap: 2px; margin-top: 14px; padding: 10px 14px; border-radius: var(--radius-8); background: var(--fill); color: var(--ink-soft); line-height: 22px; }
+.memory-file [data-memory-entry-flag="flagged"] p { margin: 0; }
+.memory-file [data-memory-entry-flag="flagged"] a { color: var(--muted); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .memory-file .memory-entry-text { margin: 16px 0 0; color: var(--ink-soft); line-height: 22px; }
 .memory-entry-buttons { display: flex; flex: none; align-items: flex-start; gap: 4px; }
 .memory-entry-buttons .memory-entry-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 320px; }

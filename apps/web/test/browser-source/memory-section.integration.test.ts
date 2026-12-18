@@ -173,7 +173,8 @@ afterEach(() => {
 /** The title, the text, the origin, the links, the time, and the controls of the entry at the right. */
 function shownEntry() {
   const item = document.querySelector<HTMLElement>("[data-memory-file] [data-memory-entry]")!;
-  return { title: item.querySelector("h3")?.textContent, text: item.querySelector(".memory-entry-text")?.textContent,
+  return { title: item.querySelector("h3")?.firstChild?.textContent,
+    text: item.querySelector(".memory-entry-text")?.textContent,
     origin: item.querySelector("[data-memory-entry-origin]")?.textContent,
     originKind: item.querySelector("[data-memory-entry-origin]")?.getAttribute("data-memory-entry-origin"),
     links: [...item.querySelectorAll("a")].map((link) => link.getAttribute("href")),
@@ -233,17 +234,19 @@ it("shows 可能已过时, the reason, the source, and the sentence on a flagged
   for (const number of [1, 2, 3]) {
     await choose(number);
     const item = document.querySelector<HTMLElement>("[data-memory-entry]")!;
-    const place = item.querySelector("[data-memory-entry-flag=flagged]");
+    const place = item.querySelector(".memory-entry-text + [data-memory-entry-flag=flagged]");
     const source = place?.querySelector("[data-memory-flag-source]");
-    shown.push([[...place?.querySelectorAll("p") ?? []].map((line) => line.textContent),
+    shown.push([item.querySelector("h3 [data-memory-flag-tag]")?.textContent,
+      [...place?.querySelectorAll("p") ?? []].map((line) => line.textContent),
       source?.getAttribute("data-memory-flag-source"), source?.getAttribute("href") ?? null,
       item.querySelector(".memory-entry-text")?.textContent, shownEntry().controls]);
   }
-  const lines = (source: string) => ["可能已过时 第三章说桥在下游。", source, "可以在对话中告诉助手哪个是对的，或删除这条记忆。"];
-  expect(shown).toEqual([
-    [lines("来自章节《渡口》"), "chapter", `/projects/${PROJECT}?chapter=${CHAPTER}`, "内容1。", ["编辑", "删除"]],
-    [lines("来自对话"), "conversation", `/projects/${PROJECT}?conversation=${CONVERSATION}`, "内容2。", ["编辑", "删除"]],
-    [lines("来源已不可用"), "unavailable", null, "内容3。", ["编辑", "删除"]],
+  // 可能已过时 is a tag after the title, and the note below the text has the reason, the source, and the sentence.
+  const lines = (source: string) => ["第三章说桥在下游。", source, "可以在对话中告诉助手哪个是对的，或删除这条记忆。"];
+  expect(shown.map(([tag, ...rest]) => [tag === "可能已过时", ...rest])).toEqual([
+    [true, lines("来自章节《渡口》"), "chapter", `/projects/${PROJECT}?chapter=${CHAPTER}`, "内容1。", ["编辑", "删除"]],
+    [true, lines("来自对话"), "conversation", `/projects/${PROJECT}?conversation=${CONVERSATION}`, "内容2。", ["编辑", "删除"]],
+    [true, lines("来源已不可用"), "unavailable", null, "内容3。", ["编辑", "删除"]],
   ]);
 });
 
