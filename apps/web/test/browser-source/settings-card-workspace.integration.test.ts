@@ -9,7 +9,7 @@ import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE } from "../../src/address-chapter.ts
 import { CONVERSATION_BUSY_SENTENCE } from "../../src/writing-assistant-panel.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import {
-  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, RUN, openWorkspace, useArrivalWorkspace,
+  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { cardShown } from "./settings-card-host.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -103,6 +103,41 @@ it("opens a source in another Chapter after the input of the shown Chapter, and 
     unexpected: workspace.server.unexpected }).toEqual({ marked: CHAPTER_B, caret: [0, 0], edits: 1,
     switches: [[CHAPTER, CHAPTER_B]], mark: true, unexpected: [] });
 });
+
+// #2354: the rule of the focus at the open of a Chapter (chapter-open-focus.ts). A key or a press of the author during
+// the wait of a source link ends its jump, and a move of the focus by the page keeps the focus where it is.
+it.each([
+  { act: "types in the composer", go: async () => {
+    message().focus();
+    await userEvent.keyboard("x");
+  }, focus: "composer", text: "x" },
+  { act: "presses on the page", go: async () => {
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  }, focus: "body", text: "" },
+  { act: "has its focus moved to the composer by the page", go: async () => { message().focus(); },
+    focus: "composer", text: "" },
+])("opens the Chapter of a source with no caret and no focus when the author $act during the wait",
+  async ({ go, focus, text }) => {
+    const workspace = await openWorkspace((server) => { settingsRoutes(server, [chapterSource(CHAPTER_B)]); });
+    await openCard();
+    await expect.poll(() => document.querySelector(SOURCE)).not.toBeNull();
+    workspace.server.hold(READ_B);
+    click(SOURCE);
+    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+    await go();
+    workspace.server.release(READ_B);
+    await expect.poll(() => [workspace.shown().title, workspace.server.switches]).toEqual(["Chapter B",
+      [[CHAPTER, CHAPTER_B]]]);
+    await expect.poll(workspace.saveState).toBe("saved");
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+
+    const active = document.activeElement;
+    expect({ editor: workspace.editor().contains(active),
+      focus: active === message() ? "composer" : active === document.body ? "body" : active?.outerHTML.slice(0, 80),
+      text: message().value, unexpected: workspace.server.unexpected })
+      .toEqual({ editor: false, focus, text, unexpected: [] });
+  });
 
 // The workspace refuses a source that it cannot open now. 离开 then drops nothing: the card, the text that is not
 // saved, and the focus stay, and the card shows the sentence.

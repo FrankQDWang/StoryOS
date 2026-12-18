@@ -93,17 +93,21 @@ export function placeInWindow(menu: HTMLElement, at: MenuPlace): void {
 }
 
 /**
- * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. One row that is
- * not disabled is highlighted: the pointer and the keys move it, it scrolls into the view, and it is the one Tab stop of
- * the menu. Without `field`, the menu owns that row and the row has the focus: Up and Down move it, Enter chooses, and
- * Esc closes. With no such row, the menu box has the focus, and Esc closes. With `field`, the text field owns the row.
- * A press or a focus outside the menu and `control` closes the menu, and so does a hide of `control`. A scroll of a part
- * that contains `control` closes the menu when it moved `control`, so that a menu acts only on the row that it stands
- * beside. With `field`, the menu moves with its field at that scroll. At a resize of the window, the menu moves with
- * `control`, and a menu `atPointer` closes. After a choice or Esc, the focus goes back to
- * `control`, but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the
- * menu until its page load. With `focusBack`, the focus goes there in place of `control`, for a control that takes no
- * focus.
+ * The menu of docs/design/ui-standards.md ("Menu"). The row of `deletes` is alone in the last group. Each row stays, and
+ * a row with no effect now is `disabled`. One row that is not disabled is highlighted: the pointer and the keys move it,
+ * it scrolls into the view, and it is the one Tab stop of the menu. Without `field`, the menu owns that row and the row
+ * has the focus: Up and Down move it, Enter chooses, and Esc closes. With no such row, the menu box has the focus, and
+ * Esc closes. A press or a focus outside the menu and `control` closes the menu. For each kind of menu:
+ * - A menu of a control: a scroll of a part that contains `control` closes it when the scroll moved `control`, and so
+ *   does a hide of `control`, so that a menu acts only on the row that it stands beside. At a resize of the window, it
+ *   moves with `control`.
+ * - A menu `atPointer`: the same, but a resize of the window closes it.
+ * - A menu of a text field (`field`): the field owns the highlighted row and keeps the focus. At a scroll and a resize,
+ *   the menu moves with its field, and a hide of the field closes it.
+ * - The paragraph menu: its control is the handle, which moves with its paragraph, so the menu moves with it.
+ * After a choice or Esc, the focus goes back to `control`, or to `focusBack` (the editor, for the handle that takes no
+ * focus), but not after a row with `opensField`, whose field takes it, and not after a link row, which keeps the menu
+ * until its page load.
  */
 export function Menu({ label, groups: given, deletes, place, atPointer = false, control, onClose, marker, field,
   focusBack }: {

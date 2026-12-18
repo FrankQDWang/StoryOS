@@ -33,6 +33,7 @@ import {
 
 import type { BlockCaret } from "./accepted-removal-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
+import { focusCanMove, jumpEnded } from "./chapter-open-focus.ts";
 import { ParagraphRail } from "./paragraph-rail.tsx";
 import type { EditorReferenceSource } from "./selection-reference-control.tsx";
 import { ParagraphHandle } from "./paragraph-handle.tsx";
@@ -101,7 +102,10 @@ export interface ManuscriptEditorProps {
    * stays through each change of `editable`, so a composition that ends while the editor is read-only ends in the sink.
    */
   arrival?: ArrivalSink | undefined;
-  /** The selection that the editor takes, with the focus, when it starts: the caret of the hand-over. */
+  /**
+   * The selection that the editor takes, with the focus, when it starts, as the caret of a hand-over or of a source
+   * link. It takes them only by the rule of chapter-open-focus.ts.
+   */
   initialSelection?: EditorSelection | undefined;
   /**
    * The caret of the reopen after an accepted removal (ADR 0116), one time only: the editor takes it from the holder at
@@ -160,6 +164,8 @@ export function ManuscriptEditor({
   const landedProposalRef = useRef<ProposalFocus | undefined>(undefined);
   // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
   const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
+  // The jump to a Proposal whose focus the editor could not take (chapter-open-focus.ts): it shows nothing for it.
+  const passedProposalRef = useRef<ProposalFocus | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
@@ -336,7 +342,8 @@ export function ManuscriptEditor({
 
   // The editor of a hand-over starts with the caret of the Arriving Chapter.
   useEffect(() => {
-    if (editor === null || initialSelection === undefined) return;
+    if (editor === null || initialSelection === undefined || jumpEnded(initialSelection)
+      || !focusCanMove(initialSelection)) return;
     const size = editor.state.doc.content.size;
     const clamp = (position: number) => Math.max(0, Math.min(position, size));
     const { doc } = editor.state;
@@ -406,9 +413,7 @@ export function ManuscriptEditor({
     if (!editable) { focusedProposalRef.current = undefined; return; }
     const caret = acceptedCaretRef.current;
     acceptedCaretRef.current = undefined;
-    const focusFree = document.activeElement === null || document.activeElement === document.body
-      || editor.view.dom.contains(document.activeElement);
-    if (caret !== undefined && focusFree) {
+    if (caret !== undefined && focusCanMove()) {
       editor.state.doc.forEach((node, position) => {
         if (node.type.name === "blockProposal" || node.attrs.id !== caret.blockId) return;
         editor.view.dispatch(editor.state.tr.setSelection(
@@ -416,13 +421,18 @@ export function ManuscriptEditor({
         editor.view.focus();
       });
     }
-    if (focusProposal === undefined || focusProposal === placedFocusRef.current) return;
+    if (focusProposal === undefined || focusProposal === placedFocusRef.current
+      || focusProposal === passedProposalRef.current || jumpEnded(focusProposal)) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
         || node.attrs.operationId !== focusProposal.operationId || node.attrs.revisionId !== focusProposal.revisionId
         || node.attrs.blockId !== focusProposal.blockId) return;
       const identity = `${focusProposal.proposalId}:${focusProposal.operationId}:${focusProposal.revisionId}`;
       if (focusedProposalRef.current !== identity) {
+        if (!focusCanMove(focusProposal)) {
+          passedProposalRef.current = focusProposal;
+          return false;
+        }
         // A removal card has no candidate text, so the caret goes to the start of its target Block.
         let target: number | undefined;
         if (node.attrs.removal === true) {
@@ -446,10 +456,18 @@ export function ManuscriptEditor({
   }, [editor, proposals, focusProposal, editable, marksLanding]);
 
   useEffect(() => {
-    if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;
+    if (editor === null || focusPlace === undefined || placedRef.current === focusPlace || jumpEnded(focusPlace)) return;
     // An editor that accepts no input moves the Block of the place into view one time, and it selects the place when
     // it accepts input.
     if (!editable && revealedRef.current === focusPlace) return;
+    // A place whose focus the editor cannot take shows nothing (chapter-open-focus.ts).
+    if (!focusCanMove(focusPlace)) {
+      if (editable) {
+        placedRef.current = focusPlace;
+        onPlaceShown?.(focusPlace);
+      }
+      return;
+    }
     if (editable) placedRef.current = focusPlace;
     else revealedRef.current = focusPlace;
     placedFocusRef.current = focusProposal;

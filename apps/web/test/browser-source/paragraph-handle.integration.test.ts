@@ -55,13 +55,13 @@ async function openMenu(editor: HTMLElement, index: number) {
   await expect.poll(() => menu()).not.toBeNull();
 }
 
-/** Each group of the open menu: its heading after `#`, and each row as its label and its key. */
+/** Each group of the open menu: its heading after `#`, and each row as its label, its key, and `off` when disabled. */
 function rows() {
   return [...menu()!.querySelectorAll<HTMLElement>(".menu-group")].map((group) => [
     ...[...group.querySelectorAll(".menu-heading")].map((heading) => `# ${heading.textContent}`),
     ...[...group.querySelectorAll<HTMLButtonElement>("[data-menu-row]")].map((row) =>
-      [row.querySelector(".menu-label")!.textContent, row.querySelector("kbd")?.textContent]
-        .filter((part) => part !== undefined).join(" ")),
+      [row.querySelector(".menu-label")!.textContent, row.querySelector("kbd")?.textContent,
+        row.disabled ? "off" : undefined].filter((part) => part !== undefined).join(" ")),
   ]);
 }
 
@@ -119,7 +119,8 @@ it("shows the handle at the left of the first line of the Block under the pointe
     atHeading: BLOCK_IDS[1], onCandidate: null });
 });
 
-it("shows the rows of each kind of Block in their groups, and no row whose edit names a Block with a candidate", async () => {
+it("shows each row of each kind of Block in its group, disabled when its edit has no effect or names a candidate",
+  async () => {
   const shownRows = async (texts: Parameters<typeof blocks>, candidate: number | undefined, index: number) => {
     const { editor } = await showEditor(blocks(...texts),
       { proposals: candidate === undefined ? [] : [candidateOf(BLOCK_IDS[candidate]!, "候选。")] });
@@ -136,36 +137,62 @@ it("shows the rows of each kind of Block in their groups, and no row whose edit 
     empty: await shownRows(four, undefined, 2),
     only: await shownRows(["唯一的一段。"], undefined, 0),
     onlyEmpty: await shownRows([""], undefined, 0),
-    // A row shows only when its edit names no Block with a candidate, as the Server checks (proposal_head_present). A
-    // move of two Blocks names the later Block, so 下移 of the Block with a candidate and 上移 of the Block after it
-    // stay, and 上移 of the Block with a candidate and 下移 of the Block before it go.
+    // A row is enabled only when its edit names no Block with a candidate, as the Server checks
+    // (proposal_head_present). A move of two Blocks names the later Block, so 下移 of the Block with a candidate and 上移
+    // of the Block after it are enabled, and 上移 of the Block with a candidate and 下移 of the Block before it are not.
     withCandidate: await shownRows(three, 1, 1),
     beforeCandidate: await shownRows(three, 1, 0),
     afterCandidate: await shownRows(three, 1, 2),
     firstWithCandidate: await shownRows(["第一段。", "第二段。"], 0, 0),
   }).toEqual({
-    first: [["# 正文 · 4 字", `改成小标题 ${KEY.retype}`], [`下移 ${KEY.down}`], ["添加到对话"], ["删除段落"]],
+    first: [["# 正文 · 4 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`], ["添加到对话"],
+      ["删除段落"]],
     heading: [["# 小标题 · 3 字", `改成正文 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话"],
       ["删除段落"]],
-    empty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["删除段落"]],
-    only: [["# 正文 · 6 字", `改成小标题 ${KEY.retype}`], ["添加到对话"], ["删除段落"]],
-    onlyEmpty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`]],
-    withCandidate: [["# 正文 · 2 字"], [`下移 ${KEY.down}`], ["添加到对话"]],
-    beforeCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], ["添加到对话"]],
-    afterCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`], ["添加到对话"]],
-    firstWithCandidate: [["# 正文 · 4 字"], [`下移 ${KEY.down}`], ["添加到对话"]],
+    empty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down}`], ["添加到对话 off"],
+      ["删除段落"]],
+    only: [["# 正文 · 6 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话"],
+      ["删除段落"]],
+    onlyEmpty: [["# 正文 · 0 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
+      ["添加到对话 off"], ["删除段落 off"]],
+    withCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype} off`], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
+      ["添加到对话"], ["删除段落 off"]],
+    beforeCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`],
+      ["添加到对话"], ["删除段落 off"]],
+    afterCandidate: [["# 正文 · 2 字", `改成小标题 ${KEY.retype}`], [`上移 ${KEY.up}`, `下移 ${KEY.down} off`],
+      ["添加到对话"], ["删除段落 off"]],
+    firstWithCandidate: [["# 正文 · 4 字", `改成小标题 ${KEY.retype} off`], [`上移 ${KEY.up} off`, `下移 ${KEY.down}`],
+      ["添加到对话"], ["删除段落 off"]],
   });
 });
 
-it("shows no handle and opens no menu for a Block with no row", async () => {
-  const { editor } = await showEditor(blocks(""), { proposals: [candidateOf(BLOCK_IDS[0]!, "候选。")] });
-  await hover(blockElement(editor, 0));
-  const hovered = handle();
-  await caretAt(editor, 1);
-  await userEvent.keyboard(slash);
-  await frames(2);
-  expect({ hovered, menu: menu() }).toEqual({ hovered: null, menu: null });
-});
+// #2354: the rows are read when the menu opens, and not when the pointer enters a Block, so each Block has a handle.
+it("shows the handle and opens the menu of a Block whose rows are all disabled, with the disabled look and no edit",
+  async () => {
+    const { editor } = await showEditor(blocks(""), { proposals: [candidateOf(BLOCK_IDS[0]!, "候选。")] });
+    const edits = recordEdits(editor);
+    await hover(blockElement(editor, 0));
+    const hovered = handle()?.dataset.paragraphHandle;
+    await caretAt(editor, 1);
+    await userEvent.keyboard(slash);
+    await frames(2);
+    await expect.poll(() => menu()).not.toBeNull();
+    const shown = rows();
+    const up = menu()!.querySelector<HTMLButtonElement>('[data-paragraph-action="up"]')!;
+    // The one disabled look: the colour of `--faint`.
+    const faint = document.createElement("span");
+    faint.style.color = "var(--faint)";
+    document.body.append(faint);
+    const look = getComputedStyle(up).color === getComputedStyle(faint).color;
+    faint.remove();
+    up.click();
+    await userEvent.keyboard("{Enter}");
+    await frames(2);
+    expect({ hovered, shown, look, edits: edits.length, blocks: shownBlocks(editor) }).toEqual({
+      hovered: BLOCK_IDS[0], shown: [["# 正文 · 0 字", `改成小标题 ${KEY.retype} off`],
+        [`上移 ${KEY.up} off`, `下移 ${KEY.down} off`], ["添加到对话 off"], ["删除段落 off"]],
+      look: true, edits: 0, blocks: ["0:p:"] });
+  });
 
 it("does nothing with ⌘↑ and ⌘⌥1 when the edit names a Block with a candidate, as the rows", async () => {
   const { editor } = await showEditor(blocks("甲。", "乙。", "丙。"), { proposals: [candidateOf(BLOCK_IDS[1]!, "候选。")] });
@@ -463,3 +490,18 @@ it("opens the menu of the approved sample beside the handle, and marks its Block
       open: { width: 204, left: 0, top: 4, keyEnd: 10, symbols: [true, true, true, true, true], cursor: "pointer" },
       marks: [mark, mark] });
   });
+
+// #2354: the symbols of 正文 and 小标题 have 16 px and the others 15 px, so the box of the symbol of each row has one width.
+it("gives the symbol of each row one width, so that the labels of the menu start on one line", async () => {
+  const { editor } = await showEditor(blocks({ heading: "小标题" }, "乙。"));
+  const lines = [];
+  for (const index of [0, 1]) {
+    await openMenu(editor, index);
+    const items = [...menu()!.querySelectorAll<HTMLElement>("[data-menu-row]")];
+    lines.push({ symbols: [...new Set(items.map((item) => item.querySelector("svg")!.getBoundingClientRect().width))],
+      labels: new Set(items.map((item) => item.querySelector(".menu-label")!.getBoundingClientRect().left)).size });
+    await userEvent.keyboard("{Escape}");
+    await frames(2);
+  }
+  expect(lines).toEqual([{ symbols: [15], labels: 1 }, { symbols: [15], labels: 1 }]);
+});

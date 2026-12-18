@@ -1,8 +1,8 @@
 import { beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { OWNER } from "./scenario.ts";
-import { CHALLENGE, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER, OWNER } from "./scenario.ts";
+import { CHALLENGE, CHAPTER_B, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // The top row of the manuscript tree and the menus of the tree (docs/design/ui-standards.md, "Manuscript tree").
 
@@ -178,6 +178,27 @@ it.each([
     await page.viewport(1440, 900);
   }
 });
+
+// #2354: a long Chapter title is on one line with an ellipsis, as the title of a Project.
+it("cuts a long Chapter title on one line at a window of 1000 px, shows it in full at hover, and keeps the ⋯ in place",
+  async () => {
+    const long = "第二章 雨夜里那封只有一行字的旧信".repeat(3);
+    await page.viewport(1000, 700);
+    try {
+      await openWorkspace((server) => { server.texts[CHAPTER_B]!.title = long; });
+      const row = (id: string) => document.querySelector<HTMLElement>(`li[data-chapter-id="${id}"]`)!;
+      const more = (id: string) => {
+        const at = row(id).querySelector("[data-chapter-menu]")!.getBoundingClientRect();
+        return [at.left, at.top - row(id).getBoundingClientRect().top];
+      };
+      const title = row(CHAPTER_B).querySelector<HTMLButtonElement>("button[data-chapter-id]")!;
+      expect({ height: row(CHAPTER_B).getBoundingClientRect().height, cut: title.scrollWidth > title.clientWidth,
+        ellipsis: getComputedStyle(title).textOverflow, hover: title.title, more: more(CHAPTER_B) })
+        .toEqual({ height: 40, cut: true, ellipsis: "ellipsis", hover: long, more: more(CHAPTER) });
+    } finally {
+      await page.viewport(1440, 900);
+    }
+  });
 
 it("opens 创建章 with its place in grey and 创建卷 from the plus symbol, and gives the focus to the new field",
   async () => {

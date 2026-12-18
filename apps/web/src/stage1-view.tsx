@@ -77,6 +77,7 @@ import { ProjectSettingsLink } from "./project-settings.tsx";
 import { useSettingsCard, type SettingsControl } from "./settings-card-host.tsx";
 import { projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { Menu, placeOf, type MenuOpening } from "./menu.tsx";
+import { chooseJump, jumpEnded } from "./chapter-open-focus.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { MoreSymbol } from "./ui-symbols.tsx";
 import { ProjectTitle, TreeTop } from "./tree-top.tsx";
@@ -109,11 +110,6 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   proposalNotice: string | undefined;
   proposalLocatorStore: Map<string, ProposalLocator[]>;
   onProposalOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
-  /**
-   * The jump to a Proposal that a later key or press of the author ended. Its candidate keeps its mark in the editor of
-   * the jump, and an editor part that starts after the end takes no focus for it.
-   */
-  endedProposalJump: { current: ProposalFocus | undefined };
   onReopened: (state: ControlledProjectState) => void;
   onLocalRecoveryContinued: (state: ControlledProjectState) => void;
   /** The title and the revision of the Project, with a waiting rename over them. */
@@ -322,7 +318,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       const known = tree?.volumes.some((volume) => volume.chapters.some((chapter) => chapter.chapter_id === chapterId));
       if (known !== true) return { opened: false, sentence: ADDRESS_CHAPTER_NOT_FOUND_SENTENCE };
       if (editor.current?.takesSelection() !== true) return { opened: false, sentence: CHAPTER_BUSY_SENTENCE };
-      if (status.selectedChapterId !== chapterId) caretStore.current = { chapterId, selection: CHAPTER_START };
+      if (status.selectedChapterId !== chapterId) {
+        const selection = { ...CHAPTER_START };
+        chooseJump(selection);
+        caretStore.current = { chapterId, selection };
+      }
       void editor.current.selectChapter(chapterId, true);
       return { opened: true };
     };
@@ -404,23 +404,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   );
 }
 
-// The element that had the focus at the choice of each search match.
-const focusAtChoice = new WeakMap<SearchPlace, Element | null>();
-/**
- * True when the editor can take the focus to select a search match at the open of its Chapter: the focus of the page is
- * free, in the editor, or still on the element that had it at the choice. A move of the focus by the author or by the
- * page keeps the focus where it is.
- */
-const focusCanMove = (place: SearchPlace): boolean => {
-  const active = document.activeElement;
-  return active === null || active === document.body || active.closest("[data-manuscript-editor]") !== null
-    || active === focusAtChoice.get(place);
-};
-
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  endedProposalJump, proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
+  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
   unsavedNotice,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
 }: ProjectEditorViewProps) {
@@ -513,12 +500,11 @@ function ProjectEditorView({
   // The Chapter of the latest search result, which a later action of the author in the editor does not change.
   const placeChapterRef = useRef<string | undefined>(undefined);
   const placeRef = useRef<SearchPlace | undefined>(undefined);
-  // A key, a text input, an IME composition, or a pointer press of the author after a click on a search result or on
-  // the location of a Proposal is a later choice of the author, so it ends the jump, also of a waiting selection
-  // (#2092). The press or the key that chooses a result or a location sets its jump after this.
-  const proposalFocusRef = useRef(proposalFocus);
-  proposalFocusRef.current = proposalFocus;
-  const [endedAtStart] = useState(() => endedProposalJump.current);
+  // A key, a text input, an IME composition, or a pointer press of the author after a click on a search result is a
+  // later choice of the author, so it ends the jump, also of a waiting selection (#2092). The press or the key that
+  // chooses a result sets its jump after this. A jump to a Proposal that ended before this part started gives this part
+  // no focus and no mark for it (chapter-open-focus.ts).
+  const [endedAtStart] = useState(() => jumpEnded(proposalFocus) ? proposalFocus : undefined);
   useEffect(() => {
     const act = (event: Event) => {
       if (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
@@ -527,7 +513,6 @@ function ProjectEditorView({
       setPlace(undefined);
       const waiting = waitingStore.current;
       if (waiting?.place !== undefined) waitingStore.current = { ...waiting, place: undefined };
-      endedProposalJump.current = proposalFocusRef.current;
     };
     const kinds = ["keydown", "beforeinput", "compositionstart", "pointerdown"];
     for (const kind of kinds) document.addEventListener(kind, act, true);
@@ -804,7 +789,7 @@ function ProjectEditorView({
   const takesSelection = () => !structureWorks() || newestRef.current !== undefined;
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
-    if (place !== undefined) focusAtChoice.set(place, document.activeElement);
+    if (place !== undefined) chooseJump(place);
     placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
     setPlace(place);
@@ -1282,6 +1267,7 @@ function ProjectEditorView({
       return await writing.flush() && saveStateRef.current !== "needs_attention";
     },
     navigateProposal: (destination) => {
+      if (destination.focus !== undefined) chooseJump(destination.focus);
       if (handOverComposing()) {
         setSwitchRecovery("请先完成当前输入。");
         return;
@@ -1393,7 +1379,7 @@ function ProjectEditorView({
           && pending !== null ? pending.authoritative_revision_id
           : selectedChapter.chapter.current_revision.revision_id}
         focusProposal={proposalFocus === endedAtStart ? undefined : proposalFocus}
-        focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id && focusCanMove(place) ? place : undefined}
+        focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
         onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
         locators={proposalLocators}
         refreshKey={proposalRefresh}
@@ -1437,9 +1423,7 @@ function ProjectEditorView({
         }}
         blocks={editorBlocks}
         arrival={handOver}
-        // The hand-over keeps the text, and it gives the caret and the focus only when the Arriving Chapter has the focus.
-        initialSelection={handOver === undefined ? caret?.selection
-          : handOver.focused() ? handOver.selection() : undefined}
+        initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
         acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
           ? acceptedCaret : undefined}
         onSuggestionList={handOver === undefined ? undefined : decideHandOver}
@@ -1992,7 +1976,6 @@ function Stage1View({
   const [noticeActions] = useState(() => ({ show: setUnsaved, close: () => { setUnsaved(undefined); } }));
   const unsavedNotice: ArrivalNotice = { current: unsaved, ...noticeActions };
   const [proposalFocus, setProposalFocus] = useState<ProposalFocus>();
-  const endedProposalJump = useRef<ProposalFocus>(undefined);
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
@@ -2082,7 +2065,6 @@ function Stage1View({
         writingTimers={writingTimers}
         searchTimers={searchTimers}
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
-        endedProposalJump={endedProposalJump}
         onReopened={take}
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
         name={nameOf(projectName(current)!)}

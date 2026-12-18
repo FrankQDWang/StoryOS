@@ -327,11 +327,6 @@ function editCurrentBlock(view: EditorView, kind: BlockEditKind): boolean {
   return true;
 }
 
-/** The present edit of the place of the current Block (⌘↑ and ⌘↓): the Block goes one place up or down. */
-export function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
-  return editCurrentBlock(view, delta < 0 ? "up" : "down");
-}
-
 /** The present edit of the kind of the current Block (⌘⌥1): a paragraph becomes a small heading, and back. */
 export function retypeCurrentBlock(view: EditorView): boolean {
   return editCurrentBlock(view, "retype");
@@ -376,8 +371,9 @@ export function storyosManuscriptExtensions(
             return true;
           },
           "Shift-Enter": () => insertNewline(this.editor.view),
-          "Mod-ArrowUp": () => moveCurrentBlock(this.editor.view, -1),
-          "Mod-ArrowDown": () => moveCurrentBlock(this.editor.view, 1),
+          // The present edit of the place of the current Block: the Block goes one place up or down.
+          "Mod-ArrowUp": () => editCurrentBlock(this.editor.view, "up"),
+          "Mod-ArrowDown": () => editCurrentBlock(this.editor.view, "down"),
           "Mod-Alt-1": () => retypeCurrentBlock(this.editor.view),
           "Mod-b": () => true,
           "Mod-i": () => true,

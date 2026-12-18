@@ -25,8 +25,8 @@ const MENU_GAP = 4;
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 const KEYS = MAC ? { retype: "⌘⌥1", up: "⌘↑", down: "⌘↓" } : { retype: "Ctrl+Alt+1", up: "Ctrl+↑", down: "Ctrl+↓" };
 
-/** A top-level Block of the Chapter: its node, its position, and its place among the Blocks. A candidate is none. */
-type Block = { node: ProseMirrorNode; position: number; index: number; count: number };
+/** A top-level Block of the Chapter: its node and its position. A candidate is none. */
+type Block = { node: ProseMirrorNode; position: number };
 
 /** The Block of the handle and its place. With `at`, the handle is at the line of that position, else at the first line. */
 type Target = { id: string; left: number; top: number; at?: number };
@@ -40,11 +40,11 @@ type Chat = {
 };
 
 function blockAt(doc: ProseMirrorNode, match: (node: ProseMirrorNode, position: number) => boolean): Block | undefined {
-  const blocks: { node: ProseMirrorNode; position: number }[] = [];
-  doc.forEach((node, position) => { if (node.type.name !== "blockProposal") blocks.push({ node, position }); });
-  const index = blocks.findIndex((block) => match(block.node, block.position));
-  const found = blocks[index];
-  return found === undefined ? undefined : { ...found, index, count: blocks.length };
+  let found: Block | undefined;
+  doc.forEach((node, position) => {
+    if (found === undefined && node.type.name !== "blockProposal" && match(node, position)) found = { node, position };
+  });
+  return found;
 }
 
 const blockOfId = (doc: ProseMirrorNode, id: string) => blockAt(doc, (node) => node.attrs.id === id);
@@ -62,7 +62,7 @@ function blockAtPosition(doc: ProseMirrorNode, position: number): Block | undefi
  * The place of the handle at the first line of the Block, or at the line of the position `at` in it, or undefined when
  * that line is not in the view.
  */
-function placeOf(editor: Editor, block: Block, at?: number): Omit<Target, "id"> | undefined {
+function handlePlace(editor: Editor, block: Block, at?: number): Omit<Target, "id"> | undefined {
   const element = editor.view.nodeDOM(block.position);
   if (!(element instanceof HTMLElement)) return undefined;
   const box = element.getBoundingClientRect();
@@ -89,52 +89,52 @@ function caretIn(state: EditorState, position: number): TextSelection | undefine
 }
 
 /**
- * The menu of `block`. Each edit row runs `blockEdit`, the rule of its key, on the Block as it is at the choice, so it is
- * the same Author Edit with the same Undo step. A row with no effect, or whose edit names a Block with an open
- * candidate, does not show.
+ * The menu of `block`, read while the menu is open. Each edit row runs `blockEdit`, the rule of its key, on the Block as
+ * it is at the choice, so it is the same Author Edit with the same Undo step. Each row stays: a row with no effect, or
+ * whose edit names a Block with an open candidate, is disabled.
  */
 function menuOf(editor: Editor, block: Block, chat: Chat) {
   const { node, position } = block;
   const id = node.attrs.id as string;
   const { view } = editor;
   const heading = node.type.name === "heading";
-  const edit = (kind: BlockEditKind, label: string, symbol: ReactNode, keys?: string): MenuRow[] =>
-    blockEdit(editor.state, kind, position, caretIn(editor.state, position)) === undefined ? [] : [{ key: kind, label,
-      symbol,
-      ...keys === undefined ? {} : { keys }, data: { "data-paragraph-action": kind },
-      onChoose: () => {
-        const now = blockOfId(view.state.doc, id);
-        const transaction = now === undefined ? undefined
-          : blockEdit(view.state, kind, now.position, caretIn(view.state, now.position));
-        if (transaction !== undefined) view.dispatch(transaction);
-      } }];
+  const edit = (kind: BlockEditKind, label: string, symbol: ReactNode, keys?: string): MenuRow => ({ key: kind, label,
+    symbol, ...keys === undefined ? {} : { keys }, data: { "data-paragraph-action": kind },
+    disabled: blockEdit(editor.state, kind, position, caretIn(editor.state, position)) === undefined,
+    onChoose: () => {
+      const now = blockOfId(view.state.doc, id);
+      const transaction = now === undefined ? undefined
+        : blockEdit(view.state, kind, now.position, caretIn(view.state, now.position));
+      if (transaction !== undefined) view.dispatch(transaction);
+    } });
   const { source } = chat;
   const entries = source === undefined ? []
     : selectedEntries(editor, source, { from: position + 1, to: position + node.nodeSize - 1 });
-  const toChat: MenuRow[] = source === undefined || entries.length === 0
-    || !draftCanAdd(chat.draft, entries.map((entry) => entry.reference)) ? []
-    : [{ key: "chat", label: "添加到对话", symbol: <ConversationSymbol />, data: { "data-paragraph-action": "chat" },
-      onChoose: () => {
-        addDraftReferences(source.scope, entries, chat.tracked);
-        chat.port?.reveal();
-      } }];
+  const toChat: MenuRow = { key: "chat", label: "添加到对话", symbol: <ConversationSymbol />,
+    data: { "data-paragraph-action": "chat" },
+    disabled: source === undefined || entries.length === 0
+      || !draftCanAdd(chat.draft, entries.map((entry) => entry.reference)),
+    onChoose: () => {
+      if (source === undefined) return;
+      addDraftReferences(source.scope, entries, chat.tracked);
+      chat.port?.reveal();
+    } };
   const groups: MenuGroup[] = [
     { heading: `${heading ? "小标题" : "正文"} · ${chapterCharacterCount([node.textContent])} 字`,
-      rows: edit("retype", heading ? "改成正文" : "改成小标题", heading ? <BodyTextSymbol /> : <HeadingSymbol />,
-        KEYS.retype) },
-    { rows: [...edit("up", "上移", <MoveUpSymbol />, KEYS.up), ...edit("down", "下移", <MoveDownSymbol />, KEYS.down)] },
-    { rows: toChat },
-  ].filter((group, index) => index === 0 || group.rows.length > 0);
-  const removal = edit("delete", "删除段落", <DeleteSymbol />)[0];
-  return { groups, removal, empty: removal === undefined && groups.every((group) => group.rows.length === 0) };
+      rows: [edit("retype", heading ? "改成正文" : "改成小标题", heading ? <BodyTextSymbol /> : <HeadingSymbol />,
+        KEYS.retype)] },
+    { rows: [edit("up", "上移", <MoveUpSymbol />, KEYS.up), edit("down", "下移", <MoveDownSymbol />, KEYS.down)] },
+    { rows: [toChat] },
+  ];
+  return { groups, removal: edit("delete", "删除段落", <DeleteSymbol />) };
 }
 
 /**
  * The handle of a paragraph and its menu (docs/design/ui-standards.md, "Manuscript"). The handle shows at the left of
  * the Block under the pointer, and it takes no focus: ⌘/ (Ctrl+/) opens the menu of the Block of the page selection.
- * The handle does not show on a candidate, on a Block with no row, while the editor takes no input (also during the
- * hand-over of an Arriving Chapter), during a press, a composition, or typing, or while the card of selected text
- * shows. Each close gives the focus back to the editor.
+ * The handle does not show on a candidate, while the editor takes no input (also during the hand-over of an Arriving
+ * Chapter), during a press, a composition, or typing, or while the card of selected text shows. Each close gives the
+ * focus back to the editor.
  */
 export function ParagraphHandle({ editor, editable, cardShown, source, tracked }: {
   editor: Editor;
@@ -150,8 +150,8 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
   const draft = useReferenceDraft(source?.scope);
   const port = useComposerPort(source?.scope);
   const chat: Chat = { source, draft, port, tracked };
-  const latest = useRef({ target, open, cardShown, chat });
-  latest.current = { target, open, cardShown, chat };
+  const latest = useRef({ target, open, cardShown });
+  latest.current = { target, open, cardShown };
 
   useEffect(() => {
     if (!editable) {
@@ -173,11 +173,9 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
       setTarget(next);
     };
     const show = (block: Block | undefined) => {
-      const at = block === undefined ? undefined : placeOf(editor, block);
+      const at = block === undefined ? undefined : handlePlace(editor, block);
       if (block === undefined || at === undefined) return hide();
-      const id = block.node.attrs.id as string;
-      if (latest.current.target?.id !== id && menuOf(editor, block, latest.current.chat).empty) return hide();
-      place({ id, ...at });
+      place({ id: block.node.attrs.id as string, ...at });
     };
     const moved = (event: PointerEvent) => {
       if (latest.current.open) return;
@@ -212,8 +210,8 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
         if (caret === undefined) return;
         const block = blockAt(editor.state.doc, (_node, position) => position === caret.position);
         // The first line, else the line of the caret: the page does not scroll.
-        const at = block === undefined ? undefined : placeOf(editor, block) ?? placeOf(editor, block, caret.at);
-        if (block === undefined || at === undefined || menuOf(editor, block, latest.current.chat).empty) return;
+        const at = block === undefined ? undefined : handlePlace(editor, block) ?? handlePlace(editor, block, caret.at);
+        if (block === undefined || at === undefined) return;
         setTarget({ id: block.node.attrs.id as string, ...at });
         setOpen(true);
         return;
@@ -230,7 +228,7 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
       const shown = latest.current.target;
       if (shown === undefined || (quiet && !latest.current.open)) return;
       const block = blockOfId(editor.state.doc, shown.id);
-      const at = block === undefined ? undefined : placeOf(editor, block, shown.at);
+      const at = block === undefined ? undefined : handlePlace(editor, block, shown.at);
       if (at === undefined) {
         setOpen(false);
         setTarget(undefined);
@@ -279,10 +277,8 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
       // A press on the handle keeps the focus and the selection in the editor.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
-        if (open) {
-          setOpen(false);
-          view.focus();
-        } else if (!menuOf(editor, block, chat).empty) setOpen(true);
+        if (open) view.focus();
+        setOpen(!open);
       }}><HandleSymbol /></SymbolButton>
     {menu === undefined ? null : <Menu label="段落菜单" marker="data-paragraph-menu" control={handle}
       groups={menu.groups} deletes={menu.removal} onClose={() => setOpen(false)} focusBack={() => view.focus()}
