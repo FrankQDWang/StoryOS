@@ -1,5 +1,6 @@
 import { Editor } from "@tiptap/core";
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import {
   manuscriptJson,
@@ -9,6 +10,7 @@ import { createArrivalInput } from "../../src/arrival-input.ts";
 import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
 import {
   capturedManuscriptEditFromTransaction,
+  MAC,
   storyosManuscriptExtensions,
   storyosEditorProps,
 } from "../../src/manuscript-tiptap-adapter.ts";
@@ -209,6 +211,21 @@ it("keeps the earlier handling of Shift-Enter and Shift-Delete (#2018, #2019)", 
 });
 
 const [, SECOND_ID, THIRD_ID] = IDS;
+
+// Off a Mac the keymap has no Ctrl-h, and Shift-Backspace has the same path.
+it("deletes a select-all with Ctrl-h as with Backspace, and keeps the first block with its identity and kind",
+  async () => {
+  const captured: string[] = [];
+  const current = openBlocks([[BLOCK_ID, "heading", "Title"], [SECOND_ID, "paragraph", "Body"]], captured);
+  current.view.focus();
+
+  await applyTrustedInput({ operation: "select_all" });
+  await userEvent.keyboard(MAC ? "{Control>}h{/Control}" : "{Shift>}{Backspace}{/Shift}");
+
+  expect({ blocks: readManuscriptParagraphs(current.state.doc), captured })
+    .toEqual({ blocks: [{ manuscript_block_id: BLOCK_ID, block_kind: "heading", text: "" }],
+      captured: ["contiguous_replacement"] });
+});
 
 /** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
 function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[]) {
