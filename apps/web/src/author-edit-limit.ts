@@ -1,57 +1,57 @@
-import type { ApplyAuthorEditRequest, AuthorEditUnit }
-  from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AuthorEditUnit } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CapturedManuscriptEdit, ManuscriptParagraph } from "./manuscript-doc.ts";
 
-// The limits of one Author Edit and of the stored Chapter (ADR 0136). The Server and the Core own the same values.
+// The limits of one Author Edit and of the stored Chapter (ADR 0136). The Server and the Core own the exact rules. The
+// page measures upper bounds that are never smaller than the real number, so an edit that the page takes does not
+// fail at a limit of the Server.
 export const AUTHOR_EDIT_MAX_UNITS = 240;
 /** The primitives of all units of one Author Edit (ADR 0136). */
 export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
 export const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES = 1024 * 1024;
 /** The largest stored form of one Chapter, in bytes: `CHAPTER_STORED_MAX_BYTES` of the Core. */
 export const CHAPTER_STORED_MAX_BYTES = 1024 * 1024;
-const VERSIONED_PAYLOAD_FORMAT = "storyos.manuscript-payload.v1";
+/**
+ * The room for the fields of a request outside its units. These fields are below 2 KiB, and the rest holds the heads
+ * of open Proposals that the page does not know yet, as for the input of an Arriving Chapter (about 800 heads).
+ */
+export const AUTHOR_EDIT_REQUEST_ROOM_BYTES = 32 * 1024;
+/** One head of an open Proposal that the page knows: a UUID in quotes, and a comma. */
+export const PROPOSAL_HEAD_BYTES = 39;
+/** The fields of one unit apart from its primitives, with two numbers of 16 digits. */
+const UNIT_ROOM_BYTES = 256;
+/** The fields of one primitive apart from its text, with two UUIDs and two numbers of 16 digits. */
+const PRIMITIVE_ROOM_BYTES = 256;
+/** The fields of one Block of the stored Chapter apart from its text, and the fields of the Chapter (see the Core). */
+const CHAPTER_BLOCK_ROOM_BYTES = 128;
+const CHAPTER_ROOM_BYTES = 128;
 const COORDINATE_PROFILE = "storyos.editor.utf16-code-unit.v1";
 
 /** The limit that an edit passes: the size of one Author Edit, or the size of the stored Chapter. */
 export type EditLimit = "edit" | "chapter";
 
-/** The fields of an Author Edit request apart from its units. */
-export type AuthorEditRequestFields = Omit<ApplyAuthorEditRequest, "author_edit_units">;
-
 const encoder = new TextEncoder();
-const utf8Bytes = (text: string) => encoder.encode(text).byteLength;
+/** The UTF-8 bytes of `text` as JSON writes it, with its quotes. */
+const jsonBytes = (text: string) => encoder.encode(JSON.stringify(text)).byteLength;
+/** A bound of `jsonBytes` that reads no character: JSON writes a UTF-16 code unit in 6 bytes or less. */
+const quickJsonBytes = (text: string) => text.length * 6 + 2;
 const textOf = (primitive: AuthorEditUnit["normalized_primitives"][number]) => "text" in primitive ? primitive.text : "";
 
-/**
- * The fields of a request when the editor has no writing controller, as an Arriving Chapter before its hand-over. The
- * Local Edit Journal and the freeze measure the real request again.
- */
-export const NO_SESSION_FIELDS: AuthorEditRequestFields = {
-  command_schema: "", client_contract_revision: "", security_policy_revision: "", correlation_id: "",
-  editor_session_id: "", chapter_id: "", expected_authoritative_revision_id: "", expected_proposal_head_revision_ids: [],
-  target_refs: [], observed_ownership_partition: "", editor_contract_revision: "", undo_group_id: "",
-  completed_intent_record_id: "", local_intent_sequence: "",
-};
-
-/** The request of an Author Edit: the freeze sends it, and the limit measures it. */
-export function authorEditRequest(fields: AuthorEditRequestFields, units: AuthorEditUnit[]): ApplyAuthorEditRequest {
-  return { ...fields, author_edit_units: units };
+/** An upper bound of the UTF-8 bytes of a request with `units` and `heads` known heads of open Proposals. */
+export function authorEditRequestBound(units: readonly AuthorEditUnit[], heads: number, bytes = jsonBytes): number {
+  return AUTHOR_EDIT_REQUEST_ROOM_BYTES + heads * PROPOSAL_HEAD_BYTES + units.reduce((sum, unit) =>
+    sum + UNIT_ROOM_BYTES + unit.normalized_primitives.reduce((part, primitive) =>
+      part + PRIMITIVE_ROOM_BYTES + bytes(textOf(primitive)), 0), 0);
 }
 
 /**
- * True when one Author Edit can have `units` with `fields`: the count of its units and of their primitives, and the
- * UTF-8 bytes of its request. A short request is not encoded: JSON writes a UTF-16 code unit in 6 bytes or less, a
- * primitive has less than 256 bytes apart from its text, and a unit less than 192 bytes apart from its primitives.
+ * True when one Author Edit can have `units`: the count of its units and of their primitives, and the bound of its
+ * request with `heads` known heads of open Proposals. A short request reads no character of its texts.
  */
-export function authorEditFits(fields: AuthorEditRequestFields, units: AuthorEditUnit[]): boolean {
-  const primitives = units.flatMap((unit) => unit.normalized_primitives);
-  if (units.length > AUTHOR_EDIT_MAX_UNITS || primitives.length > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) return false;
-  const envelope = utf8Bytes(JSON.stringify(authorEditRequest(fields, [])));
-  const textUnits = primitives.reduce((length, primitive) => length + textOf(primitive).length, 0);
-  if (envelope + textUnits * 6 + primitives.length * 256 + units.length * 192 <= AUTHOR_EDIT_MAX_WIRE_BODY_BYTES) {
-    return true;
-  }
-  return utf8Bytes(JSON.stringify(authorEditRequest(fields, units))) <= AUTHOR_EDIT_MAX_WIRE_BODY_BYTES;
+export function authorEditFits(units: readonly AuthorEditUnit[], heads: number): boolean {
+  const primitives = units.reduce((count, unit) => count + unit.normalized_primitives.length, 0);
+  if (units.length > AUTHOR_EDIT_MAX_UNITS || primitives > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) return false;
+  return authorEditRequestBound(units, heads, quickJsonBytes) <= AUTHOR_EDIT_MAX_WIRE_BODY_BYTES
+    || authorEditRequestBound(units, heads) <= AUTHOR_EDIT_MAX_WIRE_BODY_BYTES;
 }
 
 /** The unit that the Local Edit Journal stores for an edit that the editor captures. */
@@ -79,65 +79,41 @@ export function candidateUnit(from: number, to: number, text: string): AuthorEdi
     selection_snapshot: { coordinate_profile: COORDINATE_PROFILE, from, to } };
 }
 
-const kindOf = (block: ManuscriptParagraph) => block.block_kind ?? "paragraph";
-
-function isVersionedPayload(text: string): boolean {
-  if (!text.startsWith("{")) return false;
-  try {
-    const value = JSON.parse(text) as { format?: unknown; schema_version?: unknown; coordinate_version?: unknown;
-      blocks?: unknown };
-    return value.format === VERSIONED_PAYLOAD_FORMAT && value.schema_version === 1 && value.coordinate_version === 1
-      && Array.isArray(value.blocks);
-  } catch {
-    return false;
-  }
+/**
+ * An upper bound of the stored form of the Chapter of `blocks`: the bytes of each text as JSON writes it, and a fixed
+ * room for each Block and for the Chapter. The Block identities that StoryOS makes are UUIDs. The Core test
+ * `the_bound_of_the_web_client_is_not_smaller_than_the_stored_form` proves the bound.
+ */
+export function chapterBound(blocks: readonly ManuscriptParagraph[], bytes = jsonBytes): number {
+  return CHAPTER_ROOM_BYTES + blocks.reduce((sum, block) => sum + CHAPTER_BLOCK_ROOM_BYTES + bytes(block.text), 0);
 }
 
 /**
- * The UTF-8 bytes of the stored form of the Chapter of `blocks`, as `stored_chapter_payload` of the Core encodes it:
- * one paragraph is its raw text, and other Chapters are a versioned payload. The order of the keys does not change the
- * size, and the Core escapes the text as JSON does here.
+ * True when the page takes a change of the Chapter from `before` to `after`: the bound of `after` is in the store, or
+ * the change does not make the bound larger, so that a Chapter above the limit can become smaller step by step.
  */
-export function storedChapterBytes(blocks: readonly ManuscriptParagraph[]): number {
-  const text = blocks[0]?.text ?? "";
-  if (blocks.length <= 1 && blocks.every((block) => kindOf(block) === "paragraph") && !isVersionedPayload(text)) {
-    return utf8Bytes(text);
-  }
-  return utf8Bytes(JSON.stringify({ format: VERSIONED_PAYLOAD_FORMAT, schema_version: 1, coordinate_version: 1,
-    blocks: blocks.map((block) => ({ manuscript_block_id: block.manuscript_block_id, block_kind: kindOf(block),
-      text: block.text })) }));
+export function chapterTakes(before: readonly ManuscriptParagraph[], after: readonly ManuscriptParagraph[]): boolean {
+  if (chapterBound(after, quickJsonBytes) <= CHAPTER_STORED_MAX_BYTES) return true;
+  const bound = chapterBound(after);
+  return bound <= CHAPTER_STORED_MAX_BYTES || bound <= chapterBound(before);
 }
 
 /**
- * True when the store holds the Chapter of `blocks` (`chapter_fits_store` of the Core). A Chapter far below the limit
- * is not encoded: JSON writes a UTF-16 code unit in 6 bytes or less, and the fields of one Block are below 128 bytes.
+ * The limit that an edit of the Chapter `before` passes with `heads` known heads of open Proposals, or `undefined` when
+ * one Author Edit and the Chapter can have it.
  */
-export function chapterFitsStore(blocks: readonly ManuscriptParagraph[]): boolean {
-  const textUnits = blocks.reduce((length, block) => length + block.text.length, 0);
-  if (textUnits * 6 + (blocks.length + 1) * 128 <= CHAPTER_STORED_MAX_BYTES) return true;
-  return storedChapterBytes(blocks) <= CHAPTER_STORED_MAX_BYTES;
-}
-
-/** The limit that an edit of the Chapter passes, or `undefined` when one Author Edit and the Chapter can have it. */
-export function chapterEditLimit(fields: AuthorEditRequestFields, edit: CapturedManuscriptEdit)
+export function chapterEditLimit(heads: number, before: readonly ManuscriptParagraph[], edit: CapturedManuscriptEdit)
   : EditLimit | undefined {
-  if (!authorEditFits(fields, [authorEditUnitOf(edit)])) return "edit";
-  return chapterFitsStore(edit.resultingBlocks) ? undefined : "chapter";
+  if (!authorEditFits([authorEditUnitOf(edit)], heads)) return "edit";
+  return chapterTakes(before, edit.resultingBlocks) ? undefined : "chapter";
 }
 
 /**
- * The limit that an input into the text of a candidate passes. The candidate text becomes the text of its Block at an
- * Acceptance, so a text that the store cannot hold as a Chapter is too large.
+ * The limit of the steps of a catch-up from the Chapter `current`: one Author Edit has all the steps, and the Chapter
+ * after each step passes the rule of the Chapter.
  */
-export function candidateEditLimit(fields: AuthorEditRequestFields,
-  edit: { blockId: string; from: number; to: number; text: string; resultingText: string }): EditLimit | undefined {
-  if (!authorEditFits(fields, [candidateUnit(edit.from, edit.to, edit.text)])) return "edit";
-  return chapterFitsStore([{ manuscript_block_id: edit.blockId, text: edit.resultingText }]) ? undefined : "chapter";
-}
-
-/** The limit that the steps of a catch-up pass as one Author Edit, with the Chapter `result` after them. */
-export function catchUpLimit(fields: AuthorEditRequestFields, steps: readonly CapturedManuscriptEdit[],
-  result: readonly ManuscriptParagraph[]): EditLimit | undefined {
-  if (!authorEditFits(fields, steps.map(authorEditUnitOf))) return "edit";
-  return chapterFitsStore(result) ? undefined : "chapter";
+export function catchUpLimit(heads: number, current: readonly ManuscriptParagraph[],
+  steps: readonly CapturedManuscriptEdit[]): EditLimit | undefined {
+  if (!authorEditFits(steps.map(authorEditUnitOf), heads)) return "edit";
+  return steps.every((step) => chapterTakes(current, step.resultingBlocks)) ? undefined : "chapter";
 }

@@ -1,35 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import type { ApplyAuthorEditRequest, AuthorEditUnit }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_OPERATIONS } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_PROTOCOL_PROFILE }
+  from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES,
   AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+  AUTHOR_EDIT_REQUEST_ROOM_BYTES,
   CHAPTER_STORED_MAX_BYTES,
-  authorEditRequest,
+  PROPOSAL_HEAD_BYTES,
+  authorEditFits,
+  authorEditRequestBound,
   authorEditUnitOf,
-  candidateEditLimit,
+  candidateUnit,
+  chapterBound,
   chapterEditLimit,
-  chapterFitsStore,
-  storedChapterBytes,
-  type AuthorEditRequestFields,
 } from "../../src/author-edit-limit.ts";
+import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
 import type { CapturedManuscriptEdit, ContiguousReplacementPrimitive, ManuscriptParagraph }
   from "../../src/manuscript-doc.ts";
 
-// ADR 0136: the limits of one Author Edit and of the stored Chapter at their exact boundary.
+// ADR 0136: the page measures upper bounds of one Author Edit and of the stored Chapter. A bound is never smaller than
+// the real number, and the page refuses an edit only above the limit of the bound.
 
 const BLOCK = "018f0000-0000-7001-8000-000000002389";
 const id = (index: number) => `018f0000-0000-7001-8000-2389${index.toString(16).padStart(8, "0")}`;
-/** The fields of a request with `heads` open Proposal heads. */
-const fields = (heads = 0): AuthorEditRequestFields => ({
-  command_schema: "storyos.command.apply-author-edit.request.v3", client_contract_revision: "storyos.web-client.release-1.v3",
-  security_policy_revision: "storyos.security-policy.release-1.v1", correlation_id: id(1), editor_session_id: id(2),
-  chapter_id: id(3), expected_authoritative_revision_id: id(4),
-  expected_proposal_head_revision_ids: Array.from({ length: heads }, (_, index) => id(100 + index)),
-  target_refs: [`manuscript:${id(3)}`], observed_ownership_partition: heads === 0 ? "authoritative" : "mixed",
-  editor_contract_revision: "storyos.editor-contract.release-1.v3", undo_group_id: id(5),
-  completed_intent_record_id: id(6), local_intent_sequence: "12",
-});
+/** The largest number of a coordinate, and the largest sequence of the Journal as the request writes it. */
+const LARGEST = Number.MAX_SAFE_INTEGER;
+const LARGEST_SEQUENCE = "18446744073709551615";
 
 /** One replacement of `text` in one Block. */
 const replace = (text: string): CapturedManuscriptEdit => ({ kind: "replace_block_selection", manuscript_block_id: BLOCK,
@@ -41,68 +42,122 @@ const paste = (text: string, splits: number): CapturedManuscriptEdit => ({ kind:
     ...Array.from({ length: splits }, (_, index): ContiguousReplacementPrimitive => ({ kind: "split_block",
       manuscript_block_id: index === 0 ? BLOCK : id(index - 1), offset: 0, new_manuscript_block_id: id(index) }))] });
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
-/** The UTF-8 bytes of the request of `edit` with `heads` open Proposal heads. */
-const requestBytes = (edit: CapturedManuscriptEdit, heads = 0) =>
-  bytes(authorEditRequest(fields(heads), [authorEditUnitOf(edit)]));
 const block = (blockId: string, text: string, kind: "paragraph" | "heading" = "paragraph"): ManuscriptParagraph =>
   ({ manuscript_block_id: blockId, text, block_kind: kind });
+/** An edit of the Chapter whose result is `blocks`. */
+const resulting = (blocks: ManuscriptParagraph[]): CapturedManuscriptEdit =>
+  ({ ...replace("a"), resultingBlocks: blocks });
+
+/** The units of each kind of primitive with the largest numbers, and the text of a paste. */
+const LARGEST_UNITS: AuthorEditUnit[] = [
+  { kind: "replace_block_selection", manuscript_block_id: BLOCK, from: LARGEST, to: LARGEST, text: "雨\"\u0001" },
+  { kind: "split_block", manuscript_block_id: BLOCK, offset: LARGEST, new_manuscript_block_id: id(1) },
+  { kind: "join_blocks", left_manuscript_block_id: BLOCK, right_manuscript_block_id: id(1) },
+  { kind: "move_block", manuscript_block_id: BLOCK, to_index: LARGEST },
+  { kind: "retype_block", manuscript_block_id: BLOCK, block_kind: "paragraph" },
+  { kind: "replace_selection", from: LARGEST, to: LARGEST, text: "雨\"\u0001" },
+].map((primitive) => ({ normalized_primitives: [primitive as AuthorEditUnit["normalized_primitives"][number]],
+  selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: LARGEST, to: LARGEST } }));
+
+/** The request that the freeze sends with `units`, from the fields of a Session that names `heads` heads. */
+function request(units: AuthorEditUnit[], heads: number, candidate: boolean): ApplyAuthorEditRequest {
+  return {
+    command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
+    client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+    security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id(2), editor_session_id: id(3),
+    chapter_id: id(4), expected_authoritative_revision_id: id(5),
+    expected_proposal_head_revision_ids: Array.from({ length: heads }, (_, index) => id(100 + index)),
+    ...(candidate ? { proposal_target: { proposal_id: id(6), operation_id: id(7), revision_id: id(8),
+      manuscript_block_id: BLOCK } } : {}),
+    target_refs: [`manuscript:${id(4)}`], observed_ownership_partition: candidate ? "mixed" : "authoritative",
+    editor_contract_revision: "storyos.editor-contract.release-1.v3", undo_group_id: id(9),
+    completed_intent_record_id: id(10), local_intent_sequence: LARGEST_SEQUENCE, author_edit_units: units,
+  };
+}
+
+// The fields of each source: a Session of the Chapter names no head, an Arriving Chapter has no Session yet and the
+// page knows no head, a rebind gives new IDs of the same length, and an input into a candidate names the heads that its
+// candidate shows.
+test.each([
+  { source: "a Session of the Chapter", known: 0, heads: 0, candidate: false },
+  { source: "an Arriving Chapter", known: 0, heads: 0, candidate: false },
+  { source: "a Session after a rebind", known: 0, heads: 0, candidate: false },
+  { source: "an input into a candidate with one head", known: 1, heads: 1, candidate: true },
+  { source: "an input into a candidate with 800 heads", known: 800, heads: 800, candidate: true },
+  { source: "a head that the page does not know", known: 0, heads: 1, candidate: true },
+])("the bound of a request is not smaller than the request of $source", ({ known, heads, candidate }) => {
+  const units = [...LARGEST_UNITS, ...Array.from({ length: 234 }, () => LARGEST_UNITS[0]!)];
+  const sent = request(units, heads, candidate);
+  assert.ok(bytes(sent) <= authorEditRequestBound(units, known), `${bytes(sent)}`);
+});
+
+test("the fields outside the units are below 2 KiB, and the rest of the room holds about 800 heads", () => {
+  const fields = bytes(request([], 0, true));
+  assert.deepEqual({ fields: fields < 2048,
+    heads: Math.floor((AUTHOR_EDIT_REQUEST_ROOM_BYTES - 2048) / PROPOSAL_HEAD_BYTES) }, { fields: true, heads: 787 });
+});
 
 test("an Author Edit has 2,000 primitives or less", () => {
   assert.deepEqual([AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES - 1, AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES].map((splits) =>
-    chapterEditLimit(fields(), paste("", splits))), [undefined, "edit"]);
+    chapterEditLimit(0, [], paste("", splits))), [undefined, "edit"]);
 });
 
-test("the size of one replacement is the JSON of its whole request, with quotes and control characters", () => {
+test("the bound of a request counts the JSON of its text, with quotes and control characters", () => {
   // JSON writes a double quote in 2 bytes and a control character in 6.
-  const room = AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - requestBytes(replace(""));
-  const quotes = "\"".repeat(Math.floor(room / 2));
-  const controls = "\u0001".repeat(Math.floor(room / 6));
-  const fill = (text: string) => `${text}${"a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - requestBytes(replace(text)))}`;
-  assert.deepEqual([fill(quotes), fill(controls)].flatMap((text) => [requestBytes(replace(text)),
-    chapterEditLimit(fields(), replace(text)), chapterEditLimit(fields(), replace(`${text}a`))]),
-  [AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, undefined, "edit", AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, undefined, "edit"]);
+  const bound = (text: string) => authorEditRequestBound([authorEditUnitOf(replace(text))], 0);
+  const fill = (text: string) => `${text}${"a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - bound(text))}`;
+  const texts = [fill("\"".repeat(200_000)), fill("\u0001".repeat(100_000)), fill(""), fill("雨".repeat(100_000))];
+  assert.deepEqual(texts.flatMap((text) => [bound(text), chapterEditLimit(0, [], replace(text)),
+    chapterEditLimit(0, [], replace(`${text}a`))]), texts.flatMap(() => [AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, undefined,
+    "edit"]));
 });
 
-test("the size of a paste is the JSON of its whole request", () => {
-  const controls = "\u0001".repeat(Math.floor((AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - requestBytes(paste("", 1999))) / 6));
-  const text = `${controls}${"a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - requestBytes(paste(controls, 1999)))}`;
-  assert.deepEqual([chapterEditLimit(fields(), paste(text, 1999)), chapterEditLimit(fields(), paste(`${text}a`, 1999))],
-    [undefined, "edit"]);
+test("the bound of a paste counts each primitive", () => {
+  const bound = (text: string) => authorEditRequestBound([authorEditUnitOf(paste(text, 1999))], 0);
+  const text = "a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - bound(""));
+  assert.deepEqual([bound(text), chapterEditLimit(0, [], paste(text, 1999)),
+    chapterEditLimit(0, [], paste(`${text}a`, 1999))], [AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, undefined, "edit"]);
 });
 
-// #2389 item 4: the list of open Proposal heads has no limit of its own, so the request measures it.
-test("the open Proposal heads of the Chapter count in the size of the request", () => {
-  const text = "a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - requestBytes(replace("")));
-  assert.deepEqual([chapterEditLimit(fields(), replace(text)), chapterEditLimit(fields(64), replace(text)),
-    requestBytes(replace(text), 64) - requestBytes(replace(text))],
-  // Each head is a quoted UUID with a comma between two heads, and "mixed" is 8 bytes shorter than "authoritative".
-  [undefined, "edit", 64 * 38 + 63 - 8]);
+test("each known head of an open Proposal counts in the bound of the request", () => {
+  const text = "a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - authorEditRequestBound([authorEditUnitOf(replace(""))], 0));
+  const unit = authorEditUnitOf(replace(text));
+  assert.deepEqual([chapterEditLimit(0, [], replace(text)), chapterEditLimit(1, [], replace(text)),
+    authorEditRequestBound([unit], 64) - authorEditRequestBound([unit], 0)], [undefined, "edit", 64 * 39]);
 });
 
-// The Core test `stored_chapter_payload_has_the_bytes_that_the_web_client_measures` has the same Blocks and bytes.
-test("the stored size of a Chapter is its raw text for one paragraph, and the versioned payload for more Blocks", () => {
-  const two = [block(id(10), "雨\"夜\u0001"), block(id(11), "渡口", "heading")];
-  const versioned = "{\"format\":\"storyos.manuscript-payload.v1\",\"schema_version\":1,\"coordinate_version\":1,\"blocks\":[]}";
-  assert.deepEqual([storedChapterBytes([block(id(10), "雨\"夜\u0001")]), storedChapterBytes(two),
-    storedChapterBytes([block(id(10), versioned)]), storedChapterBytes([block(id(10), "渡口", "heading")])],
-  [8, 309, 299, 197]);
+// The JSON of the first text is 16 bytes: the quotes, 雨 and 夜 in 3 bytes each, \" in 2, and \u0001 in 6. The Core
+// test `the_bound_of_the_web_client_is_not_smaller_than_the_stored_form` proves the bound of the Chapter.
+test("the bound of a Chapter is the JSON of each text and 128 bytes for each Block and for the Chapter", () => {
+  assert.deepEqual([chapterBound([]), chapterBound([block(id(10), "雨\"夜\u0001")]),
+    chapterBound([block(id(10), "雨\"夜\u0001"), block(id(11), "渡口", "heading")])], [128, 128 + 128 + 16,
+    128 + 128 + 16 + 128 + 8]);
 });
 
-test("the store holds a Chapter of 1 MiB and not one byte more", () => {
+const FULL = (() => {
   const head = [block(id(20), "雨夜。")];
-  const text = "\"".repeat(Math.floor((CHAPTER_STORED_MAX_BYTES - storedChapterBytes([...head, block(id(21), "")])) / 2));
-  const full = [...head, block(id(21), `${text}${"a".repeat(CHAPTER_STORED_MAX_BYTES
-    - storedChapterBytes([...head, block(id(21), text)]))}`)];
-  const over = [...head, block(id(21), `${full[1]!.text}a`)];
-  const edit = (blocks: ManuscriptParagraph[]): CapturedManuscriptEdit => ({ ...replace("a"), resultingBlocks: blocks });
-  assert.deepEqual([storedChapterBytes(full), chapterFitsStore(full), chapterFitsStore(over),
-    chapterEditLimit(fields(), edit(full)), chapterEditLimit(fields(), edit(over))],
-  [CHAPTER_STORED_MAX_BYTES, true, false, undefined, "chapter"]);
+  const text = "\"".repeat(Math.floor((CHAPTER_STORED_MAX_BYTES - chapterBound([...head, block(id(21), "")])) / 2));
+  return [...head, block(id(21), `${text}${"a".repeat(CHAPTER_STORED_MAX_BYTES
+    - chapterBound([...head, block(id(21), text)]))}`)];
+})();
+const withText = (text: string) => [FULL[0]!, block(id(21), text)];
+
+test("the page takes a Chapter whose bound is 1 MiB and not one byte more", () => {
+  assert.deepEqual([chapterBound(FULL), chapterEditLimit(0, [], resulting(FULL)),
+    chapterEditLimit(0, FULL, resulting(withText(`${FULL[1]!.text}a`)))],
+  [CHAPTER_STORED_MAX_BYTES, undefined, "chapter"]);
 });
 
-test("an input into a candidate is too large for one Author Edit or for its Block as a Chapter", () => {
-  const candidate = (text: string, resultingText = text) => candidateEditLimit(fields(1),
-    { blockId: BLOCK, from: 0, to: 0, text, resultingText });
-  assert.deepEqual([candidate("雨"), candidate("\"".repeat(600_000), "\""), candidate("雨", "a".repeat(1_048_577)),
-    candidate("雨", "a".repeat(1_048_576))], [undefined, "edit", "chapter", undefined]);
+// #2389: a Chapter above the limit of the bound can become smaller step by step.
+test("an edit that does not make the bound of a Chapter larger passes above the limit", () => {
+  const over = withText(`${FULL[1]!.text}abcdef`);
+  const limits = [withText(`${FULL[1]!.text}abcde`), withText(`${FULL[1]!.text}abcdeg`),
+    withText(`${FULL[1]!.text}abcdefg`), []].map((after) => chapterEditLimit(0, over, resulting(after)));
+  assert.deepEqual({ over: chapterBound(over) > CHAPTER_STORED_MAX_BYTES, limits },
+    { over: true, limits: [undefined, undefined, "chapter", undefined] });
+});
+
+test("an input into a candidate passes the limit of one request with the heads of its candidate", () => {
+  const text = "a".repeat(AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - authorEditRequestBound([candidateUnit(0, 0, "")], 2));
+  assert.deepEqual([2, 3].map((heads) => authorEditFits([candidateUnit(0, 0, text)], heads)), [true, false]);
 });

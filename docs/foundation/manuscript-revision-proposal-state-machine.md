@@ -798,7 +798,9 @@ After current access validation, Acceptance executes in this order:
      `Refused { missing_target }`, and change nothing.
    Revalidate permissions and preconditions.
 7. Dry-run the entire selection through the closed StoryOS domain handler and
-   validate resulting domain invariants.
+   validate resulting domain invariants. When the store cannot hold the
+   resulting Chapter, return `Refused { chapter_too_large }`, and change
+   nothing ([ADR 0136](../adr/0136-let-one-author-edit-have-2000-primitives-and-refuse-a-larger-edit-in-the-editor.md)).
 8. Commit all selected effects atomically.
 
 Acceptance never automatically replans or replaces a Validation Receipt. An

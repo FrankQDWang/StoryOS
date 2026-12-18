@@ -119,10 +119,32 @@ pub fn apply_versioned_author_edit(
     }
     if payload == command.current_payload {
         TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
-    } else if !chapter_fits_store(&payload.blocks) {
-        TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge)
     } else {
         TransitionOutcome::Applied(payload)
+    }
+}
+
+/// A Chapter in the stored form, which the store holds (ADR 0136).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StoredChapter {
+    pub blocks: Vec<ManuscriptBlock>,
+    pub bytes: String,
+}
+
+pub type StoredAuthorEditOutcome =
+    TransitionOutcome<StoredChapter, AuthorEditNoEffect, AuthorEditConflict, AuthorEditRefusal>;
+
+/// `apply_versioned_author_edit` with the size rule of the store: an applied edit gives its
+/// Chapter in the stored form, and a Chapter that the store does not hold is a refusal.
+pub fn apply_stored_author_edit(command: &ApplyVersionedAuthorEdit) -> StoredAuthorEditOutcome {
+    match apply_versioned_author_edit(command) {
+        TransitionOutcome::Applied(payload) => stored_chapter(payload.blocks).map_or(
+            TransitionOutcome::Refused(AuthorEditRefusal::ChapterTooLarge),
+            TransitionOutcome::Applied,
+        ),
+        TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
+        TransitionOutcome::Conflicted(reason) => TransitionOutcome::Conflicted(reason),
+        TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
     }
 }
 
@@ -154,15 +176,17 @@ pub fn stored_chapter_payload(blocks: &[ManuscriptBlock]) -> String {
     .to_string()
 }
 
-/// Whether the store holds the stored form of the Chapter of `blocks` (ADR 0136). The Author Edit
-/// and the Acceptance use this one rule. A Chapter far below the limit is not encoded: JSON
-/// writes at most 6 bytes for one byte of text, and the fields of one Block are below 128 bytes.
-pub fn chapter_fits_store(blocks: &[ManuscriptBlock]) -> bool {
-    let text_bytes: usize = blocks.iter().map(|block| block.text.len()).sum();
-    if text_bytes * 6 + (blocks.len() + 1) * 128 <= CHAPTER_STORED_MAX_BYTES {
-        return true;
-    }
-    stored_chapter_payload(blocks).len() <= CHAPTER_STORED_MAX_BYTES
+/// The Chapter of `blocks` in its stored form, or `None` when the store does not hold it
+/// (ADR 0136). This is the one size rule of the Author Edit and the Acceptance: it encodes the
+/// Chapter one time, with the real length of each text and each Block identity.
+pub fn stored_chapter(blocks: Vec<ManuscriptBlock>) -> Option<StoredChapter> {
+    let bytes = held_by_store(stored_chapter_payload(&blocks))?;
+    Some(StoredChapter { blocks, bytes })
+}
+
+/// `bytes`, or `None` when the store does not hold a Chapter of that stored form.
+pub fn held_by_store(bytes: String) -> Option<String> {
+    (bytes.len() <= CHAPTER_STORED_MAX_BYTES).then_some(bytes)
 }
 
 /// The Blocks of a versioned payload, or `None` when `body` is not one.

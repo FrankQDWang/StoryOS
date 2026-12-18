@@ -166,12 +166,28 @@ it("shows the missing target text after a refused Acceptance and keeps Accept an
   });
 });
 
+/** A recorded refusal of an earlier Acceptance because its Editor Session changed, as the Server gives it. */
+const sessionRefusal = (workspace: EditorReadyState) => ({ kind: "present",
+  refusal_id: "018f0000-0000-7001-8000-000000002389", correlation_id: "018f0000-0000-7001-8000-00000000238a",
+  reason: "stale_writer", boundary: "command", command_schema: "storyos.command.accept-proposal.request.v1",
+  refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
+  client_contract_revision: workspace.partition.client_contract_revision,
+  security_policy_revision: workspace.partition.security_policy_revision,
+  limit_profile_revision: workspace.partition.limit_profile_revision,
+  challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
+  recorded_at: "2026-12-09T08:00:00.000Z" });
+
 // #2389: the Server refuses an Acceptance whose Chapter is larger than the store holds. As after each refused click
-// (ADR 0123 rule 4), the Proposal is as before the click, and its status gives the sentence of the full Chapter.
-it("shows the Proposal as before the click and the full Chapter text after an Acceptance that the size of the Chapter "
-  + "refuses", async () => {
+// (ADR 0123 rule 4), the Proposal is as before the click, and its status gives the sentence of the full Chapter, also
+// before the state of an earlier refusal of the same Proposal.
+it.each([
+  { earlier: "no earlier refusal", refusal: undefined },
+  { earlier: "an earlier refusal", refusal: sessionRefusal },
+])("shows the Proposal as before the click and the full Chapter text after an Acceptance that the size of the Chapter "
+  + "refuses, with $earlier", async ({ refusal }) => {
   const test = await openJournalAppendTestWorkspace();
-  const proposal = candidateFor(test.workspace);
+  const proposal = { ...candidateFor(test.workspace),
+    ...(refusal === undefined ? {} : { latest_acceptance_refusal: refusal(test.workspace) }) } as Proposal;
   await withActEnvironment(async () => {
     const shown = await display(test.workspace, proposal,
       answerAcceptance(test.workspace, proposal, [{ kind: "refused", reason: "chapter_too_large" }]));

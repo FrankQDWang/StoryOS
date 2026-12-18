@@ -2,11 +2,10 @@ import { submitOnePendingAuthorEdit } from "./author-edit-submission.ts";
 import { createChallengeAdmissionWait, type TimerHandle } from "./challenge-admission-wait.ts";
 import { candidateConflicts } from "./earlier-base-catch-up.ts";
 import { collectEligibleJournalPayload } from "./journal-payload-collection.ts";
-import { AUTHOR_EDIT_MAX_UNITS, type AuthorEditRequestFields } from "./author-edit-limit.ts";
+import { AUTHOR_EDIT_MAX_UNITS } from "./author-edit-limit.ts";
 import {
   AUTHOR_EDIT_BATCH_IDLE_MS,
   appendAuthorEdit,
-  authorEditRequestFields,
   candidateTextsFromJournal,
   readJournalSnapshot,
   rebuildPendingProjection,
@@ -21,7 +20,7 @@ import type {
 } from "./editor-types.ts";
 import { flattenChapterBody, type ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
-import type { AuthorEditProposalTarget, UndoLatestAuthorActionUnavailableReason }
+import type { UndoLatestAuthorActionUnavailableReason }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { undoOwnedLatestAuthorAction } from "./undo-latest-author-action.ts";
 import { uuidV7 } from "./client-identity.ts";
@@ -88,8 +87,8 @@ export interface EditorSessionWritingController {
   /** True from the start of an Author Undo to its end. A closed editor abandons it. */
   undoInProgress(): boolean;
   canAcceptInput(hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }): boolean;
-  /** The fields of the request of the next Author Edit, for the size of an input (ADR 0136). */
-  requestFields(candidate?: AuthorEditProposalTarget): AuthorEditRequestFields;
+  /** The heads of open Proposals that the next Author Edit of the Chapter names, for the size of an input. */
+  proposalHeads(): number;
   /** An IME composition holds submission until it ends. */
   setComposing(composing: boolean): void;
   /**
@@ -762,7 +761,7 @@ export function createEditorSessionWritingController({
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,
     undoInProgress: () => abandonUndo !== undefined,
-    requestFields: (candidate) => authorEditRequestFields(workspace, candidate),
+    proposalHeads: () => workspace.session.base_snapshot.proposal_head_revision_ids.length,
     canAcceptInput(hardBoundary, candidate) {
       if (stopped || failed || attention
         || (journal.author_edit_unsettled_intent_count ?? journal.unsettled_intent_count)

@@ -11,7 +11,7 @@ import { showLandingMark } from "./landing-mark.ts";
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
-import type { EditLimit } from "./author-edit-limit.ts";
+import { authorEditFits, candidateUnit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
 import {
   captureManuscriptChange,
   type ManuscriptParagraph,
@@ -186,6 +186,9 @@ export function ManuscriptEditor({
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
   const candidateCompositionStartRef = useRef<ProseMirrorNode | null>(null);
+  /** The document and the selection at the start of the open composition. */
+  const compositionStartRef = useRef<{ doc: ProseMirrorNode; from: number; to: number; anchor: number; head: number }
+    | undefined>(undefined);
   const candidateCompositionBlockedRef = useRef(false);
   // The open candidates whose Block refused an input (ADR 0125), as `proposalId:operationId`. Their cards show the reason.
   const [refusedCards, setRefusedCards] = useState<ReadonlySet<string>>(() => new Set());
@@ -238,7 +241,8 @@ export function ManuscriptEditor({
         (origin) => arrivalRef.current?.accepts(origin) !== false,
         (blockIds) => refuseInputRef.current(blockIds),
         (limit) => onEditLimitRef.current?.(limit),
-        (candidate) => writingRef.current?.requestFields(candidate)),
+        () => writingRef.current?.proposalHeads(),
+        () => composingRef.current),
     ],
     content: manuscriptBlocksJson(blocks),
     editable,
@@ -624,6 +628,7 @@ export function ManuscriptEditor({
       // The editor reads the selection of the page after the start of the composition (#2019).
       const made = pageSelection(editor.view) ?? editor.state.selection;
       const { from, to, anchor, head } = made;
+      compositionStartRef.current = { doc, from, to, anchor, head };
       composingRef.current = true;
       sink.setComposing(true);
       // A refused composition is open input until its end, which draws the start document again (ADR 0125).
@@ -641,6 +646,16 @@ export function ManuscriptEditor({
       candidateCompositionStartRef.current = candidateSelected
         && !candidateCompositionBlockedRef.current ? doc : null;
       candidateCompositionDirtyRef.current = false;
+    };
+    // A composition above a limit (ADR 0136): its text never becomes text of the Chapter. The start document comes
+    // back, and the confirmed text goes as one ordinary input, which the filter refuses with the sentence of its limit.
+    const refuseComposed = (data: string): void => {
+      const start = compositionStartRef.current!;
+      const restored = editor.state.tr.replaceWith(0, editor.state.doc.content.size, start.doc.content);
+      editor.view.dispatch(restored.setSelection(TextSelection.create(restored.doc, start.anchor, start.head))
+        .setMeta("storyos.hydrate", true));
+      editor.view.dispatch(editor.state.tr.insertText(data, start.from, start.to)
+        .setMeta("storyos.origin", "composition_confirmation"));
     };
     const onCompositionEnd = (event: CompositionEvent): void => {
       composingRef.current = false;
@@ -684,6 +699,10 @@ export function ManuscriptEditor({
         }
         if (captured.edit !== undefined) {
           const { proposal, priorText, from, to, text, resultingBody } = captured.edit;
+          if (!authorEditFits([candidateUnit(from, to, text)], proposal.expectedHeads.length)) {
+            refuseComposed(event.data);
+            return;
+          }
           sink.capture({
             kind: "candidate_selection",
             target: {
@@ -703,6 +722,11 @@ export function ManuscriptEditor({
         return;
       }
       const edit = captureManuscriptChange(observedBlocksRef.current, nextBlocks);
+      if (edit !== undefined
+        && chapterEditLimit(writingRef.current?.proposalHeads() ?? 0, observedBlocksRef.current, edit) !== undefined) {
+        refuseComposed(event.data);
+        return;
+      }
       observedBlocksRef.current = nextBlocks;
       capturedInputRef.current += 1;
       if (edit === undefined) {

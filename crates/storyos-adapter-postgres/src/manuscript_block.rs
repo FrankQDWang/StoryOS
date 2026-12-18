@@ -2,10 +2,10 @@ use crate::statement_cache::GenericClient;
 use storyos_core::{ManuscriptBlock, chapter_display_body, upgrade_legacy_manuscript};
 use uuid::Uuid;
 
+pub(crate) use storyos_core::parse_versioned_payload;
 /// The stored text of a Chapter (`stored_chapter_payload` of the Core, ADR 0136).
-pub(crate) use storyos_core::{
-    parse_versioned_payload, stored_chapter_payload as persist_canonical_bytes,
-};
+#[cfg(test)]
+pub(crate) use storyos_core::stored_chapter_payload as persist_canonical_bytes;
 
 pub(crate) fn display_body_from_stored(stored: &str, blocks: &[ManuscriptBlock]) -> String {
     if blocks.is_empty() {

@@ -24,7 +24,7 @@ pub struct AcceptProposal {
     pub bundle_closure_complete: bool,
     pub base: AcceptanceBase,
     pub candidate_unaltered: bool,
-    /// The store holds the Chapter after the Acceptance (`chapter_fits_store`, ADR 0136).
+    /// The store holds the Chapter after the Acceptance (`stored_chapter`, ADR 0136).
     pub accepted_chapter_fits_store: bool,
 }
 

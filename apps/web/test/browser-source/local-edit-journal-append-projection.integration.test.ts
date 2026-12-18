@@ -96,14 +96,13 @@ it("stores a paste that makes a new paragraph after the text of a paragraph as o
   }
 });
 
-// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit. The editor
-// measures the request that the freeze sends: only the digits of the sequence differ.
+// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit. The bound
+// that the editor measures is not smaller than the request that the freeze sends.
 it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters below the size limit", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
-  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, authorEditRequest, authorEditUnitOf, chapterEditLimit }
+  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, authorEditRequestBound, authorEditUnitOf, chapterEditLimit }
     = await import("../../src/author-edit-limit.ts");
-  const { authorEditRequestFields } = await import("../../src/local-edit-journal.ts");
   let minted = 0;
   try {
     const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
@@ -116,13 +115,11 @@ it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters
     const group = await freezeOneIntentSubmission(test.workspace);
     const size = (request: unknown) => new TextEncoder().encode(JSON.stringify(request)).byteLength;
     const bytes = size(group.frozen_request_body);
-    const fields = authorEditRequestFields(test.workspace);
     expect({ characters: [...text.replaceAll("\n", "")].length, blocks: pasted.length,
       primitives: edit.kind === "contiguous_replacement" ? edit.primitives.length : 0,
-      refused: chapterEditLimit(fields, edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
-      measured: size(authorEditRequest(fields, [authorEditUnitOf(edit)])) - bytes })
-      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: undefined, fits: true,
-        measured: String(Number.MAX_SAFE_INTEGER).length - group.frozen_request_body.local_intent_sequence.length });
+      refused: chapterEditLimit(0, base, edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+      bound: authorEditRequestBound([authorEditUnitOf(edit)], 0) >= bytes })
+      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: undefined, fits: true, bound: true });
   } finally {
     await test.close();
   }
@@ -475,28 +472,35 @@ it("shows a changed Journal projection before its install completes", async () =
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });
 
-// ADR 0136: a group of typed records stops before a record that puts its request above the size limit. Two small
-// records go as one Author Edit, and two records of 300,000 quotes, each 600 KB in JSON, go as two.
+// ADR 0136: a record joins the open run of its group only when one Author Edit can have the run with it. Two small
+// records go as one group. A second record of 300,000 quotes, 600 KB in JSON, waits until the group of the first one
+// settles. While a group is in flight, each such record starts its own chain, so each later group fits.
 it.each([
-  { name: "two small records", text: "a", covered: 2 },
-  { name: "two records above the size limit", text: "\"".repeat(300_000), covered: 1 },
-])("freezes $name of one undo group as one group of the records that fit", async ({ text, covered }) => {
+  { name: "two small records", text: "a", inFlight: false, held: false, chains: [2] },
+  { name: "two large records", text: "\"".repeat(300_000), inFlight: false, held: true, chains: [1] },
+  { name: "two large follower records", text: "\"".repeat(300_000), inFlight: true, held: false,
+    chains: [1, 1, 1] },
+])("puts '$name' of one undo group in runs that one Author Edit can have", async ({ text, inFlight, held, chains }) => {
   const test = await openJournalAppendTestWorkspace();
   const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
-  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } = await import("../../src/author-edit-limit.ts");
   const undoGroupId = "018f0000-0000-7001-8000-0000000023f6";
   try {
     let blocks: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
-    for (const createdAt of ["2026-08-15T08:00:00.000Z", "2026-08-15T08:00:00.100Z"]) {
-      const typed = [{ ...blocks[0]!, text: `${blocks[0]!.text}${text}` }];
-      await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(blocks, typed)!, inputOrigin: "typing",
+    const type = async (typed: string, createdAt: string) => {
+      const next = [{ ...blocks[0]!, text: `${blocks[0]!.text}${typed}` }];
+      await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(blocks, next)!, inputOrigin: "typing",
         undoGroupId, createdAt });
-      blocks = typed;
+      blocks = next;
+    };
+    if (inFlight) {
+      await type("!", "2026-08-15T08:00:00.000Z");
+      await freezeOneIntentSubmission(test.workspace);
     }
-    const group = await freezeOneIntentSubmission(test.workspace);
-    expect({ covered: group.ordered_coverage.length,
-      fits: new TextEncoder().encode(JSON.stringify(group.frozen_request_body)).byteLength
-        <= AUTHOR_EDIT_MAX_WIRE_BODY_BYTES }).toEqual({ covered, fits: true });
+    await type(text, "2026-08-15T08:00:00.100Z");
+    const second = await type(text, "2026-08-15T08:00:00.200Z").then(() => false, (error: Error) => error.message);
+    const snapshot = await readJournalSnapshot(test.workspace);
+    expect({ held: second, chains: snapshot.payloadChains.map((chain) => chain.ordered_patch_refs.length) })
+      .toEqual({ held: held && "Local Edit Journal requires prior group settlement", chains });
   } finally {
     await test.close();
   }

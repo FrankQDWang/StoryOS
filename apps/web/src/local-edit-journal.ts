@@ -13,7 +13,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
 import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
-  type AuthorEditRequestFields } from "./author-edit-limit.ts";
+  authorEditFits } from "./author-edit-limit.ts";
 import { readUnsettledAcceptanceJournal } from "./acceptance-journal.ts";
 import type {
   EditorWorkspace,
@@ -53,36 +53,6 @@ const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 export const AUTHOR_EDIT_BATCH_POLICY_REVISION =
   "storyos.author-edit-batch.release-1.preview.v1";
 export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
-// The value of an ID or a sequence of a request that is not frozen yet: each has the length of the real value.
-const UNFROZEN_ID = "00000000-0000-7000-8000-000000000000";
-const UNFROZEN_SEQUENCE = String(Number.MAX_SAFE_INTEGER);
-
-/**
- * The fields of the next Author Edit request of `workspace`, for its size (ADR 0136). An input into the text of a
- * candidate names its target. The IDs and the sequence that the freeze gives have the length of their real values.
- */
-export function authorEditRequestFields(workspace: Pick<EditorWorkspace, "partition" | "session">,
-  candidate?: AuthorEditProposalTarget): AuthorEditRequestFields {
-  const base = workspace.session.base_snapshot;
-  return {
-    command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
-    client_contract_revision: workspace.partition.client_contract_revision,
-    security_policy_revision: workspace.partition.security_policy_revision,
-    correlation_id: UNFROZEN_ID,
-    editor_session_id: workspace.partition.editor_session_id,
-    chapter_id: base.chapter_id,
-    expected_authoritative_revision_id: base.authoritative_head_revision_id,
-    expected_proposal_head_revision_ids: base.proposal_head_revision_ids,
-    ...(candidate === undefined ? {} : { proposal_target: candidate }),
-    target_refs: base.target_refs,
-    observed_ownership_partition: candidate === undefined ? base.observed_ownership_partition : "mixed",
-    editor_contract_revision: EDITOR_CONTRACT_REVISION,
-    undo_group_id: UNFROZEN_ID,
-    completed_intent_record_id: UNFROZEN_ID,
-    local_intent_sequence: UNFROZEN_SEQUENCE,
-  };
-}
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const INPUT_ORIGINS = new Set<InputOrigin>([
   "typing",
@@ -1489,10 +1459,16 @@ async function persistAuthorEditUnit(
     transaction.abort();
     throw new Error("Local Edit Journal changed before append");
   }
-  const priorRecord = followsGroup ? undefined : snapshot.records.filter((record) =>
+  const openRun = followsGroup ? [] : snapshot.records.filter((record) =>
     record.base_snapshot_id === base.snapshot_id
       && !coveredSequences.has(record.local_intent_sequence))
-    .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence).at(-1);
+    .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence);
+  const priorRecord = openRun.at(-1);
+  // A record joins a run only when one Author Edit can have the run with it (ADR 0136), so that each group of the
+  // freeze is one whole run.
+  const heads = (edit.candidate?.expectedProposalHeads ?? base.proposal_head_revision_ids).length;
+  const runFits = (run: readonly JournalIntentRecord[]) =>
+    authorEditFits([...run.map((record) => record.author_edit_unit!), authorEditUnit], heads);
   const adjacentElapsed = priorRecord
     ? Date.parse(createdAt) - Date.parse(priorRecord.created_at)
     : 0;
@@ -1500,7 +1476,8 @@ async function persistAuthorEditUnit(
     || adjacentElapsed > AUTHOR_EDIT_BATCH_IDLE_MS
     || HARD_BOUNDARY_INPUT_ORIGINS.has(priorRecord.input_origin)
     || HARD_BOUNDARY_INPUT_ORIGINS.has(inputOrigin)
-    || priorRecord.undo_group_binding.undo_group_id !== undoGroupId)) {
+    || priorRecord.undo_group_binding.undo_group_id !== undoGroupId
+    || !runFits(openRun))) {
     transaction.abort();
     throw new Error("Local Edit Journal requires prior group settlement");
   }
@@ -1539,6 +1516,8 @@ async function persistAuthorEditUnit(
   else if (probe !== undefined) probe.proposal_target = edit.candidate!.target;
   const existingPayloadChain = followsGroup
     ? followerChain !== undefined && mayAppendJournalSubmissionRecord(runFirst!, lastRecord!, probe!)
+      && runFits(snapshot.records.filter((record) => record.payload_chain_ref === followerChain.payload_chain_id
+        && !coveredSequences.has(record.local_intent_sequence)))
       ? followerChain : undefined
     : baseChains.at(0);
   if ((!followsGroup && baseChains.length > 1)

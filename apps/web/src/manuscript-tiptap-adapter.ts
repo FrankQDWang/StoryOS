@@ -28,9 +28,7 @@ import {
 import { deletionRange, openCandidatesPlugin, refusedBlocks, type InputRange } from "./candidate-input-rule.ts";
 import { firstOwnerRange, narrowToFirstOwner } from "./first-owner-range.ts";
 import { uuidV7 } from "./client-identity.ts";
-import type { AuthorEditProposalTarget } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { candidateEditLimit, chapterEditLimit, NO_SESSION_FIELDS, type AuthorEditRequestFields, type EditLimit }
-  from "./author-edit-limit.ts";
+import { authorEditFits, candidateUnit, chapterEditLimit, type EditLimit } from "./author-edit-limit.ts";
 
 const STORYOS_HYDRATE = "storyos.hydrate";
 const STORYOS_ORIGIN = "storyos.origin";
@@ -338,8 +336,10 @@ export function storyosManuscriptExtensions(
    * `undefined` for each edit that it takes (ADR 0136).
    */
   onEditLimit?: (limit: EditLimit | undefined) => void,
-  /** The fields of the request of the next Author Edit, for an input into the Chapter or into a candidate. */
-  requestFields?: (candidate?: AuthorEditProposalTarget) => AuthorEditRequestFields | undefined,
+  /** The heads of open Proposals that the next Author Edit of the Chapter names, when the editor knows them. */
+  proposalHeads?: () => number | undefined,
+  /** True during an input method composition: the end of the composition measures its text (ADR 0136). */
+  composing?: () => boolean,
 ) {
   // The editor tells a taken edit only after a refused large edit, so a normal input does not render the view again.
   let refusedLarge = false;
@@ -416,7 +416,8 @@ export function storyosManuscriptExtensions(
                   onCandidateRefusal?.(refused);
                   return false;
                 }
-                const limit = chapterEditLimit(requestFields?.() ?? NO_SESSION_FIELDS, edit);
+                const limit = composing?.() === true ? undefined : chapterEditLimit(proposalHeads?.() ?? 0, previous,
+                  edit);
                 if (limit !== undefined) {
                   editLimit(limit);
                   return false;
@@ -432,14 +433,11 @@ export function storyosManuscriptExtensions(
                 const hardBoundary = origin === "paste" || origin === "cut"
                   || origin === "drop";
                 if (canAcceptCandidateInput?.(hardBoundary, candidate.edit.proposal) !== true) return false;
-                const { proposal } = candidate.edit;
-                const limit = candidateEditLimit(requestFields?.({ proposal_id: proposal.proposalId,
-                  operation_id: proposal.operationId, revision_id: proposal.revisionId,
-                  manuscript_block_id: proposal.blockId }) ?? NO_SESSION_FIELDS, { blockId: proposal.blockId,
-                  from: candidate.edit.from, to: candidate.edit.to, text: candidate.edit.text,
-                  resultingText: proposal.text });
-                if (limit !== undefined) {
-                  editLimit(limit);
+                // The Acceptance measures the Chapter of the candidate, so an input here passes only the request limit.
+                const { from, to, text, proposal } = candidate.edit;
+                if (composing?.() !== true
+                  && !authorEditFits([candidateUnit(from, to, text)], proposal.expectedHeads.length)) {
+                  editLimit("edit");
                   return false;
                 }
                 transaction.setMeta(STORYOS_CANDIDATE_EDIT, candidate.edit);

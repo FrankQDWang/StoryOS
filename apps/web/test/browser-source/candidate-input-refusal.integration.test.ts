@@ -9,6 +9,7 @@ import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
+import type { EditLimit } from "../../src/author-edit-limit.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
 import { MAC } from "../../src/manuscript-tiptap-adapter.ts";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
@@ -42,7 +43,7 @@ function proposalOf(workspace: EditorReadyState, kind: "change" | "removal", blo
 
 type Writing = ReturnType<typeof createEditorSessionWritingController>;
 type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Record<string, unknown>[];
-  writing: () => Writing; failures: unknown[]; workspace: EditorReadyState };
+  writing: () => Writing; failures: unknown[]; workspace: EditorReadyState; limits: (EditLimit | undefined)[] };
 
 /**
  * Opens the Chapter `Base` / `Second`, or with the paragraphs `texts`, with the candidate of `kind` on `Base`, or on
@@ -69,11 +70,12 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
       return new Promise<Response>(() => {});
     });
   let writing: Writing | undefined;
+  const limits: (EditLimit | undefined)[] = [];
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
       decisionId: proposal.source.decision_id }], transport.fetchImpl, undefined, (controller) => {
       writing = controller;
-      return {};
+      return { onEditLimit: (limit: EditLimit | undefined) => { limits.push(limit); } };
     });
     try {
       const editor = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
@@ -81,7 +83,7 @@ async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Pr
         tab.host.querySelector(".block-proposal")?.getAttribute("data-proposal-eligibility")])
         .toEqual(["true", "eligible"]);
       await check({ host: tab.host, editor, routes, edits, writing: () => writing!, failures: tab.failures,
-        workspace: test.workspace });
+        workspace: test.workspace, limits });
     } finally {
       await tab.unmount(); await test.close();
     }
@@ -777,20 +779,32 @@ it("shows the Blocks of a new Revision that came during a refused composition af
   }
 });
 
-// #2389: a paste into the candidate text whose request is above the size limit of one Author Edit changes nothing and
-// sends nothing.
+// #2389: a paste into the candidate text whose request is above the size limit of one Author Edit changes nothing,
+// sends nothing, and gives the limit of one Author Edit, which shows its sentence. The Acceptance measures the Chapter
+// of the candidate, so a long candidate text that one Author Edit can have is not refused here.
 it.each([
-  ["600,000 double quotes (JSON 1.2 MB)", "\"".repeat(600_000)],
-  ["1,100,000 letters", "a".repeat(1_100_000)],
-])("refuses a paste of %s into the candidate text", async (_name, text) => {
+  { name: "600,000 double quotes (JSON 1.2 MB)", text: "\"".repeat(600_000), limit: "edit" },
+  { name: "1,100,000 letters", text: "a".repeat(1_100_000), limit: "edit" },
+  { name: "900,000 letters twice", text: "a".repeat(900_000), twice: true, limit: undefined },
+])("refuses a paste of $name into the candidate text above the limit of one Author Edit", async ({ text, twice,
+  limit }) => {
   await withCandidate("change", async (tab) => {
     await select(tab.editor, ["candidate", 5]);
     const before = shown(tab);
-    await act(async () => { clipboard(tab.editor, "paste", text); });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const pastes = twice === true ? 2 : 1;
+    const added = () => (shown(tab).candidate?.length ?? 0) - (before.candidate?.length ?? 0);
+    for (let paste = 1; paste <= pastes; paste += 1) {
+      await act(async () => { clipboard(tab.editor, "paste", text); });
+      // The editor gives a limit only for a refused edit.
+      await expect.poll(() => limit === undefined ? added() : tab.limits.length, { timeout: 60_000 })
+        .toBe(limit === undefined ? paste * text.length : paste);
+    }
     const after = shown(tab);
-    expect({ save: after.save, candidate: after.candidate?.length, failures: tab.failures.map(String),
-      edits: tab.edits.length }).toEqual({ save: before.save, candidate: before.candidate?.length, failures: [],
-      edits: 0 });
+    expect({ limits: tab.limits, candidate: added(), failures: tab.failures.map(String) }).toEqual({
+      limits: limit === undefined ? [] : Array.from({ length: pastes }, () => limit),
+      candidate: limit === undefined ? pastes * text.length : 0, failures: [] });
+    if (limit !== undefined) {
+      expect({ save: after.save, edits: tab.edits.length }).toEqual({ save: before.save, edits: 0 });
+    }
   });
 });

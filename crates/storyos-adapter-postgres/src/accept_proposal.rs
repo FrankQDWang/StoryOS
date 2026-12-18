@@ -178,7 +178,7 @@ impl ProjectCommand for AcceptProposal {
                 }
             },
             candidate_unaltered: loaded.candidate_unaltered(),
-            accepted_chapter_fits_store: chapter.fits_store,
+            accepted_chapter_fits_store: chapter.payload.is_some(),
         });
         let outcome = match outcome {
             TransitionOutcome::Applied(resolution) => TransitionOutcome::Applied((
@@ -314,7 +314,10 @@ impl ProjectCommand for AcceptProposal {
                 effect: plan.resolution,
                 chapter_id: plan.chapter_id,
                 prior_revision_id: input.expected_authoritative_revision_id.clone(),
-                payload: plan.chapter.payload,
+                payload: plan
+                    .chapter
+                    .payload
+                    .ok_or(ProjectCommandError::BindingConflict)?,
                 members: match plan.chapter.split_blocks {
                     Some(blocks) => RevisionMembers::Blocks(blocks),
                     None => {

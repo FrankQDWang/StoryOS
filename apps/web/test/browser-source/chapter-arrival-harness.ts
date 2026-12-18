@@ -8,6 +8,7 @@ import createRunFixture from "../../../../generated/golden-wire/storyos-public-r
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
+import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import type { AgentRunStatus } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -82,7 +83,9 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
  * complete.
  * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
- * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request. A name in `refuse` of the open
+ * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request.
+ * With `undoEdits`, an Undo compensates the latest Author Edit of `acceptEdits` that no Undo compensated, as the
+ * Server does. A name in `refuse` of the open
  * suggestions of a Chapter fails its read. `moveTo` changes the Current Chapter as another tab does. `switches` has the
  * expected and the new Current Chapter of each Set Current Chapter command. As the Server does, the fake refuses a command
  * whose expected Current Chapter is not the Current Chapter with the conflict `stale_current_chapter`. With
@@ -137,7 +140,7 @@ export function arrivalServer() {
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
-    editRefusal: undefined as string | undefined,
+    editRefusal: undefined as string | undefined, undoEdits: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
@@ -194,10 +197,15 @@ export function arrivalServer() {
       target_refs: [`manuscript:${current}`], materialized_revision: revisionOf(text),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: await sha256(text.body) } };
-    return { ...scenario.session, ...(server.undo ? { author_undo_frontier_sequence: "1" } : {}),
+    // As the Server does, the Author Undo Frontier is the latest Author Action that no Undo compensated
+    // (`crates/storyos-adapter-postgres/src/editor_session.rs`).
+    const frontier = actions.at(-1)?.sequence ?? (server.undo ? "1" : undefined);
+    return { ...scenario.session, ...(frontier === undefined ? {} : { author_undo_frontier_sequence: frontier }),
       base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
   };
   const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
+  /** The Author Actions of `acceptEdits` that no Undo compensated, with the text of the Chapter before each one. */
+  const actions: { sequence: string; prior: Text }[] = [];
   /** The state of the Editor Session `id` of `sessionBases`. */
   const stateOf = async (id: string) => {
     const base = bases.get(id)!;
@@ -295,6 +303,26 @@ export function arrivalServer() {
     }
     if (name === `POST ${P}/editor-sessions`) return jsonResponse(await session());
     if (name === UNDO && server.undo && server.undoAnswer !== undefined) return jsonResponse(server.undoAnswer);
+    if (name === UNDO && server.undoEdits) {
+      const request = JSON.parse(String(init?.body)) as { correlation_id: string;
+        undo_latest_author_action_input: { expected_author_undo_frontier_sequence: string } };
+      const action = actions.pop()!;
+      if (request.undo_latest_author_action_input.expected_author_undo_frontier_sequence !== action.sequence) {
+        throw new Error("unexpected Author Undo Frontier");
+      }
+      const prior = texts[current]!.revision;
+      const revision = `018f0000-0000-7001-8000-00000000097${actions.length}`;
+      texts[current] = { ...action.prior, revision };
+      const position = String(Number(snapshot.position) + 1);
+      snapshot = { id: `018f0000-0000-7001-8000-00000000098${actions.length}`, position };
+      return jsonResponse({ ...undoFixture, correlation_id: request.correlation_id, project_scope: scope,
+        project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: current } },
+        receipt: { ...undoFixture.receipt, project_scope: scope, idempotency_key: requestHeaders(init)
+          .get("idempotency-key") ?? "", expected_heads: [prior], prior_heads: [prior], resulting_heads: [revision],
+          authoritative_revision_ids: [revision], author_action_sequence: position },
+        effect: { ...undoFixture.effect, authoritative_revision: revisionOf(texts[current]!),
+          author_action_sequence: position, project_activity_position: position, source_sequence: action.sequence } });
+    }
     if (name === UNDO && server.undo) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
@@ -418,8 +446,9 @@ export function arrivalServer() {
       const body = blocks.map((block) => block.text).join("\n");
       const prior = texts[current]!.revision;
       const revision = `018f0000-0000-7001-8000-00000000096${server.editRequests.length}`;
-      texts[current] = { ...texts[current]!, revision, body, blocks };
       const position = Number(snapshot.position) + 1;
+      actions.push({ sequence: String(position), prior: texts[current]! });
+      texts[current] = { ...texts[current]!, revision, body, blocks };
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
       // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
       // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
@@ -429,7 +458,7 @@ export function arrivalServer() {
         commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }),
         schema_id: "storyos.command.apply-author-edit.response.v3",
-        editor_session_state: { ...state, author_undo_frontier_sequence: snapshot.position } });
+        editor_session_state: state });
     }
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",

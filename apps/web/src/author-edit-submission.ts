@@ -32,9 +32,6 @@ import {
   AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES,
   AUTHOR_EDIT_MAX_UNITS,
   AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
-  authorEditFits,
-  authorEditRequest,
-  type AuthorEditRequestFields,
 } from "./author-edit-limit.ts";
 import {
   AUTHOR_EDIT_BATCH_POLICY_REVISION,
@@ -186,8 +183,16 @@ export async function freezeOneIntentSubmission(
   if (firstCandidate.local_intent_sequence !== firstUncovered?.local_intent_sequence) {
     throw new Error("Local Edit Journal is corrupt");
   }
-  const firstRecord = firstCandidate;
-  const fields: AuthorEditRequestFields = {
+  const records: JournalIntentRecord[] = [firstCandidate];
+  if (!HARD_FLUSH_ORIGINS.has(firstCandidate.input_origin)) {
+    for (const candidate of candidates.slice(1)) {
+      if (records.length === AUTHOR_EDIT_MAX_UNITS
+        || !mayAppendJournalSubmissionRecord(records[0]!, records.at(-1)!, candidate)) break;
+      records.push(candidate);
+    }
+  }
+  const firstRecord = records[0]!;
+  const request: ApplyAuthorEditRequest = {
     command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
     client_contract_revision: workspace.partition.client_contract_revision,
     security_policy_revision: workspace.partition.security_policy_revision,
@@ -204,18 +209,8 @@ export async function freezeOneIntentSubmission(
     undo_group_id: firstRecord.undo_group_binding.undo_group_id,
     completed_intent_record_id: firstRecord.completed_intent_record_id,
     local_intent_sequence: String(firstRecord.local_intent_sequence),
+    author_edit_units: records.map((record) => record.author_edit_unit!),
   };
-  const records: JournalIntentRecord[] = [firstCandidate];
-  if (!HARD_FLUSH_ORIGINS.has(firstCandidate.input_origin)) {
-    for (const candidate of candidates.slice(1)) {
-      // The group stops before a record that puts its request above the size limit (ADR 0136).
-      if (records.length === AUTHOR_EDIT_MAX_UNITS
-        || !mayAppendJournalSubmissionRecord(records[0]!, records.at(-1)!, candidate)
-        || !authorEditFits(fields, [...records, candidate].map((record) => record.author_edit_unit!))) break;
-      records.push(candidate);
-    }
-  }
-  const request: ApplyAuthorEditRequest = authorEditRequest(fields, records.map((record) => record.author_edit_unit!));
   const orderedCoverage: JournalCoverage[] = records.map((record) => ({
     local_intent_sequence: record.local_intent_sequence,
     intent_record_ref: record.completed_intent_record_id,

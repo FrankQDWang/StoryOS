@@ -266,8 +266,9 @@ pub use load_skill::{
 pub use manuscript_payload::{
     ApplyVersionedAuthorEdit, ApplyVersionedAuthorEditOutcome, CHAPTER_STORED_MAX_BYTES,
     COORDINATE_VERSION, MANUSCRIPT_SCHEMA_VERSION, ManuscriptBlock, ManuscriptBlockKind,
-    ManuscriptPayload, VERSIONED_PAYLOAD_FORMAT, VersionedTargetOwnership,
-    apply_versioned_author_edit, chapter_display_body, chapter_fits_store, parse_versioned_payload,
+    ManuscriptPayload, StoredAuthorEditOutcome, StoredChapter, VERSIONED_PAYLOAD_FORMAT,
+    VersionedTargetOwnership, apply_stored_author_edit, apply_versioned_author_edit,
+    chapter_display_body, held_by_store, parse_versioned_payload, stored_chapter,
     stored_chapter_payload, upgrade_legacy_manuscript,
 };
 pub use memory_capture::{
