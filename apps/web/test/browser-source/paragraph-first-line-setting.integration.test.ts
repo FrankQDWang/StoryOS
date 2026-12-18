@@ -232,7 +232,8 @@ it("reads the Project after a conflict, and ends a press back to the value of th
 it.each([
   { name: "no answer to the retry", faults: ["lost", "unreachable"] as Fault[] },
   { name: "a 503 to the retry", faults: ["lost", "refused"] as Fault[] },
-  { name: "a body that is not JSON to both attempts", faults: ["garbled", "garbled"] as Fault[] },
+  // A body that is not JSON to both attempts. The name is short: Vitest cuts a longer one.
+  { name: "a 2xx body that is not JSON", faults: ["garbled", "garbled"] as Fault[] },
 ])("reads the Project after a change with an unknown result and $name, and sends the choice that waits after the "
   + "read", async ({ faults }) => {
   const { workspace, model, end } = await start(faults);
