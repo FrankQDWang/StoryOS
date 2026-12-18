@@ -1,0 +1,397 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect } from "playwright/test";
+import type { BrowserContext, Page } from "playwright";
+import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentRun, getChapter, updateProjectAssistance }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { CreateAgentRunResponse, UpdateProjectAssistanceRequest }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { SECURITY_POLICY_REVISION, uuidV7 as id } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
+import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-integration.ts";
+
+const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
+const EDITABLE = '[data-manuscript-editor][contenteditable="true"]';
+const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
+const TEXTS = ["One.", "Two.", "Three.", "Four."];
+const OUT_DIR = join(repositoryRoot, "target/candidate-typing-diagnosis");
+const OUT = join(OUT_DIR, "candidate-typing-diagnosis.json");
+
+type Kind = "removal" | "change";
+
+/**
+ * PROBE (not a test) for issue 2351: input in a Block that has an open candidate, with the real Server. Each case
+ * opens a new Project with 4 Blocks and one candidate on Block 3: a removal (`SCRIPT:remove_block`) or a change of
+ * its text (`SCRIPT:propose_block`).
+ */
+async function setUp(context: BrowserContext, origin: string, kind: Kind, holdCandidateReads = false) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.goto(origin);
+  const projectId = await openEmptyProjectPage(page, origin, `Candidate typing ${id()}`);
+  const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
+  const request: UpdateProjectAssistanceRequest = { command_schema: "storyos.command.update-project-assistance.request.v1",
+    update_project_assistance_input: { availability: "available", expected_assistance_revision: "0",
+      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: SECURITY_POLICY_REVISION, correlation_id: id() } };
+  const key = id();
+  const challenge = await createProjectCommandChallenge({ ...options, request: { method: "PUT",
+    route_template: "/api/v1/projects/{project_id}/assistance", command_schema: request.command_schema,
+    canonical_command_digest: await digestUpdateProjectAssistance(request), idempotency_key: key } });
+  await updateProjectAssistance({ ...options, request, idempotencyKey: key, antiForgery: challenge.nonce });
+  await page.locator("[data-add-chapter]").click();
+  await page.locator("[data-create-volume-action]").click();
+  await page.locator('input[name="volume-title"]').fill("Volume");
+  await page.locator('input[name="volume-title"]').press("Enter");
+  let admitted: CreateAgentRunResponse | undefined;
+  await page.route((url) => url.pathname.endsWith("/agent-runs"), async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    admitted = await response.json() as CreateAgentRunResponse;
+    await route.fulfill({ response });
+  });
+  // Each command of the page, in the order of its response. A Command Challenge has only its path and status.
+  const watch = (target: Page) => { const commands: unknown[] = [];
+  target.on("response", async (response) => {
+    const sent = response.request();
+    const path = new URL(response.url()).pathname;
+    if (sent.method() === "GET" || !path.startsWith("/api/")) return;
+    const short = path.replace(/^\/api\/v1\/projects\/[^/]+/, "");
+    if (path.endsWith("/command-challenges")) {
+      commands.push({ method: sent.method(), path: short, status: response.status() });
+      return;
+    }
+    let sentBody: unknown = null;
+    try { sentBody = sent.postDataJSON(); } catch { sentBody = sent.postData(); }
+    commands.push({ method: sent.method(), path: short, status: response.status(), request: sentBody,
+      body: await response.json().catch(() => null) });
+  });
+  return commands; };
+  const commands = watch(page);
+  await page.locator("[data-add-chapter]").click();
+  await page.locator('[data-chapter-placement="append"]').click();
+  await page.locator('input[name="chapter-title"]').fill("Chapter A");
+  await page.locator('input[name="chapter-title"]').press("Enter");
+  const chapterId = await page.locator("li[data-chapter-id]").filter({ hasText: "Chapter A" })
+    .getAttribute("data-chapter-id");
+  assert.ok(chapterId);
+  const chapterBlocks = async () => (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks
+    .map((item) => item.text);
+  await page.locator(EDITABLE).click();
+  for (const [index, text] of TEXTS.entries()) {
+    if (index > 0) await page.keyboard.press("Enter");
+    await page.keyboard.insertText(text);
+  }
+  await expect.poll(chapterBlocks).toEqual(TEXTS);
+  await page.locator(SAVED).waitFor();
+  const third = (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks[2]!.manuscript_block_id;
+  await page.locator('[data-assistant-availability="available"]').waitFor();
+  // The tab gets no answer to a read of a candidate, so it does not show the card: the state of a tab before the card.
+  if (holdCandidateReads) {
+    await page.route((url) => url.pathname.endsWith("/open-proposals") || /\/proposals\/[^/]+$/.test(url.pathname),
+      () => new Promise<void>(() => undefined));
+  }
+  await page.locator('[name="assistant-message"]').fill(kind === "removal"
+    ? `Remove paragraph 3 SCRIPT:remove_block ${third}` : `Rewrite paragraph 3 SCRIPT:propose_block ${third}`);
+  await page.locator(".composer button.send-button").click();
+  const run = () => admitted as CreateAgentRunResponse | undefined;
+  await expect.poll(() => run()?.effect.kind).toBe("admitted");
+  const effect = run()?.effect;
+  assert.ok(effect?.kind === "admitted");
+  const runId = effect.run_id;
+  for (let attempt = 0; attempt < 8 && (await getAgentRun({ ...options, runId })).status !== "completed"; attempt++) {
+    await runStoryOSWorker({ repositoryRoot, workerBinary: join(repositoryRoot, "target/release-package/storyos-worker"),
+      args: ["--once"] });
+  }
+  if (holdCandidateReads) await page.waitForTimeout(3_000);
+  else await expect(page.locator(kind === "removal" ? ".block-proposal-removal" : ".block-proposal")).toHaveCount(1);
+  await page.locator(SAVED).waitFor();
+  const resetRate = () => queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
+    WHERE project_id='${projectId}'::uuid`);
+  await resetRate();
+  // The candidates of the Project in the store: closure / resolution / reservation / kind / candidate text.
+  const storedCandidates = async () => (await queryStoryOSPostgres(`
+    SELECT revision.closure || ' / ' || operation.resolution || ' / ' || operation.reservation_state || ' / '
+           || operation.operation_kind || ' / ' || operation.candidate_text
+      FROM storyos.proposals AS proposal
+      JOIN storyos.proposal_heads AS head
+        ON (head.owner_user_id, head.project_id, head.proposal_id) =
+           (proposal.owner_user_id, proposal.project_id, proposal.proposal_id)
+      JOIN storyos.proposal_revisions AS revision
+        ON (revision.owner_user_id, revision.project_id, revision.proposal_id, revision.revision_id) =
+           (head.owner_user_id, head.project_id, head.proposal_id, head.current_revision_id)
+      JOIN storyos.proposal_operations AS operation
+        ON (operation.owner_user_id, operation.project_id, operation.proposal_id) =
+           (proposal.owner_user_id, proposal.project_id, proposal.proposal_id)
+     WHERE proposal.project_id = '${projectId}'::uuid`)).split("\n").filter((line) => line !== "");
+  const blocks = page.locator("[data-manuscript-editor] > p");
+  const read = async (target: Page = page, list: unknown[] = commands) => {
+    const page = target;
+    const commands = list;
+    const blocks = page.locator("[data-manuscript-editor] > p");
+    const state = page.locator("[data-save-state]");
+    const facts = {
+      saveState: await state.getAttribute("data-save-state"),
+      saveText: await state.textContent(),
+      failure: await state.getAttribute("data-editor-failure"),
+      unsettled: await state.getAttribute("data-unsettled-intent-count"),
+      editorTakesInput: await page.locator("[data-manuscript-editor]").getAttribute("contenteditable"),
+      notice: await page.locator(".manuscript-notice p").allTextContents(),
+      shown: await blocks.allTextContents(),
+      stored: await chapterBlocks(),
+      candidateCards: await page.locator(".block-proposal").count(),
+      candidateCardTexts: await page.locator(".block-proposal .block-proposal-text").allTextContents(),
+      struck: await page.locator("[data-manuscript-editor] > p.block-proposal-removal-target").allTextContents(),
+      earlierBaseNotes: await page.locator("[data-proposal-earlier-base]").allTextContents(),
+      acceptButtons: await page.locator("button[data-proposal-accept]").count(),
+      rejectButtons: await page.locator("button[data-proposal-reject]").count(),
+      conversationCandidateLinks: await page.locator("[data-proposal-location]").count(),
+      localRecoveryPanel: await page.locator("[data-local-recovery]").allTextContents(),
+      storedCandidates: await storedCandidates(),
+      commands: JSON.parse(JSON.stringify(commands)) as unknown,
+    };
+    commands.length = 0;
+    return facts;
+  };
+  /** Puts the caret in the text of the Block `index`, at `offset` UTF-16 units, and gives the text that it found. */
+  const caret = async (index: number, offset: number | "end", target: Page = page) => {
+    const page = target;
+    await page.locator("[data-manuscript-editor] > p").nth(index).click();
+    const found = await page.evaluate(([at, where]) => {
+      const block = document.querySelectorAll("[data-manuscript-editor] > p")[at as number]!;
+      const node = document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode() as Text;
+      const position = where === "end" ? node.data.length : where as number;
+      getSelection()!.collapse(node, position);
+      return { blockText: node.data, offset: position };
+    }, [index, offset] as const);
+    await page.waitForTimeout(200);
+    return found;
+  };
+  const wait = async (milliseconds: number) => { await page.waitForTimeout(milliseconds); };
+  return { page, read, caret, wait, resetRate, projectId, watch, context, origin };
+}
+
+type Probe = Awaited<ReturnType<typeof setUp>>;
+type Step = { step: string; [fact: string]: unknown };
+
+/** One letter at the end of Block 3, then the facts after 1 s and after 6 s. */
+async function typeLetter(probe: Probe, steps: Step[]) {
+  const at = await probe.caret(2, "end");
+  await probe.page.keyboard.insertText("x");
+  await probe.wait(1_000);
+  const at1s = await probe.read();
+  await probe.wait(5_000);
+  steps.push({ step: "one letter x at the end of Block 3", caret: at, at1s, at6s: await probe.read() });
+}
+
+async function reload(probe: Probe, steps: Step[]) {
+  await probe.resetRate();
+  await probe.page.reload();
+  await probe.page.locator("[data-manuscript-editor]").waitFor();
+  await probe.wait(4_000);
+  steps.push({ step: "reload the page", after4s: await probe.read() });
+}
+
+/** One letter at the end of Block 1, which has no candidate: the proof that the author can write again. */
+async function typeInFirstBlock(probe: Probe, steps: Step[]) {
+  await probe.resetRate();
+  let failure = "";
+  let at: unknown = null;
+  try {
+    at = await probe.caret(0, "end");
+    await probe.page.keyboard.insertText("z");
+  } catch (error) { failure = String(error); }
+  await probe.wait(4_000);
+  steps.push({ step: "one letter z at the end of Block 1", caret: at, failure, after4s: await probe.read() });
+}
+
+async function click(page: Page, selector: string): Promise<string> {
+  try {
+    await page.locator(selector).first().click({ timeout: 3_000 });
+    return "clicked";
+  } catch (error) { return `not clicked: ${String(error).split("\n")[0]}`; }
+}
+
+const CASES: Record<string, { kind: Kind; hold?: boolean; run: (probe: Probe, steps: Step[]) => Promise<void> }> = {
+  a_change_type_letter: { kind: "change", run: async (probe, steps) => {
+    await typeLetter(probe, steps);
+    await probe.page.screenshot({ path: join(OUT_DIR, "a-change-after-letter.png") });
+  } },
+  b_change_enter_in_middle: { kind: "change", run: async (probe, steps) => {
+    const at = await probe.caret(2, 3);
+    await probe.page.keyboard.press("Enter");
+    await probe.wait(1_000);
+    const at1s = await probe.read();
+    await probe.wait(5_000);
+    steps.push({ step: "Enter at offset 3 of Block 3", caret: at, at1s, at6s: await probe.read() });
+  } },
+  c_change_backspace_at_start: { kind: "change", run: async (probe, steps) => {
+    const at = await probe.caret(2, 0);
+    await probe.page.keyboard.press("Backspace");
+    await probe.wait(1_000);
+    const at1s = await probe.read();
+    await probe.wait(5_000);
+    steps.push({ step: "Backspace at the start of Block 3", caret: at, at1s, at6s: await probe.read() });
+  } },
+  c2_change_backspace_at_start_of_next_block: { kind: "change", run: async (probe, steps) => {
+    const at = await probe.caret(3, 0);
+    await probe.page.keyboard.press("Backspace");
+    await probe.wait(1_000);
+    const at1s = await probe.read();
+    await probe.wait(5_000);
+    steps.push({ step: "Backspace at the start of Block 4", caret: at, at1s, at6s: await probe.read() });
+  } },
+  c3_removal_backspace_at_start: { kind: "removal", run: async (probe, steps) => {
+    const at = await probe.caret(2, 0);
+    await probe.page.keyboard.press("Backspace");
+    await probe.wait(1_000);
+    const at1s = await probe.read();
+    await probe.wait(5_000);
+    steps.push({ step: "Backspace at the start of Block 3", caret: at, at1s, at6s: await probe.read() });
+  } },
+  ...Object.fromEntries((["removal", "change"] as const).flatMap((kind) => [
+    [`d_${kind}_reload`, { kind, run: async (probe: Probe, steps: Step[]) => {
+      await typeLetter(probe, steps);
+      if (kind === "removal") await probe.page.screenshot({ path: join(OUT_DIR, "d-removal-after-letter.png") });
+      // A second letter in the same place, while the state is 需要处理.
+      let failure = "";
+      try { await probe.page.keyboard.insertText("y"); } catch (error) { failure = String(error); }
+      await probe.wait(2_000);
+      steps.push({ step: "a second letter y, with no new click", failure, after2s: await probe.read() });
+      await reload(probe, steps);
+      await typeInFirstBlock(probe, steps);
+    } }],
+    [`d_${kind}_undo`, { kind, run: async (probe: Probe, steps: Step[]) => {
+      await typeLetter(probe, steps);
+      await probe.resetRate();
+      await probe.page.keyboard.press("ControlOrMeta+Z");
+      await probe.wait(4_000);
+      steps.push({ step: "the Undo key (Cmd+Z), with no new click", after4s: await probe.read() });
+      await click(probe.page, "[data-manuscript-editor] > p");
+      await probe.page.keyboard.press("ControlOrMeta+Z");
+      await probe.wait(4_000);
+      steps.push({ step: "a click on Block 1, then the Undo key (Cmd+Z)", after4s: await probe.read() });
+      await reload(probe, steps);
+    } }],
+    [`d_${kind}_reject`, { kind, run: async (probe: Probe, steps: Step[]) => {
+      await typeLetter(probe, steps);
+      await probe.resetRate();
+      const link = await click(probe.page, "[data-proposal-location]");
+      await probe.wait(3_000);
+      steps.push({ step: "a click on the candidate link in the conversation", result: link,
+        after3s: await probe.read() });
+      const first = await click(probe.page, "button[data-proposal-reject]");
+      await probe.wait(4_000);
+      steps.push({ step: "a click on 拒绝 while the state is 需要处理", result: first, after4s: await probe.read() });
+      await reload(probe, steps);
+      await probe.resetRate();
+      const second = await click(probe.page, "button[data-proposal-reject]");
+      await probe.wait(4_000);
+      steps.push({ step: "a click on 拒绝 after the reload", result: second, after4s: await probe.read() });
+      const at = await probe.caret(2, "end").catch((error: unknown) => String(error));
+      await probe.page.keyboard.insertText("x").catch(() => undefined);
+      await probe.wait(4_000);
+      steps.push({ step: "one letter x at the end of Block 3, after the reject", caret: at,
+        after4s: await probe.read() });
+    } }],
+  ])),
+  e1_change_backspace_at_start_of_block_2: { kind: "change", run: async (probe, steps) => {
+    const at = await probe.caret(1, 0);
+    await probe.page.keyboard.press("Backspace");
+    await probe.wait(4_000);
+    steps.push({ step: "CONTROL: Backspace at the start of Block 2, which has no candidate", caret: at,
+      after4s: await probe.read() });
+  } },
+  e2_change_delete_at_end: { kind: "change", run: async (probe, steps) => {
+    const at = await probe.caret(2, "end");
+    await probe.page.keyboard.press("Delete");
+    await probe.wait(1_000);
+    const at1s = await probe.read();
+    await probe.wait(5_000);
+    steps.push({ step: "Delete at the end of Block 3", caret: at, at1s, at6s: await probe.read() });
+  } },
+  e3_change_new_tab: { kind: "change", run: async (probe, steps) => {
+    await typeLetter(probe, steps);
+    await probe.resetRate();
+    const tab = await probe.context.newPage();
+    tab.setDefaultTimeout(10_000);
+    const tabCommands = probe.watch(tab);
+    await tab.goto(`${probe.origin}/projects/${probe.projectId}`);
+    await tab.locator("[data-manuscript-editor]").waitFor();
+    await tab.waitForTimeout(5_000);
+    steps.push({ step: "open the Project in a new tab of the same browser", newTab: await probe.read(tab, tabCommands) });
+    await probe.resetRate();
+    const rejected = await click(tab, "button[data-proposal-reject]");
+    await tab.waitForTimeout(4_000);
+    steps.push({ step: "new tab: a click on 拒绝", result: rejected, newTab: await probe.read(tab, tabCommands) });
+    await probe.resetRate();
+    const at = await probe.caret(2, "end", tab).catch((error: unknown) => String(error));
+    await tab.keyboard.insertText("n").catch(() => undefined);
+    await tab.waitForTimeout(4_000);
+    steps.push({ step: "new tab: one letter n at the end of Block 3", caret: at,
+      newTab: await probe.read(tab, tabCommands) });
+    await reload(probe, steps);
+    await tab.close();
+  } },
+  e4_change_add_chapter: { kind: "change", run: async (probe, steps) => {
+    await typeLetter(probe, steps);
+    await probe.resetRate();
+    const results = [await click(probe.page, "[data-add-chapter]"),
+      await click(probe.page, '[data-chapter-placement="append"]')];
+    try {
+      await probe.page.locator('input[name="chapter-title"]').fill("Chapter B", { timeout: 3_000 });
+      await probe.page.locator('input[name="chapter-title"]').press("Enter");
+      results.push("title sent");
+    } catch (error) { results.push(`no title: ${String(error).split("\n")[0]}`); }
+    await probe.wait(5_000);
+    steps.push({ step: "add Chapter B after the present Chapter", results,
+      chapters: await probe.page.locator("li[data-chapter-id]").allTextContents(), after5s: await probe.read() });
+    const back = await click(probe.page, 'li[data-chapter-id]:has-text("Chapter A") button[data-chapter-id]');
+    await probe.wait(5_000);
+    steps.push({ step: "a click on Chapter A in the contents", result: back, after5s: await probe.read() });
+  } },
+  f1_change_letter_before_the_card_shows: { kind: "change", hold: true, run: async (probe, steps) => {
+    await typeLetter(probe, steps);
+  } },
+  f2_change_letter_in_the_candidate_text: { kind: "change", run: async (probe, steps) => {
+    const clicked = await click(probe.page, ".block-proposal .block-proposal-text");
+    await probe.page.keyboard.insertText("c");
+    await probe.wait(1_000);
+    const at1s = await probe.read();
+    await probe.wait(5_000);
+    steps.push({ step: "CONTROL: a click on the candidate text, then one letter c", result: clicked, at1s,
+      at6s: await probe.read() });
+  } },
+  e5_change_reject_then_type: { kind: "change", run: async (probe, steps) => {
+    const rejected = await click(probe.page, "button[data-proposal-reject]");
+    await probe.wait(4_000);
+    steps.push({ step: "CONTROL: a click on 拒绝 before input", result: rejected, after4s: await probe.read() });
+    await probe.resetRate();
+    await typeLetter(probe, steps);
+  } },
+};
+
+/** Runs the next cases that the result file does not have, at most 3 for each call. */
+export async function verifyProductionParagraphMenu(context: BrowserContext, origin: string) {
+  await mkdir(OUT_DIR, { recursive: true });
+  const results = JSON.parse(await readFile(OUT, "utf8").catch(() => "{}")) as Record<string, unknown>;
+  let ran = 0;
+  for (const [name, item] of Object.entries(CASES)) {
+    if (name in results || ran === 3) continue;
+    ran += 1;
+    const steps: Step[] = [];
+    let failure = "";
+    let probe: Probe | undefined;
+    try {
+      probe = await setUp(context, origin, item.kind, item.hold === true);
+      steps.push({ step: `set-up: 4 Blocks and one ${item.kind} candidate on Block 3`, facts: await probe.read() });
+      await item.run(probe, steps);
+    } catch (error) { failure = String(error); }
+    results[name] = { candidate: item.kind, failure, steps };
+    await writeFile(OUT, JSON.stringify(results, null, 2));
+    await probe?.page.close();
+  }
+}
