@@ -226,9 +226,10 @@ const BELL_TARGET = { memoryEntryId: BELL, character: false };
 const LIN_TARGET = { memoryEntryId: LIN, character: true };
 const REFUSED_SENTENCE = "模型服务拒绝了这次请求，正文没有改动。你可以重试，或继续手动写作。";
 // Each row: the results, the line, the lines of the open list, the name of each link, and the target of each link.
+// The text of a line is its name for a screen reader: a line with no link has the form of a link.
 it.each([
   ["three entries, one made and changed by the Run", [create, change, LIN_CREATE, remove, answer],
-    "已记住 2 条，已删除 1 条", ["已记住伏笔 · 铜铃声", "已记住人物 · 林舟", "已删除其他 · 旧雨"],
+    "已记住 2 条，已删除 1 条", ["已记住：伏笔 · 铜铃声", "已记住：人物 · 林舟", "已删除：其他 · 旧雨"],
     ["已记住：伏笔 · 铜铃声", "已记住：人物 · 林舟"], [BELL_TARGET, LIN_TARGET]],
   ["two deletes", [remove, write("delete", CITY, "major_event", "城墙"), answer], "已删除 2 条",
     ["其他 · 旧雨", "重大事件 · 城墙"], [], []],
@@ -236,10 +237,10 @@ it.each([
     ["伏笔 · 铜铃声", "重大事件 · 城墙"], ["伏笔 · 铜铃声", "重大事件 · 城墙"],
     [BELL_TARGET, { memoryEntryId: CITY, character: false }]],
   ["the three effects", [create, write("change", CITY, "major_event", "城墙"), remove, answer],
-    "已记住 1 条，已更新 1 条，已删除 1 条", ["已记住伏笔 · 铜铃", "已更新重大事件 · 城墙", "已删除其他 · 旧雨"],
+    "已记住 1 条，已更新 1 条，已删除 1 条", ["已记住：伏笔 · 铜铃", "已更新：重大事件 · 城墙", "已删除：其他 · 旧雨"],
     ["已记住：伏笔 · 铜铃", "已更新：重大事件 · 城墙"], [BELL_TARGET, { memoryEntryId: CITY, character: false }]],
   ["a delete and a create with one title", [remove, write("create", NEW_RAIN, "other", "旧雨"), answer],
-    "已记住 1 条，已删除 1 条", ["已删除其他 · 旧雨", "已记住其他 · 旧雨"], ["已记住：其他 · 旧雨"],
+    "已记住 1 条，已删除 1 条", ["已删除：其他 · 旧雨", "已记住：其他 · 旧雨"], ["已记住：其他 · 旧雨"],
     [{ memoryEntryId: NEW_RAIN, character: false }]],
   ["a change of an earlier entry and an entry that the Run made and deleted",
     [change, LIN_CREATE, write("delete", LIN, "character", "林舟"), answer], "已更新：伏笔 · 铜铃声", [],
@@ -277,7 +278,7 @@ it.each([
       const links = [...turn().querySelectorAll<HTMLButtonElement>("button[data-memory-line-entry]")];
       await act(async () => { for (const link of links) link.click(); });
       expect({ line: turn().querySelector(".memory-line-sum")?.textContent, closed, opens, shown, order,
-        names: links.map((link) => link.getAttribute("aria-label")), targets })
+        names: links.map((link) => link.textContent), targets })
         .toEqual({ line, closed: lines.length > 0 ? ["false", false] : [undefined, undefined],
           opens: lines.length > 0 ? ["true", true] : [undefined, undefined], shown: lines,
           order: line === undefined ? ["assistant-result", "answer-actions"]
@@ -378,6 +379,52 @@ async function renderTurns(earlier: { run_id: string; status: string }, current:
     await panel.remove();
   } };
 }
+
+// The line of a Run that ended with a failure sentence also shows in the history of a Conversation (ADR 0130).
+it("shows the failure sentence and the memory line of a failed Run in a history turn", async () => {
+  const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d5a", [create]),
+    decision: { kind: "execution_refused", capability: "destination_refused" } };
+  const current = completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([earlier, current], { message: "再试一次。",
+      correlationId: "018f0000-0000-7001-8000-000000000d5c", idempotencyKey: "018f0000-0000-7001-8000-000000000d5d",
+      snapshotId: "018f0000-0000-7001-8000-000000000d5e", runId: current.run_id,
+      history: [{ requestId: "018f0000-0000-7001-8000-000000000d5f", chapterId: CHAPTER, conversationId: CONVERSATION,
+        runId: earlier.run_id, run: earlier, message: "记住铜铃。", status: "completed", result: REFUSED_SENTENCE }] },
+    () => undefined);
+    try {
+      const history = () => panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
+      await expect.poll(() => [...history()?.querySelectorAll(".assistant-result, .memory-line-sum") ?? []]
+        .map((item) => item.textContent)).toEqual([REFUSED_SENTENCE, "已记住：伏笔 · 铜铃"]);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// At the end of a long conversation, the open list comes into view (ADR 0130).
+it("scrolls the open list of the memory line into view", async () => {
+  const long = { kind: "answer", decision_id: PROPOSAL_DECISION, text: Array.from({ length: 30 }, (_, index) =>
+    `第 ${index + 1} 行。`).join("\n\n") };
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d66", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d67", [long, create, LIN_CREATE, remove]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    try {
+      const turn = () => panel.turns()[1]!;
+      await expect.poll(() => turn().querySelector("[data-memory-line-count]")).not.toBeNull();
+      const view = panel.host.querySelector<HTMLElement>(".assistant-conversation")!;
+      // The author reads the line at the bottom of the view.
+      turn().querySelector("[data-memory-line-count]")!.scrollIntoView({ block: "end" });
+      await act(async () => turn().querySelector<HTMLElement>("[data-memory-line-count]")!.click());
+      const list = turn().querySelector<HTMLElement>("[data-memory-line] ul")!;
+      await expect.poll(() => list.getBoundingClientRect().bottom <= view.getBoundingClientRect().bottom + 1)
+        .toBe(true);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
 
 it("copies each answer as the page shows it, with its results and no step, Skill line, location row, or memory line",
   async () => {

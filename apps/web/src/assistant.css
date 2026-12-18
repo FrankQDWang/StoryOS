@@ -183,6 +183,7 @@
 .memory-line-sum > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-line ul { margin: 0; padding: 0; list-style: none; }
 .memory-line-verb { flex: none; width: 44px; }
+.memory-line-gap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .memory-line-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .memory-line-title { color: var(--ink-soft); }
 

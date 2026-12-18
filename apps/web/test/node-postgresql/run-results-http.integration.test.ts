@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
+import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
   prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, waitFor } from "../support/http-harness.ts";
@@ -87,14 +88,17 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
     const bell = await written("铜铃");
     const boat = await written("林舟");
 
-    for (const [{ run }, title] of [[bell, "铜铃"], [boat, "林舟"]] as const) {
+    for (const [{ story, run }, title] of [[bell, "铜铃"], [boat, "林舟"]] as const) {
       assert.equal(run.status, "completed");
       assert.deepEqual(run.results?.map((result) => result.kind), ["memory_write", "answer"]);
       const [write] = run.results ?? [];
-      assert.ok(write?.kind === "memory_write");
-      assert.match(write.memory_entry_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
-      assert.deepEqual(write, { kind: "memory_write", decision_id: write.decision_id, action: "create",
-        memory_entry_id: write.memory_entry_id, entry_type: "other", title, current: true });
+      // The entry of the Project with the title, and the Decision of the response with the call.
+      const entry = (await listMemoryEntries({ baseUrl: started.baseUrl, projectId: story.projectId,
+        fetchImpl: story.fetchImpl })).entries.find((item) => item.title === title);
+      const decisionId = await queryPostgres(`SELECT decision_id::text FROM storyos.tool_calls
+        WHERE run_id = '${run.run_id}'::uuid AND function_name = 'write_memory'`);
+      assert.deepEqual(write, { kind: "memory_write", decision_id: decisionId, action: "create",
+        memory_entry_id: entry?.memory_entry_id, entry_type: "other", title, current: true });
       // A Memory write gives no decision kind: the public decision stays the final answer.
       assert.equal(run.decision.kind, "advisory");
     }

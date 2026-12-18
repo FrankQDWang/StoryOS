@@ -25,11 +25,11 @@ export function MemoryLine({ results, onOpen }: {
   useEffect(() => { if (open) shownList.current?.scrollIntoView({ block: "nearest" }); }, [open]);
   const entries = writtenEntries(results);
   if (entries.length === 0) return null;
-  const link = (entry: WrittenEntry, text: ReactNode, name: string, className?: string) => {
+  const link = (entry: WrittenEntry, text: ReactNode, className?: string) => {
     if (!entry.current || onOpen === undefined) {
       return <span className={className} data-memory-line-entry="">{text}</span>;
     }
-    return <button type="button" className={className} aria-label={name} data-memory-line-entry={entry.memoryEntryId}
+    return <button type="button" className={className} data-memory-line-entry={entry.memoryEntryId}
       onClick={(event) => onOpen(event.currentTarget, { memoryEntryId: entry.memoryEntryId,
         character: entry.entryType === "character" })}>{text}</button>;
   };
@@ -37,7 +37,7 @@ export function MemoryLine({ results, onOpen }: {
     const [entry] = entries as [WrittenEntry];
     const line = `${EFFECT_WORDS[entry.effect]}：${place(entry)}`;
     return <div className="memory-line" data-memory-line="">
-      {link(entry, <><MemorySymbol size={14} /><span>{line}</span></>, line, "memory-line-sum")}
+      {link(entry, <><MemorySymbol size={14} /><span>{line}</span></>, "memory-line-sum")}
     </div>;
   }
   const parts = countParts(entries);
@@ -50,10 +50,12 @@ export function MemoryLine({ results, onOpen }: {
       {entries.map((entry) => {
         const verb = parts.length > 1 ? EFFECT_WORDS[entry.effect] : undefined;
         return <li key={entry.memoryEntryId}>{link(entry, <>
-          {verb === undefined ? null : <span className="memory-line-verb">{verb}</span>}
+          {/* The colon is for a screen reader only, so that the name of each line has the form of one entry. */}
+          {verb === undefined ? null : <><span className="memory-line-verb">{verb}</span>
+            <span className="memory-line-gap">：</span></>}
           <span className="memory-line-place">{`${GROUP_NAMES[entry.entryType]} · `}
             <span className="memory-line-title">{entry.title}</span></span>
-        </>, verb === undefined ? place(entry) : `${verb}：${place(entry)}`)}</li>;
+        </>)}</li>;
       })}
     </ul>
   </div>;

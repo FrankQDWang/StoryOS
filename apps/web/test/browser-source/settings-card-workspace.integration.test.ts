@@ -566,3 +566,35 @@ it("marks the entry of the memory line after 重新读取 when the first read of
     unexpected: [],
   });
 });
+
+// The choice of a section and a close end an open at an entry: the read that answers later moves and marks nothing.
+it.each([
+  ["the author chooses another section", async () => { click('[data-settings-item="instruction"]'); }],
+  ["the card closes and the gear opens it again", async () => {
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(cardShown).toBe(false);
+    click("[data-project-settings-link]");
+    await expect.poll(cardShown).toBe(true);
+  }],
+])("ends the open at an entry of the memory line when %s before the read answers", async (_, step) => {
+  const held: (() => void)[] = [];
+  const workspace = await openLine([storedEntry(BELL, "1", "character", "铜铃")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")], (server) => {
+      const answer = server.routes.get(`GET ${P}/memory-entries`)!;
+      server.routes.set(`GET ${P}/memory-entries`, (...args) => new Promise<Response>((resolve) => {
+        held.push(() => resolve(answer(...args) as Response));
+      }));
+    });
+  lineLink(BELL).click();
+  await expect.poll(() => cardShown() && held.length > 0).toBe(true);
+  await step();
+  const section = () => document.querySelector('[data-settings-item][aria-current="true"]')
+    ?.getAttribute("data-settings-item");
+  await expect.poll(section).toBe("instruction");
+  for (const answer of held.splice(0)) answer();
+  await expect.poll(() => document.querySelector(`[data-memory-entry-id="${BELL}"]`)).not.toBeNull();
+
+  expect({ section: section(), marked: landed().marked, focused: document.activeElement
+    ?.getAttribute("data-memory-entry-id") ?? null, unexpected: workspace.server.unexpected })
+    .toEqual({ section: "instruction", marked: [], focused: null, unexpected: [] });
+});

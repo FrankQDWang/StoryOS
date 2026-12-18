@@ -157,6 +157,9 @@ export function ProjectSettingsCard({
     setSection(target.character ? "characters" : "memory");
     setRefused(undefined);
   }
+  // The choice of a section by the author ends the open at an entry: a later read moves and marks nothing. A close
+  // unmounts the card, and the owner forgets the entry at the close.
+  const endLanding = () => setLanding((open) => open === undefined || open.done ? open : { ...open, done: true });
   const read = landing === undefined || landing.done || typeof memory.entries !== "object" ? undefined
     : memory.entries.find((entry) => entry.memory_entry_id === landing.memoryEntryId);
   if (landing !== undefined && read !== undefined && (read.entry_type === "character") !== landing.character) {
@@ -308,7 +311,11 @@ export function ProjectSettingsCard({
                 {/* The card gives the first focus to the selected item, and not to the cross. */}
                 <button type="button" aria-current={key === section ? "true" : undefined} data-settings-item={key}
                   {...(key === section ? { "data-card-focus": "" } : {})}
-                  onClick={() => { setSection(key); setRefused(undefined); }}><Symbol />{item}</button>
+                  onClick={() => {
+                    setSection(key);
+                    setRefused(undefined);
+                    endLanding();
+                  }}><Symbol />{item}</button>
               </li>
             ))}
           </ul>
