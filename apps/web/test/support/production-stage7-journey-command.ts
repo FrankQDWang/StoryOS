@@ -308,9 +308,17 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await page.locator('[data-assistant-availability="available"]').waitFor();
     const versions = () => value(`SELECT string_agg(version || ' ' || (cause ->> 'kind'), ', ' ORDER BY version)
       FROM storyos.memory_entry_versions WHERE project_id = '${project}'::uuid AND entry_number = 1`);
-    const asked = await message("Which wording should I keep?\nSCRIPT:read_memory_entry 1");
+    // The answer names the entry that it used with its sentence (ADR 0131), and a press marks that sentence in the
+    // Memory section.
+    const asked = await message(`Which wording should I keep?\nSCRIPT:read_memory_entry 1\nSCRIPT:used_memory ${
+      JSON.stringify([{ entry: 1, sentence: BELL }])}`);
     assert.match((await sent(asked.runId, "memory_index"))[0] ?? "", /\{"conflict_flag":true,"description":"师父留下的铜铃。","id":1,/u);
     await expect(current.locator(".assistant-result")).toHaveText([QUESTION]);
+    await expect(current.locator(".memory-line-sum")).toHaveText("参考了：伏笔 · 铜铃 · 第 1 句");
+    await current.locator(".memory-line-sum").click();
+    await expect(page.locator('[data-memory-entry="1"] [data-landing-sentence]')).toHaveText(BELL);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-project-settings]")).toBeHidden();
     assert.equal(await versions(), "1 author_request, 2 conflict_flag");
     // The answer of the author changes the entry, and the change removes the flag.
     const answered = await message(`以章节为准。\nSCRIPT:write_memory change ${JSON.stringify({ entry: 1,

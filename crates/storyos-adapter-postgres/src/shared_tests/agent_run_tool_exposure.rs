@@ -35,7 +35,7 @@ pub(crate) fn finish_stream(reference: &str) -> String {
 pub(crate) fn answer_stream(reference: &str, answer: &str) -> String {
     let call = json!({"id": "fc_finish", "type": "function_call", "status": "completed",
         "call_id": format!("call_finish_{reference}"), "name": "finish",
-        "arguments": json!({"answer": answer}).to_string()});
+        "arguments": json!({"answer": answer, "used_memory": []}).to_string()});
     sse(&[
         json!({"type": "response.created",
                "response": {"id": reference, "status": "in_progress", "output": []}}),
