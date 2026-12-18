@@ -520,7 +520,8 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
 }
 
 /// A Run of the author declares the `finish` call with the required list `used_memory`, and a
-/// Subrun the `finish` call with only the answer (ADR 0131).
+/// Subrun the `finish` call with only the answer (ADR 0131). The wire tests give the whole schema
+/// of the form of a Run of the author.
 #[test]
 fn a_run_of_the_author_and_a_subrun_declare_their_own_form_of_finish() {
     let finish = |run_kind| -> Vec<(&str, serde_json::Value)> {
@@ -532,23 +533,36 @@ fn a_run_of_the_author_and_a_subrun_declare_their_own_form_of_finish() {
         .tools
         .iter()
         .filter(|tool| tool.name == "finish")
-        .map(|tool| {
-            (
-                tool.spec.revision,
-                tool.declaration().parameters["required"].clone(),
-            )
-        })
+        .map(|tool| (tool.spec.revision, tool.declaration().parameters))
         .collect()
     };
+    let [author, subrun] = [crate::AgentRunKind::Author, crate::AgentRunKind::Subrun].map(finish);
 
     assert_eq!(
-        [crate::AgentRunKind::Author, crate::AgentRunKind::Subrun].map(finish),
-        [
+        (
+            author
+                .iter()
+                .map(|(revision, parameters)| (*revision, parameters["required"].clone()))
+                .collect::<Vec<_>>(),
+            subrun
+        ),
+        (
             vec![(
                 "storyos.tool.finish.v3",
                 serde_json::json!(["answer", "used_memory"])
             )],
-            vec![("storyos.tool.finish.v2", serde_json::json!(["answer"]))],
-        ]
+            vec![(
+                "storyos.tool.finish.v2",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {"answer": {
+                        "type": "string",
+                        "description": "The complete final answer, also a question that you must ask.",
+                    }},
+                    "required": ["answer"],
+                    "additionalProperties": false,
+                })
+            )],
+        )
     );
 }

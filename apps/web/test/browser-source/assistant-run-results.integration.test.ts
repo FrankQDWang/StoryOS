@@ -1,6 +1,6 @@
 import { act, createElement } from "react";
 import { expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
@@ -221,10 +221,13 @@ it("shows the Memory write of a Run with no other result as its memory line, als
 
 const LIN_CREATE = write("create", LIN, "character", "林舟");
 const SENTENCE = "铜铃又响了一次。";
-/** One Memory use of the answer (ADR 0131), with the sentence at `number`, or with no number. */
-const used = (memory_entry_id: string, _entry: string, entry_type: string, title: string, number?: number) => ({
-  kind: "memory_use", decision_id: PROPOSAL_DECISION, memory_entry_id, entry_type, title, sentence: SENTENCE,
-  current: true, ...(number === undefined ? {} : { sentence_number: number }) });
+/**
+ * One Memory use of the answer (ADR 0131), with the sentence of the Host at `number`, or with no sentence. A use has
+ * the Decision of the answer, as the `finish` call gives both.
+ */
+const used = (memory_entry_id: string, entry_type: string, title: string, number?: number) => ({
+  kind: "memory_use", decision_id: answer.decision_id, memory_entry_id, entry_type, title, current: true,
+  ...(number === undefined ? {} : { sentence: SENTENCE, sentence_number: number }) });
 const CITY = "018f0000-0000-7001-8000-000000000d64";
 const NEW_RAIN = "018f0000-0000-7001-8000-000000000d65";
 const BELL_TARGET = { memoryEntryId: BELL, character: false };
@@ -258,19 +261,19 @@ it.each([
   ["one character entry", [LIN_CREATE, answer], "已记住：人物 · 林舟", [], ["已记住：人物 · 林舟"], [LIN_TARGET]],
   ["one deleted entry", [remove, answer], "已删除：其他 · 旧雨", [], [], []],
   ["an entry that a later Run deleted", [{ ...create, current: false }, answer], "已记住：伏笔 · 铜铃", [], [], []],
-  ["one used entry", [used(BELL, "1", "foreshadowing", "铜铃", 2), answer], "参考了：伏笔 · 铜铃 · 第 2 句", [],
+  ["one used entry", [used(BELL, "foreshadowing", "铜铃", 2), answer], "参考了：伏笔 · 铜铃 · 第 2 句", [],
     ["参考了：伏笔 · 铜铃 · 第 2 句"], [{ ...BELL_TARGET, sentence: SENTENCE }]],
-  ["one used character entry", [used(LIN, "2", "character", "林舟", 1), answer], "参考了：人物 · 林舟 · 档案第 1 句", [],
+  ["one used character entry", [used(LIN, "character", "林舟", 1), answer], "参考了：人物 · 林舟 · 档案第 1 句", [],
     ["参考了：人物 · 林舟 · 档案第 1 句"], [{ ...LIN_TARGET, sentence: SENTENCE }]],
-  ["a used entry with no sentence", [used(BELL, "1", "foreshadowing", "铜铃"), answer], "参考了：伏笔 · 铜铃", [],
+  ["a used entry with no sentence", [used(BELL, "foreshadowing", "铜铃"), answer], "参考了：伏笔 · 铜铃", [],
     ["参考了：伏笔 · 铜铃"], [BELL_TARGET]],
-  ["a write and two uses", [create, used(LIN, "2", "character", "林舟", 1),
-    used(CITY, "3", "major_event", "城墙", 3), answer], "已记住 1 条，参考了 2 条记忆",
+  ["a write and two uses", [create, used(LIN, "character", "林舟", 1),
+    used(CITY, "major_event", "城墙", 3), answer], "已记住 1 条，参考了 2 条记忆",
   ["已记住：伏笔 · 铜铃", "参考了：人物 · 林舟 · 档案第 1 句", "参考了：重大事件 · 城墙 · 第 3 句"],
   ["已记住：伏笔 · 铜铃", "参考了：人物 · 林舟 · 档案第 1 句", "参考了：重大事件 · 城墙 · 第 3 句"],
   [BELL_TARGET, { ...LIN_TARGET, sentence: SENTENCE }, { memoryEntryId: CITY, character: false, sentence: SENTENCE }]],
-  ["two uses, one of them deleted", [used(BELL, "1", "foreshadowing", "铜铃", 2),
-    { ...used(CITY, "3", "major_event", "城墙"), current: false }, answer], "参考了 2 条记忆",
+  ["two uses, one of them deleted", [used(BELL, "foreshadowing", "铜铃", 2),
+    { ...used(CITY, "major_event", "城墙"), current: false }, answer], "参考了 2 条记忆",
   ["伏笔 · 铜铃 · 第 2 句", "重大事件 · 城墙"], ["伏笔 · 铜铃 · 第 2 句"], [{ ...BELL_TARGET, sentence: SENTENCE }]],
   ["no write", [answer], undefined, [], [], []],
 ])("shows the memory line of an answer with %s, and each entry opens the settings card", async (_, results, line,
@@ -290,18 +293,22 @@ it.each([
       const closed = [count?.getAttribute("aria-expanded"), list()?.checkVisibility()];
       await act(async () => count?.click());
       const opens = [count?.getAttribute("aria-expanded"), list()?.checkVisibility()];
-      const shown = [...turn().querySelectorAll("[data-memory-line] li")].map((item) => item.textContent);
+      // A line reads as its list item: a line with no link has no role of its own.
+      const shown = page.getByRole("list", { name: "记忆" }).getByRole("listitem").elements()
+        .filter((item) => turn().contains(item)).map((item) => item.textContent);
       // The line is after the answer and before its actions.
       const order = [...turn().querySelectorAll(".assistant-result, [data-memory-line], [data-answer-actions]")]
         .map((item) => item.className.split(" ")[0]);
       const links = [...turn().querySelectorAll<HTMLButtonElement>("button[data-memory-line-entry]")];
+      // The name of each link for a screen reader, by role and name.
+      const named = names.filter((name) => page.getByRole("button", { name, exact: true }).query() !== null);
       await act(async () => { for (const link of links) link.click(); });
       expect({ line: turn().querySelector(".memory-line-sum")?.textContent, closed, opens, shown, order,
-        names: links.map((link) => link.textContent), targets })
+        names: named, links: links.length, targets })
         .toEqual({ line, closed: lines.length > 0 ? ["false", false] : [undefined, undefined],
           opens: lines.length > 0 ? ["true", true] : [undefined, undefined], shown: lines,
           order: line === undefined ? ["assistant-result", "answer-actions"]
-            : ["assistant-result", "memory-line", "answer-actions"], names, targets: opened });
+            : ["assistant-result", "memory-line", "answer-actions"], names, links: names.length, targets: opened });
     } finally {
       await panel.remove();
     }
@@ -311,7 +318,8 @@ it.each([
 // A write is a fact: a Run that ended with a failure sentence shows it. A Run whose writes leave no place shows what a
 // Run with no result shows (ADR 0130).
 it.each([
-  ["ended with a failure sentence", { decision: { kind: "execution_refused", capability: "destination_refused" } },
+  ["ended with a failure sentence", { status: "refused",
+    decision: { kind: "execution_refused", capability: "destination_refused" } },
     [create], [REFUSED_SENTENCE, "已记住：伏笔 · 铜铃"]],
   ["made and deleted one entry and has no other result", { decision: { kind: "absent" } },
     [create, write("delete", BELL, "foreshadowing", "铜铃")], [NO_RESULT_SENTENCE]],
@@ -402,14 +410,14 @@ async function renderTurns(earlier: { run_id: string; status: string }, current:
 // The line of a Run that ended with a failure sentence also shows in the history of a Conversation (ADR 0130).
 it("shows the failure sentence and the memory line of a failed Run in a history turn", async () => {
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d5a", [create]),
-    decision: { kind: "execution_refused", capability: "destination_refused" } };
+    status: "refused", decision: { kind: "execution_refused", capability: "destination_refused" } };
   const current = completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]);
   await inActEnvironment(async () => {
     const panel = await renderPanel([earlier, current], { message: "再试一次。",
       correlationId: "018f0000-0000-7001-8000-000000000d5c", idempotencyKey: "018f0000-0000-7001-8000-000000000d5d",
       snapshotId: "018f0000-0000-7001-8000-000000000d5e", runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d5f", chapterId: CHAPTER, conversationId: CONVERSATION,
-        runId: earlier.run_id, run: earlier, message: "记住铜铃。", status: "completed", result: REFUSED_SENTENCE }] },
+        runId: earlier.run_id, run: earlier, message: "记住铜铃。", status: "refused", result: REFUSED_SENTENCE }] },
     () => undefined);
     try {
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
@@ -426,7 +434,7 @@ it("scrolls the open list of the memory line into view", async () => {
   const long = { kind: "answer", decision_id: PROPOSAL_DECISION, text: Array.from({ length: 30 }, (_, index) =>
     `第 ${index + 1} 行。`).join("\n\n") };
   const earlier = completedRun("018f0000-0000-7001-8000-000000000d66", [answer]);
-  const current = completedRun("018f0000-0000-7001-8000-000000000d67", [long, create, LIN_CREATE, remove]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d67", [create, LIN_CREATE, remove, long]);
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current);
     try {
@@ -445,30 +453,49 @@ it("scrolls the open list of the memory line into view", async () => {
   });
 });
 
-// The sentence of a used entry shows at hover and at keyboard focus, at the left of the panel, and takes no focus.
+// The sentence of a used entry shows at hover and at keyboard focus, at the left of the panel and in the window, and
+// takes no focus. The line names it. Esc and a scroll close it. A deleted used entry takes the keyboard focus for it.
 it("shows the sentence of a used entry in a small card at the left of the panel", async () => {
   const earlier = completedRun("018f0000-0000-7001-8000-000000000d68", [answer]);
-  const current = completedRun("018f0000-0000-7001-8000-000000000d69", [used(BELL, "1", "foreshadowing", "铜铃", 2),
-    answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d69", [used(BELL, "foreshadowing", "铜铃", 2),
+    { ...used(LIN, "character", "林舟", 1), current: false }, answer]);
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current);
+    // The panel has room at its left, as the assistant column of the workspace.
+    Object.assign(panel.host.style, { position: "fixed", left: "150px", top: "0", width: "300px" });
     try {
-      const link = () => panel.turns()[1]!.querySelector<HTMLElement>(`button[data-memory-line-entry="${BELL}"]`);
-      await expect.poll(link).not.toBeNull();
+      const turn = () => panel.turns()[1]!;
+      await expect.poll(() => turn().querySelector("[data-memory-line-count]")).not.toBeNull();
+      await act(async () => turn().querySelector<HTMLElement>("[data-memory-line-count]")!.click());
+      const link = turn().querySelector<HTMLElement>(`button[data-memory-line-entry="${BELL}"]`)!;
+      const deleted = turn().querySelector<HTMLElement>("span[data-memory-line-entry]")!;
       const card = () => document.querySelector<HTMLElement>("[data-memory-line-sentence]");
       const aside = panel.host.querySelector(".agent-panel") ?? panel.host;
-      await userEvent.hover(link()!);
+      const place = () => {
+        const box = card()!.getBoundingClientRect();
+        return { left: box.right <= aside.getBoundingClientRect().left && box.left >= 0,
+          inside: box.top >= 0 && box.bottom <= document.documentElement.clientHeight,
+          described: link.getAttribute("aria-describedby") === card()!.id, focus: document.activeElement === card() };
+      };
+      await userEvent.hover(link);
       await expect.poll(() => card()?.textContent).toBe(SENTENCE);
-      const hovered = { left: card()!.getBoundingClientRect().right <= aside.getBoundingClientRect().left,
-        focus: document.activeElement === card() };
-      await userEvent.unhover(link()!);
+      const hovered = place();
+      await userEvent.unhover(link);
       await expect.poll(card).toBeNull();
-      await act(async () => link()!.focus());
+      await act(async () => link.focus());
       const focused = card()?.textContent;
-      await act(async () => link()!.blur());
+      await userEvent.keyboard("{Escape}");
+      const afterEsc = card();
+      await act(async () => link.blur());
+      await act(async () => link.focus());
+      await act(async () => { globalThis.dispatchEvent(new Event("scroll")); });
+      const afterScroll = card();
+      await act(async () => deleted.focus());
 
-      expect({ hovered, focused, after: card() }).toEqual({ hovered: { left: true, focus: false }, focused: SENTENCE,
-        after: null });
+      expect({ hovered, focused, afterEsc, afterScroll, deleted: [document.activeElement === deleted,
+        card()?.textContent] }).toEqual({
+        hovered: { left: true, inside: true, described: true, focus: false }, focused: SENTENCE, afterEsc: null,
+        afterScroll: null, deleted: [true, SENTENCE] });
     } finally {
       await panel.remove();
     }
@@ -479,7 +506,7 @@ it("shows the sentence of a used entry in a small card at the left of the panel"
 it("folds no step line of a read of an entry that the answer used", async () => {
   const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
     { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }] };
-  const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "1", "foreshadowing", "铜铃", 2),
+  const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "foreshadowing", "铜铃", 2),
     answer]), ...reads };
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "铜铃响了几次？",

@@ -157,9 +157,10 @@ export function ProjectSettingsCard({
     setSection(target.character ? "characters" : "memory");
     setRefused(undefined);
   }
-  // The choice of a section by the author ends the open at an entry: a later read moves and marks nothing. A close
-  // unmounts the card, and the owner forgets the entry at the close.
+  // The choice of a section by the author and a close end the open at an entry: a later read moves and marks nothing.
+  // The card stays mounted after a close while a command waits.
   const endLanding = () => setLanding((open) => open === undefined || open.done ? open : { ...open, done: true });
+  if (!shown && landing !== undefined && !landing.done) setLanding({ ...landing, done: true });
   const read = landing === undefined || landing.done || typeof memory.entries !== "object" ? undefined
     : memory.entries.find((entry) => entry.memory_entry_id === landing.memoryEntryId);
   if (landing !== undefined && read !== undefined && (read.entry_type === "character") !== landing.character) {
@@ -177,9 +178,11 @@ export function ProjectSettingsCard({
     if (entry === null || entry === undefined) return;
     body.current?.querySelector(`[data-settings-panel="${key}"] [aria-current="true"][data-character-name]`)
       ?.scrollIntoView({ block: "nearest" });
-    entry.scrollIntoView({ block: "nearest" });
+    // The marked sentence comes into view, and the focus stays on its entry.
+    const mark = entry.querySelector<HTMLElement>("[data-landing-sentence]") ?? entry;
+    mark.scrollIntoView({ block: "nearest" });
     entry.focus({ preventScroll: true });
-    showLandingMarkOn(entry.querySelector<HTMLElement>("[data-landing-sentence]") ?? entry);
+    showLandingMarkOn(mark);
   }, [landing, shown, memory.entries]);
   const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean) => {
     setUnsaved((current) => {

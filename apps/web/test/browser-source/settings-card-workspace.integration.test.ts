@@ -624,3 +624,61 @@ it("marks the sentence of a used entry, or the entry when its text does not have
   expect({ bell: await press(BELL), lin: await press(LIN), unexpected: workspace.server.unexpected })
     .toEqual({ bell: [sentence], lin: [LIN], unexpected: [] });
 });
+
+// The marked sentence of a long entry comes into view, and the focus stays on the entry (ADR 0131).
+it("scrolls the marked sentence of a long entry into view and keeps the focus on the entry", async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  const sentence = "最后一句在这里。";
+  const text = `${Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 行。`).join("\n")}\n${sentence}`;
+  try {
+    await openLine([{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text }], [{ kind: "memory_use",
+      decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: BELL, entry_type: "foreshadowing",
+      title: "铜铃", sentence, sentence_number: 61, current: true }]);
+    lineLink(BELL).click();
+    await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+      .toBe(BELL);
+    const mark = document.querySelector<HTMLElement>("[data-landing-sentence]")!;
+    const view = document.querySelector<HTMLElement>('[data-settings-panel="memory"]')!.getBoundingClientRect();
+    const box = mark.getBoundingClientRect();
+    expect([mark.textContent, box.top >= view.top && box.bottom <= view.bottom]).toEqual([sentence, true]);
+  } finally {
+    styles.remove();
+  }
+});
+
+// The card stays mounted after a close while a command waits. A close ends the open at an entry, so a read that
+// answers later and a later open of the card mark nothing.
+it("ends the open at an entry when the card closes while a save waits", async () => {
+  const held: (() => void)[] = [];
+  let give: (response: Response) => void = () => {};
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")], (server) => {
+      const answer = server.routes.get(`GET ${P}/memory-entries`)!;
+      server.routes.set(`GET ${P}/memory-entries`, (...args) => new Promise<Response>((resolve) => {
+        held.push(() => resolve(answer(...args) as Response));
+      }));
+      server.routes.set(`PUT ${INSTRUCTION}`, () => new Promise<Response>((resolve) => { give = resolve; }));
+    });
+  click("[data-project-settings-link]");
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  lineLink(BELL).click();
+  await expect.poll(cardShown).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+  for (const answer of held.splice(0)) answer();
+  await expect.poll(() => document.querySelector(`[data-memory-entry-id="${BELL}"]`)).not.toBeNull();
+  click("[data-project-settings-link]");
+  await expect.poll(cardShown).toBe(true);
+  const shown = { marked: landed().marked, focused: document.activeElement?.getAttribute("data-memory-entry-id")
+    ?? null };
+  give(saved("applied"));
+
+  expect({ shown, unexpected: workspace.server.unexpected }).toEqual({ shown: { marked: [], focused: null },
+    unexpected: [] });
+});

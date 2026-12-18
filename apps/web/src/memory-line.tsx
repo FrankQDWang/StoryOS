@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { AgentRunResultInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -52,28 +52,50 @@ export function MemoryLine({ results, onOpen }: {
   onOpen: ((link: HTMLElement, target: MemoryEntryTarget) => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const [said, setSaid] = useState<{ text: string; right: number; top: number }>();
+  // The sentence that the card shows, and the line that it describes.
+  const [said, setSaid] = useState<{ text: string; line: string; element: HTMLElement }>();
   const list = useId();
+  const cardId = useId();
   const shownList = useRef<HTMLUListElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   // At the end of a long conversation, the open list comes into view.
   useEffect(() => { if (open) shownList.current?.scrollIntoView({ block: "nearest" }); }, [open]);
+  // The card is at the left of the panel, so that it covers no other line, beside its line and in the window. It
+  // takes no focus. Esc and a scroll close it, as they close the name of a symbol button.
+  useLayoutEffect(() => {
+    const shownCard = card.current;
+    if (said === undefined || shownCard === null) return;
+    const box = said.element.getBoundingClientRect();
+    const panel = said.element.closest(".agent-panel")?.getBoundingClientRect() ?? box;
+    const height = shownCard.offsetHeight;
+    const bottom = document.documentElement.clientHeight - height - 12;
+    shownCard.style.left = `${Math.max(8, panel.left - 8 - shownCard.offsetWidth)}px`;
+    shownCard.style.top = `${Math.max(12, Math.min(box.top + box.height / 2 - height / 2, bottom))}px`;
+    const close = (event: Event) => {
+      if (event.type === "scroll" || (event as KeyboardEvent).key === "Escape") setSaid(undefined);
+    };
+    globalThis.addEventListener("scroll", close, true);
+    globalThis.addEventListener("keydown", close, true);
+    return () => {
+      globalThis.removeEventListener("scroll", close, true);
+      globalThis.removeEventListener("keydown", close, true);
+    };
+  }, [said]);
   const shown = lines(results);
   if (shown.length === 0) return null;
-  // The card of a sentence is at the left of the panel, so that it covers no other line, and it takes no focus.
-  const say = (line: Line) => line.sentence === undefined ? {} : {
-    onPointerEnter: (event: { currentTarget: HTMLElement }) => show(line.sentence!, event.currentTarget),
-    onPointerLeave: () => setSaid(undefined),
-    onFocus: (event: { currentTarget: HTMLElement }) => show(line.sentence!, event.currentTarget),
-    onBlur: () => setSaid(undefined),
-  };
-  const show = (text: string, element: HTMLElement) => {
-    const panel = element.closest(".agent-panel")?.getBoundingClientRect() ?? element.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    setSaid({ text, right: globalThis.innerWidth - panel.left + 8, top: box.top + box.height / 2 });
+  const say = (line: Line) => {
+    if (line.sentence === undefined) return {};
+    const show = (event: { currentTarget: HTMLElement }) => setSaid({ text: line.sentence!,
+      line: `${line.verb}:${line.memoryEntryId}`, element: event.currentTarget });
+    return { onPointerEnter: show, onFocus: show, onPointerLeave: () => setSaid(undefined),
+      onBlur: () => setSaid(undefined),
+      "aria-describedby": said?.line === `${line.verb}:${line.memoryEntryId}` ? cardId : undefined };
   };
   const link = (line: Line, text: ReactNode, className?: string) => {
     if (!line.current || onOpen === undefined) {
-      return <span className={className} data-memory-line-entry="" {...say(line)}>{text}</span>;
+      // A deleted entry with a sentence takes the keyboard focus for its card, and it has no press.
+      return <span className={className} data-memory-line-entry="" {...say(line)}
+        {...line.sentence === undefined ? {} : { tabIndex: 0 }}>{text}</span>;
     }
     return <button type="button" className={className} data-memory-line-entry={line.memoryEntryId} {...say(line)}
       onClick={(event) => {
@@ -81,15 +103,15 @@ export function MemoryLine({ results, onOpen }: {
         onOpen(event.currentTarget, line.target);
       }}>{text}</button>;
   };
-  const card = said === undefined ? null : createPortal(
-    <div className="memory-line-sentence" role="tooltip" data-memory-line-sentence=""
-      style={{ right: said.right, top: said.top }}>{said.text}</div>, document.body);
+  const sentenceCard = said === undefined ? null : createPortal(
+    <div className="memory-line-sentence" role="tooltip" id={cardId} ref={card} data-memory-line-sentence="">
+      {said.text}</div>, document.body);
   if (shown.length === 1) {
     const [line] = shown as [Line];
     return <div className="memory-line" data-memory-line="">
       {link(line, <><MemorySymbol size={14} /><span>{`${line.verb}：${line.type} · ${line.title}${line.where}`}</span></>,
         "memory-line-sum")}
-      {card}
+      {sentenceCard}
     </div>;
   }
   const parts = lineParts(writtenEntries(results), usedEntries(results));
@@ -107,6 +129,6 @@ export function MemoryLine({ results, onOpen }: {
           <span className="memory-line-title">{line.title}</span>{line.where}</span>
       </>)}</li>)}
     </ul>
-    {card}
+    {sentenceCard}
   </div>;
 }

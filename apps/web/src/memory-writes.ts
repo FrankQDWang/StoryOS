@@ -77,7 +77,8 @@ export function usedEntries(results: readonly AgentRunResultInspect[]): UsedEntr
   for (const result of results) {
     if (result.kind !== "memory_use" || entries.has(result.memory_entry_id)) continue;
     entries.set(result.memory_entry_id, { memoryEntryId: result.memory_entry_id, entryType: result.entry_type,
-      title: result.title, current: result.current, ...(result.sentence_number === undefined ? {}
+      title: result.title, current: result.current,
+      ...(result.sentence_number === undefined || result.sentence === undefined ? {}
         : { sentence: { number: result.sentence_number, text: result.sentence } }) });
   }
   return [...entries.values()];
