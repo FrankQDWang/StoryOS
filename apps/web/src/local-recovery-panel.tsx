@@ -1,8 +1,8 @@
-import { earlierJournalKey, RECOVERY_PAGE_SIZE, removedChapterKey } from "./local-recovery-record.ts";
+import { earlierJournalKey, openProposalKey, RECOVERY_PAGE_SIZE, removedChapterKey } from "./local-recovery-record.ts";
 import { useEffect, useState } from "react";
 import type { EditorWorkspace } from "./editor-types.ts";
 import { readLocalRecovery, retainLocalRecovery, type EarlierJournalText, type LocalRecoveryMaterial,
-  type RemovedChapterText } from "./local-edit-recovery.ts";
+  type OpenProposalText, type RemovedChapterText } from "./local-edit-recovery.ts";
 
 const reasons = {
   admission_expired: "原写入请求已过期",
@@ -12,13 +12,16 @@ const reasons = {
 
 /** The reason of the text of a Chapter that another tab removed (issue 2211). */
 export const REMOVED_CHAPTER_SENTENCE = "所在章节已被删除";
+/** The reason of the text of a paragraph that an open candidate kept on the Server (ADR 0135). */
+export const OPEN_PROPOSAL_SENTENCE = "这段有待处理的建议，未写入正文";
 
 export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
   workspace: EditorWorkspace;
   refreshKey: string;
   onContinue: () => Promise<void>;
 }) {
-  const [materials, setMaterials] = useState<(LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText)[]>([]);
+  const [materials, setMaterials] = useState<(LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText
+    | OpenProposalText)[]>([]);
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -54,6 +57,13 @@ export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
       if (material.disposition === "retained_from_removed_chapter") {
         return <article key={removedChapterKey(material)}>
           <p>{material.proposal_target ? "候选修改" : "正文修改"} · {REMOVED_CHAPTER_SENTENCE}</p>
+          {copy}
+          <p>已保留供手动重新输入；原修改未标记为已保存。</p>
+        </article>;
+      }
+      if (material.disposition === "retained_from_open_proposal") {
+        return <article key={openProposalKey(material)}>
+          <p>正文修改 · {OPEN_PROPOSAL_SENTENCE}</p>
           {copy}
           <p>已保留供手动重新输入；原修改未标记为已保存。</p>
         </article>;

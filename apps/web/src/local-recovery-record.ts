@@ -50,6 +50,22 @@ export interface RemovedChapterText {
   closed_through_sequence: number;
 }
 
+/**
+ * The text that a tab showed and that did not go again after an open candidate stopped a group (ADR 0135). The
+ * catch-up writes it when the stored partition leaves for the new Editor Session, and it closes no work. Its key does not
+ * start with the partition, so the reads of the work of a partition do not count it.
+ */
+export interface OpenProposalText {
+  disposition: "retained_from_open_proposal";
+  format_version: 1;
+  project_scope: JournalSubmissionGroup["project_scope"];
+  journal_partition_id: string;
+  journal_submission_group_id: string;
+  /** The first Block of the run in the text of the tab. */
+  manuscript_block_id: string;
+  text: string;
+}
+
 export const RECOVERY_PAGE_SIZE = 20;
 export const recoveryPrefix = "local_retained_recovery:";
 /** The metadata key of the mark of a partition (`PartitionMark`). */
@@ -60,6 +76,9 @@ export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix +
 export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + text.journal_partition_id + ":earlier_journal"
   + (text.journal_submission_group_id ? `:${text.journal_submission_group_id}` : "")
   + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
+
+export const openProposalKey = (text: OpenProposalText) => `${recoveryPrefix}open_proposal:${text.journal_partition_id}:`
+  + `${text.journal_submission_group_id}:${text.manuscript_block_id}`;
 
 const removedChapterPrefix = (partitionId: string) => `${recoveryPrefix}${partitionId}:removed_chapter:`;
 // Each closure of a Chapter has its own rows, so a later closure keeps the text of an earlier one.
@@ -127,7 +146,7 @@ export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot)
   }
 }
 
-export function retainedRecoverySequences(snapshot: JournalSnapshot): Set<number> {
+export function retainedRecoverySequences(snapshot: Pick<JournalSnapshot, "localRecovery">): Set<number> {
   return new Set((snapshot.localRecovery ?? []).flatMap((item) => item.group.ordered_coverage.map((coverage) => coverage.local_intent_sequence)));
 }
 

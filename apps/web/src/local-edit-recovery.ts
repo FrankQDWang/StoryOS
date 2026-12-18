@@ -2,12 +2,13 @@ import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from ".
 import { hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { hasVersion5Request } from "./journal-version.ts";
-import { closedByRemoval, earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type RemovedChapterText } from "./local-recovery-record.ts";
-export type { EarlierJournalText, LocalRecoveryMaterial, RemovedChapterText } from "./local-recovery-record.ts";
+import { closedByRemoval, earlierJournalKey, openProposalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type OpenProposalText, type RemovedChapterText } from "./local-recovery-record.ts";
+export type { EarlierJournalText, LocalRecoveryMaterial, OpenProposalText, RemovedChapterText } from "./local-recovery-record.ts";
 
-type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText;
+type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText | OpenProposalText;
 const itemKey = (item: RecoveryItem) => item.disposition === "retained_from_earlier_journal" ? earlierJournalKey(item)
-  : item.disposition === "retained_from_removed_chapter" ? removedChapterKey(item) : recoveryKey(item);
+  : item.disposition === "retained_from_removed_chapter" ? removedChapterKey(item)
+    : item.disposition === "retained_from_open_proposal" ? openProposalKey(item) : recoveryKey(item);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
 /** Keep a terminal local source for manual re-entry without changing its settlement. */
@@ -56,7 +57,7 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     )) as { value: RecoveryItem }[];
     const page = rows.map((row) => row.value);
     if (page.some((item) => item.format_version !== 1 || (item.disposition === "retained_from_earlier_journal"
-      || item.disposition === "retained_from_removed_chapter"
+      || item.disposition === "retained_from_removed_chapter" || item.disposition === "retained_from_open_proposal"
       ? typeof (item.disposition === "retained_from_removed_chapter" && item.proposal_target === undefined
         ? item.text ?? "" : item.text) !== "string" || !equal(item.project_scope, workspace.partition.project_scope)
       : item.disposition !== "retained_for_manual_reentry"
@@ -68,6 +69,7 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     // The other records of the page stay available.
     // A row of a removed Chapter without text only closes the work of the Chapter.
     retained.push(...page.filter((item) => item.disposition === "retained_from_earlier_journal"
+      || item.disposition === "retained_from_open_proposal"
       || (item.disposition === "retained_from_removed_chapter" ? item.text !== undefined
         : hasCurrentSubmissionShape(item.group, item.records))));
     if (page.length < limit) break;
