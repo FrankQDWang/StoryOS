@@ -204,8 +204,10 @@ export function useProjectChanges(options: {
         archive: () => { send({ command: "archive", title: target.title, archived: true }, target); },
         restore: () => { send({ command: "restore", title: target.title, archived: false }, target); },
         chooseFirstLine: (value) => {
-          // A press of the shown value changes nothing, and it ends the sentence of an earlier failure.
-          if (value === firstLine) {
+          // A press of the asked value changes nothing, and it ends the sentence of an earlier failure. The asked value
+          // is the one of the last press, also before the next render.
+          const asked = [...actions.current.get(target.projectId) ?? []].reverse().find((each) => each.command === "first_line");
+          if (value === (asked?.firstLine ?? target.firstLine)) {
             put(setFailures, target.projectId);
             return;
           }

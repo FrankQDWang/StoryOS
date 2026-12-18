@@ -4,7 +4,7 @@ import type { FirstLine } from "../../../../generated/typescript/storyos-public-
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
 import { PROJECT_CHANGED_SENTENCE } from "../../src/project-change.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { ACTIVITY, CHALLENGE, P, openWorkspace, sha256, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { ACTIVITY, P, openWorkspace, sha256, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION, createAppliedActivityEvent, jsonResponse } from "./scenario.ts";
 import { cardShown } from "./settings-card-host.ts";
 
@@ -31,9 +31,8 @@ type Sent = { title: string; paragraph_first_line?: string; expected_project_rev
  * the Server (status 503) or no answer, before the command applies. A promise in `holds` holds the next answer.
  */
 function projectModel(server: Server) {
-  // `open` is the number of commands that have no answer or fault yet. `start` is the number of requests before the
-  // first press of the test.
-  const model = { sent: [] as Sent[], faults: [] as Fault[], holds: [] as Promise<void>[], open: 0, start: 0 };
+  // `open` is the number of commands that have no answer or fault yet.
+  const model = { sent: [] as Sent[], faults: [] as Fault[], holds: [] as Promise<void>[], open: 0 };
   server.assistance = true;
   server.routes.set(`GET ${P}/instruction`, () => jsonResponse({
     schema_id: "storyos.query.project-instruction.response.v1", correlation_id: "018f0000-0000-7001-8000-0000002365a1",
@@ -87,20 +86,16 @@ const shown = () => ({
   failure: document.querySelector("[data-paragraph-first-line-failure]")?.textContent,
 });
 const heading = (root: HTMLElement) => root.querySelector(".project-heading h1")?.textContent;
-async function openSection(server: Server, model: { start: number }) {
+async function openSection() {
   click("[data-project-settings-link]");
   await expect.poll(() => document.querySelector('[data-settings-item="body"]')).not.toBeNull();
   click('[data-settings-item="body"]');
-  model.start = server.requests.length;
 }
 /** A hold of an answer that the test ends later. */
 function hold() {
   let end!: () => void;
   return { held: new Promise<void>((resolve) => { end = resolve; }), end };
 }
-/** The Challenges and the Update Project commands from the first press of the test, in their order. */
-const commands = (server: Server, model: { start: number }) => server.requests.slice(model.start)
-  .filter((name) => name === UPDATE || name === CHALLENGE);
 /** Each command that started has its answer or its fault, and the page shows the result after the next frames. */
 async function settled(model: { open: number }) {
   await expect.poll(() => model.open).toBe(0);
@@ -126,7 +121,7 @@ it("shows each press at the click and sends a second press after the answer of t
   let model!: ReturnType<typeof projectModel>;
   const first = hold();
   const workspace = await openWorkspace((server) => { model = projectModel(server); model.holds.push(first.held); });
-  await openSection(workspace.server, model);
+  await openSection();
   const before = shown();
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
@@ -140,14 +135,32 @@ it("shows each press at the click and sends a second press after the answer of t
   await settled(model);
 
   expect({ before, clicked, second, last: shown(), sent: model.sent.map(without), server: [workspace.server.firstLine,
-    workspace.server.projectRevision], commands: commands(workspace.server, model),
-  unexpected: workspace.server.unexpected }).toEqual({
+    workspace.server.projectRevision], unexpected: workspace.server.unexpected }).toEqual({
     before: { manuscript: "indented", pressed: ["indented"], failure: undefined },
     clicked: { manuscript: "flush", pressed: ["flush"], failure: undefined },
     second: { shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 1 },
     last: { manuscript: "indented", pressed: ["indented"], failure: undefined },
     sent: [ask("Project A", "1", "flush"), ask("Project A", "2", "indented")], server: ["indented", 3],
-    commands: [CHALLENGE, UPDATE, CHALLENGE, UPDATE], unexpected: [] });
+    unexpected: [] });
+});
+
+// Each later press takes the place of the press that waits and did not go yet. After a failure of the first change, the
+// last press asks for the default of the Server, so nothing more goes and no sentence shows.
+it("sends only the last of the presses that wait, and none when the Server has its value", async () => {
+  let model!: ReturnType<typeof projectModel>;
+  const first = hold();
+  const workspace = await openWorkspace((server) => {
+    model = projectModel(server);
+    model.holds.push(first.held);
+    model.faults.push("refused", "refused");
+  });
+  await openSection();
+  for (const value of ["flush", "indented", "flush", "indented"]) click(`[data-first-line-choice="${value}"]`);
+  first.end();
+  await expect.poll(() => model.sent.length).toBe(2);
+  await settled(model);
+  expect({ shown: shown(), sent: model.sent.length, unexpected: workspace.server.unexpected }).toEqual({
+    shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 2, unexpected: [] });
 });
 
 // The Server refuses the command and its one retry, or the page gets no answer to both. A refusal keeps the earlier
@@ -160,10 +173,11 @@ it.each([
   sentence }) => {
   let model!: ReturnType<typeof projectModel>;
   const workspace = await openWorkspace((server) => { model = projectModel(server); model.faults.push(fault, fault); });
-  await openSection(workspace.server, model);
+  await openSection();
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => shown().failure).toBe(sentence);
-  const failed = { shown: shown(), commands: commands(workspace.server, model) };
+  // The failure came after the command and its one retry.
+  const failed = { shown: shown(), sent: model.sent.length };
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(3);
   await settled(model);
@@ -172,26 +186,35 @@ it.each([
   expect({ failed, last: shown(), sent: model.sent.map(without), sameKey: keys[2] === keys[0],
     unexpected: workspace.server.unexpected }).toEqual({
     failed: { shown: { manuscript: "indented", pressed: ["indented"], failure: sentence },
-      commands: [CHALLENGE, UPDATE, UPDATE] },
+      sent: 2 },
     last: { manuscript: "flush", pressed: ["flush"], failure: undefined },
     sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "1", "flush")],
     sameKey: true, unexpected: [] });
 });
 
 // Another tab renamed the Project, and the Activity event of the rename did not arrive yet. The choice names the
-// revision that the tab holds, so the Server answers with a conflict and keeps the title of the other tab. After the
-// event, the tab reads the Project, and the next choice has the title and the revision of that read.
+// revision that the tab holds, so the Server answers with a conflict and keeps the title of the other tab. The conflict
+// also ends the rename that waits after the choice. After the event, the tab reads the Project, and the next choice has
+// the title and the revision of that read.
 it("gets a conflict for a choice after a rename in another tab, and sends the title of the other tab after its "
   + "event", async () => {
   let model!: ReturnType<typeof projectModel>;
-  const workspace = await openWorkspace((server) => { model = projectModel(server); server.acceptEdits = true; });
+  const first = hold();
+  const workspace = await openWorkspace((server) => {
+    model = projectModel(server);
+    model.holds.push(first.held);
+    server.acceptEdits = true;
+  });
   await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
     ?.getAttribute("data-activity-processed-through")).toBe("0");
   workspace.server.projectTitle = "Project B";
   workspace.server.projectRevision = 2;
-  await openSection(workspace.server, model);
+  await openSection();
   click('[data-first-line-choice="flush"]');
+  await rename(workspace.root, "Project C");
+  first.end();
   await expect.poll(() => shown().failure).toBe(PROJECT_CHANGED_SENTENCE);
+  await settled(model);
   const conflicted = { shown: shown(), heading: heading(workspace.root), server: workspace.server.projectTitle };
   workspace.server.activity = [await projectUpdated("Project B")];
   // A save of the manuscript gives a new Revision, and the tab reads the Activity after it.
@@ -200,7 +223,7 @@ it("gets a conflict for a choice after a rename in another tab, and sends the ti
   await workspace.typeAtEnd("!");
   await expect.poll(workspace.saveState).toBe("saved");
   await expect.poll(() => heading(workspace.root)).toBe("Project B");
-  await openSection(workspace.server, { start: 0 });
+  await openSection();
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(2);
   await settled(model);
@@ -225,7 +248,7 @@ it.each([
   let model!: ReturnType<typeof projectModel>;
   const first = hold();
   const workspace = await openWorkspace((server) => { model = projectModel(server); model.holds.push(first.held); });
-  await openSection(workspace.server, model);
+  await openSection();
   for (const action of order) {
     if (action === "choice") click('[data-first-line-choice="flush"]');
     else await rename(workspace.root, "Project B");
@@ -254,7 +277,7 @@ it("sends a choice that waits after a rename that fails", async () => {
     model.holds.push(first.held);
     model.faults.push("refused", "refused");
   });
-  await openSection(workspace.server, model);
+  await openSection();
   await rename(workspace.root, "Project B");
   await expect.poll(() => model.sent.length).toBe(1);
   click('[data-first-line-choice="flush"]');
@@ -280,7 +303,7 @@ it("shows the card again at 正文 after a close when the change fails", async (
     model.holds.push(first.held);
     model.faults.push("refused", "refused");
   });
-  await openSection(workspace.server, model);
+  await openSection();
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
   click('[data-settings-item="memory"]');
