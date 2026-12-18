@@ -711,7 +711,7 @@ it("hands a first-line change of the Arrival Input over, and the Server stores t
   expect({ waiting, ready: { ...workspace.ready(), look: look() },
     primitives: workspace.server.editRequests.flatMap((request) =>
       (request.author_edit_units as { normalized_primitives: unknown[] }[]).flatMap((unit) => unit.normalized_primitives)),
-    stored: [stored.body, stored.firstLine] }).toEqual({
+    stored: [stored.body, stored.blocks?.[0]?.first_line] }).toEqual({
     waiting: { ...READY, arriving: "true", sent: false }, ready: { ...READY, look: "flush" },
     primitives: [{ kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "flush" }],
     stored: ["Beta", "flush"] });
