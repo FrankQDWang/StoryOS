@@ -48,7 +48,7 @@ export function writtenEntries(results: readonly AgentRunResultInspect[]): Writt
 }
 
 /** One part of the count for each effect that the entries have, in the order 已记住, 已更新, 已删除. */
-export function countParts(entries: readonly WrittenEntry[]): string[] {
+function countParts(entries: readonly WrittenEntry[]): string[] {
   return (Object.keys(EFFECT_WORDS) as Effect[]).flatMap((effect) => {
     const count = entries.filter((entry) => entry.effect === effect).length;
     return count === 0 ? [] : [`${EFFECT_WORDS[effect]} ${count} 条`];

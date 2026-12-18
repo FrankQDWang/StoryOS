@@ -40,6 +40,8 @@ export type SettingsSectionProps = {
    * of a change, and 离开 drops the change, so such a draft has nothing to keep.
    */
   endDraft?: { current: (() => void) | undefined };
+  /** The section puts here the entry whose change is not saved, so that a landing at another entry asks first. */
+  unsavedEntry?: { current: string | undefined };
   /** The clock of the relative times of the card. */
   now: Date;
 };
@@ -103,8 +105,10 @@ export type SettingsCardHandle = {
   returned: () => void;
 };
 
-/** The commands of the card: none waits, one waits, or the last one failed and the card shows its section. */
-/** A failure of a command of the card comes before the wait of the other commands. */
+/**
+ * The commands of the card: none waits, one waits, or the last one failed and the card shows its section. A failure
+ * comes before the wait of the other commands.
+ */
 export type SettingsCommands = "idle" | "waiting" | "failed";
 
 /** The source of a link of the card, from its workspace address. */
@@ -181,6 +185,7 @@ export function ProjectSettingsCard({
   // 离开 drops the change of an entry in the memory section.
   const [memoryDiscards, setMemoryDiscards] = useState(0);
   const endDraft = useRef<() => void>(undefined);
+  const unsavedEntry = useRef<string>(undefined);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -193,12 +198,24 @@ export function ProjectSettingsCard({
   }, []);
   const body = useRef<HTMLDivElement>(null);
   // The open at an entry: the card shows the section of the type in the result at once. The read of the settings
-  // gives the type of the entry now, which can be another, and the card marks the entry after that read.
+  // gives the type of the entry now, which can be another, and the card marks the entry after that read. An open at
+  // another entry than the one whose change is not saved asks first, as the choice of another entry does (ADR 0132):
+  // 留下 keeps the change and drops the open.
   const [landing, setLanding] = useState<Landing & { done: boolean }>();
-  if (target !== undefined && target.round !== landing?.round) {
-    setLanding({ ...target, done: false });
-    setSection(target.character ? "characters" : "memory");
-    setRefused(undefined);
+  const [took, setTook] = useState<number>();
+  if (target !== undefined && target.round !== took) {
+    setTook(target.round);
+    const land = () => {
+      setLanding({ ...target, done: false });
+      setSection(target.character ? "characters" : "memory");
+      setRefused(undefined);
+    };
+    if (unsaved.has("memory") && unsavedEntry.current !== target.memoryEntryId) {
+      leaveFrom.current = null;
+      setLeaving({ kind: "action", then: land });
+    } else {
+      land();
+    }
   }
   // The choice of a section by the author and a close end the open at an entry: a later read moves and marks nothing.
   // The card stays mounted after a close while a command waits.
@@ -409,7 +426,7 @@ export function ProjectSettingsCard({
                 memory={memory} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" || key === "body" ? onCommand(key) : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
-                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft } : {})} />
+                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft, unsavedEntry } : {})} />
             </div>
           ))}
         </div>

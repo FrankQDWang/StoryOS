@@ -13,6 +13,12 @@ import { challengeRefused, refusedWith } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
 
+/**
+ * The sentence of a save whose result the page does not know: of 项目指令, of a Memory Entry, and of the default first
+ * line. The author approved it on 2026-11-16.
+ */
+export const UNKNOWN_SAVE_SENTENCE = "无法确认是否已保存，请再试一次。";
+
 /** The text and the revision of the current Project Instruction. Revision "0" is a Project with no Revision. */
 export type SavedInstruction = { text: string; revision: string };
 

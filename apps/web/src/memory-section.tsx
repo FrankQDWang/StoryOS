@@ -4,6 +4,7 @@ import type { MemoryEntryInspect, MemoryEntrySourceInspect, MemoryEntryTypeInspe
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { showLandingMarkOn } from "./landing-mark.ts";
 import type { DeleteStep, MemoryEntries } from "./memory-entries.ts";
+import { UNKNOWN_SAVE_SENTENCE } from "./project-instruction.ts";
 import type { Landing, SettingsSectionProps } from "./project-settings.tsx";
 import { relativeTime } from "./relative-time.ts";
 import { useHoverName } from "./symbol-button.tsx";
@@ -49,8 +50,7 @@ const REFUSAL_SENTENCES: Record<UpdateMemoryEntryRefusalCode, string> = {
 const SAVE_SENTENCES: Record<Exclude<MemorySaveOutcome["kind"], "applied" | "unchanged" | "refused">, string> = {
   changed: "这条记忆有了新的内容（见下方），你的修改没有保存。",
   deleted: "这条记忆已经删除，你的修改没有保存。",
-  // The sentence of an unknown result of the save of the Project Instruction.
-  unknown: "无法确认是否已保存，请再试一次。",
+  unknown: UNKNOWN_SAVE_SENTENCE,
 };
 const FULL_TIME = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long", timeStyle: "short" });
 
@@ -183,7 +183,7 @@ type Draft = {
  * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
  * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows (ADR 0133).
  */
-export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft }:
+export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft, unsavedEntry }:
   SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
@@ -208,12 +208,13 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     if (editing === undefined && ended !== draft?.memoryEntryId
       && shown.some((entry) => entry.memory_entry_id === ended)) setChosen({ id: ended! });
   }
-  // An open of the card at an entry selects it, after the read gives the entry. A change that waits stays.
+  // An open of the card at an entry selects it, after the read gives the entry. A change that waits stays, and so do
+  // the fields of the entry itself. The card asked before an open at another entry while a change is not saved.
   const [landed, setLanded] = useState<number>();
   if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
     setLanded(landing.round);
     if (shown.some((entry) => entry.memory_entry_id === landing.memoryEntryId)) {
-      if (editing !== undefined) setDraft(undefined);
+      if (editing !== undefined && editing.memoryEntryId !== landing.memoryEntryId) setDraft(undefined);
       setChosen({ id: landing.memoryEntryId });
     }
   }
@@ -243,7 +244,10 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     : listed === undefined ? SAVE_SENTENCES.deleted
       : listed.entry_type === "character" ? REFUSAL_SENTENCES.memory_entry_character : undefined);
   const unsaved = editing !== undefined && (editing.title !== editing.base.title || editing.text !== editing.base.text);
-  useEffect(() => { onUnsavedChange(unsaved); }, [unsaved]);
+  useEffect(() => {
+    onUnsavedChange(unsaved);
+    if (unsavedEntry !== undefined) unsavedEntry.current = unsaved ? editing.memoryEntryId : undefined;
+  }, [unsaved, editing?.memoryEntryId]);
   const ids = shown.map((entry) => entry.memory_entry_id);
   const wanted = [chosen?.id, ...chosen?.following ?? []].find((id) => ids.includes(id!));
   const selected = shown.find((entry) => entry.memory_entry_id === wanted) ?? shown[0];
@@ -296,11 +300,13 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     memory.hold(entry, "memory");
     focusRow();
   };
-  // With a draft open, the entry comes back with the landing mark, and the selection and the focus stay with the draft.
+  // With a draft open, the entry comes back with the landing mark, and the selection stays with the draft. The focus
+  // goes to 内容: a press of the mouse put it on 撤销, which goes after the last held delete.
   const undo = () => {
     const entry = memory.undo("memory");
     if (entry === undefined) return;
     if (editing === undefined) setChosen({ id: entry.memory_entry_id });
+    else column.current?.querySelector<HTMLElement>("[data-memory-edit-text]")?.focus({ preventScroll: true });
     focusRow({ row: `[data-memory-item="${entry.entry_number}"]`, mark: true, focus: editing === undefined });
   };
   const foot = <DeleteFoot memory={memory} section="memory" onUndo={undo} />;

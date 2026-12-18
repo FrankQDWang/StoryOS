@@ -530,6 +530,32 @@ it("shows the sentence of a used entry in a small card at the left of the panel"
   });
 });
 
+// A sentence of 4,000 characters with no end mark shows in at most 10 lines, and its card stays in the window (#2396).
+it("cuts a long sentence of a used entry at 10 lines in the window", async () => {
+  const long = "铜".repeat(4000);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d6b", [{ ...used(BELL, "foreshadowing", "铜铃"),
+    sentence: long, sentence_number: 1 }, used(LIN, "character", "林舟"), answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(completedRun("018f0000-0000-7001-8000-000000000d6c", [answer]), current);
+    Object.assign(panel.host.style, { position: "fixed", left: "150px", top: "0", width: "300px" });
+    try {
+      const turn = () => panel.turns()[1]!;
+      await expect.poll(() => turn().querySelector("[data-memory-line-count]")).not.toBeNull();
+      await act(async () => turn().querySelector<HTMLElement>("[data-memory-line-count]")!.click());
+      await userEvent.hover(turn().querySelector<HTMLElement>(`button[data-memory-line-entry="${BELL}"]`)!);
+      const card = () => document.querySelector<HTMLElement>("[data-memory-line-sentence]");
+      await expect.poll(() => card()?.textContent).toBe(long);
+      const box = card()!.getBoundingClientRect();
+      const lines = Number.parseFloat(getComputedStyle(card()!).lineHeight);
+
+      expect({ inside: box.top >= 0 && box.bottom <= document.documentElement.clientHeight,
+        lines: Math.round((card()!.clientHeight - 16) / lines) }).toEqual({ inside: true, lines: 10 });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
 // After the Run settles, the step of a read of an entry that the answer used is in the memory line (ADR 0131).
 it("folds no step line of a read of an entry that the answer used", async () => {
   const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },

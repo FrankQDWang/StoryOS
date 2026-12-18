@@ -892,12 +892,11 @@ it("marks the entry when the author changed its text after the Run", async () =>
   const entries = [{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text: `铜铃会再响。${sentence}` }];
   const workspace = await openLine(entries, [{ kind: "memory_use", decision_id: "018f0000-0000-7001-8000-0000000a2114",
     memory_entry_id: BELL, entry_type: "foreshadowing", title: "铜铃", sentence, sentence_number: 2, current: true }],
-  (server) => server.routes.set(`PUT ${P}/memory-entries/${BELL}`, () => {
+  (server) => server.routes.set(`PUT ${P}/memory-entries/${BELL}`, (init) => {
     entries[0] = { ...entries[0]!, version: "2", text: "铜铃不会再响。", origin: "author_edit" };
-    return jsonResponse({ schema_id: "storyos.command.update-memory-entry.response.v1",
-      correlation_id: "018f0000-0000-7001-8000-0000000a2116", project_scope: SCOPE, effect: {
-        kind: "authoritative_applied", memory_entry_id: BELL, version: "2", memory_revision: "9",
-        project_activity_position: "7" } });
+    return memoryCommandAnswer("updateMemoryEntry", { kind: "authoritative_applied", memory_entry_id: BELL,
+      version: "2", memory_revision: "9", project_activity_position: "7" }, { scope: SCOPE, title: "Project A" })(
+      new Headers(init?.headers).get("idempotency-key") ?? "");
   }));
   const marked = () => [...document.querySelectorAll(".landing-mark")].map((item) =>
     item.hasAttribute("data-landing-sentence") ? item.textContent : item.getAttribute("data-memory-entry-id"));
@@ -952,6 +951,58 @@ it.each([
     styles.remove();
     await page.viewport(width, height);
   }
+});
+
+// The save of an entry failed after a close while another command waits, and its fields came back with the text. An open
+// at another entry asks first, as the choice of another entry does (ADR 0132): 留下 keeps the fields and marks nothing,
+// and 离开 drops them and marks the entry. An open at the entry of the fields asks nothing and keeps them.
+it("asks before an open at another entry drops the change of an entry", async () => {
+  const RAIN = "018f0000-0000-7001-8000-0000000a2117";
+  let give: (response: Response) => void = () => {};
+  let fail: (response: Response) => void = () => {};
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃"),
+    storedEntry(RAIN, "2", "foreshadowing", "旧雨")],
+  [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(RAIN, "foreshadowing", "旧雨")], (server) => {
+    server.routes.set(`PUT ${INSTRUCTION}`, () => new Promise<Response>((resolve) => { give = resolve; }));
+    server.routes.set(`PUT ${P}/memory-entries/${BELL}`, () => new Promise<Response>((resolve) => { fail = resolve; }));
+  });
+  click("[data-project-settings-link]");
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click('[data-settings-item="memory"]');
+  await expect.poll(() => document.querySelector("[data-memory-edit]")).not.toBeNull();
+  click("[data-memory-edit]");
+  const text = () => document.querySelector<HTMLTextAreaElement>("[data-memory-edit-text]");
+  await expect.poll(text).not.toBeNull();
+  typeInto(text()!, "铜铃不会再响。");
+  click("[data-memory-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${P}/memory-entries/${BELL}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  fail(storeUnavailable());
+  await expect.poll(() => text()?.value).toBe("铜铃不会再响。");
+  const ask = async () => {
+    lineLink(RAIN).click();
+    await expect.poll(() => cardShown() && question()).toBe(true);
+  };
+  await ask();
+  click("[data-settings-stay]");
+  await expect.poll(question).toBe(false);
+  const stayed = { text: text()?.value, marked: landed().marked };
+  lineLink(BELL).click();
+  await expect.poll(() => landed().marked).toEqual([BELL]);
+  const same = { question: question(), text: text()?.value };
+  await ask();
+  click("[data-settings-leave]");
+  await expect.poll(() => landed().marked).toEqual([RAIN]);
+  const left = { text: text()?.value ?? null, focused: landed().focused };
+  give(saved("applied"));
+
+  expect({ stayed, same, left, unexpected: workspace.server.unexpected }).toEqual({
+    stayed: { text: "铜铃不会再响。", marked: [] }, same: { question: false, text: "铜铃不会再响。" },
+    left: { text: null, focused: RAIN }, unexpected: [] });
 });
 
 // The card stays mounted after a close while a command waits. A close ends the open at an entry, so a read that

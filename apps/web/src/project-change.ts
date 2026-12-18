@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { StoryOSProtocolError, type FirstLine }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+import { UNKNOWN_SAVE_SENTENCE } from "./project-instruction.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable, renameOwnedProject }
   from "./rename-project.ts";
 import { focusIsFree } from "./tree-change.ts";
@@ -15,8 +16,7 @@ const UNCONFIRMED = {
   rename: "重命名未确认，标题已保留。请按 Enter 重试。",
   archive: "归档未确认。请重试。",
   restore: "恢复未确认。请重试。",
-  // The sentence of 项目指令 for a result that the page does not know.
-  first_line: "无法确认是否已保存，请再试一次。",
+  first_line: UNKNOWN_SAVE_SENTENCE,
 } as const;
 
 export type ProjectCommand = keyof typeof UNCONFIRMED;
