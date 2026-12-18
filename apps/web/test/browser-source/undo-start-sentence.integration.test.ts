@@ -81,8 +81,8 @@ it("shows 正在撤销… at the key of an Undo of a first-line change, and then
     await undoWithHeldChallenge(workspace);
     const clicked = { line: workspace.footer(), look: look() };
     // The Server state after the Undo: the paragraph has no value of its own.
-    workspace.server.texts[CHAPTER] = { ...workspace.server.texts[CHAPTER]!, firstLine: undefined,
-      revision: "018f0000-0000-7001-8000-0000002365f1" };
+    const { firstLine: _flush, ...text } = workspace.server.texts[CHAPTER]!;
+    workspace.server.texts[CHAPTER] = { ...text, revision: "018f0000-0000-7001-8000-0000002365f1" };
     workspace.server.release(CHALLENGE);
     await expect.poll(() => workspace.footer()).not.toBe(UNDOING);
     await expect.poll(look).toBe(null);

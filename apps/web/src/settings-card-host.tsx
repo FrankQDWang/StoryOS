@@ -4,6 +4,7 @@ import type { ProjectScope } from "../../../generated/typescript/storyos-public-
 import {
   ProjectSettingsCard, projectSettingsPath, type SettingsCardHandle, type SettingsCommands, type SettingsSource,
 } from "./project-settings.tsx";
+import type { FirstLineSetting } from "./paragraph-first-line-setting.ts";
 import type { ConversationOpener, OpenResult } from "./writing-assistant-panel.tsx";
 
 /** The functions of the workspace that open a source of the settings card with no page load. */
@@ -44,7 +45,7 @@ const marked = () => (globalThis.history.state as Record<string, unknown> | null
  * Back closes an open card, and Back after a close does not open it again. While a move of the card waits for its
  * `popstate`, its `popstate` settles. The card stays mounted after a close only while a command of it waits.
  */
-export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initiallyShown, shownPath }: {
+export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initiallyShown, shownPath, firstLine }: {
   /** The open Project, or `undefined` when the view shows no Project. */
   scope: ProjectScope | undefined;
   baseUrl: string;
@@ -54,6 +55,8 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   initiallyShown: boolean;
   /** The path of the address that the view shows. */
   shownPath: RefObject<string>;
+  /** The default first line of the paragraphs of the open Project, for the section 正文. */
+  firstLine: FirstLineSetting;
 }): { card: ReactNode; control: SettingsControl; moved: () => boolean } {
   const [shown, setShown] = useState(initiallyShown);
   const [commandsWait, setCommandsWait] = useState(false);
@@ -170,7 +173,7 @@ export function useSettingsCard({ scope, baseUrl, fetchImpl, cryptoImpl, initial
   const card = scope === undefined || !(shown || commandsWait) ? null : (
     <ProjectSettingsCard key={`${scope.owner_user_id}:${scope.project_id}`} scope={scope} baseUrl={baseUrl}
       fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} opener={opener} shown={shown} handle={handle} target={target}
-      onClose={close}
+      firstLine={firstLine} onClose={close}
       onStay={(via) => {
         if (via !== "back") return;
         moving.current = true;

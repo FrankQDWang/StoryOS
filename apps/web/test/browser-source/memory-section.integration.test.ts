@@ -154,7 +154,7 @@ it("shows each entry in the group of its type with its text, its origin line, an
   await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
   await expect.poll(() => document.querySelectorAll("[data-memory-entry]").length).toBe(4);
   const headings = [...document.querySelectorAll(".settings-section > h2")].map((heading) => heading.textContent);
-  expect(headings).toEqual(["项目指令", "记忆", "人物"]);
+  expect(headings).toEqual(["项目指令", "记忆", "人物", "正文"]);
   const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
   const shown = [...section()!.querySelectorAll<HTMLElement>("[data-memory-group]")].map((group) => [
     group.querySelector("h3")?.textContent,

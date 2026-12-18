@@ -9,10 +9,12 @@ import {
   createProject,
   createProjectChallenge,
   getManuscriptTree,
+  getProject,
   listProjects,
   RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
+  FirstLine,
   GetChapterResponse,
   GetManuscriptTreeResponse,
   GetProjectResponse,
@@ -38,6 +40,7 @@ import type {
   ControlledProjectState,
   EditorReadyState,
   PendingEditProjection,
+  ProjectActivityEvent,
   ProjectReadyState,
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
@@ -45,6 +48,7 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type Chall
 import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
 import { ParagraphFirstLine } from "./manuscript-editor.tsx";
+import { useParagraphFirstLineSetting } from "./paragraph-first-line-setting.ts";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
@@ -117,6 +121,10 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   name: ProjectChange;
   /** The Project title and revision that the workspace holds now: from the last taken state or a settled rename. */
   heldProject: () => { projectId: string; title: string; revision: string } | undefined;
+  /** The default first line of the paragraphs, with a waiting change over it (ADR 0126). */
+  paragraphFirstLine: FirstLine;
+  /** The events of the Activity of the Project after the position of the tab. */
+  onProjectActivity: (events: readonly ProjectActivityEvent[]) => void;
   unsavedNotice: ArrivalNotice;
   /** The caret that the first editor of the workspace starts with. */
   startCaret?: EditorSelection | undefined;
@@ -403,7 +411,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
-  unsavedNotice,
+  unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
@@ -1352,7 +1360,7 @@ function ProjectEditorView({
       </div>
       <h2>{shownTitle}</h2>
       <ArrivalNoticeSlot notice={unsavedNotice} />
-      <ParagraphFirstLine.Provider value={state.project.paragraph_first_line}>
+      <ParagraphFirstLine.Provider value={paragraphFirstLine}>
         <BlockProposalDisplay
           key={selectedChapter.chapter.chapter_id}
           arriving={arrival === undefined ? undefined
@@ -1476,7 +1484,7 @@ function ProjectEditorView({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         revisionKey={pending?.authoritative_revision_id ?? ""}
-        onEvents={copies.activity}
+        onEvents={(events) => { copies.activity(events); onProjectActivity(events); }}
         place={activityStore}
         stopped={activityStopped}
         onUnavailable={(code) => {
@@ -1916,10 +1924,11 @@ function baseOf(state: ControlledProjectState) {
     ? state.editor.session.base_snapshot.snapshot_id : undefined;
 }
 
-/** The Project, its title, and its revision of a state that opened a Project. */
+/** The Project, its title, its revision, and the default first line of its paragraphs, of a state that opened one. */
 function projectName(state: ControlledProjectState) {
   return state.kind === "project-ready" || state.kind === "empty-project-ready"
-    ? { projectId: state.project.project.project_id, title: state.project.project.title, revision: state.revision }
+    ? { projectId: state.project.project.project_id, title: state.project.project.title, revision: state.revision,
+      firstLine: state.project.paragraph_first_line }
     : undefined;
 }
 
@@ -1930,8 +1939,9 @@ function Stage1View({
   // A settled command changes the base of the open Editor Session in place, so the key of the editor part uses the
   // base of the state when the view took it. Another render of the view does not start the editor part again.
   const [takenBase, setTakenBase] = useState(() => baseOf(state));
-  // The Project title and revision that the workspace holds: from the last taken state or a settled rename. Only a
-  // rename changes the revision, by 1, so a state with a lower revision is earlier and keeps the held values (#1888).
+  // The Project title, revision, and default first line that the workspace holds: from the last taken state, a settled
+  // change, or a read after an Activity event. A change of the Project adds 1 to the revision, so a state with a lower
+  // revision is earlier and keeps the held values (#1888).
   const held = useRef(projectName(state));
   const [heldName, setHeldName] = useState(held.current);
   const hold = (name: ReturnType<typeof projectName>) => { held.current = name; setHeldName(name); };
@@ -1941,8 +1951,8 @@ function Stage1View({
     // Equal also keeps them: an open takes the title from the Project read and the revision from the list read.
     if ((next.kind === "project-ready" || next.kind === "empty-project-ready") && name !== undefined
       && name.projectId === next.project.project.project_id && BigInt(next.revision) <= BigInt(name.revision)) {
-      setCurrent({ ...next, revision: name.revision,
-        project: { ...next.project, project: { ...next.project.project, title: name.title } } });
+      setCurrent({ ...next, revision: name.revision, project: { ...next.project, paragraph_first_line: name.firstLine,
+        project: { ...next.project.project, title: name.title } } });
       return;
     }
     hold(projectName(next));
@@ -1955,9 +1965,28 @@ function Stage1View({
     const name = held.current;
     if (answer.kind === "conflicted" || name === undefined || name.projectId !== answer.projectId) return;
     if (BigInt(answer.revision) >= BigInt(name.revision)) {
-      hold({ projectId: answer.projectId, title: answer.title, revision: answer.revision });
+      hold({ projectId: answer.projectId, title: answer.title, revision: answer.revision, firstLine: name.firstLine });
     }
   } });
+  const openName = projectName(current);
+  const shownName = openName !== undefined && heldName?.projectId === openName.projectId ? heldName : openName;
+  // The default first line of the paragraphs (ADR 0126). An applied change holds its revision, as a rename does.
+  const firstLine = useParagraphFirstLineSetting({ baseUrl, fetchImpl, cryptoImpl, project: shownName,
+    onApplied: (answer) => {
+      const name = held.current;
+      if (name?.projectId === answer.projectId && BigInt(answer.revision) >= BigInt(name.revision)) hold(answer);
+    } });
+  // Another tab changed the Project: the event has its title and revision, and a read gives its default first line.
+  const projectActivity = (events: readonly ProjectActivityEvent[]) => {
+    const revision = events.filter((event) => event.event_kind === "project_updated").at(-1)?.payload.revision;
+    const name = held.current;
+    if (name === undefined || typeof revision !== "string" || BigInt(revision) <= BigInt(name.revision)) return;
+    void getProject({ baseUrl, fetchImpl, projectId: name.projectId }).then((read) => {
+      const now = held.current;
+      if (now?.projectId !== read.project.project_id || BigInt(revision) <= BigInt(now.revision)) return;
+      hold({ projectId: now.projectId, title: read.project.title, revision, firstLine: read.paragraph_first_line });
+    }).catch(() => {});
+  };
   const nameOf = (open: ReturnType<typeof projectName> & object) =>
     renames.of(heldName?.projectId === open.projectId ? heldName : open);
   const [editorGeneration, setEditorGeneration] = useState(0);
@@ -1998,7 +2027,7 @@ function Stage1View({
   // settings address only opens or closes the settings card.
   const shownPath = useRef(globalThis.location.pathname);
   const settings = useSettingsCard({ scope: openScope, baseUrl, fetchImpl, cryptoImpl, initiallyShown: settingsShown,
-    shownPath });
+    shownPath, firstLine });
   const settingsMoved = useEffectEvent(settings.moved);
   const openedFromHome = (next: ControlledProjectState) => {
     const name = projectName(next);
@@ -2058,6 +2087,8 @@ function Stage1View({
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
         name={nameOf(projectName(current)!)}
         heldProject={() => held.current}
+        paragraphFirstLine={firstLine.shown}
+        onProjectActivity={projectActivity}
         unsavedNotice={unsavedNotice}
         startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
         settingsControl={settings.control}

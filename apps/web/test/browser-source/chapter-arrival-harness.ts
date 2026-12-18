@@ -145,6 +145,8 @@ export function arrivalServer() {
     // The other Projects of the list read, and the list reads that `refuse` refused.
     refusedLists: 0,
     volumeTitle: "Volume A",
+    // The default first line of the paragraphs of the Project, which the Project read gives (ADR 0126).
+    firstLine: "indented" as FirstLine,
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
@@ -231,7 +233,10 @@ export function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
-    if (name === `GET ${P}`) return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() } });
+    if (name === `GET ${P}`) {
+      return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() },
+        paragraph_first_line: server.firstLine });
+    }
     const chapterId = Object.keys(texts).find((id) => name === `GET ${P}/chapters/${id}`);
     if (chapterId !== undefined) {
       if (server.refuse.has(name)) {
@@ -401,7 +406,8 @@ export function arrivalServer() {
       texts[current] = { ...texts[current]!, revision, body, ...firstLine === undefined ? {} : { firstLine } };
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      return jsonResponse(createAppliedAuthorEditResponse({ request, body, firstLine, priorRevisionId: prior,
+      return jsonResponse(createAppliedAuthorEditResponse({ request, body, ...firstLine === undefined ? {} : { firstLine },
+        priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));

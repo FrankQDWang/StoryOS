@@ -314,7 +314,7 @@ function heldEdits(held: readonly HeldEdit[]) {
   const known = new Set<string>(BLOCK_IDS);
   const named = (id: unknown) => typeof id === "string" && !known.has(id) ? "new" : id;
   return held.map(({ origin, edit, blocks: shown }) => ({ origin,
-    primitives: editPrimitives(edit).map((primitive) => Object.fromEntries(Object.entries(primitive).map(([key, value]) =>
+    primitives: editPrimitives(edit as CapturedManuscriptEdit).map((primitive) => Object.fromEntries(Object.entries(primitive).map(([key, value]) =>
       [key, key.endsWith("manuscript_block_id") ? named(value) : value]))),
     blocks: shown.map((block) => ({ ...block, manuscript_block_id: named(block.manuscript_block_id) })) }));
 }
@@ -365,8 +365,8 @@ it.each([
   const held = input.held();
   expect({ held: heldEdits(held).map((item) => [item.origin, item.blocks,
     item.primitives.some((primitive) => primitive.kind === "set_first_line")]),
-  stored: held.length === 1 ? applied(before, held[0]!.edit) : [], shown: indents(editor) }).toEqual({
-    held: [["paste", expected, false]], stored: held[0]?.edit.resultingBlocks, shown });
+  stored: held.length === 1 ? applied(before, held[0]!.edit as CapturedManuscriptEdit) : [], shown: indents(editor) }).toEqual({
+    held: [["paste", expected, false]], stored: held[0]?.blocks, shown });
 });
 
 // The origin of a split or a join in a replacement (#2382) and the origin set_first_line (ADR 0126) do not cross: a

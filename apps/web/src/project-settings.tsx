@@ -2,14 +2,16 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEv
   type RefObject } from "react";
 
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { BodyTextSection } from "./body-text-section.tsx";
 import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
 import { showLandingMarkOn } from "./landing-mark.ts";
+import type { FirstLineSetting } from "./paragraph-first-line-setting.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { useHoverName } from "./symbol-button.tsx";
-import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol } from "./ui-symbols.tsx";
+import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol, TextLinesSymbol } from "./ui-symbols.tsx";
 import { WorkspaceCard } from "./workspace-card.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 
@@ -26,6 +28,8 @@ export type SettingsSectionProps = {
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
   /** The entry that the card opens at. The section shows it; the card then marks it. */
   landing?: Landing | undefined;
+  /** The default first line of the paragraphs of the Project. */
+  firstLine?: FirstLineSetting | undefined;
 };
 
 /** An open of the card at a Memory Entry. A new round marks the entry again. */
@@ -41,6 +45,7 @@ const SECTIONS: ReadonlyArray<{
   { key: "instruction", item: "项目指令", Symbol: InstructionSymbol, Section: ProjectInstructionSection },
   { key: "memory", item: "记忆", Symbol: MemorySymbol, Section: MemorySection },
   { key: "characters", item: "人物", Symbol: CharacterSymbol, Section: CharacterSection },
+  { key: "body", item: "正文", Symbol: TextLinesSymbol, Section: BodyTextSection },
 ];
 
 export const projectSettingsPath = (projectId: string) => `/projects/${projectId}/settings`;
@@ -106,7 +111,7 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  */
 export function ProjectSettingsCard({
   scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onFailed,
-  onSource, target,
+  onSource, target, firstLine,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -128,6 +133,8 @@ export function ProjectSettingsCard({
   onSource: (source: SettingsSource) => OpenResult;
   /** The Memory Entry that the card opens at, from the memory line of an answer. */
   target?: Landing | undefined;
+  /** The default first line of the paragraphs of the Project, for the section 正文. */
+  firstLine?: FirstLineSetting | undefined;
 }) {
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<Leaving>();
@@ -333,7 +340,7 @@ export function ProjectSettingsCard({
               className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
-                onCommand={key === "instruction" ? onCommand : undefined}
+                onCommand={key === "instruction" ? onCommand : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined} />
             </div>
           ))}
