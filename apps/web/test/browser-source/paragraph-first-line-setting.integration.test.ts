@@ -166,6 +166,21 @@ it("sends only the last of the presses that wait, and none when the Server has i
     shown: { manuscript: "indented", pressed: ["indented"], failure: undefined }, sent: 2, unexpected: [] });
 });
 
+// Another tab changed the Project. The first press gets a conflict, and a press back to the held value waits after it:
+// the conflict sentence of the first press stays in 正文.
+it("keeps the conflict of a press when a press back to the held value waits after it", async () => {
+  const { workspace, model, end } = await start([]);
+  workspace.server.projectRevision = 2;
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click('[data-first-line-choice="indented"]');
+  end();
+  await settled(model);
+  expect({ shown: shown(), sent: model.sent.length, unexpected: workspace.server.unexpected }).toEqual({
+    shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE }, sent: 1,
+    unexpected: [] });
+});
+
 // The Server refuses the command and its one retry, or the page gets no answer to both. A refusal keeps the earlier
 // choice with the sentence of 正文. With no answer, the page does not know the result. The next press of that choice
 // sends the same command with the same key, and its answer ends the sentence.

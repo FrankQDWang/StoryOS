@@ -167,7 +167,10 @@ export function useProjectChanges(options: {
         const list = actions.current.get(projectId) ?? [];
         list.shift();
         if (conflicted) {
-          for (const dropped of list) failAt(projectId, dropped, PROJECT_CHANGED_SENTENCE);
+          // The failure of the first action stays for its field. A dropped action of another field shows the sentence.
+          for (const dropped of list) {
+            if (fieldOf(dropped.command) !== fieldOf(command)) failAt(projectId, dropped, PROJECT_CHANGED_SENTENCE);
+          }
           list.length = 0;
         }
         const now = options.current?.(projectId) ?? next;
