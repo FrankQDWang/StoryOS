@@ -31,11 +31,22 @@ pub(crate) fn finish_stream(reference: &str) -> String {
     answer_stream(reference, ADVISORY)
 }
 
-/// As `finish_stream`, with `answer` as the answer of the `finish` call.
+/// As `finish_stream`, with `answer` as the answer of the `finish` call of a Run of the author and
+/// no used Memory Entry (ADR 0131).
 pub(crate) fn answer_stream(reference: &str, answer: &str) -> String {
+    finish_call_stream(reference, json!({"answer": answer, "used_memory": []}))
+}
+
+/// As `finish_stream`, for the `finish` call of a Subrun, which has only the answer (ADR 0131).
+pub(crate) fn subrun_finish_stream(reference: &str) -> String {
+    finish_call_stream(reference, json!({"answer": ADVISORY}))
+}
+
+/// A stream that reports `reference` and ends with one complete `finish` call with `arguments`.
+fn finish_call_stream(reference: &str, arguments: serde_json::Value) -> String {
     let call = json!({"id": "fc_finish", "type": "function_call", "status": "completed",
         "call_id": format!("call_finish_{reference}"), "name": "finish",
-        "arguments": json!({"answer": answer, "used_memory": []}).to_string()});
+        "arguments": arguments.to_string()});
     sse(&[
         json!({"type": "response.created",
                "response": {"id": reference, "status": "in_progress", "output": []}}),
