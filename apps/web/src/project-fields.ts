@@ -65,6 +65,8 @@ export function useProjectFields(options: { baseUrl: string; fetchImpl: typeof f
     take: (state: ControlledProjectState) => { hold(fieldsOf(state)); },
     /** Takes the fields of the answer of a Project command of the page. */
     answered: hold,
+    /** Reads the Project, as after a conflict of a Project command of the page. */
+    read,
     /** Reads the Project after a `project_updated` with a later revision, or at each Activity read while a read is owed. */
     activity: (events: readonly ProjectActivityEvent[]) => {
       const now = held.current;

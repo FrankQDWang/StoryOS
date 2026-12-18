@@ -24,6 +24,8 @@ const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replace
 const EXPORT = `POST ${P}/manuscript/exports`;
 const DELETE_C = `DELETE ${P}/chapters/${CHAPTER_C}`;
 const CREATE = `POST ${P}/volumes/${VOLUME}/chapters`;
+// The start of a paragraph that follows the default of the Project, indented, in the profile v2.
+const INDENT = "\u3000\u3000";
 
 let files: ReturnType<typeof captureDownloads> | undefined;
 afterEach(() => { files?.stop(); });
@@ -212,7 +214,7 @@ it.each([
   await expect.poll(() => files!.count()).toBe(1);
   const file = await downloaded();
   await expect.poll(() => workspace.shown().title).toBe(opened);
-  expect({ file: fileView(file), input: file.includes(`\n${input}\n`), made: made.length,
+  expect({ file: fileView(file), input: file.includes(`\n${INDENT}${input}\n`), made: made.length,
     unexpected: workspace.server.unexpected })
     .toEqual({ file: shown, input: true, made: 1, unexpected: [] });
 });
@@ -396,7 +398,7 @@ it.each([
   click("[data-export-start]");
   await expect.poll(() => files!.count()).toBe(1);
   const file = await downloaded();
-  expect({ file: fileView(file), base: file.includes("\nBase\n"), unexpected: workspace.server.unexpected })
+  expect({ file: fileView(file), base: file.includes(`\n${INDENT}Base\n`), unexpected: workspace.server.unexpected })
     .toEqual({ file: shown, base: true, unexpected: [] });
 });
 

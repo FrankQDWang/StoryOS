@@ -9,7 +9,7 @@ import { focusIsFree } from "./tree-change.ts";
 
 export const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";
 /** The sentence of a change of the default first line that the Server refused or failed with an answer. */
-export const FIRST_LINE_UNSAVED_SENTENCE = "段落首行未保存。请重试。";
+const FIRST_LINE_UNSAVED_SENTENCE = "段落首行未保存。请重试。";
 
 const UNCONFIRMED = {
   rename: "重命名未确认，标题已保留。请按 Enter 重试。",
@@ -156,6 +156,8 @@ export function useProjectChanges(options: {
     let next: ProjectTarget = target;
     let conflicted = false;
     let saved = false;
+    // The page does not know whether the Server applied the command.
+    let unknown = false;
     const fail = (sentence: string) => { failAt(projectId, asked, sentence); };
     void renameOwnedProject({ ...options, projectId, title, expectedProjectRevision: revision,
       ...(archived === undefined ? {} : { archived }),
@@ -176,6 +178,7 @@ export function useProjectChanges(options: {
         }
       })
       .catch((error: unknown) => {
+        unknown = !(error instanceof StoryOSProtocolError) || historicalAcknowledgementUnavailable(error);
         fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
           : command === "first_line" && error instanceof StoryOSProtocolError ? FIRST_LINE_UNSAVED_SENTENCE
           : UNCONFIRMED[command]);
@@ -194,8 +197,10 @@ export function useProjectChanges(options: {
         }
         const now = options.current?.(projectId) ?? next;
         // An action whose value the Project has then needs no command. It is the last wish of the author for its
-        // field, so it also ends the sentence of a failure of that field.
-        while (list.length > 0 && has(now, list[0]!)) {
+        // field, so it also ends the sentence of a failure of that field. After an unknown result, the Project of the
+        // page can be old for the field of the command, so an action of that field goes, and the Server answers it.
+        const judged = (asked: Asked) => !unknown || fieldOf(asked.command) !== fieldOf(command);
+        while (list.length > 0 && judged(list[0]!) && has(now, list[0]!)) {
           const done = list.shift()!;
           done.end?.settle(true);
           put(setFailures, failureKey(projectId, done.command));

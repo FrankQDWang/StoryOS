@@ -8,7 +8,7 @@ import updateProjectFixture from "../../../../generated/golden-wire/storyos-publ
 import { NOT_SAVED_SENTENCE } from "../../src/manuscript-readable-export.tsx";
 import { PROJECT_CHANGED_SENTENCE } from "../../src/project-change.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { P, RUN_START, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { P, RUN_START, VOLUME, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse, projectUpdatedEvent } from "./scenario.ts";
 import { cardShown } from "./settings-card-host.ts";
 
@@ -26,13 +26,14 @@ beforeEach(() => {
 afterEach(() => { history.replaceState(null, "", startAddress); });
 
 type Server = Awaited<ReturnType<typeof openWorkspace>>["server"];
-type Fault = "refused" | "unreachable";
+type Fault = "refused" | "unreachable" | "lost";
 type Sent = { title: string; paragraph_first_line?: string; expected_project_revision: string; key: string | null };
 
 /**
  * A model of the Project of the Server for the Update Project commands of the page: it applies a command at the current
  * revision, and it answers each other command with a conflict. `faults` gives the next answers that are a refusal of
- * the Server (status 503) or no answer, before the command applies. A promise in `holds` holds the next answer.
+ * the Server (status 503) or no answer, before the command applies, or no answer after it applies (`lost`). A promise
+ * in `holds` holds the next answer.
  */
 function projectModel(server: Server) {
   // `open` is the number of commands that have no answer or fault yet.
@@ -70,6 +71,7 @@ function projectModel(server: Server) {
       if (input.paragraph_first_line !== undefined) server.firstLine = input.paragraph_first_line as FirstLine;
       server.projectRevision += 1;
     }
+    if (fault === "lost") throw new TypeError("Failed to fetch");
     const effect = applied ? { ...updateProjectFixture.effect, title: server.projectTitle,
       revision: String(server.projectRevision) } : { kind: "conflicted", reason: "stale_project_revision" };
     return jsonResponse({ ...updateProjectFixture, project_scope: SCOPE,
@@ -127,6 +129,28 @@ async function rename(root: HTMLElement, title: string) {
   input.value = title;
   input.form!.requestSubmit();
 }
+/** Serves the export: `sent` gets the default of the Server when it takes each export command. */
+function exportRoutes(server: Server) {
+  const fixtureProject = exportedFixture.project_scope.project_id;
+  const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(fixtureProject, PROJECT)) as T;
+  const sent: string[] = [];
+  server.routes.set(`POST ${P}/manuscript/exports`, () => {
+    sent.push(server.firstLine);
+    return jsonResponse(forProject(exportedFixture), 202);
+  });
+  server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`,
+    () => jsonResponse({ ...forProject(readyExportFixture), export_profile: exportedFixture.effect.export_profile }));
+  return sent;
+}
+const outcome = () => document.querySelector("[data-readable-export]")?.getAttribute("data-export-outcome");
+const exportSentence = () => document.querySelector(".export-card [role=status]")?.textContent ?? "";
+/** Opens the export card and clicks 导出. */
+async function clickExport() {
+  click("[data-export-entry]");
+  await expect.poll(() => document.querySelector("[data-export-start]")).not.toBeNull();
+  click("[data-export-start]");
+  await expect.poll(outcome).toBe("waiting");
+}
 const ask = (title: string, revision: string, firstLine?: string) => ({ title, expected_project_revision: revision,
   ...(firstLine === undefined ? {} : { paragraph_first_line: firstLine }) });
 const without = ({ key: _key, ...rest }: Sent) => rest;
@@ -182,6 +206,26 @@ it("keeps the conflict of a press when a press back to the held value waits afte
   expect({ shown: shown(), sent: model.sent.length, unexpected: workspace.server.unexpected }).toEqual({
     shown: { manuscript: "indented", pressed: ["indented"], failure: PROJECT_CHANGED_SENTENCE }, sent: 1,
     unexpected: [] });
+});
+
+// The Server applies the first choice, and the page gets no answer to it and to its retry. The page does not know the
+// default of the Server, so the choice that waits goes at the revision that the page holds, and the Server answers it:
+// a conflict, with its sentence and a read of the Project (#2395).
+it("sends the choice that waits after a change with an unknown result, and shows the default of the Server at its "
+  + "conflict", async () => {
+  const { workspace, model, end } = await start(["lost", "unreachable"]);
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click('[data-first-line-choice="indented"]');
+  end();
+  await expect.poll(() => model.sent.length).toBe(3);
+  await settled(model);
+  await expect.poll(() => shown().manuscript).toBe("flush");
+  expect({ shown: shown(), sent: model.sent.map(without), server: [workspace.server.firstLine,
+    workspace.server.projectRevision], unexpected: workspace.server.unexpected }).toEqual({
+    shown: { manuscript: "flush", pressed: ["flush"], failure: PROJECT_CHANGED_SENTENCE },
+    sent: [ask("Project A", "1", "flush"), ask("Project A", "1", "flush"), ask("Project A", "1", "indented")],
+    server: ["flush", 2], unexpected: [] });
 });
 
 // The Server refuses the command and its one retry, or the page gets no answer to both. A refusal keeps the earlier
@@ -405,31 +449,47 @@ it.each([
   { name: "fails", faults: ["refused", "refused"] as Fault[], sent: [], outcome: "not_saved", sentence: NOT_SAVED_SENTENCE },
 ])("waits at 导出 for a change of the default first line that $name", async ({ name: _name, faults, ...expected }) => {
   const { workspace, model, end } = await start(faults);
-  const fixtureProject = exportedFixture.project_scope.project_id;
-  const forProject = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(fixtureProject, PROJECT)) as T;
-  // The default of the Server when it takes each export command.
-  const sent: string[] = [];
-  workspace.server.routes.set(`POST ${P}/manuscript/exports`, () => {
-    sent.push(workspace.server.firstLine);
-    return jsonResponse(forProject(exportedFixture), 202);
-  });
-  workspace.server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`,
-    () => jsonResponse({ ...forProject(readyExportFixture), export_profile: exportedFixture.effect.export_profile }));
-  const outcome = () => document.querySelector("[data-readable-export]")?.getAttribute("data-export-outcome");
+  const sent = exportRoutes(workspace.server);
   click('[data-first-line-choice="flush"]');
   await expect.poll(() => model.sent.length).toBe(1);
   click("[data-return-to-writing]");
   await expect.poll(cardShown).toBe(false);
-  click("[data-export-entry]");
-  await expect.poll(() => document.querySelector("[data-export-start]")).not.toBeNull();
-  click("[data-export-start]");
-  await expect.poll(outcome).toBe("waiting");
+  await clickExport();
   await new Promise(requestAnimationFrame);
   const held = sent.length;
   end();
   await settled(model);
   await expect.poll(outcome).toBe(expected.outcome);
-  expect({ held, sent, outcome: outcome(), sentence: document.querySelector(".export-card [role=status]")?.textContent
-    ?? "", unexpected: workspace.server.unexpected })
+  expect({ held, sent, outcome: outcome(), sentence: exportSentence(), unexpected: workspace.server.unexpected })
     .toEqual({ held: 0, ...expected, unexpected: [] });
+});
+
+// A create of a Chapter and a change of the default first line wait at the click of 导出, and the change fails before
+// the create ends. The export takes the changes at the click, so the failed change stops it (#2395).
+it("does not export when a change of the default first line fails while a create waits", async () => {
+  // The fake applies the tree commands, also a create.
+  const { workspace, model, end } = await start(["refused", "refused"], (server) => { server.deleteChapter = true; });
+  const sent = exportRoutes(workspace.server);
+  const create = `POST ${P}/volumes/${VOLUME}/chapters`;
+  click('[data-first-line-choice="flush"]');
+  await expect.poll(() => model.sent.length).toBe(1);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  workspace.server.holdAnswer(create);
+  click("[data-add-chapter]");
+  await expect.poll(() => document.querySelector('[data-chapter-placement="append"]')).not.toBeNull();
+  click('[data-chapter-placement="append"]');
+  await expect.poll(() => document.querySelector("form[data-create-chapter] input")).not.toBeNull();
+  const input = document.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+  input.value = "Chapter D";
+  input.form!.requestSubmit();
+  await expect.poll(() => workspace.server.isHeld(create)).toBe(true);
+  await clickExport();
+  end();
+  await settled(model);
+  const atFailure = { create: workspace.server.isHeld(create), outcome: outcome() };
+  workspace.server.release(create);
+  await expect.poll(outcome).toBe("not_saved");
+  expect({ atFailure, sent, sentence: exportSentence(), unexpected: workspace.server.unexpected }).toEqual({
+    atFailure: { create: true, outcome: "waiting" }, sent: [], sentence: NOT_SAVED_SENTENCE, unexpected: [] });
 });

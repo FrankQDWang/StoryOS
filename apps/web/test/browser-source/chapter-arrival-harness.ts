@@ -169,12 +169,16 @@ export function arrivalServer() {
     moveTo(chapterId: string) { current = chapterId; },
     currentChapter: () => current,
     /**
-     * The readable manuscript of the state now, as `render_readable_manuscript` of
-     * `crates/storyos-core/src/readable_export.rs` makes it: each Chapter, or only `chapterIds`.
+     * The readable manuscript of the state now in the profile v2, as `render_readable_manuscript` and
+     * `readable_chapter_body` of `crates/storyos-core/src/readable_export.rs` make it: each Chapter, or only
+     * `chapterIds`. A paragraph that is not empty starts with two U+3000 when its first line, or the default of the
+     * Project, is indented.
      */
     manuscript: (chapterIds?: readonly string[]) => `# ${server.volumeTitle}${Object.entries(texts)
       .filter(([id]) => chapterIds?.includes(id) ?? true)
-      .map(([, text]) => `\n\n## ${text.title}\n\n${text.body}`).join("")}\n`,
+      .map(([, text]) => `\n\n## ${text.title}\n\n${(text.blocks ?? [{ text: text.body, first_line: text.firstLine }])
+        .map((block) => block.text !== "" && (block.first_line ?? server.firstLine) === "indented"
+          ? `\u3000\u3000${block.text}` : block.text).join("\n")}`).join("")}\n`,
     editElsewhere(chapterId: string) {
       texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
       snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };

@@ -10,7 +10,7 @@ import { BoxCheckSymbol, BoxPartSymbol, FoldSymbol } from "./ui-symbols.tsx";
 export function ExportChapterList({ rows, selected, locked, onSelected, open, onOpen }: {
   rows: readonly ExportVolumeRow[];
   selected: ReadonlySet<string>;
-  /** While the export waits, the selection takes no change. */
+  /** While the export waits, the selection and the open Volumes take no change. */
   locked: boolean;
   onSelected: (next: ReadonlySet<string>) => void;
   open: ReadonlySet<string>;
@@ -32,7 +32,7 @@ export function ExportChapterList({ rows, selected, locked, onSelected, open, on
     onSelected(next);
   };
   return (
-    <div ref={list} className="export-list soft-edge" data-export-list="">
+    <div ref={list} className="export-list soft-edge">
       {rows.map((volume) => {
         const keys = volume.chapters.map((chapter) => chapter.key);
         const count = keys.filter((key) => selected.has(key)).length;
@@ -40,9 +40,10 @@ export function ExportChapterList({ rows, selected, locked, onSelected, open, on
         return (
           <div key={volume.volumeId} className="export-volume" data-export-volume={volume.volumeId}>
             <div className="export-row export-volume-row">
-              <button type="button" className="export-fold" aria-expanded={expanded}
+              <button type="button" className="export-fold" aria-expanded={expanded} aria-disabled={locked}
                 aria-label={`${expanded ? "折叠" : "展开"} ${volume.title}`} data-export-fold={volume.volumeId}
                 onClick={() => {
+                  if (locked) return;
                   const next = new Set(open);
                   if (expanded) next.delete(volume.volumeId);
                   else next.add(volume.volumeId);

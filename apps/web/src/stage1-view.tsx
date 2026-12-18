@@ -301,9 +301,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
   // The state that a click of 导出 shows: the end of each work that the page shows and of each change of the default
-  // first line (#2366), then the save of the input of the editor part that is present at that time (#2342).
-  const shownSaved = async () => await shownWork.ended() && await name.firstLineSaved()
-    && await (editor.current?.saved() ?? true);
+  // first line (#2366), then the save of the input of the editor part that is present at that time (#2342). The
+  // changes of the default first line are the ones at the click: a change that fails during the wait for a work
+  // leaves the list, and its end must still stop the export.
+  const shownSaved = async () => {
+    const firstLine = name.firstLineSaved();
+    return await shownWork.ended() && await firstLine && await (editor.current?.saved() ?? true);
+  };
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
@@ -1948,7 +1952,12 @@ function Stage1View({
     return now?.projectId === projectId ? now : undefined;
   }, onAnswer: (answer) => {
     const now = fields.now();
-    if (answer.kind === "conflicted" || now?.projectId !== answer.projectId) return;
+    if (now?.projectId !== answer.projectId) return;
+    // A conflict shows that the tab does not hold the Project of the Server, so the tab reads it.
+    if (answer.kind === "conflicted") {
+      fields.read(answer.projectId);
+      return;
+    }
     fields.answered({ projectId: answer.projectId, title: answer.title, revision: answer.revision,
       firstLine: answer.firstLine ?? now.firstLine });
   } });
