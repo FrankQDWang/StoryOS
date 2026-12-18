@@ -2,12 +2,14 @@
 .tree-footer .export-entry { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); cursor: pointer; }
 .export-entry svg { color: var(--muted); }
 .tree-footer .export-entry:hover, .tree-footer .export-entry[aria-expanded="true"] { background: var(--fill); }
-.export-card { width: 420px; }
-/* The top of the card stays at its place when the list opens: the closed card is in the middle, and the open card fits. */
+.export-card { position: relative; width: 420px; }
+/* The top of the card stays at its place when the list opens. `manuscript-readable-export.tsx` gives its top. */
 .workspace-card-layer[open]:has(> .export-card) { place-items: start center; }
-.export-card { margin-top: max(24px, min(50vh - 126px, 100vh - 534px)); }
-.export-card-note { margin: 4px 0 18px; color: var(--muted); }
-.export-choice { position: relative; display: flex; align-items: center; height: 40px; margin: 0 -10px; padding: 0 10px; border-radius: var(--radius-8); cursor: pointer; }
+/* The content box is 10 px wider at each side than the title, so the fill of a choice has room in it and the mark of a
+   choice is below the title. */
+.export-card > .workspace-card-content { margin: 0 -10px; }
+.export-card-note { margin: 4px 10px 18px; color: var(--muted); }
+.export-choice { position: relative; display: flex; align-items: center; height: 40px; padding: 0 10px; border-radius: var(--radius-8); cursor: pointer; }
 .export-choice:hover { background: var(--fill); }
 .export-choice input { position: absolute; opacity: 0; pointer-events: none; }
 .export-choice-mark { flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-right: 10px; border: 1.5px solid var(--faint); border-radius: var(--radius-round); background: var(--surface); }
@@ -24,10 +26,12 @@
 /* With nothing selected, 导出 is grey and does nothing. */
 .export-card .workspace-card-foot .export-button[data-export-empty] { background: var(--fill); color: var(--faint); cursor: default; }
 /* The list of 选择卷和章: a Volume row stays at the top while its Chapters scroll. */
-.export-list { max-height: min(252px, 100vh - 306px); margin: 6px 0 0; padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--assistant-panel); scrollbar-width: thin; }
+.export-list { max-height: min(252px, 100vh - 306px); margin: 6px 10px 0; padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--assistant-panel); scrollbar-width: thin; }
 .export-row { display: flex; align-items: center; padding-right: 10px; border-radius: var(--radius-8); scroll-margin: 40px; }
 .export-row:hover { background: var(--fill); }
-.export-volume-row { position: sticky; top: -5px; z-index: 1; background: var(--assistant-panel); }
+/* The Volume row shows whole at the top of the list, with a band edge of 4 px below it ("Scroll"). */
+.export-volume-row { position: sticky; top: 0; z-index: 1; background: var(--assistant-panel); }
+.export-volume-row::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); pointer-events: none; }
 .export-chapter-row { padding-left: 50px; }
 .export-fold { display: grid; flex: none; place-items: center; width: 26px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .export-fold svg { transition: rotate .12s; }

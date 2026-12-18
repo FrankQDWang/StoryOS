@@ -5,7 +5,7 @@ import { test } from "vitest";
 
 import { getHumanReadableManuscriptExport, getProject,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { TestServer, USER_A, UUID_V7, addVolume, assertForeignRefused, createProject, deleteChapterInput, id, problemOf,
+import { TestServer, USER_A, UUID_V7, addVolume, assertForeignRefused, createProject, id, problemOf,
   serverForFile, settleOnce, waitFor,
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject } from "../support/http-harness.ts";
@@ -111,31 +111,41 @@ test("the in-process Worker settles an admitted human-readable export to ready",
 test("exportHumanReadableManuscript writes only the selected Chapters in tree order", async () => {
   const project = await createProject(server, { title: "Selection Novel" });
   const { chapterIds: [first, second] } = await addVolume(project, ["Chapter A", "Chapter B"]);
-  const { chapterIds: [third] } = await addVolume(project, ["Chapter C"]);
-  const manuscript = async (chapterIds?: string[]) => {
-    const { sent, read } = await admitted(project, exportInput(project, chapterIds));
+  const { chapterIds: [third] } = await addVolume(project, ["Chapter C"], "Volume B");
+  const manuscript = async (input: CommandInput<"exportHumanReadableManuscript">) => {
+    const { sent, read } = await admitted(project, input);
     const page = await settled(read);
     if (page.status !== "ready") throw new Error("the export must settle to ready");
     return { sent, manuscript: page.manuscript_utf8 };
   };
-  const selected = await manuscript([third!, first!]);
-  assert.equal(selected.manuscript, "# Volume A\n\n## Chapter A\n\n\n\n# Volume A\n\n## Chapter C\n\n\n");
-  assert.equal((await manuscript([second!, third!, first!])).manuscript, (await manuscript()).manuscript);
+  const input = exportInput(project, [third!, first!]);
+  const selected = await manuscript(input);
+  assert.equal(selected.manuscript, "# Volume A\n\n## Chapter A\n\n\n\n# Volume B\n\n## Chapter C\n\n\n");
+  assert.equal((await manuscript(exportInput(project, [second!, third!, first!]))).manuscript,
+    (await manuscript(exportInput(project))).manuscript);
+  // The Server compares the values of the ids, so an id in upper case names the same Chapter.
+  assert.equal((await manuscript(exportInput(project, [third!.toUpperCase()]))).manuscript,
+    "# Volume B\n\n## Chapter C\n\n\n");
 
   assert.deepEqual(await selected.sent.command.send(), { response: selected.sent.response, body: selected.sent.body });
-  const changed = await problemOf(project.send("exportHumanReadableManuscript",
-    { ...exportInput(project, [first!]), key: selected.sent.command.key }));
+  // The same request with only another selection.
+  const body = input.request.export_human_readable_manuscript_input;
+  const changed = await problemOf(project.send("exportHumanReadableManuscript", { key: selected.sent.command.key,
+    request: { ...input.request, export_human_readable_manuscript_input: { ...body, chapter_ids: [first!] } } }));
   assert.deepEqual({ status: changed.status, code: changed.code }, { status: 409, code: "idempotency_binding_conflict" });
 });
 
-test("exportHumanReadableManuscript refuses a selection that is not a set of live Chapters of the Project", async () => {
-  const project = await createProject(server, { title: "Refused Selection Novel" });
-  const { chapterIds: [first, removed] } = await addVolume(project, ["Chapter A", "Chapter B"]);
-  await project.send("deleteChapter", deleteChapterInput(project, removed!, await project.treeRevision()));
-  const other = await addVolume(await createProject(server, { title: "Other Novel" }), ["Chapter X"]);
-  for (const chapterIds of [[], [first!, first!], [removed!], [id("ae98")], [other.chapterIds[0]!]]) {
-    const { status, code } = await problemOf(project.send("exportHumanReadableManuscript",
-      exportInput(project, chapterIds)));
-    assert.deepEqual({ status, code }, { status: 422, code: "export_selection_changed" }, JSON.stringify(chapterIds));
-  }
-});
+// The wire form of a selection. `readable_export_tests.rs` and `admit_tests.rs` have each refused selection.
+test("exportHumanReadableManuscript refuses a null selection, an id that is not a UUID, and a refused selection",
+  async () => {
+    const project = await createProject(server, { title: "Refused Selection Novel" });
+    const { chapterIds: [first] } = await addVolume(project, ["Chapter A"]);
+    const refused = [];
+    for (const chapterIds of [null, ["not-a-uuid"], [first!, first!]]) {
+      const { status, code } = await problemOf(project.send("exportHumanReadableManuscript",
+        exportInput(project, chapterIds as string[])));
+      refused.push({ status, code });
+    }
+    assert.deepEqual(refused, [{ status: 400, code: "invalid_request" }, { status: 400, code: "invalid_request" },
+      { status: 422, code: "export_selection_changed" }]);
+  });

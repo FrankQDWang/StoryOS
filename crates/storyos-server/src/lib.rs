@@ -783,13 +783,20 @@ fn validate_session_binding(
 }
 
 fn valid_uuid(value: &str) -> Result<(), ApiError> {
-    Uuid::parse_str(value).map(|_| ()).map_err(|_| {
-        problem(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "The request identity is invalid.",
-        )
-    })
+    canonical_uuid(value).map(|_| ())
+}
+
+/// The value of a request identity in the canonical form of the Server.
+fn canonical_uuid(value: &str) -> Result<String, ApiError> {
+    Uuid::parse_str(value)
+        .map(|uuid| uuid.to_string())
+        .map_err(|_| {
+            problem(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "The request identity is invalid.",
+            )
+        })
 }
 
 async fn project_reader(state: &ServerState) -> Result<PostgresProjectReader, ApiError> {

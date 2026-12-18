@@ -9,7 +9,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
-import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, CHAPTER_D, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
+import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
   VOLUME, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
@@ -30,11 +30,17 @@ afterEach(() => { files?.stop(); });
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 type Server = Workspace["server"];
-/** Serves the export. The file is the manuscript of the fake at the command, and `made` has each file. */
-function exportRoutes(server: Server) {
+/**
+ * Serves the export. The file is the manuscript of the fake at the command, with only the Chapters that the command
+ * names, and `made` has each file. `named` gets the `chapter_ids` of each command.
+ */
+function exportRoutes(server: Server, named: (readonly string[] | undefined)[] = []) {
   const made: string[] = [];
-  server.routes.set(EXPORT, () => {
-    made.push(server.manuscript());
+  server.routes.set(EXPORT, (init) => {
+    const { chapter_ids: chapterIds } = (JSON.parse(String(init?.body)) as { export_human_readable_manuscript_input:
+      { chapter_ids?: string[] } }).export_human_readable_manuscript_input;
+    named.push(chapterIds);
+    made.push(server.manuscript(chapterIds));
     return jsonResponse(forProject(exportedFixture), 202);
   });
   server.routes.set(`GET ${P}/manuscript/exports/${readyExportFixture.export_id}`, () =>
@@ -394,43 +400,86 @@ it.each([
     .toEqual({ file: shown, base: true, unexpected: [] });
 });
 
-// A new Chapter that the page shows before the Server gives its id can be selected (#2363). The command goes after the
-// wait, with the id that the create gave.
+// A new Chapter that the page shows before the Server gives its id can be selected (#2363). Its row keeps one key of
+// the page from its first show, also after the Server gave the id. The command goes after the wait, with that id.
+const exportRow = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
+  .filter((row) => row.textContent === title).at(-1)!;
+const exportRows = () => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
+  .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`);
+async function selectInCard() {
+  click("[data-export-entry]");
+  await expect.poll(() => document.querySelector('[data-export-range="selected"]')).not.toBeNull();
+  click('[data-export-range="selected"]');
+  await expect.poll(() => document.querySelector("[data-export-chapter]")).not.toBeNull();
+}
+
 it("exports a selected new Chapter after the wait for its create", async () => {
-  const selections: unknown[] = [];
-  const workspace = await openWorkspace((server) => {
-    server.deleteChapter = true;
-    exportRoutes(server);
-    const exported = server.routes.get(EXPORT)!;
-    server.routes.set(EXPORT, (init) => {
-      selections.push((JSON.parse(String(init?.body)) as { export_human_readable_manuscript_input:
-        { chapter_ids?: string[] } }).export_human_readable_manuscript_input.chapter_ids);
-      return exported(init);
-    });
-  });
+  const workspace = await openWorkspace((server) => { server.deleteChapter = true; });
+  const made = exportRoutes(workspace.server);
   files = captureDownloads(window);
   workspace.server.hold(DELETE_C);
   workspace.server.holdAnswer(CREATE);
   await removeChapterC();
   await createChapterD();
-  click("[data-export-entry]");
-  await expect.poll(() => document.querySelector('[data-export-range="selected"]')).not.toBeNull();
-  click('[data-export-range="selected"]');
-  const rows = () => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-    .map((row) => `${row.querySelector("input")!.checked ? "☑" : "☐"} ${row.textContent}`);
-  await expect.poll(rows).toEqual(["☑ Chapter A", "☐ Chapter B", "☐ Chapter D"]);
-  const check = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-export-chapter]")]
-    .find((row) => row.textContent === title)!.querySelector("input")!.click();
-  check("Chapter D");
-  check("Chapter A");
+  await selectInCard();
+  await expect.poll(exportRows).toEqual(["☑ Chapter A", "☐ Chapter B", "☐ Chapter D"]);
+  exportRow("Chapter D").querySelector("input")!.click();
+  exportRow("Chapter A").querySelector("input")!.click();
   click("[data-export-start]");
   await expect.poll(outcome).toBe("waiting");
   await expect.poll(() => workspace.server.isHeld(DELETE_C)).toBe(true);
   workspace.server.release(DELETE_C);
   await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
-  const atCreate = selections.length;
+  const atCreate = made.length;
   workspace.server.release(CREATE);
   await expect.poll(() => files!.count()).toBe(1);
-  expect({ atCreate, selections, unexpected: workspace.server.unexpected })
-    .toEqual({ atCreate: 0, selections: [[CHAPTER_D]], unexpected: [] });
+  expect({ atCreate, file: fileView(await downloaded()).chapters, unexpected: workspace.server.unexpected })
+    .toEqual({ atCreate: 0, file: ["Chapter D"], unexpected: [] });
+});
+
+it("keeps the check of a selected new Chapter when its create lands before the press", async () => {
+  const workspace = await openWorkspace((server) => { server.deleteChapter = true; });
+  const named = [] as (readonly string[] | undefined)[];
+  exportRoutes(workspace.server, named);
+  files = captureDownloads(window);
+  workspace.server.holdAnswer(CREATE);
+  await createChapterD();
+  await selectInCard();
+  exportRow("Chapter D").querySelector("input")!.click();
+  exportRow("Chapter A").querySelector("input")!.click();
+  const before = { key: exportRow("Chapter D").getAttribute("data-export-chapter") };
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  workspace.server.release(CREATE);
+  await expect.poll(() => document.querySelector(`.tree-panel li[data-chapter-id="${CHAPTER_D}"]`)).not.toBeNull();
+  const after = { key: exportRow("Chapter D").getAttribute("data-export-chapter"), rows: exportRows(), card: card() };
+  click("[data-export-start]");
+  await expect.poll(() => files!.count()).toBe(1);
+  expect({ keyOfPage: before.key?.startsWith("create-"), sameKey: after.key === before.key, rows: after.rows,
+    card: after.card, named, file: fileView(await downloaded()).chapters, unexpected: workspace.server.unexpected })
+    .toEqual({ keyOfPage: true, sameKey: true, rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☑ Chapter D"],
+      card: { outcome: "idle", button: "导出", sentence: "已选 1 章" }, named: [[CHAPTER_D]], file: ["Chapter D"],
+      unexpected: [] });
+});
+
+it("sends the id of its own create for a new Chapter with the title of an earlier new Chapter", async () => {
+  const workspace = await openWorkspace((server) => { server.deleteChapter = true; });
+  const named = [] as (readonly string[] | undefined)[];
+  exportRoutes(workspace.server, named);
+  files = captureDownloads(window);
+  await createChapterD();
+  await expect.poll(() => document.querySelector(`.tree-panel li[data-chapter-id="${CHAPTER_D}"]`)).not.toBeNull();
+  workspace.server.holdAnswer(CREATE);
+  await createChapterD();
+  await selectInCard();
+  for (const input of document.querySelectorAll<HTMLInputElement>("[data-export-chapter] input:checked")) input.click();
+  exportRow("Chapter D").querySelector("input")!.click();
+  const rows = exportRows();
+  click("[data-export-start]");
+  await expect.poll(outcome).toBe("waiting");
+  await expect.poll(() => workspace.server.isHeld(CREATE)).toBe(true);
+  workspace.server.release(CREATE);
+  await expect.poll(() => files!.count()).toBe(1);
+  expect({ rows, named, unexpected: workspace.server.unexpected })
+    .toEqual({ rows: ["☐ Chapter A", "☐ Chapter B", "☐ Chapter C", "☐ Chapter D", "☑ Chapter D"],
+      named: [[CHAPTER_E]], unexpected: [] });
 });

@@ -3,7 +3,8 @@ import type { CreateChapterPlacement } from "../../../generated/typescript/story
 import { givesKeyToComposition } from "./composing.ts";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
-import { focusIsFree, leftField, type TreeChanges, useCreateRevision, useSubmitThatWaits } from "./tree-change.ts";
+import { focusIsFree, leftField, newCreateKey, type TreeChanges, useCreateRevision, useSubmitThatWaits }
+  from "./tree-change.ts";
 
 /** The form of a new Chapter. At the click it becomes the row of the new Chapter (ADR 0123). */
 export function InlineCreateChapter(props: {
@@ -16,8 +17,10 @@ export function InlineCreateChapter(props: {
   const [error, setError] = useState("");
   const [typed, setTyped] = useState<{ title: string; focus: boolean }>();
   const revisions = useCreateRevision();
+  // The form creates one Chapter, so its row has one key from the first show to the answer.
+  const [key] = useState(newCreateKey);
   const send = (title: string) => {
-    const change = props.changes.begin({ kind: "create-chapter", volumeId: props.volumeId,
+    const change = props.changes.begin({ kind: "create-chapter", key, volumeId: props.volumeId,
       placement: props.placement, title: title.trim() });
     if (change === undefined) return false;
     const revision = revisions.take(change.revision);
@@ -40,7 +43,7 @@ export function InlineCreateChapter(props: {
       }).finally(() => { pending.current = false; props.onPendingChanged(false); });
     return true;
   };
-  const later = useSubmitThatWaits((title) => ({ kind: "create-chapter",
+  const later = useSubmitThatWaits((title) => ({ kind: "create-chapter", key,
     volumeId: props.volumeId, placement: props.placement, title: title.trim() }), props.changes, send, props.onPendingChanged);
   const submit = (title: string) => {
     if (!title.trim() || pending.current || closed.current) return;

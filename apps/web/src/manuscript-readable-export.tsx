@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -8,13 +8,13 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { ExportChapterList } from "./export-chapter-list.tsx";
 import { forgetHumanReadableExport, requestOwnedHumanReadableExport, selectionChanged } from "./export-human-readable.ts";
-import { exportRows, selectedChapterIds } from "./export-selection.ts";
+import { exportRows, type ExportVolumeRow, selectedChapterIds } from "./export-selection.ts";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { DownloadSymbol } from "./ui-symbols.tsx";
-import type { NewTreeItem } from "./tree-change.ts";
+import type { NewTreeItem, TreeChanges } from "./tree-change.ts";
 import { WorkspaceCard } from "./workspace-card.tsx";
 
 type ExportOutcome =
@@ -35,6 +35,10 @@ type ReadyExportPage = Extract<GetHumanReadableManuscriptExportResponse, { statu
 /** The sentence of the card when work that the click showed did not reach the Server (#2342). */
 export const NOT_SAVED_SENTENCE = "稿件还没有保存好，这次没有导出。";
 
+/** The space above the card at the least, and the space below the closed card that the open list can need. */
+const CARD_EDGE = 24;
+const LIST_ROOM = 282;
+
 /** The sentence of the card when the Server refused the selection (#2363). */
 export const SELECTION_CHANGED_SENTENCE = "选中的章节有变化，请重新选择。";
 
@@ -51,7 +55,7 @@ export function ManuscriptExport({
   title,
   tree,
   newRows,
-  createdId,
+  onCreated,
   currentChapterId,
   onSelectionChanged,
   baseUrl,
@@ -66,8 +70,7 @@ export function ManuscriptExport({
   tree: GetManuscriptTreeResponse | undefined;
   /** The new rows that the tree shows and `tree` does not have yet. */
   newRows: readonly NewTreeItem[];
-  /** The id that the Server gave to a new row, also before the page shows it. */
-  createdId: (item: NewTreeItem) => string | undefined;
+  onCreated: TreeChanges["onCreated"];
   currentChapterId: string | undefined;
   /** Reads the tree again after the Server refused the selection. */
   onSelectionChanged: () => void;
@@ -83,9 +86,12 @@ export function ManuscriptExport({
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<ExportOutcome>({ kind: "idle" });
   const [range, setRange] = useState<"all" | "selected">("all");
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [openVolumes, setOpenVolumes] = useState<ReadonlySet<string>>(new Set());
-  const rows = tree === undefined ? [] : exportRows(tree, newRows);
+  // The selection and the open Volumes, from the first show of the list with the tree.
+  const [choice, setChoice] = useState<{ selected: ReadonlySet<string>; open: ReadonlySet<string> }>();
+  // The Chapter id of each create that the Server applied while the card is open, by the key of its row.
+  const landed = useRef(new Map<string, string>());
+  const [, setLandedCount] = useState(0);
+  const rows = tree === undefined ? [] : exportRows(tree, newRows, landed.current);
   // Each open, close, and export starts a new generation. Only the export of the current generation changes the page.
   const generation = useRef(0);
   const entry = useRef<HTMLButtonElement>(null);
@@ -96,21 +102,72 @@ export function ManuscriptExport({
     forgetHumanReadableExport(projectId);
   }, [projectId]);
 
+  // The listener is on before a create that waits now can get its answer.
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    return onCreated((key, id) => {
+      landed.current.set(key, id);
+      setLandedCount((count) => count + 1);
+    });
+  }, [open, onCreated]);
+
+  // The closed card is in the middle of the window, and its top stays when the list opens. The height of the closed
+  // card is its first height after the dialog shows, so a change of its content keeps it in the middle.
+  useLayoutEffect(() => {
+    const card = open ? document.querySelector<HTMLElement>(".export-card") : null;
+    if (card === null) return undefined;
+    let closedHeight: number | undefined;
+    const place = () => {
+      if (closedHeight === undefined) return;
+      const middle = (window.innerHeight - closedHeight) / 2;
+      // The dialog layer fills the window with no padding, and the card starts at its top.
+      card.style.top = `${Math.max(CARD_EDGE, Math.min(middle, window.innerHeight - closedHeight - LIST_ROOM))}px`;
+    };
+    const shows = new ResizeObserver(() => {
+      if (closedHeight !== undefined || card.offsetHeight === 0) return;
+      closedHeight = card.offsetHeight;
+      place();
+    });
+    shows.observe(card);
+    window.addEventListener("resize", place);
+    return () => {
+      shows.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
+
+  // The list takes its first state when it first shows with the tree: the Current Chapter selected and its Volume open.
+  const listShows = open && range === "selected" && tree !== undefined;
+  useLayoutEffect(() => {
+    if (listShows && choice === undefined) setChoice(firstChoice(rows, currentChapterId));
+  });
+
   function openCard(): void {
     generation.current += 1;
+    landed.current = new Map();
     setOutcome({ kind: "idle" });
     setRange("all");
-    setSelected(new Set(currentChapterId === undefined ? [] : [currentChapterId]));
-    setOpenVolumes(new Set(rows.filter((volume) => volume.chapters.some((chapter) => chapter.key === currentChapterId))
-      .map((volume) => volume.volumeId)));
+    setChoice(undefined);
     setOpen(true);
   }
 
-  function closeCard(): void {
+  /** Each close ends each intent of the Project: the next 导出 is a new command. */
+  function closeCard(end: ExportOutcome = { kind: "idle" }): void {
     generation.current += 1;
     forgetHumanReadableExport(projectId);
-    setOutcome({ kind: "idle" });
+    setOutcome(end);
     setOpen(false);
+  }
+
+  /** A change of the choice or of the selection ends the last attempt. While the export waits, nothing changes. */
+  function change(step: () => void): void {
+    if (busy) return;
+    if (outcome.kind !== "idle") {
+      generation.current += 1;
+      forgetHumanReadableExport(projectId);
+      setOutcome({ kind: "idle" });
+    }
+    step();
   }
 
   async function requestExport(): Promise<void> {
@@ -129,7 +186,7 @@ export function ManuscriptExport({
       }
       if (shownSaved !== undefined) setOutcome({ kind: "requested" });
       const chapterIds = chosen === undefined ? undefined
-        : selectedChapterIds(chosen.keys, chosen.rows, createdId);
+        : selectedChapterIds(chosen.keys, chosen.rows, landed.current);
       const accepted = await requestOwnedHumanReadableExport({ baseUrl, fetchImpl, cryptoImpl, projectId, chapterIds });
       if (generation.current !== current) return;
       const exportId = accepted.operation_ref?.kind === "human_readable_manuscript_export"
@@ -146,8 +203,7 @@ export function ManuscriptExport({
         return;
       }
       download(end.page.manuscript_utf8, exportFileName(title));
-      setOutcome({ kind: "ready", exportId: end.page.export_id, exportProfile: end.page.export_profile });
-      setOpen(false);
+      closeCard({ kind: "ready", exportId: end.page.export_id, exportProfile: end.page.export_profile });
     } catch (error) {
       if (generation.current !== current) return;
       if (selectionChanged(error)) {
@@ -198,6 +254,7 @@ export function ManuscriptExport({
   // The counts of 全部稿件 are the rows of the tree, also a new row.
   const added = (kind: NewTreeItem["kind"]) => newRows.filter((row) => row.kind === kind).length;
   const chapterCount = tree?.volumes.reduce((total, volume) => total + volume.chapters.length, 0) ?? 0;
+  const selected = choice?.selected ?? new Set<string>();
   const shownKeys = new Set(rows.flatMap((volume) => volume.chapters.map((chapter) => chapter.key)));
   const count = [...selected].filter((key) => shownKeys.has(key)).length;
   const empty = range === "selected" && count === 0;
@@ -214,13 +271,13 @@ export function ManuscriptExport({
         <DownloadSymbol />导出稿件
       </button>
       {open ? (
-        <WorkspaceCard title="导出稿件" className="export-card" opener={entry} onClose={closeCard} foot={(
+        <WorkspaceCard title="导出稿件" className="export-card" opener={entry} onClose={() => closeCard()} foot={(
           <>
             <p role="status" data-readable-export-error={outcome.kind === "historical" ? "" : undefined}
               data-export-count={sentence === null && range === "selected" ? "" : undefined}>
               {sentence ?? (range === "selected" ? count === 0 ? "还没有选择" : `已选 ${count} 章` : null)}
             </p>
-            <button ref={cancel} type="button" className="card-cancel" onClick={closeCard}>取消</button>
+            <button ref={cancel} type="button" className="card-cancel" onClick={() => closeCard()}>取消</button>
             {outcome.kind === "historical" ? null : (
               // The button keeps the focus during the export, so it is not disabled.
               <button type="button" className="export-button" data-card-focus="" data-export-start=""
@@ -234,7 +291,7 @@ export function ManuscriptExport({
           <p className="export-card-note">保存为一个文本文件，下载到这台电脑。</p>
           <label className="export-choice">
             <input type="radio" name="export-range" data-export-range="all" checked={range === "all"}
-              onChange={() => setRange("all")} />
+              aria-disabled={busy} onChange={() => change(() => setRange("all"))} />
             <span className="export-choice-mark" />
             <span className="export-choice-name">全部稿件</span>
             {tree === undefined ? null : (
@@ -243,13 +300,14 @@ export function ManuscriptExport({
           </label>
           <label className="export-choice">
             <input type="radio" name="export-range" data-export-range="selected" checked={range === "selected"}
-              onChange={() => setRange("selected")} />
+              aria-disabled={busy} onChange={() => change(() => setRange("selected"))} />
             <span className="export-choice-mark" />
             <span className="export-choice-name">选择卷和章</span>
           </label>
-          {range === "selected" ? (
-            <ExportChapterList rows={rows} selected={selected} onSelected={setSelected} open={openVolumes}
-              onOpen={setOpenVolumes} />
+          {listShows && choice !== undefined ? (
+            <ExportChapterList rows={rows} selected={choice.selected} locked={busy}
+              onSelected={(next) => change(() => setChoice({ ...choice, selected: next }))} open={choice.open}
+              onOpen={(next) => setChoice({ ...choice, open: next })} />
           ) : null}
         </WorkspaceCard>
       ) : null}
@@ -267,4 +325,12 @@ function download(text: string, name: string): void {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+/** The first state of the list: the Current Chapter selected and its Volume open. */
+function firstChoice(rows: readonly ExportVolumeRow[], currentChapterId: string | undefined) {
+  const volume = rows.find((each) => each.chapters.some((chapter) => chapter.chapterId === currentChapterId));
+  const current = volume?.chapters.find((chapter) => chapter.chapterId === currentChapterId);
+  return { selected: new Set(current === undefined ? [] : [current.key]),
+    open: new Set(volume === undefined ? [] : [volume.volumeId]) };
 }

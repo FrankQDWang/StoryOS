@@ -381,8 +381,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               title={name.title}
               tree={shownTree}
               newRows={changes.newRows}
-              createdId={changes.createdId}
-              currentChapterId={status.selectedChapterId}
+              onCreated={changes.onCreated}
+              currentChapterId={currentChapterId}
               onSelectionChanged={readTree}
               baseUrl={baseUrl}
               fetchImpl={fetchImpl}

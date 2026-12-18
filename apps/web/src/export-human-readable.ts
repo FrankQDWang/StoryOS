@@ -1,6 +1,6 @@
 import { digestExportHumanReadableManuscript, exportHumanReadableManuscript, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ExportHumanReadableManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { type CommandFlight, endsWithoutRetry, sendOwnedCommand } from "./owned-command.ts";
+import { type CommandFlight, endsWithoutRetry, sendOwnedCommand, waitAfterRateLimit } from "./owned-command.ts";
 import { refusedWith } from "./refused-command.ts";
 
 // One flight for each Project and selection, so that two selections never share one idempotency key.
@@ -35,6 +35,7 @@ export async function requestOwnedHumanReadableExport(options: {
     digest: digestExportHumanReadableManuscript,
     send: exportHumanReadableManuscript,
     endsCommand: (error) => endsWithoutRetry(error) || selectionChanged(error),
+    beforeRetry: waitAfterRateLimit,
   });
 }
 

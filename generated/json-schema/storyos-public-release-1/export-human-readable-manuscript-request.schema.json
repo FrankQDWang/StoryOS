@@ -8,10 +8,7 @@
             "format": "uuid",
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "client_contract_revision": {
           "type": "string"

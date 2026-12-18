@@ -38,17 +38,14 @@ pub(super) async fn export_human_readable_manuscript(
         request,
         &EXPORT_HUMAN_READABLE_MANUSCRIPT,
         |body: &contracts::ExportHumanReadableManuscriptRequest| {
-            let input = &body.export_human_readable_manuscript_input;
-            // The correlation identity precedes the Chapter identities in the problem order.
-            valid_uuid(&input.correlation_id)?;
-            let extent = match &input.chapter_ids {
+            let extent = match &body.export_human_readable_manuscript_input.chapter_ids {
                 None => ReadableExportExtent::EachChapter,
-                Some(chapter_ids) => {
-                    for chapter_id in chapter_ids {
-                        valid_uuid(chapter_id)?;
-                    }
-                    ReadableExportExtent::SelectedChapters(chapter_ids.clone())
-                }
+                Some(chapter_ids) => ReadableExportExtent::SelectedChapters(
+                    chapter_ids
+                        .iter()
+                        .map(|chapter_id| canonical_uuid(chapter_id))
+                        .collect::<Result<_, _>>()?,
+                ),
             };
             Ok(ExportHumanReadableManuscriptInput {
                 export_id: Uuid::now_v7().to_string(),

@@ -43,8 +43,14 @@ pub const EXPORT_HUMAN_READABLE_MANUSCRIPT_METHOD: &str =
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ExportHumanReadableManuscriptInput {
-    // The Chapters to export. With no value, the export has each Chapter.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // The Chapters to export. With no value, the export has each Chapter. The field can
+    // be absent, but its value cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "chapter_ids"
+    )]
+    #[schemars(with = "Vec<String>")]
     #[ts(optional)]
     pub chapter_ids: Option<Vec<String>>,
     pub client_contract_revision: String,
@@ -94,4 +100,10 @@ pub struct ExportHumanReadableManuscriptResponse {
     pub operation_ref: Option<HumanReadableManuscriptExportRef>,
     pub project: ControlledProject,
     pub effect: ExportHumanReadableManuscriptEffect,
+}
+
+fn chapter_ids<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    Vec::deserialize(deserializer).map(Some)
 }

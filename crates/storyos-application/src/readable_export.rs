@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use storyos_core::{ReadableExportChapter, ReadableExportVolume};
@@ -20,6 +21,7 @@ pub struct ExportHumanReadableManuscriptInput {
 pub enum ReadableExportExtent {
     EachChapter,
     /// The Chapters of the author's selection, which the export writes in the order of the tree.
+    /// Each id has the canonical form of the live tree.
     SelectedChapters(Vec<String>),
 }
 
@@ -36,30 +38,30 @@ pub fn tree_of_readable_export_extent(
     tree: CanonicalTreeFacts,
     extent: &ReadableExportExtent,
 ) -> Result<CanonicalTreeFacts, ReadableExportSelectionChanged> {
-    let selected = match extent {
+    let ids = match extent {
         ReadableExportExtent::EachChapter => return Ok(tree),
-        ReadableExportExtent::SelectedChapters(selected) => selected,
+        ReadableExportExtent::SelectedChapters(ids) => ids,
     };
-    // Each live Chapter counts one time, so a Chapter that the selection names two times fails.
-    let live = tree
-        .volumes
-        .iter()
-        .flat_map(|volume| &volume.chapters)
-        .filter(|chapter| selected.iter().any(|id| id == chapter.chapter_id.as_ref()))
-        .count();
-    if selected.is_empty() || live != selected.len() {
+    // A Chapter that the selection names two times makes the set smaller than the selection.
+    let selected: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+    if selected.is_empty() || selected.len() != ids.len() {
         return Err(ReadableExportSelectionChanged);
     }
-    let volumes = tree
+    let mut kept = 0;
+    let volumes: Vec<_> = tree
         .volumes
         .into_iter()
         .filter_map(|mut volume| {
             volume
                 .chapters
-                .retain(|chapter| selected.iter().any(|id| id == chapter.chapter_id.as_ref()));
+                .retain(|chapter| selected.contains(chapter.chapter_id.as_ref()));
+            kept += volume.chapters.len();
             (!volume.chapters.is_empty()).then_some(volume)
         })
         .collect();
+    if kept != selected.len() {
+        return Err(ReadableExportSelectionChanged);
+    }
     Ok(CanonicalTreeFacts { volumes, ..tree })
 }
 

@@ -6,7 +6,7 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AdmittedProjectCommand, ArchiveExportOperation, ArchiveExportRefusal, ArchiveExportWorkStore,
     ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport, CompleteReadableExport,
-    ExportHumanReadableManuscriptError, ExportHumanReadableManuscriptInput,
+    DeleteChapterInput, ExportHumanReadableManuscriptError, ExportHumanReadableManuscriptInput,
     ExportProjectArchiveInput, PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE,
     ProjectCommandEnvelope, ProjectCommandError, ReadableExportExtent, ReadableExportOperation,
     ReadableExportSelectionChanged, ReadableExportWorkStore, RefusableCommandError,
@@ -17,6 +17,9 @@ use uuid::Uuid;
 use crate::PostgresProjectReader;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_structure::{
+    DELETE_CHAPTER, delete_chapter, new_chapter, new_volume,
+};
 use crate::shared_tests::command_sequence_support::{
     CommandCall, Route, SequenceError, issued, run_without_foreign_keys, seed_project, stores,
     with_new_request_ids,
@@ -582,27 +585,68 @@ async fn an_archive_build_refusal_writes_no_row_and_the_archive_pins_its_own_adm
 async fn a_selection_refusal_writes_no_row_and_keeps_the_challenge_unused() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut call = export_call::<ExportHumanReadableManuscriptInput>(&store, /*base*/ 0xe6c0).await;
-    call.input.extent = ReadableExportExtent::SelectedChapters(vec![Uuid::now_v7().to_string()]);
-    let refused = call.input.admit(&store, &call.envelope).await;
-    let refused_rows = admitted_rows(&admin, &call).await;
-    call.input.extent = ReadableExportExtent::EachChapter;
+    // The Project has a live Chapter and a deleted Chapter. Another Project has a live Chapter.
+    let scope = seed_project(&store, "e6c0").await;
+    let volume = new_volume(&store, &scope, 0xe6c1, /*expected_tree_revision*/ 1).await;
+    let live = new_chapter(&store, &scope, 0xe6c2, &volume, 2).await;
+    let deleted = new_chapter(&store, &scope, 0xe6c3, &volume, 3).await;
+    let delete = DeleteChapterInput {
+        chapter_id: deleted.clone(),
+        expected_tree_revision: 4,
+    };
+    delete_chapter(
+        &store,
+        &issued(&store, &scope, 0xe6c4, &DELETE_CHAPTER, delete).await,
+    )
+    .await
+    .unwrap();
+    let other_scope = seed_project(&store, "e6d0").await;
+    let other_volume = new_volume(&store, &other_scope, 0xe6d1, 1).await;
+    let other = new_chapter(&store, &other_scope, 0xe6d2, &other_volume, 2).await;
+    let mut call = issued(
+        &store,
+        &scope,
+        0xe6c9,
+        &ExportHumanReadableManuscriptInput::ROUTE,
+        ExportHumanReadableManuscriptInput::new(Uuid::now_v7().to_string()),
+    )
+    .await;
+
+    let mut refusals = Vec::new();
+    for (name, chapter_id) in [
+        ("unknown", Uuid::now_v7().to_string()),
+        ("deleted", deleted.as_ref().to_owned()),
+        ("another Project", other.as_ref().to_owned()),
+    ] {
+        call.input.extent = ReadableExportExtent::SelectedChapters(vec![chapter_id]);
+        let refused = call.input.admit(&store, &call.envelope).await;
+        let ([admissions, operations, sources, receipts, _, unused], fence) =
+            admitted_rows(&admin, &call).await;
+        refusals.push((
+            name,
+            matches!(
+                refused,
+                Err(RefusableCommandError::RefusedBeforeAdmission(
+                    ReadableExportSelectionChanged
+                ))
+            ),
+            [admissions, operations, sources, receipts, unused],
+            fence,
+        ));
+    }
+    call.input.extent = ReadableExportExtent::SelectedChapters(vec![live.as_ref().to_owned()]);
     let admitted = export(&store, &call).await.unwrap();
     settle(&store, &call, &admitted).await;
 
-    assert!(
-        matches!(
-            refused,
-            Err(RefusableCommandError::RefusedBeforeAdmission(
-                ReadableExportSelectionChanged
-            ))
-        ),
-        "a Chapter that the live tree does not have must refuse before the Admission: {refused:?}"
-    );
-    let ([admissions, operations, sources, receipts, _, unused], fence) = refused_rows;
+    let refused_rows = ([0, 0, 0, 0, 1], Some("pending none".to_owned()));
     assert_eq!(
-        ([admissions, operations, sources, receipts, unused], fence),
-        ([0, 0, 0, 0, 1], Some("pending none".to_owned()))
+        refusals,
+        [
+            ("unknown", true, refused_rows.0, refused_rows.1.clone()),
+            ("deleted", true, refused_rows.0, refused_rows.1.clone()),
+            ("another Project", true, refused_rows.0, refused_rows.1),
+        ],
+        "a Chapter that the live tree of the Project does not have refuses before the Admission"
     );
 }
 
