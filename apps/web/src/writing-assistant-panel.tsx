@@ -35,6 +35,7 @@ import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
 import { shownSkillName } from "./skill-selection.ts";
 import type { ProjectReads } from "./project-reads.ts";
+import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
 import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
 
@@ -66,6 +67,8 @@ export type AssistantContext = {
   cryptoImpl: Crypto;
   /** The reads of the open. The first assistance read and the first Skills read of the panel use them (#1937). */
   reads?: ProjectReads | undefined;
+  /** Opens a Memory Entry in the settings card, from the memory line of an answer. */
+  openMemoryEntry?: ((link: HTMLElement, target: MemoryEntryTarget) => void) | undefined;
 };
 
 /** The text of the answer of the model, which the panel shows with Markdown, or `undefined`. */
@@ -79,7 +82,8 @@ function answerText(run: ShownRun): string | undefined {
  */
 function answered(run: ShownRun): boolean {
   if (!settledRun(run)) return false;
-  if (runResults(run) !== undefined) return true;
+  // The memory line of a Run with only Memory writes is no answer (ADR 0130).
+  if (runResults(run)?.some((result) => result.kind !== "memory_write") === true) return true;
   if (stoppedWithoutResult(run)) return false;
   switch (run.decision.kind) {
     case "advisory":

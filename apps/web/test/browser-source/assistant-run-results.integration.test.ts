@@ -59,10 +59,15 @@ const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state:
 const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
   "打开了网页「example.org、tide.example.net」"];
-// Each Memory write of the turn is one line at the position of its result (ADR 0094).
-const create = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "create", title: "铜铃" };
-const change = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "change", title: "铜铃声" };
-const remove = { kind: "memory_write", decision_id: "018f0000-0000-7001-8000-000000000d27", action: "delete", title: "旧雨" };
+// The Memory writes of the turn are one memory line after its results (ADR 0130).
+const BELL = "018f0000-0000-7001-8000-000000000d61";
+const LIN = "018f0000-0000-7001-8000-000000000d62";
+const RAIN = "018f0000-0000-7001-8000-000000000d63";
+const write = (action: string, memory_entry_id: string, entry_type: string, title: string) => ({ kind: "memory_write",
+  decision_id: PROPOSAL_DECISION, action, memory_entry_id, entry_type, title, current: action !== "delete" });
+const create = write("create", BELL, "foreshadowing", "铜铃");
+const change = write("change", BELL, "foreshadowing", "铜铃声");
+const remove = write("delete", RAIN, "other", "旧雨");
 const WITH_WRITES = completedRun("018f0000-0000-7001-8000-000000000d32", [create, proposal, remove, answer]);
 const ARTIFACT_LINES = [
   "High water was at 10.42. The port log is not available.",
@@ -74,7 +79,8 @@ const ARTIFACT_LINES = [
 ];
 
 /** Renders the panel for the stored request and returns its host, the opened Proposals, and a cleanup. */
-async function renderPanel(runs: readonly { run_id: string }[], stored: object) {
+async function renderPanel(runs: readonly { run_id: string }[], stored: object,
+  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void) {
   seedProseRequest({ scope, chapterId: CHAPTER,
     conversationId: CONVERSATION, ...stored });
   const watch = runWatchFake();
@@ -94,7 +100,8 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object) 
   await act(async () => {
     host.root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto,
+        openMemoryEntry },
       onOpenedProposal: (locator) => { opened.push(locator.proposalId); },
     }));
   });
@@ -107,7 +114,7 @@ function shownResults(section: Element | null) {
   return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
     + "[data-assistant-tool-uses] li, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
-    + "[data-proposal-location]") ?? []]
+    + "[data-proposal-location], .memory-line-sum") ?? []]
     .map(item => item.textContent);
 }
 
@@ -121,7 +128,7 @@ it.each([
   ["a Proposal and a final answer text", completedRun("018f0000-0000-7001-8000-000000000d31", [proposal, answer]),
     [PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a create, a Proposal, a delete, and a final answer text", WITH_WRITES,
-    ["已记住：铜铃", PROPOSAL_SENTENCE, LOCATION, "已删除记忆：旧雨", ANSWER]],
+    [PROPOSAL_SENTENCE, LOCATION, ANSWER, "已记住 2 条"]],
 ])("shows each result of a Run with %s in the order of the model", async (_, run, expected) => {
   await inActEnvironment(async () => {
     const panel = await renderPanel([run], { message: "Check the tides and revise the passage.",
@@ -185,31 +192,79 @@ it("shows the line of a search by meaning with no error, in the current turn and
   });
 });
 
-it("shows a Memory write as the result of a Run with no other result, also of a cancelled Run in a history turn",
+// A Run with only a Memory write has its memory line and no answer actions (ADR 0130).
+it("shows the Memory write of a Run with no other result as its memory line, also of a cancelled Run in a history turn",
   async () => {
     // The author cancelled the earlier Run after its change settled. The entry is stored, so the Run read gives it.
     const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d42", [change]), status: "cancelled",
       decision: { kind: "absent" } };
-    const current = completedRun("018f0000-0000-7001-8000-000000000d43", [create]);
+    const current = { ...completedRun("018f0000-0000-7001-8000-000000000d43", [create]), decision: { kind: "advisory",
+      decision_id: PROPOSAL_DECISION, selected: true, text: "", continuation: { kind: "absent" } } };
     await inActEnvironment(async () => {
       const panel = await renderPanel([earlier, current], { message: "记住铜铃。",
         correlationId: "018f0000-0000-7001-8000-000000000d18", idempotencyKey: "018f0000-0000-7001-8000-000000000d19",
         snapshotId: "018f0000-0000-7001-8000-000000000d1a", runId: current.run_id,
         history: [{ requestId: "018f0000-0000-7001-8000-000000000d1b", chapterId: CHAPTER, conversationId: CONVERSATION,
-          runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: "cancelled" }] });
+          runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: "cancelled" }] }, () => undefined);
       try {
-        const history = () => panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
-        const turn = () => panel.host.querySelector("[data-assistant-current-run]");
-        // The line has no control and no link, and the sentence for a Run with no result is not there. Only 复制 is
-        // below it.
-        await expect.poll(() => [shownResults(history()), shownResults(turn()),
-          [history(), turn()].map(section => section?.querySelectorAll("a, button:not([data-copy-answer])").length)])
-          .toEqual([["已记住：铜铃声"], ["已记住：铜铃"], [0, 0]]);
+        const turns = () => [panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`),
+          panel.host.querySelector("[data-assistant-current-run]")];
+        await expect.poll(() => turns().map((turn) => [shownResults(turn),
+          [...turn?.querySelectorAll("button[data-memory-line-entry]") ?? []].map((link) => link.getAttribute(
+            "data-memory-line-entry")), turn?.querySelectorAll("[data-answer-actions]").length]))
+          .toEqual([[["已更新：伏笔 · 铜铃声"], [BELL], 0], [["已记住：伏笔 · 铜铃"], [BELL], 0]]);
       } finally {
         await panel.remove();
       }
     });
   });
+
+const LIN_CREATE = write("create", LIN, "character", "林舟");
+it.each([
+  ["three entries, one made and changed by the Run", [create, change, LIN_CREATE, remove, answer],
+    "已记住 3 条", ["已记住伏笔 · 铜铃声", "已记住人物 · 林舟", "已删除其他 · 旧雨"],
+    [{ memoryEntryId: BELL, character: false }, { memoryEntryId: LIN, character: true }]],
+  ["a change of an earlier entry and an entry that the Run made and deleted",
+    [change, LIN_CREATE, write("delete", LIN, "character", "林舟"), answer], "已更新：伏笔 · 铜铃声", [],
+    [{ memoryEntryId: BELL, character: false }]],
+  ["an entry that a later Run deleted", [{ ...create, current: false }, answer], "已记住：伏笔 · 铜铃", [], []],
+  ["two entries with one action", [create, LIN_CREATE, answer], "已记住 2 条", ["伏笔 · 铜铃", "人物 · 林舟"],
+    [{ memoryEntryId: BELL, character: false }, { memoryEntryId: LIN, character: true }]],
+  ["one change", [change, answer], "已更新：伏笔 · 铜铃声", [], [{ memoryEntryId: BELL, character: false }]],
+  ["one character entry", [LIN_CREATE, answer], "已记住：人物 · 林舟", [], [{ memoryEntryId: LIN, character: true }]],
+  ["one deleted entry", [remove, answer], "已删除：其他 · 旧雨", [], []],
+  ["no write", [answer], undefined, [], []],
+])("shows the memory line of an answer with %s, and each entry opens the settings card", async (_, results, line,
+  lines, opened) => {
+  const run = completedRun("018f0000-0000-7001-8000-000000000d46", results);
+  await inActEnvironment(async () => {
+    const targets: object[] = [];
+    const panel = await renderPanel([run], { message: "记住。",
+      correlationId: "018f0000-0000-7001-8000-000000000d47", idempotencyKey: "018f0000-0000-7001-8000-000000000d48",
+      snapshotId: "018f0000-0000-7001-8000-000000000d49", runId: run.run_id },
+    (link, target) => { targets.push({ link: link.textContent, ...target }); });
+    try {
+      const turn = () => panel.host.querySelector("[data-assistant-current-run]")!;
+      await expect.poll(() => turn().querySelector("[data-answer-actions]")).not.toBeNull();
+      const count = turn().querySelector<HTMLButtonElement>("[data-memory-line-count]");
+      const closed = [count?.getAttribute("aria-expanded"), turn().querySelector<HTMLElement>("[data-memory-line] ul")?.hidden];
+      await act(async () => count?.click());
+      const shown = [...turn().querySelectorAll("[data-memory-line] li")].map((item) => item.textContent);
+      // The line is after the answer and before its actions.
+      const order = [...turn().querySelectorAll(".assistant-result, [data-memory-line], [data-answer-actions]")]
+        .map((item) => item.className.split(" ")[0]);
+      const links = [...turn().querySelectorAll<HTMLButtonElement>("button[data-memory-line-entry]")];
+      await act(async () => { for (const link of links) link.click(); });
+      expect({ line: turn().querySelector(".memory-line-sum")?.textContent, closed, shown, order, targets })
+        .toEqual({ line, closed: lines.length > 0 ? ["false", true] : [undefined, undefined], shown: lines,
+          order: line === undefined ? ["assistant-result", "answer-actions"]
+            : ["assistant-result", "memory-line", "answer-actions"],
+          targets: opened.map((target, index) => ({ link: links[index]?.textContent, ...target })) });
+    } finally {
+      await panel.remove();
+    }
+  });
+});
 
 const LIST_ANSWER = { kind: "answer", decision_id: "018f0000-0000-7001-8000-000000000d28",
   text: "先看两处：\n\n- **开头**太快\n- 结尾\n\n3. 甲\n4. 乙" };
@@ -256,7 +311,8 @@ async function renderTurns(earlier: { run_id: string; status: string }, current:
   } };
 }
 
-it("copies each answer as the page shows it, with its results and no step, Skill line, or location row", async () => {
+it("copies each answer as the page shows it, with its results and no step, Skill line, location row, or memory line",
+  async () => {
   // The author stopped the earlier Run after a change of a Memory entry and a Proposal settled.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d55", [change, proposal]), status: "cancelled",
     decision: { kind: "absent" }, tool_uses: WITH_USES.tool_uses };
@@ -274,9 +330,8 @@ it("copies each answer as the page shows it, with its results and no step, Skill
       await expect.poll(() => panel.copies.length).toBe(2);
       expect({ clicked, copies: panel.copies }).toEqual({ clicked: "已复制", copies: [
         [RESEARCH_SYNTHESIS_SENTENCE, ARTIFACT_LINES[0], ARTIFACT_LINES.slice(1, 3).map((line) => `• ${line}`).join("\n"),
-          ARTIFACT_LINES.slice(3).map((line) => `• ${line}`).join("\n"), "已记住：铜铃", PROPOSAL_SENTENCE, LIST_COPY]
-          .join("\n\n"),
-        `已记住：铜铃声\n\n${PROPOSAL_SENTENCE}`,
+          ARTIFACT_LINES.slice(3).map((line) => `• ${line}`).join("\n"), PROPOSAL_SENTENCE, LIST_COPY].join("\n\n"),
+        PROPOSAL_SENTENCE,
       ] });
       await expect.poll(() => [0, 1].map((turn) => panel.copy(turn).getAttribute("aria-label")), { timeout: 3000 })
         .toEqual(["复制", "复制"]);

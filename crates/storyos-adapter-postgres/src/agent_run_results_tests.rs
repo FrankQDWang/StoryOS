@@ -1,6 +1,6 @@
 //! The Memory writes of a Run in its results (ADR 0091, ADR 0094): the order,
 //! a refused call, a version of background work, a read of one Model Attempt, a cancel after
-//! a settled write, and a pass that flags an entry of a Run. Test prefixes `a27` and `a28`.
+//! a settled write, and a pass that flags an entry of a Run. Test prefixes `a27`, `a28`, and `fc1` to `fc6`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ fn script(action: &str, arguments: &Value) -> String {
 }
 
 /// Each result of the Run read of `run_id` as one value: the action, the entry number, the type,
-/// and the title of a Memory write, the kind of each other result.
+/// the title, and the present state of a Memory write, the kind of each other result.
 async fn results(
     store: &PostgresProjectReader,
     admin: &Client,
@@ -50,12 +50,14 @@ async fn results(
                 memory_entry_id,
                 entry_type,
                 title,
+                current,
                 ..
             } => json!([
                 action,
                 number(admin, &memory_entry_id).await,
                 entry_type,
-                title
+                title,
+                current
             ]),
             AgentRunResultInspect::Answer { .. } => json!("answer"),
             other => json!(format!("{other:?}")),
@@ -121,8 +123,12 @@ async fn each_settled_write_is_a_result_at_the_position_of_its_call() {
     let new = ConversationSelection::New;
     let run_id = admitted(&store, &scope, &chapter_id, "fc2", &message, new.clone()).await;
     complete(&store, &admin, &scope, &run_id).await;
-    let plain = admitted(&store, &scope, &chapter_id, "fc3", "Help.", new).await;
+    let plain = admitted(&store, &scope, &chapter_id, "fc3", "Help.", new.clone()).await;
     complete(&store, &admin, &scope, &plain).await;
+    // A later Run deletes the entry 2, so the writes of the first Run name an entry that is gone.
+    let message = script("delete", &json!({"entry": 2}));
+    let later = admitted(&store, &scope, &chapter_id, "fc6", &message, new).await;
+    complete(&store, &admin, &scope, &later).await;
     let run = store
         .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
         .await
@@ -140,20 +146,22 @@ async fn each_settled_write_is_a_result_at_the_position_of_its_call() {
         ["settled", "settled", "refused", "settled"]
     );
     // The refused call gives no result, and the version of background work is no result of
-    // either Run.
+    // either Run. Each write gives the present state of its entry.
     assert_eq!(
         (
             results(&store, &admin, &scope, &run_id).await,
-            results(&store, &admin, &scope, &plain).await
+            results(&store, &admin, &scope, &plain).await,
+            results(&store, &admin, &scope, &later).await
         ),
         (
             json!([
-                ["create", 2, "foreshadowing", "铜铃"],
-                ["change", 2, "foreshadowing", "铜铃声"],
-                ["delete", 1, "other", "旧雨"],
+                ["create", 2, "foreshadowing", "铜铃", false],
+                ["change", 2, "foreshadowing", "铜铃声", false],
+                ["delete", 1, "other", "旧雨", false],
                 "answer"
             ]),
-            json!(["answer"])
+            json!(["answer"]),
+            json!([["delete", 2, "foreshadowing", "铜铃声", false], "answer"])
         )
     );
     // The public decision stays the final answer, and a read of one Model Attempt has no results.
@@ -214,7 +222,7 @@ async fn a_run_cancelled_after_a_settled_write_gives_the_write() {
         ),
         (
             "cancelled false",
-            json!([["create", 1, "character", "林舟"]])
+            json!([["create", 1, "character", "林舟", true]])
         )
     );
 }
@@ -256,7 +264,7 @@ async fn a_pass_that_flags_an_entry_of_a_run_gives_the_run_no_result() {
         ),
         (
             json!([["applied", null, 1]]),
-            json!([["create", 1, "character", "林舟"], "answer"])
+            json!([["create", 1, "character", "林舟", true], "answer"])
         )
     );
 }

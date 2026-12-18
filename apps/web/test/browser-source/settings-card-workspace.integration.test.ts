@@ -9,7 +9,7 @@ import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE } from "../../src/address-chapter.ts
 import { CONVERSATION_BUSY_SENTENCE } from "../../src/writing-assistant-panel.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import {
-  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, useArrivalWorkspace,
+  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, seedRun, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { cardShown } from "./settings-card-host.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -466,4 +466,50 @@ it.each([
   await expect.poll(() => field()?.value).toBe("Old rule.");
   const focused = document.activeElement!;
   expect([focused.closest("[data-project-settings]") !== null, focused.matches(":focus-visible")]).toEqual([true, ring]);
+});
+
+// The memory line of an answer opens each entry in the settings card (ADR 0130): at 记忆, or at 人物 with its character
+// selected, with the entry in view, the focus, and the landing mark. An entry that the settings do not have now opens
+// the section with no mark.
+it("opens the entry of a press on the memory line at its section, with the focus and the landing mark", async () => {
+  const [bell, lin, gone] = ["018f0000-0000-7001-8000-0000000a2111", "018f0000-0000-7001-8000-0000000a2112",
+    "018f0000-0000-7001-8000-0000000a2113"];
+  const stored = (id: string, number: string, entry_type: MemoryEntryInspect["entry_type"], title: string) => ({
+    ...entry(null), memory_entry_id: id, entry_number: number, entry_type, title });
+  const write = (id: string, entry_type: string, title: string) => ({ kind: "memory_write",
+    decision_id: "018f0000-0000-7001-8000-0000000a2114", action: "create", memory_entry_id: id, entry_type, title, current: true });
+  const workspace = await openWorkspace((server) => {
+    settingsRoutes(server, [stored(bell, "1", "foreshadowing", "铜铃"),
+      stored("018f0000-0000-7001-8000-0000000a2115", "2", "character", "阿禾"), stored(lin, "3", "character", "林舟")]);
+    seedRun(server, CHAPTER, []);
+    server.run = { ...server.run!, results: [write(lin, "character", "林舟"), write(bell, "foreshadowing", "铜铃"),
+      write(gone, "other", "旧雨"), { kind: "answer", decision_id: "018f0000-0000-7001-8000-0000000a2114",
+        text: "记住了。" }] };
+  });
+  await expect.poll(() => document.querySelector("[data-memory-line-count]")).not.toBeNull();
+  click("[data-memory-line-count]");
+  const link = (id: string) => document.querySelector<HTMLElement>(`button[data-memory-line-entry="${id}"]`)!;
+  /** Presses the line of `id` and gives the section, the selected name, the entry with the focus, and its mark. */
+  const open = async (id: string) => {
+    link(id).click();
+    await expect.poll(() => cardShown() && document.querySelector("[data-memory-entry-id]") !== null).toBe(true);
+    await expect.poll(() => document.activeElement?.closest("[data-project-settings]") !== null).toBe(true);
+    const focused = document.activeElement as HTMLElement;
+    const shown = { section: document.querySelector('[data-settings-item][aria-current="true"]')
+      ?.getAttribute("data-settings-item"), name: document.querySelector(
+      '[data-settings-panel]:not([hidden]) [data-character-name][aria-current="true"]')?.textContent ?? null, focused: focused.getAttribute("data-memory-entry-id")
+      ?? focused.getAttribute("data-settings-item"), marked: [...document.querySelectorAll(".landing-mark")]
+      .map((item) => item.getAttribute("data-memory-entry-id")) };
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(cardShown).toBe(false);
+    return { ...shown, back: document.activeElement === link(id) };
+  };
+
+  expect({ lin: await open(lin), bell: await open(bell), gone: await open(gone), unexpected: workspace.server.unexpected })
+    .toEqual({
+      lin: { section: "characters", name: "林舟", focused: lin, marked: [lin], back: true },
+      bell: { section: "memory", name: null, focused: bell, marked: [bell], back: true },
+      gone: { section: "memory", name: null, focused: "memory", marked: [], back: true },
+      unexpected: [],
+    });
 });

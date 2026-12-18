@@ -586,6 +586,8 @@ pub enum AgentRunResultInspect {
         memory_entry_id: String,
         entry_type: MemoryEntryTypeInspect,
         title: String,
+        /// True when the entry exists at the read: no later version deleted it.
+        current: bool,
     },
     /// The final answer text of a completed Run. A final answer with no text is no result.
     Answer { decision_id: String, text: String },

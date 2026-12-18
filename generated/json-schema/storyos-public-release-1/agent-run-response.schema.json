@@ -251,6 +251,10 @@
             "action": {
               "$ref": "#/$defs/MemoryWriteActionInspect"
             },
+            "current": {
+              "description": "True when the entry exists at the read: no later version deleted it.",
+              "type": "boolean"
+            },
             "decision_id": {
               "type": "string"
             },
@@ -276,7 +280,8 @@
             "action",
             "memory_entry_id",
             "entry_type",
-            "title"
+            "title",
+            "current"
           ],
           "type": "object"
         },

@@ -4,7 +4,7 @@ import type { DeleteStep, MemoryEntries } from "./memory-entries.ts";
 import type { SettingsSectionProps } from "./project-settings.tsx";
 
 // The author approved the group names, the origin lines, and the two sentences on 2026-11-16.
-const GROUP_NAMES: Record<MemoryEntryTypeInspect, string> = {
+export const GROUP_NAMES: Record<MemoryEntryTypeInspect, string> = {
   writing_preference: "写作偏好",
   foreshadowing: "伏笔",
   character: "人物",
@@ -71,7 +71,8 @@ export function MemorySection({ scope, memory }: SettingsSectionProps) {
             <h3>{GROUP_NAMES[group.type]}</h3>
             <ul>
               {group.entries.map((entry) => (
-                <li key={entry.memory_entry_id} className="memory-entry" data-memory-entry={entry.entry_number}>
+                <li key={entry.memory_entry_id} className="memory-entry" data-memory-entry={entry.entry_number}
+                  data-memory-entry-id={entry.memory_entry_id} tabIndex={-1}>
                   <h4>{entry.title}</h4>
                   <Flag entry={entry} projectId={scope.project_id} />
                   <p className="memory-entry-text">{entry.text}</p>
