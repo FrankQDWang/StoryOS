@@ -375,7 +375,7 @@ async function payloadDigest(payload: unknown): Promise<string> {
 
 /** The Activity event of an Update Project of another tab, which gives the Project `title` at `revision`. */
 export async function projectUpdatedEvent(title: string, revision: string, sequence = "1"): Promise<ProjectActivityEvent> {
-  const payload = { kind: "project_updated", title, revision } as unknown as ProjectActivityEvent["payload"];
+  const payload = { kind: "project_updated", title, revision };
   const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-0000002365b1",
     commandId: "018f0000-0000-7001-8000-0000002365b2", receiptId: "018f0000-0000-7001-8000-0000002365b3",
     correlationId: "018f0000-0000-7001-8000-0000002365b4", revisionId: REVISION,
