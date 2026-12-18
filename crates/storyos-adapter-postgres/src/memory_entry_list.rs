@@ -1,4 +1,4 @@
-//! The read of the current Memory Entries of a Project for the settings page (ADR 0094).
+//! The read of the current Memory Entries of a Project for the settings card (ADR 0094).
 //! The source of an entry is the first source reference of its current version. A reference to a
 //! record that the Project does not have now is unavailable and does not fail the read (Memory
 //! contract, section 10). A flag version gives the flag with its source (ADR 0094). A

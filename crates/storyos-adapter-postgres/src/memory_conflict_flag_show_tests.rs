@@ -1,5 +1,5 @@
 //! The conflict flag in a Run and its removal (ADR 0094): the Memory Index, the result
-//! of `read_memory_entry`, and the list of the settings page with and without a flag, and the
+//! of `read_memory_entry`, and the list of the settings card with and without a flag, and the
 //! removal by a change and by a delete of the author. Each test completes each Run. The lead of
 //! these tests is `90`.
 

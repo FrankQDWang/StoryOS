@@ -36,7 +36,7 @@ function ArrivalNoticeView({ unsaved, onClose }: { unsaved: UnsavedArrival; onCl
         <h3>这段文字没有保存</h3>
         <p>切换章节时输入的文字没有保存到这一章。请复制这段文字，再粘贴到需要的位置。</p>
       </div>
-      <pre data-arrival-notice-text="">{text}</pre>
+      <pre className="soft-edge" data-arrival-notice-text="">{text}</pre>
       <button type="button" data-arrival-notice-copy="" onClick={copy}>{copied ? "已复制" : "复制文字"}</button>
       <button type="button" data-arrival-notice-close="" onClick={onClose}>关闭</button>
     </section>

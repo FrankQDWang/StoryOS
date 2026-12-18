@@ -1498,7 +1498,10 @@ it("marks the candidate of a location click one time", async () => {
   await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
     .toEqual({ title: "Chapter A", save: "saved", failure: "", inFlight: [] });
   await expect.poll(() => marks.length).toBeGreaterThan(0);
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  // No read is open, so only a render of the mark itself can mark again, and each such render ends before the second
+  // frame after the mark.
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
   watch.disconnect();
   expect({ marks, unexpected: server.log.unexpected })
     .toEqual({ marks: [[`${PROPOSAL.proposal_id} landing-mark landing-mark-1`]], unexpected: [] });

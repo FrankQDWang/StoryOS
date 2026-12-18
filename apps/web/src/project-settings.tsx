@@ -72,6 +72,7 @@ export type SettingsCardHandle = {
 };
 
 /** The commands of the card: none waits, one waits, or the last one failed and the card shows its section. */
+/** A failure of a command of the card comes before the wait of the other commands. */
 export type SettingsCommands = "idle" | "waiting" | "failed";
 
 /** The source of a link of the card, from its workspace address. */
@@ -93,10 +94,12 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * waits (ADR 0123): when each command is applied, the workspace opens the source, and when one fails, the card shows
  * the section of the failure with its sentence. A close in that time closes at the click: the owner keeps the card
  * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
+ * `onFailed` tells each failure at once, also while another command waits.
  * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
  */
 export function ProjectSettingsCard({
-  scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onSource,
+  scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onFailed,
+  onSource,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -111,7 +114,9 @@ export function ProjectSettingsCard({
   onStay: (via: SettingsClose) => void;
   /** A command that waited after a close failed: the card shows again at its section. */
   onShowAgain: () => void;
-  onCommands: (state: SettingsCommands) => void;
+  /** True while a command of the card waits. */
+  onCommands: (waits: boolean) => void;
+  onFailed: () => void;
   /** Opens the source in the workspace and closes the card, or gives the sentence of a refusal. */
   onSource: (source: SettingsSource) => OpenResult;
 }) {
@@ -144,19 +149,13 @@ export function ProjectSettingsCard({
   }])), []);
   const hasUnsaved = unsaved.size > 0;
   const commandWaits = saveWaits || memory.waiting;
-  // The failures at the start of the commands that wait, so that their end gives "failed" or "idle".
-  const commandStart = useRef<{ saves: number; deletes: number }>(undefined);
+  useEffect(() => { onCommands(commandWaits); }, [commandWaits]);
+  const failures = saveFailures + memory.failed.length;
+  const toldFailures = useRef(failures);
   useEffect(() => {
-    if (commandWaits) {
-      commandStart.current ??= { saves: saveFailures, deletes: memory.failed.length };
-      onCommands("waiting");
-      return;
-    }
-    const start = commandStart.current;
-    if (start === undefined) return;
-    commandStart.current = undefined;
-    onCommands(saveFailures > start.saves || memory.failed.length > start.deletes ? "failed" : "idle");
-  }, [commandWaits]);
+    if (failures > toldFailures.current) onFailed();
+    toldFailures.current = failures;
+  }, [failures]);
   const onCommand = (state: "waiting" | "applied" | "failed") => {
     setSaveWaits(state === "waiting");
     if (state === "failed") setSaveFailures((count) => count + 1);

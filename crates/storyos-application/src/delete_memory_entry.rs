@@ -8,7 +8,7 @@ use storyos_core::{
 
 use crate::{ActivityApplied, ProjectCommandSettlement, RefusableCommandError};
 
-/// One delete of a Memory Entry by the author on the settings page.
+/// One delete of a Memory Entry by the author on the settings card.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeleteMemoryEntryInput {
     pub memory_entry_id: String,

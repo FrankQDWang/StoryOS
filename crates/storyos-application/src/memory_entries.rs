@@ -1,4 +1,4 @@
-//! The query of the current Memory Entries of a Project for the settings page (ADR 0094).
+//! The query of the current Memory Entries of a Project for the settings card (ADR 0094).
 //! The list has each current entry that the Agent can read. It does not read the
 //! Conversation Memory Settings, and it has no pages: the Host limits of S7-D1a and S7-D1a2 bound
 //! it.

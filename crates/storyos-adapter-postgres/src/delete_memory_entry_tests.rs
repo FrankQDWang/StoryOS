@@ -36,7 +36,7 @@ const TWO_ENTRIES: [Version<'static>; 3] = [
     (1, 2, 3, "current", "character", "阿青", "沉默的船夫。"),
 ];
 
-/// The number of each entry that the settings page lists in the Project of `scope`.
+/// The number of each entry that the settings card lists in the Project of `scope`.
 async fn listed(store: &PostgresProjectReader, scope: &ProjectScope) -> Vec<u64> {
     let entries = list_memory_entries(store, scope).await.unwrap().unwrap();
     entries.iter().map(|entry| entry.number).collect()
@@ -138,7 +138,7 @@ async fn each_row_of_the_outcome_table_settles_and_the_deleted_version_keeps_its
     );
 }
 
-/// After the delete, the settings page and the Index of the next Run omit the entry, a read and
+/// After the delete, the settings card and the Index of the next Run omit the entry, a read and
 /// a change of it are refused, a search does not find it, and the Project Export Archive has each
 /// version row.
 #[tokio::test]

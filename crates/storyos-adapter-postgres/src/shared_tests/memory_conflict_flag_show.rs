@@ -28,7 +28,7 @@ pub(crate) async fn run(
     run_id
 }
 
-/// The flag of each entry in the list of the settings page, in the order of the list.
+/// The flag of each entry in the list of the settings card, in the order of the list.
 pub(crate) async fn listed_flags(
     store: &PostgresProjectReader,
     scope: &ProjectScope,

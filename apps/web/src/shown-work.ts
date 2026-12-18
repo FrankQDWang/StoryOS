@@ -37,6 +37,3 @@ export function createShownWork(): ShownWork {
     },
   };
 }
-
-/** The work of no page, for a part that has no workspace view, such as a test of one part. */
-export const NO_SHOWN_WORK: Pick<ShownWork, "start"> = { start: () => () => {} };

@@ -95,8 +95,10 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   useEffect(() => { close.current?.focus(); }, []);
   useEffect(() => {
     // The close button is the only control, so Tab and Shift+Tab keep the focus on it, also after a click on the text
-    // of the drawer. The dim layer takes each pointer event outside the drawer.
+    // of the drawer. The dim layer takes each pointer event outside the drawer. A modal card above the drawer, as the
+    // settings card after a failed save, has the keys.
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog:modal") !== null) return;
       if (event.key === "Escape") onClose();
       if (event.key !== "Tab") return;
       event.preventDefault();

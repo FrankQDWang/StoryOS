@@ -8,6 +8,7 @@ import type {
 import { AnswerActions } from "./answer-actions.tsx";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
+import { useComposerPort } from "./composer-port.ts";
 import {
   NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type HeldSend,
   type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
@@ -144,8 +145,8 @@ function AuthorMessages({ message, labels, skills, catalog, run, guidance }: {
 
 /** The one status word of a Run that is not settled. */
 const PROCESSING_WORDS = "正在处理…";
-/** The timers of the page. A test fakes them at the time of the call. */
-const PAGE_TIMERS = {
+/** The timers of the page. A test fakes them at the time of the call, and can count them. */
+export const PAGE_TIMERS = {
   setTimeoutImpl: (callback: () => void, timeout: number) => globalThis.setTimeout(callback, timeout),
   clearTimeoutImpl: (timer: TimerHandle) => globalThis.clearTimeout(timer),
 };
@@ -473,9 +474,15 @@ export function WritingAssistantPanel({
     : shownHistory.reduce((newest, exchange, index) => exchange.run !== undefined && answered(exchange.run) ? index
       : newest, -1);
 
-  const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
-    onClick={() => submit({ message: USE_RESEARCH_MESSAGE, onAdmitted: () => {}, onRecorded: undefined,
-      onReturned: () => {}, selected: undefined, references: { references: [], labels: [], keys: [] } })}>
+  // 用到故事里 sends by the composer, as the card of selected text does: it waits for a save as a message of the composer
+  // does, and it is disabled while the composer cannot send.
+  const composer = useComposerPort(context?.scope);
+  const useResearch = <button type="button" data-assistant-use-research=""
+    disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
+    onClick={() => {
+      if (availability === "unavailable") setRefused(true);
+      else composer?.send(USE_RESEARCH_MESSAGE, [], new Set());
+    }}>
     用到故事里</button>;
 
   return (
