@@ -104,7 +104,8 @@ fn applied(memory_entry_id: &str, version: u64, memory_revision: u64) -> Outcome
 
 /// A change of the title keeps the description, and a change of the text gives the description
 /// from the start of the text. Each applied change writes the origin `author_request` and the cause
-/// `author_edit` with its Domain Receipt, also for an entry that a Conversation wrote. A deleted
+/// `author_edit` with its Domain Receipt, also for an entry that a Conversation wrote, and keeps
+/// the source references of the version that it replaces. A deleted
 /// entry conflicts, the same values give no effect, and a refusal of the
 /// rules of `write_memory`, a character entry, and an entry of another Project are refused before
 /// Admission. The Project Export Archive gives each version back.
@@ -156,6 +157,18 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
     ];
     let lines = flag_lines(&admin, &scope).await;
     let before = listed(&store, &scope).await;
+    // Each version of the entry 1 keeps the Conversation of the seed version as its source.
+    let sources: Vec<String> = admin
+        .query(
+            "SELECT source_references::text FROM storyos.memory_entry_versions
+              WHERE memory_entry_id = $1::text::uuid ORDER BY version",
+            &[&first],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(/*idx*/ 0))
+        .collect();
 
     // The round trip: the store forgets each version, and the rows of the archive give them back.
     let [versions] = archived_rows(&store, &scope, "ae", ["memory_entry_versions"]).await;
@@ -178,6 +191,9 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
             outcomes,
             cause_receipts(&admin, &scope).await,
             memory_head(&admin, &scope).await,
+            sources.len(),
+            sources.iter().all(|source| *source == sources[0]),
+            sources[0].contains(r#""kind": "conversation""#),
         ),
         (
             true,
@@ -200,6 +216,9 @@ async fn each_row_of_the_outcome_table_settles_and_the_archive_gives_back_the_ne
                 ["updateMemoryEntry", "authoritative_applied"],
             ]),
             Some((7, 5)),
+            3,
+            true,
+            true,
         )
     );
     assert_eq!(

@@ -17,7 +17,10 @@ use storyos_core::{
     WithdrawProposalRefusal,
 };
 
-use storyos_core::{UndoLatestAuthorActionConflict, UndoLatestAuthorActionUnavailable};
+use storyos_core::{
+    UndoLatestAuthorActionConflict, UndoLatestAuthorActionUnavailable, UpdateMemoryEntryConflict,
+    UpdateMemoryEntryNoEffect,
+};
 
 use super::contract_reason;
 
@@ -174,6 +177,20 @@ fn every_project_setting_reason_maps_to_its_public_reason() {
         DeleteMemoryEntryConflict::EntryChanged,
         contracts::DeleteMemoryEntryConflictReason::EntryChanged,
     )]);
+    assert_maps(vec![(
+        UpdateMemoryEntryNoEffect::Unchanged,
+        contracts::UpdateMemoryEntryNoEffectReason::Unchanged,
+    )]);
+    assert_maps(vec![
+        (
+            UpdateMemoryEntryConflict::EntryChanged,
+            contracts::UpdateMemoryEntryConflictReason::EntryChanged,
+        ),
+        (
+            UpdateMemoryEntryConflict::EntryDeleted,
+            contracts::UpdateMemoryEntryConflictReason::EntryDeleted,
+        ),
+    ]);
 }
 
 #[test]

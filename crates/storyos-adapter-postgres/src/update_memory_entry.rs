@@ -105,14 +105,31 @@ impl ProjectCommand for UpdateMemoryEntryInput {
         applied: MemoryEntryChanged,
     ) -> Result<CommandWrite<'_, Self>, storyos_application::ProjectCommandError> {
         // The origin `author_request` makes the entry an entry of the author, so background work
-        // only flags it (ADR 0094). The cause names the Domain Receipt of the command.
+        // only flags it (ADR 0094). The cause names the Domain Receipt of the command, and the
+        // source references of the replaced version stay.
+        let scope = &envelope.project_scope;
+        let kept: String = client
+            .query_one(
+                "SELECT source_references::text FROM storyos.memory_entry_versions
+                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                    AND memory_entry_id = $3::text::uuid AND version = $4::text::numeric",
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &self.memory_entry_id,
+                    &(version.version - 1).to_string(),
+                ],
+            )
+            .await
+            .map_err(unavailable)?
+            .get(/*idx*/ 0);
         let source = VersionSource {
             origin: "author_request",
             cause: json!({ "kind": "author_edit", "receipt_id": envelope.ids.receipt_id }),
-            source_references: json!([]),
+            source_references: serde_json::from_str(&kept).map_err(unavailable)?,
         };
         let written = (revision, &version, self.memory_entry_id.as_str());
-        write_memory_version(client, &envelope.project_scope, written, &source)
+        write_memory_version(client, scope, written, &source)
             .await
             .map_err(unavailable)?;
         Ok(CommandWrite {

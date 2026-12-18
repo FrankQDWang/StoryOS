@@ -7,7 +7,7 @@ use crate::transition_outcome::reason_codes;
 use crate::{
     CurrentMemoryEntry, LastMemoryVersion, MEMORY_DESCRIPTION_MAX_CHARS, MemoryEntryState,
     MemoryEntryType, MemoryVersionWrite, MemoryWrite, MemoryWriteAction, MemoryWriteRefusal,
-    MemoryWriter, decide_memory_write,
+    MemoryWriter, decide_memory_write, memory_title,
 };
 
 /// The facts of one change: the last version of the named entry, or `None` when the Project has
@@ -51,6 +51,17 @@ pub enum UpdateMemoryEntryRefusal {
     Write(MemoryWriteRefusal),
 }
 
+impl UpdateMemoryEntryRefusal {
+    /// The stable label of the refusal, which is the problem code of the Server.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EntryNotFound => "memory_entry_not_found",
+            Self::CharacterEntry => "memory_entry_character",
+            Self::Write(refusal) => refusal.label(),
+        }
+    }
+}
+
 reason_codes!(UpdateMemoryEntryNoEffect { Unchanged => "unchanged" });
 reason_codes!(UpdateMemoryEntryConflict {
     EntryChanged => "entry_changed",
@@ -90,23 +101,22 @@ pub fn update_memory_entry(command: &UpdateMemoryEntry) -> UpdateMemoryEntryResu
         description: text_changed.then(|| description_of(&command.text)),
         text: Some(command.text.clone()),
     };
-    let version = match decide_memory_write(
+    // The title that `write_memory` keeps, and the text as the author wrote it.
+    let unchanged = memory_title(&command.title) == entry.title && !text_changed;
+    // The room of the Memory Index is the last rule of `write_memory`, so a change that keeps each
+    // value is `unchanged` also when the Index is above its limit.
+    match decide_memory_write(
         MemoryWriter::Author,
         &write,
         &command.entries,
         command.next_entry_number,
     ) {
-        Ok(version) => version,
-        Err(refusal) => {
-            return TransitionOutcome::Refused(UpdateMemoryEntryRefusal::Write(refusal));
+        Ok(_) | Err(MemoryWriteRefusal::IndexFull) if unchanged => {
+            TransitionOutcome::NoEffect(UpdateMemoryEntryNoEffect::Unchanged)
         }
-    };
-    // The values that `write_memory` decided: it trims the white space at the two ends of the
-    // title, and it keeps the text as the author wrote it.
-    if version.title == entry.title && version.text == entry.text {
-        return TransitionOutcome::NoEffect(UpdateMemoryEntryNoEffect::Unchanged);
+        Ok(version) => TransitionOutcome::Applied(version),
+        Err(refusal) => TransitionOutcome::Refused(UpdateMemoryEntryRefusal::Write(refusal)),
     }
-    TransitionOutcome::Applied(version)
 }
 
 /// The start of `text` as one line of at most the limit of a description.

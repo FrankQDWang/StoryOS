@@ -34,8 +34,14 @@ pub(super) async fn update_memory_entry(
         &UPDATE_MEMORY_ENTRY,
         |body: &contracts::UpdateMemoryEntryRequest| {
             let input = &body.update_memory_entry_input;
+            // PostgreSQL cannot keep U+0000 in the `jsonb` command bytes or in `text`.
+            if input.title.contains('\0') || input.text.contains('\0') {
+                return Err(refused(UpdateMemoryEntryRefusal::Write(
+                    MemoryWriteRefusal::Invalid,
+                )));
+            }
             Ok(UpdateMemoryEntryInput {
-                memory_entry_id: memory_entry_id.clone(),
+                memory_entry_id: canonical_uuid(&memory_entry_id)?,
                 expected_version: positive(&input.expected_version)?,
                 title: input.title.clone(),
                 text: input.text.clone(),
@@ -48,7 +54,6 @@ pub(super) async fn update_memory_entry(
         .update_memory_entry(&admitted.envelope, &admitted.input)
         .await
         .map_err(|error| match error {
-            // An entry of another Project gives the same answer as an entry that does not exist.
             RefusableCommandError::RefusedBeforeAdmission(refusal) => refused(refusal),
             RefusableCommandError::Command(error) => UPDATE_MEMORY_ENTRY.problem(error),
         })?;
@@ -96,37 +101,25 @@ pub(super) async fn update_memory_entry(
 
 /// The answer to a refusal before Admission. No Receipt records it.
 fn refused(refusal: UpdateMemoryEntryRefusal) -> ApiError {
-    use contracts::UpdateMemoryEntryRefusalCode as Code;
-    let (code, message) = match refusal {
+    let message = match refusal {
         // An entry of another Project gives the same answer as an entry that does not exist.
         UpdateMemoryEntryRefusal::EntryNotFound
         | UpdateMemoryEntryRefusal::Write(
             MemoryWriteRefusal::NotFound | MemoryWriteRefusal::BackgroundPart(_),
         ) => return resource_unavailable(),
-        UpdateMemoryEntryRefusal::CharacterEntry => (
-            Code::MemoryEntryCharacter,
-            "The author cannot change a character entry.",
-        ),
-        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Invalid) => (
-            Code::MemoryEntryInvalid,
-            "A title is one line that is not empty, and a text is not empty.",
-        ),
-        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::TooLong) => (
-            Code::MemoryEntryTooLong,
-            "The title or the text is above its limit.",
-        ),
-        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Exists(_)) => (
-            Code::MemoryEntryExists,
-            "Another entry of this type has this title.",
-        ),
-        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::IndexFull) => {
-            (Code::MemoryIndexFull, "Memory is full.")
+        UpdateMemoryEntryRefusal::CharacterEntry => "The author cannot change a character entry.",
+        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Invalid) => {
+            "A title is one line that is not empty, and a text is not empty."
         }
+        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::TooLong) => {
+            "The title or the text is above its limit."
+        }
+        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::Exists(_)) => {
+            "Another entry of this type has this title."
+        }
+        UpdateMemoryEntryRefusal::Write(MemoryWriteRefusal::IndexFull) => "Memory is full.",
     };
-    let code = serde_json::to_value(code).expect("a refusal code serializes");
-    problem(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        code.as_str().expect("a refusal code is a string"),
-        message,
-    )
+    // The label is the problem code, and each label here is a value of
+    // `UpdateMemoryEntryRefusalCode`.
+    problem(StatusCode::UNPROCESSABLE_ENTITY, refusal.label(), message)
 }

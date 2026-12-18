@@ -11,6 +11,6 @@ Three entry points of the project commands copied the transaction start, the Com
 
 ## Consequences
 
-- Author Undo reverses the manuscript and Proposal work of the editor, and a Project setting is not part of that work. Thus `createProject`, `updateProject`, `updateProjectAssistance`, `updateProjectInstruction`, and `deleteMemoryEntry` write no Author Action and are outside Author Undo Order, and Author Undo after a Project rename compensates the latest earlier Forward action and does not change the Project title.
+- Author Undo reverses the manuscript and Proposal work of the editor, and a Project setting is not part of that work. Thus `createProject`, `updateProject`, `updateProjectAssistance`, `updateProjectInstruction`, `deleteMemoryEntry`, and `updateMemoryEntry` write no Author Action and are outside Author Undo Order, and Author Undo after a Project rename compensates the latest earlier Forward action and does not change the Project title.
 - The trait keeps only the parts that more than one command needs. A step of one command is in the code of that command when the step order stays the same, and a hook stays when its step runs between two sequence steps that the command does not own.
 - A new project command with a record set that no settlement profile fits needs a decision.

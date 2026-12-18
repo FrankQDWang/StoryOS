@@ -46,6 +46,7 @@ use crate::shared_tests::command_sequence_support::{
     CommandCall, SequenceError, issued, replayed_outcome, seed_project, stores, two_chapter_writer,
     with_new_request_ids,
 };
+use crate::shared_tests::delete_memory_entry::delete;
 
 const MISSING_VOLUME: &str = "018f0000-0000-7001-8000-00000000ffff";
 
@@ -322,10 +323,15 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         observed.push((DELETE_MEMORY_ENTRY.kind, outcome));
     }
 
-    // A change of a changed entry, the applied change, and the same change again.
+    // A change of a changed entry, the applied change, the same change again, and a change of the
+    // entry after its delete.
     let scope = seed_project(&store, "ae70").await;
     let memory_entry_id = seed_entry_of_type(&admin, &scope, "other").await;
-    for (suffix, expected_version) in [(0xae71, 2), (0xae72, 1), (0xae73, 2)] {
+    for (suffix, expected_version) in [(0xae71, 2), (0xae72, 1), (0xae73, 2), (0xae75, 3)] {
+        if suffix == 0xae75 {
+            let deleted = delete(&store, &scope, 0xae74, &memory_entry_id, 2).await;
+            assert!(deleted.is_ok(), "{deleted:?}");
+        }
         let input = UpdateMemoryEntryInput {
             memory_entry_id: memory_entry_id.clone(),
             expected_version,
@@ -559,6 +565,7 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             (CommandKind::UpdateMemoryEntry, conflicted),
             (CommandKind::UpdateMemoryEntry, activity_applied),
             (CommandKind::UpdateMemoryEntry, no_effect),
+            (CommandKind::UpdateMemoryEntry, conflicted),
             (CommandKind::RejectProposalOperations, operations_resolved),
             (CommandKind::RejectProposalOperations, refused),
             (CommandKind::RejectProposalOperations, refused),

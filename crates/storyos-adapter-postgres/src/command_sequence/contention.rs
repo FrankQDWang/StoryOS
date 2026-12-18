@@ -82,11 +82,7 @@ impl RefusalCode for DeleteMemoryEntryRefusal {
 
 impl RefusalCode for UpdateMemoryEntryRefusal {
     fn refusal_code(&self) -> &'static str {
-        match self {
-            Self::EntryNotFound => "memory_entry_not_found",
-            Self::CharacterEntry => "memory_entry_character",
-            Self::Write(refusal) => refusal.label(),
-        }
+        self.label()
     }
 }
 

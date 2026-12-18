@@ -536,7 +536,7 @@ pub use write_memory::{
     CurrentMemoryEntry, MEMORY_CHARACTER_TEXT_MAX_CHARS, MEMORY_DESCRIPTION_MAX_CHARS,
     MEMORY_TEXT_MAX_CHARS, MEMORY_TITLE_MAX_CHARS, MemoryVersionWrite, MemoryWrite,
     MemoryWriteAction, MemoryWriteRefusal, MemoryWriter, WRITE_MEMORY_TOOL_SPEC,
-    decide_memory_write,
+    decide_memory_write, memory_title,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
