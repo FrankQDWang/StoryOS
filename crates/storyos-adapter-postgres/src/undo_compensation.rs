@@ -213,6 +213,7 @@ impl ForwardCommand {
             | CommandKind::UpdateProjectAssistance
             | CommandKind::UpdateProjectInstruction
             | CommandKind::DeleteMemoryEntry
+            | CommandKind::UpdateMemoryEntry
             | CommandKind::CreateEditorSession
             | CommandKind::CreateAgentRun
             | CommandKind::SteerAgentRun

@@ -2,8 +2,9 @@ use super::sequence_rows::SEQUENCE_KINDS;
 use storyos_application::{
     AcceptProposalInput, CreateChapterInput, CreateVolumeInput, DeleteChapterInput,
     DeleteMemoryEntryInput, DeleteVolumeInput, RejectProposalOperationsInput,
-    SetCurrentChapterInput, UpdateChapterInput, UpdateProjectAssistanceInput, UpdateProjectInput,
-    UpdateProjectInstructionInput, UpdateVolumeInput, WithdrawProposalInput,
+    SetCurrentChapterInput, UpdateChapterInput, UpdateMemoryEntryInput,
+    UpdateProjectAssistanceInput, UpdateProjectInput, UpdateProjectInstructionInput,
+    UpdateVolumeInput, WithdrawProposalInput,
 };
 use storyos_application::{
     CancelAgentRunInput, ChapterId, EditorSessionId, PauseAgentRunInput, VolumeId,
@@ -22,7 +23,9 @@ use crate::shared_tests::command_sequence_agent_run::{
     CANCEL_AGENT_RUN, CREATE_AGENT_RUN, PAUSE_AGENT_RUN, cancel_agent_run, create_agent_run,
     create_agent_run_call, park_run, pause_agent_run, seed_run,
 };
-use crate::shared_tests::command_sequence_memory_entry::{DELETE_MEMORY_ENTRY, seed_memory_entry};
+use crate::shared_tests::command_sequence_memory_entry::{
+    DELETE_MEMORY_ENTRY, UPDATE_MEMORY_ENTRY, seed_entry_of_type, seed_memory_entry,
+};
 use crate::shared_tests::command_sequence_project_session::{
     UPDATE_PROJECT, UPDATE_PROJECT_ASSISTANCE, UPDATE_PROJECT_INSTRUCTION,
 };
@@ -43,6 +46,7 @@ use crate::shared_tests::command_sequence_support::{
     CommandCall, SequenceError, issued, replayed_outcome, seed_project, stores, two_chapter_writer,
     with_new_request_ids,
 };
+use crate::shared_tests::delete_memory_entry::delete;
 
 const MISSING_VOLUME: &str = "018f0000-0000-7001-8000-00000000ffff";
 
@@ -319,6 +323,37 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
         observed.push((DELETE_MEMORY_ENTRY.kind, outcome));
     }
 
+    // A change of a changed entry, the applied change, the same change again, and a change of the
+    // entry after its delete.
+    let scope = seed_project(&store, "ae70").await;
+    let memory_entry_id = seed_entry_of_type(&admin, &scope, "other").await;
+    for (suffix, expected_version) in [(0xae71, 2), (0xae72, 1), (0xae73, 2), (0xae75, 3)] {
+        if suffix == 0xae75 {
+            let deleted = delete(&store, &scope, 0xae74, &memory_entry_id, 2).await;
+            assert!(deleted.is_ok(), "{deleted:?}");
+        }
+        let input = UpdateMemoryEntryInput {
+            memory_entry_id: memory_entry_id.clone(),
+            expected_version,
+            title: "渡口".to_owned(),
+            text: "渡口在桥的上游。".to_owned(),
+        };
+        let call = issued(&store, &scope, suffix, &UPDATE_MEMORY_ENTRY, input).await;
+        let outcome = replayed_outcome(
+            &store,
+            &admin,
+            &call,
+            async |store: &PostgresProjectReader, call: &CommandCall<UpdateMemoryEntryInput>| {
+                store
+                    .update_memory_entry(&call.envelope, &call.input)
+                    .await
+                    .map_err(SequenceError::sequence)
+            },
+        )
+        .await;
+        observed.push((UPDATE_MEMORY_ENTRY.kind, outcome));
+    }
+
     let mut rejection_records = Vec::new();
     let (scope, pending) = pending_proposal(&store, &admin, /*base*/ 0x7b00).await;
     let stale = RejectProposalOperationsInput {
@@ -527,6 +562,10 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             (CommandKind::DeleteMemoryEntry, conflicted),
             (CommandKind::DeleteMemoryEntry, activity_applied),
             (CommandKind::DeleteMemoryEntry, no_effect),
+            (CommandKind::UpdateMemoryEntry, conflicted),
+            (CommandKind::UpdateMemoryEntry, activity_applied),
+            (CommandKind::UpdateMemoryEntry, no_effect),
+            (CommandKind::UpdateMemoryEntry, conflicted),
             (CommandKind::RejectProposalOperations, operations_resolved),
             (CommandKind::RejectProposalOperations, refused),
             (CommandKind::RejectProposalOperations, refused),

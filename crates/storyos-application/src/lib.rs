@@ -86,6 +86,7 @@ mod research_source;
 mod set_current_chapter;
 mod snapshot;
 mod undo_latest_author_action;
+mod update_memory_entry;
 mod update_project_assistance;
 mod update_project_instruction;
 mod withdraw_proposal;
@@ -265,6 +266,9 @@ pub use tool_gateway_ports::{
 pub use undo_latest_author_action::{
     AuthorUndoFrontierPosition, UndoApplied, UndoLatestAuthorActionInput,
     UndoLatestAuthorActionSettlement, UndoRecords,
+};
+pub use update_memory_entry::{
+    MemoryEntryChanged, UpdateMemoryEntryError, UpdateMemoryEntryInput, UpdateMemoryEntrySettlement,
 };
 pub use update_project_assistance::{
     ProjectAssistanceAcknowledgement, ProjectAssistanceRecord, UpdateProjectAssistanceInput,

@@ -68,6 +68,7 @@ mod steer_agent_run;
 mod subrun;
 mod undo_latest_author_action;
 mod update_chapter;
+mod update_memory_entry;
 mod update_project;
 mod update_project_assistance;
 mod update_project_instruction;
@@ -133,6 +134,7 @@ use steer_agent_run::steer_agent_run;
 use subrun::get_subrun;
 use undo_latest_author_action::undo_latest_author_action;
 use update_chapter::update_chapter;
+use update_memory_entry::update_memory_entry;
 use update_project::update_project;
 use update_project_assistance::{get_project_assistance, update_project_assistance};
 use update_project_instruction::{get_project_instruction, update_project_instruction};
@@ -378,6 +380,10 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::DELETE_MEMORY_ENTRY_METHOD),
                 delete_memory_entry,
+            )
+            .on(
+                method_filter(contracts::UPDATE_MEMORY_ENTRY_METHOD),
+                update_memory_entry,
             ),
         )
         .route(

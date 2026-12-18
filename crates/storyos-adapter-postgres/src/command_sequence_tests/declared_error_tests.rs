@@ -156,7 +156,7 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         create_chapter: 0x9330, update_chapter: 0x9340, delete_chapter: 0x9350,
         update_project: 0x9360, set_current_chapter: 0x9380,
         update_project_assistance: 0x9390, update_project_instruction: 0x93a0,
-        delete_memory_entry: 0x93b0, reject_proposal_operations: 0x93c0,
+        delete_memory_entry: 0x93b0, update_memory_entry: 0xae60, reject_proposal_operations: 0x93c0,
         withdraw_proposal: 0x9400, pause_agent_run: 0x9430, cancel_agent_run: 0x9440,
         create_agent_run: 0x9450, steer_agent_run: 0x9460, accept_proposal: 0x9470,
     );
@@ -205,6 +205,7 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
             "invalid_challenge",
         ),
         (CommandKind::DeleteMemoryEntry, None, "invalid_challenge"),
+        (CommandKind::UpdateMemoryEntry, None, "invalid_challenge"),
         (
             CommandKind::RejectProposalOperations,
             None,

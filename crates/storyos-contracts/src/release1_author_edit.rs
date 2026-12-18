@@ -180,6 +180,9 @@ pub enum DomainReceiptCommandKind {
     #[serde(rename = "deleteMemoryEntry")]
     #[ts(rename = "deleteMemoryEntry")]
     DeleteMemoryEntry,
+    #[serde(rename = "updateMemoryEntry")]
+    #[ts(rename = "updateMemoryEntry")]
+    UpdateMemoryEntry,
     #[serde(rename = "createAgentRun")]
     #[ts(rename = "createAgentRun")]
     CreateAgentRun,
