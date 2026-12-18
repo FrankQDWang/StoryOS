@@ -214,7 +214,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
       <h2 id="memory-heading">记忆</h2>
       <p className="settings-hint" data-memory-source="">{SOURCE_SENTENCE}</p>
       {entries === "failed" ? <ReadFailed memory={memory} /> : null}
-      {entries === undefined || (entries === "failed" && editing === undefined) ? null : !columns ? (
+      {/* The fields of a change stay while a read is open or failed. */}
+      {!columns ? typeof entries !== "object" ? null : (
         <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>
       ) : (
         <div className="character-columns memory-columns">

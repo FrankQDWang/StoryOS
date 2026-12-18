@@ -1198,11 +1198,11 @@ it("shows 你改过的 with no source link for a change of the author that the r
 it("gives the focus to 编辑 after 取消, and shows each entry in a node of its own", async () => {
   await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
-  const node = document.querySelector("[data-memory-file] [data-memory-entry]");
   await press(4, "edit");
   await expect.poll(focused).toBe("edit-text");
   document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
   await expect.poll(focused).toBe("edit");
+  const node = document.querySelector("[data-memory-file] [data-memory-entry]");
   await choose(2);
   expect([fields(), node === document.querySelector("[data-memory-file] [data-memory-entry]")]).toEqual([null, false]);
 });
@@ -1269,21 +1269,25 @@ it("sends the same idempotency key at the next 保存 after a failed request, an
       ["string", true, false, ["1", "语气", "克制。\n不用感叹号。"], 2]);
   });
 
-it("disables 保存 after entry_changed until the read gives the entry, then shows it below the fields", async () => {
+it("disables 保存 after entry_changed until a read gives the entry, then shows it below the fields", async () => {
   const later = [{ ...ENTRIES[0]!, version: "2", text: "克制。" }, ...ENTRIES.slice(1)];
   const reread = held();
-  const server = fakeServer([listed(ENTRIES), reread.answer], [],
+  const server = fakeServer([listed(ENTRIES), new TypeError("Failed to fetch"), reread.answer], [],
     [updated({ kind: "conflicted", reason: "entry_changed" }), changedTo("3")]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await change(4, "语调", "克制，短句。");
   save();
-  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(fields()).toBeNull();
+  // The read after the conflict failed: the fields stay, also while 重新读取 waits, and 保存 waits for the entry.
+  const changedSentence = "这条记忆有了新的内容（见下方），你的修改没有保存。";
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "disabled", notice: changedSentence,
+    current: null });
+  section()!.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(3);
+  expect(fields()?.save).toBe("disabled");
   reread.give(listed(later));
-  await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "enabled",
-    notice: "这条记忆有了新的内容（见下方），你的修改没有保存。", current: "语气克制。" });
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "enabled", notice: changedSentence,
+    current: "语气克制。" });
   save();
   await expect.poll(() => changes(server).map((item) => item[1])).toEqual(["1", "2"]);
   await expect.poll(() => shownEntry().text).toBe("克制，短句。");
