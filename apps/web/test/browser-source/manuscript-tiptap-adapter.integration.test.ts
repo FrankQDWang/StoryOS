@@ -5,6 +5,7 @@ import { userEvent } from "vitest/browser";
 import {
   manuscriptJson,
   readManuscriptParagraphs,
+  type CapturedManuscriptEdit,
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
 import { openCandidatesKey } from "../../src/candidate-input-rule.ts";
@@ -228,7 +229,8 @@ it("deletes a select-all with Ctrl-h as with Backspace, and keeps the first bloc
 });
 
 /** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
-function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[]) {
+function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[],
+  edits: CapturedManuscriptEdit[] = []) {
   const host = document.createElement("div");
   document.body.append(host);
   const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
@@ -238,6 +240,7 @@ function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading",
     onTransaction({ transaction }) {
       const edit = capturedManuscriptEditFromTransaction(transaction);
       if (edit !== undefined) captured.push(edit.kind);
+      if (edit !== undefined) edits.push(edit);
     } });
   editor = current;
   return current;
@@ -280,4 +283,79 @@ it.each([
   expect({ blocks: readManuscriptParagraphs(current.state.doc), captured })
     .toEqual({ blocks: [{ manuscript_block_id: BLOCK_ID, block_kind: "paragraph", text: "Hello" }],
       captured: ["contiguous_replacement"] });
+});
+
+/** Pastes or drops `text` with an event of the page; a drop goes to the end of the text of the first block. */
+function plainText(current: Editor, type: "paste" | "drop", text: string) {
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  if (type === "paste") {
+    current.view.dom.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    return;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(current.view.dom.firstElementChild!);
+  const box = range.getBoundingClientRect();
+  current.view.dom.firstElementChild!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true,
+    dataTransfer: data, clientX: box.right - 1, clientY: box.top + box.height / 2 }));
+}
+
+// #2382: a paste that keeps the text of the first block and makes new paragraphs after it. The text after the
+// selection goes to the last new paragraph. "new" is a block that the paste made.
+it.each([
+  { name: "a paste of a line break and a line at the end of a paragraph", type: "paste" as const,
+    blocks: [[BLOCK_ID, "paragraph", "一"]] as const, from: 2, to: 2, text: "\n二",
+    after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二"]] },
+  { name: "the same paste before a later paragraph", type: "paste" as const,
+    blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "三"]] as const, from: 2, to: 2, text: "\n二",
+    after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二"], [SECOND_ID, "paragraph", "三"]] },
+  { name: "a paste of two new paragraphs", type: "paste" as const, blocks: [[BLOCK_ID, "paragraph", "一"]] as const,
+    from: 2, to: 2, text: "\n二\n三",
+    after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二"], ["new", "paragraph", "三"]] },
+  { name: "a drop at the end of a paragraph", type: "drop" as const, blocks: [[BLOCK_ID, "paragraph", "一"]] as const,
+    from: 1, to: 1, text: "\n二", after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二"]] },
+  { name: "a heading keeps its kind", type: "paste" as const, blocks: [[BLOCK_ID, "heading", "一"]] as const,
+    from: 2, to: 2, text: "\n二", after: [[BLOCK_ID, "heading", "一"], ["new", "paragraph", "二"]] },
+  { name: "a paste over a selection from the end of a paragraph into the next one", type: "paste" as const,
+    blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "甲乙"]] as const, from: 2, to: 5,
+    text: "\n二", after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二乙"]] },
+  // The text after the selection leaves the small heading for a new paragraph, as on the Server.
+  { name: "a paste over a selection that ends in a small heading", type: "paste" as const,
+    blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "heading", "甲乙"]] as const, from: 2, to: 5,
+    text: "\n二", after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二乙"]] },
+  { name: "a paste over a selection from the end of a paragraph to the end of the next one", type: "paste" as const,
+    blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "甲"], [THIRD_ID, "paragraph", "乙"]] as const,
+    from: 2, to: 5, text: "\n二",
+    after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二"], [THIRD_ID, "paragraph", "乙"]] },
+])("makes the new paragraphs of a paste that keeps the text of the first block: $name", ({ type, blocks, from, to,
+  text, after }) => {
+  const captured: string[] = [];
+  const current = openBlocks(blocks, captured);
+  current.commands.setTextSelection({ from, to });
+  current.view.focus();
+
+  plainText(current, type, text);
+
+  const before = new Set<string>(blocks.map(([id]) => id));
+  const shown = (readManuscriptParagraphs(current.state.doc) ?? []).map((block) => [
+    before.has(block.manuscript_block_id) ? block.manuscript_block_id : "new", block.block_kind, block.text]);
+  expect({ shown, captured }).toEqual({ shown: after, captured: ["contiguous_replacement"] });
+});
+
+it("gives the whole edit of a paste of a line break and a line at the end of a paragraph", () => {
+  const edits: CapturedManuscriptEdit[] = [];
+  const current = openBlocks([[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "三"]], [], edits);
+  current.commands.setTextSelection({ from: 2, to: 2 });
+  current.view.focus();
+
+  plainText(current, "paste", "\n二");
+
+  const added = readManuscriptParagraphs(current.state.doc)![1]!.manuscript_block_id;
+  const resultingBlocks = [{ manuscript_block_id: BLOCK_ID, block_kind: "paragraph", text: "一" },
+    { manuscript_block_id: added, block_kind: "paragraph", text: "二" },
+    { manuscript_block_id: SECOND_ID, block_kind: "paragraph", text: "三" }];
+  expect(edits).toEqual([{ kind: "contiguous_replacement", from: 1, to: 1, primitives: [
+    { kind: "replace_block_selection", manuscript_block_id: BLOCK_ID, from: 1, to: 1, text: "二" },
+    { kind: "split_block", manuscript_block_id: BLOCK_ID, offset: 1, new_manuscript_block_id: added }],
+  resultingBlocks, resultingBody: "一\n二\n三" }]);
 });

@@ -310,7 +310,7 @@ export function ManuscriptEditor({
         inputRef.current?.fail(new Error("Manuscript replacement is not a supported Block edit"));
         return;
       }
-      const origin = edit.kind === "split_block"
+      const named = edit.kind === "split_block"
         || edit.kind === "join_blocks"
         || edit.kind === "move_block"
         || edit.kind === "retype_block"
@@ -323,6 +323,13 @@ export function ManuscriptEditor({
                 primitive.kind === "replace_block_selection")?.text ?? "",
             }
             : edit);
+      // A split or a join in a replacement is a flush boundary, as Enter and a join at the edge are (#2382).
+      const structural = edit.kind === "contiguous_replacement" && (named === "typing" || named === "deletion"
+        || named === "selection_replacement")
+        ? edit.primitives.find((primitive) => primitive.kind === "split_block")?.kind
+          ?? edit.primitives.find((primitive) => primitive.kind === "join_blocks")?.kind
+        : undefined;
+      const origin = structural ?? named;
       inputRef.current?.capture(edit, origin, nextBlocks);
     },
   }, []);
