@@ -55,7 +55,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 | | `--text-chapter-title` | `clamp(27px, 2.1vw, 32px)` | Chapter title of the manuscript |
 | Font | `--font-ui` | `-apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif` | The interface: the system font for Latin letters and digits, then PingFang SC |
 | | `--font-serif` | `"Noto Serif SC", "Songti SC", serif` | Titles and the manuscript |
-| Shadow | `--shadow-low` | `0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05)` | Composer |
+| Shadow | `--shadow-low` | `0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05)` | Composer, the pressed button of a choice |
 | | `--shadow-menu` | `0 0 0 1px rgba(54, 51, 46, .09), 0 2px 5px rgba(54, 51, 46, .04), 0 10px 28px rgba(54, 51, 46, .11)` | Menu and small card |
 | | `--shadow-card` | `0 0 0 1px rgba(54, 51, 46, .07), 0 4px 12px rgba(54, 51, 46, .06), 0 24px 64px rgba(54, 51, 46, .18)` | Card over the workspace |
 
@@ -93,6 +93,10 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - Esc, a click beside the card, or its cancel control closes it. Text whose save did not start asks first, in a small card: what is not saved, 离开, 留下.
 - The focus stays in the card, and goes back to the control that opened it.
 - Only the content of a card scrolls. Its title and its foot stay in place.
+
+### Choice
+
+- A choice of two or more values is a group of buttons on `--fill`, with 2 px free around them and radius 8 (`--radius-8`). A button is 28 px high, with 14 px free at each side and radius 6 (`--radius-6`), and its text has `--ink-soft`. The pressed button has `--surface`, `--ink`, and `--shadow-low`, also at hover (`settings.css`).
 
 ### Scroll
 
@@ -182,8 +186,9 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 
 ## Settings card
 
-- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物. At the right is the section.
+- The settings are a card of 920 x 680 px, and less in a small window, so that 40 px stay free at each window edge, with one size for all sections. The row at the top has 项目设置 and a cross. At the left is a navigation of 196 px with rows of 34 px: 项目指令, 记忆, 人物, 正文. At the right is the section.
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
+- The section 正文 has the row 段落首行 with a choice ("Choice") of 空两格 and 顶格. A press shows in the manuscript at the click. A failure puts the earlier choice back and shows a sentence in the section.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence.
 

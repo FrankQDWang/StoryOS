@@ -2,14 +2,16 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEv
   type RefObject } from "react";
 
 import type { ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { BodyTextSection } from "./body-text-section.tsx";
 import { CharacterSection } from "./character-section.tsx";
 import { useMemoryEntries, type MemoryEntries } from "./memory-entries.ts";
 import { MemorySection } from "./memory-section.tsx";
 import { ProjectInstructionSection } from "./project-instruction-section.tsx";
 import { showLandingMarkOn } from "./landing-mark.ts";
+import type { FirstLineSetting } from "./body-text-section.tsx";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { useHoverName } from "./symbol-button.tsx";
-import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol } from "./ui-symbols.tsx";
+import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol, TextLinesSymbol } from "./ui-symbols.tsx";
 import { WorkspaceCard } from "./workspace-card.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 
@@ -26,6 +28,8 @@ export type SettingsSectionProps = {
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
   /** The entry that the card opens at. The section shows it; the card then marks it. */
   landing?: Landing | undefined;
+  /** The default first line of the paragraphs of the Project. */
+  firstLine?: FirstLineSetting | undefined;
   /** Asks the question of the card before an action that drops the text that is not saved; 离开 runs `then`. */
   ask?: (then: () => void) => void;
   /** A new number drops the text that is not saved: 离开 of the question of the card. */
@@ -55,6 +59,7 @@ const SECTIONS: ReadonlyArray<{
   { key: "instruction", item: "项目指令", Symbol: InstructionSymbol, Section: ProjectInstructionSection },
   { key: "memory", item: "记忆", Symbol: MemorySymbol, Section: MemorySection },
   { key: "characters", item: "人物", Symbol: CharacterSymbol, Section: CharacterSection },
+  { key: "body", item: "正文", Symbol: TextLinesSymbol, Section: BodyTextSection },
 ];
 
 export const projectSettingsPath = (projectId: string) => `/projects/${projectId}/settings`;
@@ -121,14 +126,15 @@ type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource }
  * waits (ADR 0123): when each command is applied, the workspace opens the source, and when one fails, the card shows
  * the section of the failure with its sentence. A close in that time closes at the click: the owner keeps the card
  * mounted while `onCommands` says that a command waits, and a failure calls `onShowAgain`. An open ends that close.
- * `onFailed` tells each failure at once, also while another command waits.
+ * `onFailed` tells each failure of the instruction or of an entry at once, also while another command waits. A change
+ * in 正文 holds the card, and no message: a Run does not read the first line.
  * A source link drops the text that is not saved, and closes the card, only when the workspace opened the source.
  * The deletes of 记忆 and 人物 are held until the card leaves the screen: the hide sends them (ADR 0133). A reload or a
  * close of the tab before that deletes nothing.
  */
 export function ProjectSettingsCard({
   scope, baseUrl, fetchImpl, cryptoImpl, opener, shown, handle, onClose, onStay, onShowAgain, onCommands, onFailed,
-  onSource, target,
+  onSource, target, firstLine,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -143,13 +149,15 @@ export function ProjectSettingsCard({
   onStay: (via: SettingsClose) => void;
   /** A command that waited after a close failed: the card shows again at its section. */
   onShowAgain: () => void;
-  /** True while a command of the card waits. */
-  onCommands: (waits: boolean) => void;
+  /** True while a command of the card waits, and true in `run` while a command that a Run reads waits. */
+  onCommands: (waits: boolean, run: boolean) => void;
   onFailed: () => void;
   /** Opens the source in the workspace and closes the card, or gives the sentence of a refusal. */
   onSource: (source: SettingsSource) => OpenResult;
   /** The Memory Entry that the card opens at, from the memory line of an answer. */
   target?: Landing | undefined;
+  /** The default first line of the paragraphs of the Project, for the section 正文. */
+  firstLine?: FirstLineSetting | undefined;
 }) {
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<Leaving>();
@@ -157,7 +165,12 @@ export function ProjectSettingsCard({
   const leaveFrom = useRef<HTMLElement | null>(null);
   const navigation = useRef<HTMLElement>(null);
   const [saveWaits, setSaveWaits] = useState(false);
+  // A change of the default first line in 正文 waits.
+  const [bodyWaits, setBodyWaits] = useState(false);
+  // The failures of a save of 项目指令 and of a change in 正文, and the section of the last one.
   const [saveFailures, setSaveFailures] = useState(0);
+  const [bodyFailures, setBodyFailures] = useState(0);
+  const failedSection = useRef("instruction");
   // The target that waits for the commands, and the number of failures of each kind at its click.
   // The count of the failures of each section at the hold: the saves of the instruction, and the ends of the commands
   // of 记忆 with no effect.
@@ -228,19 +241,23 @@ export function ProjectSettingsCard({
   // The sections whose text that is not saved asks before a close: a text whose save started does not ask, and the
   // wait of one section does not skip the question of another.
   const asking = [...unsaved].filter((key) => key !== "instruction" || !saveWaits);
-  const commandWaits = saveWaits || memory.waiting;
-  useEffect(() => { onCommands(commandWaits); }, [commandWaits]);
+  const commandWaits = saveWaits || bodyWaits || memory.waiting;
+  const runWaits = saveWaits || memory.waiting;
+  useEffect(() => { onCommands(commandWaits, runWaits); }, [commandWaits, runWaits]);
   const failures = saveFailures + memory.failed.length;
   const toldFailures = useRef(failures);
   useEffect(() => {
     if (failures > toldFailures.current) onFailed();
     toldFailures.current = failures;
   }, [failures]);
-  const onCommand = (state: "waiting" | "applied" | "failed") => {
-    setSaveWaits(state === "waiting");
-    if (state === "failed") setSaveFailures((count) => count + 1);
+  const onCommand = (key: string) => (state: "waiting" | "applied" | "failed") => {
+    (key === "body" ? setBodyWaits : setSaveWaits)(state === "waiting");
+    if (state !== "failed") return;
+    failedSection.current = key;
+    (key === "body" ? setBodyFailures : setSaveFailures)((count) => count + 1);
   };
-  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, memoryEnds: memory.failed.length });
+  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures + bodyFailures,
+    memoryEnds: memory.failed.length });
   const discard = (keys: readonly string[] = [...unsaved]) => {
     if (keys.includes("instruction")) setInstructionStart((count) => count + 1);
     if (keys.includes("memory")) setMemoryDiscards((count) => count + 1);
@@ -258,7 +275,7 @@ export function ProjectSettingsCard({
   // the card stays mounted, and a failure shows it again.
   const hidden = () => {
     const sent = memory.flush() > 0;
-    if (sent) onCommands(true);
+    if (sent) onCommands(true, true);
     if (sent || commandWaits) hold({ kind: "close" });
     endDraft.current?.();
     setRefused(undefined);
@@ -270,9 +287,9 @@ export function ProjectSettingsCard({
   useEffect(() => {
     if (held === undefined || commandWaits) return;
     setHeld(undefined);
-    // At a failure, the card shows the section of the failure: the instruction section when a save failed.
+    // At a failure, the card shows the section of the failure: 项目指令 or 正文 when a command of it failed.
     const failedDelete = memory.failed.slice(held.memoryEnds).at(-1);
-    const failedAt = saveFailures > held.saves ? "instruction"
+    const failedAt = saveFailures + bodyFailures > held.saves ? failedSection.current
       : failedDelete === undefined ? undefined : memory.sectionOf(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
       // An open after the close ended the close: the author reads the section of their choice.
@@ -282,7 +299,7 @@ export function ProjectSettingsCard({
       if (hasUnsaved) setLeaving(held.target);
       else open(held.target.source);
     }
-  }, [held, commandWaits, saveFailures, memory.failed, hasUnsaved]);
+  }, [held, commandWaits, saveFailures, bodyFailures, memory.failed, hasUnsaved]);
   useEffect(() => {
     if (!hasUnsaved) return;
     dropped.current = false;
@@ -390,7 +407,7 @@ export function ProjectSettingsCard({
               className="soft-edge" data-settings-panel={key}>
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={memory} onUnsavedChange={changes.get(key)!}
-                onCommand={key === "instruction" ? onCommand : undefined}
+                onCommand={key === "instruction" || key === "body" ? onCommand(key) : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
                 now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft } : {})} />
             </div>

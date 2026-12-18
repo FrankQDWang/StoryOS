@@ -174,6 +174,9 @@ const INPUTS: { input: string; from: Place; to?: Place; before?: () => Promise<v
   { input: "Backspace in the text", from: [0, 4], act: key("{Backspace}") },
   { input: "Delete in the text", from: [0, 0], act: key("{Delete}") },
   { input: "a paste", from: [0, 4], act: async (editor) => clipboard(editor, "paste") },
+  // The candidate refuses it before the limit of one Author Edit does (ADR 0136).
+  { input: "a paste of 2,001 primitives", from: [0, 4], act: async (editor) => clipboard(editor, "paste",
+    "\n雨".repeat(2000)) },
   { input: "a paste of the same text over the paragraph", from: [0, 0], to: [0, 4],
     act: async (editor) => clipboard(editor, "paste", "Base") },
   { input: "a cut", from: [0, 1], to: [0, 3], act: async (editor) => clipboard(editor, "cut") },

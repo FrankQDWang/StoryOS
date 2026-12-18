@@ -50,6 +50,7 @@ function fakeServer(volumeStep: "applied" | "unavailable" | "other tab") {
       case `GET ${P}`: return jsonResponse({ schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199011", project_scope: SCOPE,
         paragraph_first_line: "indented",
+        revision: "1",
         project: { project_id: PROJECT, title: "New Novel", open: { kind: "empty" } } });
       case `GET ${P}/manuscript/tree`: {
         const read = jsonResponse({ project_scope: SCOPE, tree_revision: String(revision),

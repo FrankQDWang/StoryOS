@@ -21,7 +21,7 @@ export type ImeCompositionRequest = { readonly operation: "cancel" } | {
   readonly text: string;
 }
 
-type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
+type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste" | "tab"
   | "move_block_up" | "move_block_down" | "retype_block" | "paragraph_menu" | "select_all" | "undo_latest_author_action";
 
 /**
@@ -55,11 +55,13 @@ export type TestProgressResult = Readonly<{ kind: "test_progress_recorded" }>;
 export type ClientSessionCookieResult = Readonly<{ kind: "client_session_cookie_updated" }>;
 /**
  * `hold_set_current_chapter` holds the Set Current Chapter command requests in place of the Author Edit commands, and
- * `hold_chapter_read` holds the Chapter reads (`GET .../chapters/<id>`). With `lose_set_current_chapter`, the Server
+ * `hold_chapter_read` holds the Chapter reads (`GET .../chapters/<id>`), and `hold_undo` holds the Undo command requests
+ * (`POST .../author-actions/undo`). With `lose_set_current_chapter`, the Server
  * gets the next two Set Current Chapter command requests, and their responses do not arrive.
  */
 export type AuthorEditSubmissionHoldRequest = Readonly<{
-  action: "hold" | "hold_set_current_chapter" | "hold_chapter_read" | "lose_set_current_chapter" | "release";
+  action: "hold" | "hold_set_current_chapter" | "hold_chapter_read" | "hold_undo" | "lose_set_current_chapter"
+    | "release";
 }>;
 type AuthorEditSubmissionHoldResult = Readonly<{
   kind: "author_edit_submission_hold_updated";
@@ -193,7 +195,7 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
 
 function trustedKey(value: unknown): TrustedKey {
   if (value === "backspace" || value === "cut" || value === "delete"
-    || value === "enter" || value === "paste"
+    || value === "enter" || value === "paste" || value === "tab"
     || value === "move_block_up" || value === "move_block_down"
     || value === "retype_block" || value === "paragraph_menu" || value === "select_all"
     || value === "undo_latest_author_action") {
@@ -290,7 +292,7 @@ export function parseAuthorEditSubmissionHoldRequest(
   const request = exactObject(value, ["action"], "Author Edit submission hold request");
   const action = property(request, "action");
   if (action !== "hold" && action !== "hold_set_current_chapter" && action !== "hold_chapter_read"
-    && action !== "lose_set_current_chapter" && action !== "release") {
+    && action !== "hold_undo" && action !== "lose_set_current_chapter" && action !== "release") {
     throw new TypeError("Author Edit submission hold action is unsupported");
   }
   return { action };

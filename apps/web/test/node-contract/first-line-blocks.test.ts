@@ -110,12 +110,18 @@ test("the catch-up takes the first line as a field of its own", () => {
     again: onCurrent([base[0]!, block(B, "渡口无人。", "flush")], [base[0]!]),
     // The tab retyped B to a small heading and back, so it has no value: the catch-up keeps the current value.
     noClear: onCurrent([base[0]!, block(B, "渡口。")], [base[0]!, block(B, "渡口。", "flush")]),
+    // The two tabs set different first lines for A: the value of the tab stays.
+    twoFirstLines: onCurrent([block(A, "雨夜。", "flush"), base[1]!], [block(A, "雨夜。", "indented"), base[1]!]),
+    // The tab deleted B, and the other tab changed only its first line: B leaves.
+    deletedFirstLine: onCurrent([base[0]!], [base[0]!, block(B, "渡口。", "flush")]),
   }, {
     onlyFirstLine: [block(A, "雨夜，风起。", "flush"), base[1]!],
     onlyFirstLineJoined: [block(A, "雨夜。渡口。")],
     textAndOtherFirstLine: [block(A, "雨夜，风起。", "flush"), base[1]!],
     again: [base[0]!, block(MINTED, "渡口无人。", "flush")],
     noClear: [base[0]!, block(B, "渡口。", "flush")],
+    twoFirstLines: [block(A, "雨夜。", "flush"), base[1]!],
+    deletedFirstLine: [base[0]!],
   });
 });
 

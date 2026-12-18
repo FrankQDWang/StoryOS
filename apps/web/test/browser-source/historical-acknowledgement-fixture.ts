@@ -47,6 +47,7 @@ function emptyProject() {
     correlation_id: "018f0000-0000-7001-8000-000000000014",
     project_scope: { owner_user_id: OWNER, project_id: LISTED_PROJECT },
     paragraph_first_line: "indented",
+    revision: "1",
     project: { project_id: LISTED_PROJECT, title: "Listed Novel", open: { kind: "empty" } },
   };
 }

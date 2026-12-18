@@ -313,6 +313,7 @@ pub(super) const GET_PROJECT_ROW: OperationRow = OperationRow {
         "owner_user_id": "018f0000-0000-7001-8000-000000000001",
         "project_id": "018f0000-0000-7001-8000-000000000002"
       },
+      "revision": "1",
       "schema_id": "storyos.query.project.response.v1"
     }"#,
     ),

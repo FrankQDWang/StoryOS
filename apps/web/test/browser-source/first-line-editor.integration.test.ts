@@ -3,14 +3,16 @@ import { page, userEvent } from "vitest/browser";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
-import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { FirstLine, ManuscriptBlock } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { createArrivalInput } from "../../src/arrival-input.ts";
+import { applyAuthorEditPrimitive } from "../../src/author-edit-primitive.ts";
+import { createArrivalInput, type HeldEdit } from "../../src/arrival-input.ts";
 import { useShownChapterCharacterCount } from "../../src/chapter-character-count.ts";
 import { publishComposerPort } from "../../src/composer-port.ts";
 import { editPrimitives, type CapturedManuscriptEdit, type ManuscriptParagraph } from "../../src/manuscript-doc.ts";
-import { capturedManuscriptEditFromTransaction, originFromTransaction } from "../../src/manuscript-tiptap-adapter.ts";
+import { capturedManuscriptEditFromTransaction, originFromTransaction, setParagraphFirstLine }
+  from "../../src/manuscript-tiptap-adapter.ts";
 import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import {
   BLOCK_IDS, SCOPE, blocks, candidateOf, frames, loadWorkspaceStyles, showEditor, unmountEditor,
@@ -271,6 +273,23 @@ it("shows 首行空两格 and 顶格 on the card of a selection in one paragraph
   });
 });
 
+// The card of a selection that stays open follows a new default of the Project, so a press of the new value is no edit.
+it("marks the new default of the Project on the open card of a selection in a paragraph with no value", async () => {
+  const { editor } = await showEditor(blocks("江上的雾一直没有散。"));
+  const text = shownBlocks(editor)[0]!.firstChild as Text;
+  editor.focus({ preventScroll: true });
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+  document.getSelection()!.setBaseAndExtent(text, 0, text, 2);
+  await frames(2);
+  await expect.poll(() => card()?.tagName).toBe("DIV");
+  const states = () => [...card()!.querySelectorAll<HTMLButtonElement>("[data-selection-first-line]")]
+    .map((button) => `${button.getAttribute("aria-label")}:${button.getAttribute("aria-pressed")}`);
+  const before = states();
+  setParagraphFirstLine(tiptapOf(editor).view, "flush");
+  await expect.poll(states).toEqual(["首行空两格:false", "顶格:true"]);
+  expect(before).toEqual(["首行空两格:true", "顶格:false"]);
+});
+
 it("shows a first line that a new Revision gives to a Block with no other change", async () => {
   const shown = blocks("甲。", "乙。");
   const { editor, render } = await showEditor(shown);
@@ -300,6 +319,105 @@ it("makes a paragraph of an Arriving Chapter flush at Backspace on its start, jo
       shown: [paragraph(0, "甲。乙。")],
     });
   });
+
+/** Pastes `text` as plain text at the selection of the editor, with an event of the page. */
+function paste(editor: HTMLElement, text: string) {
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  editor.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+}
+
+/** Each held edit of an Arriving Chapter: its origin, its primitives, and its Blocks, with "new" for a new Block id. */
+function heldEdits(held: readonly HeldEdit[]) {
+  const known = new Set<string>(BLOCK_IDS);
+  const named = (id: unknown) => typeof id === "string" && !known.has(id) ? "new" : id;
+  return held.map(({ origin, edit, blocks: shown }) => ({ origin,
+    primitives: editPrimitives(edit as CapturedManuscriptEdit).map((primitive) => Object.fromEntries(Object.entries(primitive).map(([key, value]) =>
+      [key, key.endsWith("manuscript_block_id") ? named(value) : value]))),
+    blocks: shown.map((block) => ({ ...block, manuscript_block_id: named(block.manuscript_block_id) })) }));
+}
+
+/** The Blocks that the primitives of `edit` give from `before`, as the Journal and the Server apply them. */
+function applied(before: ManuscriptParagraph[], edit: CapturedManuscriptEdit) {
+  const result = before.map((block) => ({ block_kind: "paragraph", ...block })) as ManuscriptBlock[];
+  for (const primitive of editPrimitives(edit)) applyAuthorEditPrimitive(result, primitive);
+  return result;
+}
+
+// #2382 and ADR 0126: a paste keeps the first line of the Block that keeps its identity, and a new paragraph of the
+// paste has no value of its own, as a new paragraph of Enter. The text of a paste starts with a line break at the end
+// of a paragraph: before #2382 such a paste did nothing.
+it.each([
+  { name: "a line break and a line at the end of a flush paragraph", texts: ["一", "三"],
+    firstLines: ["flush", "flush"], select: [[0, 1]], text: "\n二",
+    blocks: [paragraph(0, "一", "flush"), { manuscript_block_id: "new", block_kind: "paragraph", text: "二" },
+      paragraph(1, "三", "flush")], shown: ["p:flush", "p:indented", "p:flush"] },
+  { name: "two new paragraphs at the end of a flush paragraph", texts: ["一"], firstLines: ["flush"],
+    select: [[0, 1]], text: "\n二\n三",
+    blocks: [paragraph(0, "一", "flush"), { manuscript_block_id: "new", block_kind: "paragraph", text: "二" },
+      { manuscript_block_id: "new", block_kind: "paragraph", text: "三" }],
+    shown: ["p:flush", "p:indented", "p:indented"] },
+  { name: "a selection from the end of an indented paragraph into a flush one", texts: ["一", "甲乙"],
+    firstLines: ["indented", "flush"], select: [[0, 1], [1, 1]], text: "\n二",
+    blocks: [paragraph(0, "一", "indented"), { manuscript_block_id: "new", block_kind: "paragraph", text: "二乙" }],
+    shown: ["p:indented", "p:indented"] },
+] as const)("gives each new paragraph of a paste no first line of its own: $name", async ({ texts, firstLines, select,
+  text, blocks: expected, shown }) => {
+  const before = withFirstLines(blocks(...texts), [...firstLines]);
+  const input = createArrivalInput("018f0000-0000-7001-8000-0000002365d2", { title: "第一章", revisionId: REVISION,
+    blocks: before });
+  const { editor, render } = await showEditor(before);
+  await render({ arrival: input });
+  const [from, to = from] = select;
+  const tiptap = tiptapOf(editor);
+  const position = ([index, offset]: readonly [number, number]) => {
+    let found = 0;
+    tiptap.state.doc.forEach((_node, start, childIndex) => { if (childIndex === index) found = start + 1 + offset; });
+    return found;
+  };
+  editor.focus();
+  tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, position(from),
+    position(to))));
+  paste(editor, text);
+  await frames(2);
+  const held = input.held();
+  expect({ held: heldEdits(held).map((item) => [item.origin, item.blocks,
+    item.primitives.some((primitive) => primitive.kind === "set_first_line")]),
+  stored: held.length === 1 ? applied(before, held[0]!.edit as CapturedManuscriptEdit) : [], shown: indents(editor) }).toEqual({
+    held: [["paste", expected, false]], stored: held[0]?.blocks, shown });
+});
+
+// The origin of a split or a join in a replacement (#2382) and the origin set_first_line (ADR 0126) do not cross: a
+// paste keeps its origin and gives no first line, a first-line key gives only set_first_line, and a deletion over the
+// edge of two paragraphs is a join that keeps the first line of the left paragraph, as an ordinary join does.
+it("keeps the origin of a split or a join in a replacement apart from the origin of a first-line key", async () => {
+  const before = withFirstLines(blocks("一", "三"), [undefined, "flush"]);
+  const input = createArrivalInput("018f0000-0000-7001-8000-0000002365d3", { title: "第一章", revisionId: REVISION,
+    blocks: before });
+  const { editor, render } = await showEditor(before);
+  await render({ arrival: input });
+  await caretAt(editor, 0, 1);
+  paste(editor, "\n二");
+  await frames(2);
+  await caretAt(editor, 1, 0);
+  await userEvent.keyboard("{Backspace}");
+  await frames(2);
+  // From the start of 一 to the start of the flush 二: the Block of 一 keeps its identity and its first line.
+  const tiptap = tiptapOf(editor);
+  editor.focus();
+  tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, 1, 4)));
+  await userEvent.keyboard("{Backspace}");
+  await frames(2);
+  expect({ held: heldEdits(input.held()).map((item) => [item.origin, item.primitives]), shown: indents(editor) })
+    .toEqual({ held: [
+      ["paste", [{ kind: "replace_block_selection", manuscript_block_id: BLOCK_IDS[0], from: 1, to: 1, text: "二" },
+        { kind: "split_block", manuscript_block_id: BLOCK_IDS[0], offset: 1, new_manuscript_block_id: "new" }]],
+      ["set_first_line", [{ kind: "set_first_line", manuscript_block_id: "new", first_line: "flush" }]],
+      ["join_blocks", [{ kind: "join_blocks", left_manuscript_block_id: BLOCK_IDS[0],
+        right_manuscript_block_id: "new" }, { kind: "replace_block_selection", manuscript_block_id: BLOCK_IDS[0],
+        from: 0, to: 1, text: "" }]],
+    ], shown: ["p:indented", "p:flush"] });
+});
 
 it("keeps the lines at the right edge and the character count when the first line changes", async () => {
   const counts: (number | undefined)[] = [];

@@ -35,6 +35,7 @@ const PROJECT_VIEW: GetProjectResponse = {
   correlation_id: "018f0000-0000-7001-8000-0000000a2010",
   project_scope: SCOPE,
   paragraph_first_line: "indented",
+  revision: "1",
   project: { project_id: PROJECT, title: "Settings Novel", open: { kind: "empty" } },
 };
 
@@ -185,7 +186,7 @@ it("opens the workspace with the settings card at the settings address of a Proj
       .map((element) => element.textContent || element.getAttribute("aria-label")) }).toEqual({
     shown: true, modal: true, workspace: true,
     lines: ["项目设置", "关闭", "项目指令", "保存后从下一次请求开始生效，进行中的请求不受影响。", "记忆", SOURCE_SENTENCE, "人物",
-      SOURCE_SENTENCE],
+      SOURCE_SENTENCE, "正文", "用于这本书的所有段落。你单独改过的段落不变。"],
   });
   expect(server.sent.filter(({ path }) => path === INSTRUCTION || path === MEMORY).length).toBe(2);
 
@@ -658,15 +659,16 @@ it("shows the section of the selected item of the navigation (ADR 0101), and kee
   async () => {
     const server = fakeServer();
     const events = await settingsPage(server.fetchImpl);
-    const items = ["项目指令", "记忆", "人物"];
+    const items = ["项目指令", "记忆", "人物", "正文"];
     const shown = [navigation()];
-    for (const key of ["memory", "characters", "instruction"]) {
+    for (const key of ["memory", "characters", "body", "instruction"]) {
       click(`[data-settings-item="${key}"]`);
-      await expect.poll(() => navigation()[1]).toBe(items[["instruction", "memory", "characters"].indexOf(key)]);
+      await expect.poll(() => navigation()[1])
+        .toBe(items[["instruction", "memory", "characters", "body"].indexOf(key)]);
       shown.push(navigation());
     }
     expect(shown).toEqual([[items, "项目指令", ["项目指令"]], [items, "记忆", ["记忆"]], [items, "人物", ["人物"]],
-      [items, "项目指令", ["项目指令"]]]);
+      [items, "正文", ["正文"]], [items, "项目指令", ["项目指令"]]]);
 
     type("Unsaved rule.");
     await expect.poll(leavePrompt).toBe(true);

@@ -661,6 +661,7 @@ async fn get_project(
     let reader = project_reader(&state).await?;
     let Some(OpenedProject {
         project,
+        revision,
         paragraph_first_line,
     }) = open_project(&reader, &scope)
         .await
@@ -682,6 +683,7 @@ async fn get_project(
                 None => contracts::ProjectOpenState::Empty,
             },
         },
+        revision: revision.to_string(),
         paragraph_first_line: first_line_to_wire(paragraph_first_line),
     }))
 }

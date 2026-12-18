@@ -294,7 +294,7 @@ it("lists each entry below the name of its type, and shows the selected entry wi
     await settingsPage(fakeServer([listed(ENTRIES)]).fetchImpl);
     await expect.poll(titles).toEqual(["语气", "林舟", "阿青", "旧事"]);
     const headings = [...document.querySelectorAll(".settings-section > h2")].map((heading) => heading.textContent);
-    expect(headings).toEqual(["项目指令", "记忆", "人物"]);
+    expect(headings).toEqual(["项目指令", "记忆", "人物", "正文"]);
     expect([...section()!.querySelectorAll("[data-memory-list] > li")].map((item) =>
       item.hasAttribute("data-memory-group") ? `# ${item.textContent}` : item.textContent)).toEqual(
       ["# 写作偏好", "语气", "# 关系", "林舟", "阿青", "# 其他", "旧事"]);

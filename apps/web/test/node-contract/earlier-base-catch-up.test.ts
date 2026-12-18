@@ -151,6 +151,17 @@ test("edits that are more than one Author Edit can have give no steps", () => {
   assert.equal(stepsOnCurrent(current, current.map((item) => ({ ...item, text: "雨夜，风起。" })))?.length, undefined);
 });
 
+// ADR 0136: the Server counts the primitives of all steps of one Author Edit.
+test("steps whose primitives are more than one Author Edit can have in all give no steps", () => {
+  const current = [block(A, "雨夜。"), block(B, "渡口。")];
+  const after = (first: number) => Array.from({ length: 1100 }, (_, index) => block(many(first + index), "风起。"));
+  const result = [block(A, "雨夜，"), ...after(0), block(B, "渡口，"), ...after(1100)];
+  const one = stepsOnCurrent(current, [block(A, "雨夜，"), ...after(0), block(B, "渡口。")]);
+
+  assert.deepEqual({ one: one?.map((edit) => edit.kind === "contiguous_replacement" ? edit.primitives.length : 1),
+    both: stepsOnCurrent(current, result) }, { one: [1101], both: undefined });
+});
+
 // ADR 0135: the text that goes again when an open candidate stopped a group.
 type Primitive = JournalSubmissionGroup["frozen_request_body"]["author_edit_units"][number]["normalized_primitives"][number];
 const letterIn = (blockId: string): Primitive =>

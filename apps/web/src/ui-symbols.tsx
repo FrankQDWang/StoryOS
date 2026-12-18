@@ -59,6 +59,11 @@ export const CharacterSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M3 13.3c.5-2.7 2.5-4 5-4s4.5 1.3 5 4" {...line} />
 </svg>;
 
+/** The lines of text of the settings section 正文. */
+export const TextLinesSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M3 3.5h10M3 8h10M3 12.5h6" {...line} />
+</svg>;
+
 /** The panel of the writing assistant, at the right of the window. */
 export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
   <rect x="2" y="3" width="12" height="10" rx="2" {...line} />

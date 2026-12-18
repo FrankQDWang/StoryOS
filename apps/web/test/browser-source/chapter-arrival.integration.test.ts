@@ -7,7 +7,9 @@ import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { draftEntries } from "../../src/selection-reference-draft.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
-import { CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario } from "./scenario.ts";
+import {
+  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario,
+} from "./scenario.ts";
 import {
   CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
@@ -686,6 +688,34 @@ it.each([
       waiting: { ...READY, body: "Be-+ta?", arriving: "true", save: "saving", sent: false }, beforeSave: false,
       stored: "Be-+xta?" });
   });
+
+// ADR 0126: an Arriving Chapter accepts a first-line key, and the hand-over sends the change. Backspace at the start of
+// the paragraph makes it flush and joins nothing.
+it("hands a first-line change of the Arrival Input over, and the Server stores the first line of the Block", async () => {
+  const workspace = await openWorkspace();
+  await workspace.copy(CHAPTER_B);
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  caretAt(workspace.editor(), 0);
+  await userEvent.keyboard("{Backspace}");
+  const look = () => workspace.editor().querySelector("p")!.getAttribute("data-first-line");
+  await expect.poll(look).toBe("flush");
+  const waiting = { ...workspace.ready(), sent: workspace.server.requests.includes(AUTHOR_EDITS) };
+  workspace.server.acceptEdits = true;
+  workspace.server.release(READ_B);
+  // A first-line change is sent at once, with no idle wait.
+  await expect.poll(workspace.saveState).toBe("saved");
+
+  const stored = workspace.server.texts[CHAPTER_B]!;
+  expect({ waiting, ready: { ...workspace.ready(), look: look() },
+    primitives: workspace.server.editRequests.flatMap((request) =>
+      (request.author_edit_units as { normalized_primitives: unknown[] }[]).flatMap((unit) => unit.normalized_primitives)),
+    stored: [stored.body, stored.blocks?.[0]?.first_line] }).toEqual({
+    waiting: { ...READY, arriving: "true", sent: false }, ready: { ...READY, look: "flush" },
+    primitives: [{ kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "flush" }],
+    stored: ["Beta", "flush"] });
+});
 
 it("hands the Arrival Input over with no focus when the author went to the composer before the hand-over", async () => {
   const workspace = await openWorkspace();

@@ -512,11 +512,12 @@ pub struct Project {
     pub current_chapter_id: Option<ChapterId>,
 }
 
-/// The Project of a Project read, with the first line that a paragraph with no value of its own
-/// has (ADR 0126). A Command-response Project does not have it.
+/// The Project of a Project read, with its revision and the first line that a paragraph with no
+/// value of its own has (ADR 0126). A Command-response Project does not have them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OpenedProject {
     pub project: Project,
+    pub revision: u64,
     pub paragraph_first_line: FirstLine,
 }
 
