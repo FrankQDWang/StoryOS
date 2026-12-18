@@ -22,6 +22,8 @@ export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 type Scenario = ReturnType<typeof createBrowserScenario>;
 type Volume = { volume_id: string; title: string; order: string; chapters: Chapter[] };
 type Chapter = { chapter_id: string; title: string; order: string };
+/** A Volume of a tree read. */
+export type TreeVolume = { volume_id: string; title: string; order: string; chapters: Chapter[] };
 /** Gives the response of one request, or `undefined` when the route does not know the request. */
 type Route = (method: string, path: string) => Response | undefined | Promise<Response | undefined>;
 
@@ -44,6 +46,8 @@ function emptyProject() {
     schema_id: "storyos.query.project.response.v1",
     correlation_id: "018f0000-0000-7001-8000-000000000014",
     project_scope: { owner_user_id: OWNER, project_id: LISTED_PROJECT },
+    paragraph_first_line: "indented",
+    revision: "1",
     project: { project_id: LISTED_PROJECT, title: "Listed Novel", open: { kind: "empty" } },
   };
 }
@@ -110,11 +114,12 @@ export function emptyProjectRoute(volumes: Volume[], command: Route): Route {
 }
 
 /**
- * Answers the reads of the Current Chapter of `scenario` in one Volume with `chapters`, and gives each other request
- * to `command`. `sessionRead` adds fields to the read of the Editor Session.
+ * Answers the reads of the Current Chapter of `scenario` in one Volume with `chapters`, or in the Volumes that a function
+ * gives at each tree read, and gives each other request to `command`. `sessionRead` adds fields to the read of the
+ * Editor Session.
  */
-export function openedChapterRoute(scenario: Scenario, treeRevision: string, chapters: Chapter[], command: Route,
-  sessionRead: Record<string, string> = {}): Route {
+export function openedChapterRoute(scenario: Scenario, treeRevision: string, chapters: Chapter[] | (() => TreeVolume[]),
+  command: Route, sessionRead: Record<string, string> = {}): Route {
   return (method, path) => {
     if (method === "GET" && path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (method === "GET" && path === "/api/v1/projects") {
@@ -144,7 +149,8 @@ export function openedChapterRoute(scenario: Scenario, treeRevision: string, cha
           snapshot_id: "018f0000-0000-7001-8000-000000000032",
           project_scope: { owner_user_id: OWNER, project_id: PROJECT },
         },
-        volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters }],
+        volumes: typeof chapters === "function" ? chapters()
+          : [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters }],
       });
     }
     if (path === `/api/v1/projects/${PROJECT}/anti-forgery-challenges` && method === "POST") {

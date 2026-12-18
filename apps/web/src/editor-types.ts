@@ -28,7 +28,8 @@ export type InputOrigin =
   | "split_block"
   | "join_blocks"
   | "move_block"
-  | "retype_block";
+  | "retype_block"
+  | "set_first_line";
 
 export interface JournalPartition {
   journal_partition_id: string;

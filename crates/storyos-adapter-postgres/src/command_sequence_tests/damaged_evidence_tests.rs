@@ -27,7 +27,7 @@ async fn every_replay_separates_pre_capture_from_damaged_evidence() {
         create_chapter: 0x6a30, update_chapter: 0x6a40, delete_chapter: 0x6a50,
         update_project: 0x6a60, set_current_chapter: 0x6a80,
         update_project_assistance: 0x6a90, update_project_instruction: 0xef30,
-        delete_memory_entry: 0xad30, reject_proposal_operations: 0x7b50,
+        delete_memory_entry: 0xad30, update_memory_entry: 0xae50, reject_proposal_operations: 0x7b50,
         withdraw_proposal: 0x7490, pause_agent_run: 0xb240, cancel_agent_run: 0xd540,
         create_agent_run: call create, steer_agent_run: 0xc740, accept_proposal: 0xa850,
     );
@@ -41,7 +41,7 @@ async fn every_replay_separates_pre_capture_from_damaged_evidence() {
             ],
         )
     };
-    let mut expected = vec![separated(ReceiptResult::AuthoritativeApplied); 16];
+    let mut expected = vec![separated(ReceiptResult::AuthoritativeApplied); 17];
     expected.push(separated(ReceiptResult::NoEffect));
     expected.push(separated(ReceiptResult::AuthoritativeApplied));
     assert_eq!(observed, expected);

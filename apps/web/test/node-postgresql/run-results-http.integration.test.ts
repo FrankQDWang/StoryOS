@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
+import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
   prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, waitFor } from "../support/http-harness.ts";
@@ -87,17 +88,41 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
     const bell = await written("铜铃");
     const boat = await written("林舟");
 
-    for (const [{ run }, title] of [[bell, "铜铃"], [boat, "林舟"]] as const) {
+    for (const [{ story, run }, title] of [[bell, "铜铃"], [boat, "林舟"]] as const) {
       assert.equal(run.status, "completed");
       assert.deepEqual(run.results?.map((result) => result.kind), ["memory_write", "answer"]);
       const [write] = run.results ?? [];
-      assert.ok(write?.kind === "memory_write");
-      assert.deepEqual([write.action, write.title], ["create", title]);
+      // The entry of the Project with the title, and the Decision of the response with the call.
+      const entry = (await listMemoryEntries({ baseUrl: started.baseUrl, projectId: story.projectId,
+        fetchImpl: story.fetchImpl })).entries.find((item) => item.title === title);
+      const decisionId = await queryPostgres(`SELECT decision_id::text FROM storyos.tool_calls
+        WHERE run_id = '${run.run_id}'::uuid AND function_name = 'write_memory'`);
+      assert.deepEqual(write, { kind: "memory_write", decision_id: decisionId, action: "create",
+        memory_entry_id: entry?.memory_entry_id, entry_type: "other", title, current: true });
       // A Memory write gives no decision kind: the public decision stays the final answer.
       assert.equal(run.decision.kind, "advisory");
     }
     // The other Project has no such Run.
     await assert.rejects(inspectRun(started.baseUrl, boat.story, bell.run.run_id));
+
+    // A later Run reads the entry and names it with its sentence in its `finish` call (ADR 0131). The Run read gives
+    // the use with the number of the sentence, and the read step gives the entry.
+    const rows = [{ entry: 1, sentence: "铜铃会再出现。" }];
+    const used = await postRun(started.baseUrl, bell.story.fetchImpl, bell.story.projectId, bell.story.key(),
+      runRequest(bell.story.chapterIds[0] ?? "", bell.story.key(),
+        `SCRIPT:read_memory_entry 1\nSCRIPT:used_memory ${JSON.stringify(rows)}`));
+    assert.equal(used.effect.kind, "admitted");
+    const usedRun = await settleRun(started.baseUrl, bell.story, used.effect.kind === "admitted" ? used.effect.run_id : "");
+    const entry = (await listMemoryEntries({ baseUrl: started.baseUrl, projectId: bell.story.projectId,
+      fetchImpl: bell.story.fetchImpl })).entries.find((item) => item.title === "铜铃");
+    const finishDecision = await queryPostgres(`SELECT decision_id::text FROM storyos.tool_calls
+      WHERE run_id = '${usedRun.run_id}'::uuid AND function_name = 'finish'`);
+    assert.deepEqual([usedRun.results?.filter((result) => result.kind === "memory_use"),
+      usedRun.tool_uses?.filter((use) => use.kind === "memory_read")], [
+      [{ kind: "memory_use", decision_id: finishDecision, memory_entry_id: entry?.memory_entry_id, entry_type: "other",
+        title: "铜铃", sentence: "铜铃会再出现。", sentence_number: 1, current: true }],
+      [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: entry?.memory_entry_id }],
+    ]);
 
     // The author cancels a Run after its write settled. The hold files are in a folder of this test only (#1619).
     const holds = mkdtempSync(join(tmpdir(), "storyos-1577-"));

@@ -91,6 +91,8 @@ async function createThenBlur(options: {
         schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014",
         project_scope: { owner_user_id: OWNER, project_id: PROJECT },
+        paragraph_first_line: "indented",
+        revision: "1",
         project: { project_id: PROJECT, title: "Listed Novel", open: { kind: "empty" } },
       });
     }

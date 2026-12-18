@@ -6,7 +6,10 @@ import type { JournalAuthorEdit } from "./local-edit-journal.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import type { ShownWork, WorkEnd } from "./shown-work.ts";
 
-/** The input kinds that an Arriving Chapter does not accept (ADR 0105). */
+/**
+ * The input kinds that an Arriving Chapter does not accept (ADR 0105). A change of the first line is accepted: Backspace
+ * at the start of an indented paragraph makes it flush before a join (ADR 0126).
+ */
 const REFUSED_ORIGINS: ReadonlySet<unknown> = new Set<InputOrigin>(["move_block", "retype_block", "cut", "drop"]);
 
 /** The part of the Editor Session Writing Controller that the editor uses for input, and the input check. */

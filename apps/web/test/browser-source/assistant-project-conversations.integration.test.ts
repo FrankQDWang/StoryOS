@@ -262,7 +262,7 @@ async function openPanel(setup: Setup) {
     /** Each exchange as its notice lines, its labels, its author message, and its result, in the order of the page. */
     exchanges: () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")]
       .map((section) => [...section.querySelectorAll(".assistant-author-message, .assistant-result, "
-        + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden]")]
+        + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden], .memory-line-sum")]
         .map((line) => line.textContent)),
     status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
     runStatus: () => host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
@@ -515,7 +515,7 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
 // Memory write of the second Run shows only from its results.
 it("opens a Conversation of 3 Runs with one Conversation read and one Run read, and shows each result", async () => {
   const remembered: AgentRunResultInspect = { kind: "memory_write", decision_id: id("f99"), action: "create",
-    title: "Harbor" };
+    memory_entry_id: id("f98"), entry_type: "other", title: "Harbor", current: true };
   const three = [earlier[0]!, run(id("f12"), A, "A second", { before: [remembered] }), run(id("f16"), A, "A third")];
   const panel = await openPanel({ runs: three, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")] });
   panel.requests.length = 0;
@@ -523,7 +523,7 @@ it("opens a Conversation of 3 Runs with one Conversation read and one Run read, 
 
   expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
     opened: [["dialogue-style-guide", "A first", "Answer to A first"],
-      ["A second", "已记住：Harbor", "Answer to A second"], ["A third", "Answer to A third"]],
+      ["A second", "Answer to A second", "已记住：其他 · Harbor"], ["A third", "Answer to A third"]],
     // The current exchange reads its research sources, as today.
     requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`,
       `GET /agent-runs/${id("f16")}/research-sources`],

@@ -29,6 +29,7 @@ import {
 } from "./run-watch.ts";
 import { SKILL_UNAVAILABLE_SENTENCE, skillSelectionUnavailable } from "./skill-selection.ts";
 import { isProjectDeleted } from "./project-deleted.ts";
+import { oldMemoryWrites } from "./memory-writes.ts";
 
 const CONVERSATION_NOT_FOUND_SENTENCE = "找不到这段对话。";
 const CONVERSATION_OPEN_FAILED_SENTENCE = "无法打开这段对话，请稍后再试。";
@@ -556,6 +557,26 @@ export function createAssistantRequestRecord({
       // The next module reads the Run of the stored record again.
     }
   };
+  /**
+   * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type. The module reads
+   * each such Run of the history again, and the exchange then shows the Run of the Server.
+   */
+  const readOldRuns = (reference: RequestReference) => {
+    for (const exchange of reference.history ?? []) {
+      const runId = exchange.runId;
+      if (runId === undefined || !oldMemoryWrites(exchange.run?.results)) continue;
+      void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
+        const now = state.reference;
+        if (now?.correlationId !== reference.correlationId || now.history === undefined
+          || run.project_scope.owner_user_id !== scope.owner_user_id
+          || run.project_scope.project_id !== scope.project_id) return;
+        const result = resultText(run);
+        const { result: _old, ...rest } = exchange;
+        keep({ ...now, history: now.history.map((item) => item.runId !== runId ? item
+          : { ...rest, run, status: run.status, ...(result === undefined ? {} : { result }) }) });
+      }, () => {});
+    }
+  };
   /** `onRefused` after the status sentence. Its error goes to `reportError`. */
   const refused = async (error: unknown, cause: "skills" | "command") => {
     try {
@@ -1077,6 +1098,7 @@ export function createAssistantRequestRecord({
         return;
       }
       const started = startFollow(state.reference, "idle");
+      readOldRuns(state.reference);
       // A read that `pagehide` ended is neither an answer nor a failure, so the open of the address waits for the read
       // of `pageshow` (#2166). A closed or replaced follow gives "none" and ends the wait.
       const first = (): void => void started.read("share").catch(() => "failure" as const).then((outcome) => {

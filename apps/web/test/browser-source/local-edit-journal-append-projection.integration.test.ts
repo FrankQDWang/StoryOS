@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { act, createElement, useLayoutEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 
+import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
 import { appendAuthorEdit } from "../../src/editor-session.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
@@ -68,6 +69,26 @@ it("rebuilds a unit of join, replace, and retype (删除段落 on the first Bloc
     await test.close();
   }
 });
+
+it("keeps the first line of a first-line edit over the first line of the base after a reload before the save",
+  async () => {
+    const test = await openJournalAppendTestWorkspace("indented");
+    try {
+      const base = test.workspace.session.base_snapshot.materialized_revision.blocks as ManuscriptParagraph[];
+      const flush: ManuscriptParagraph[] = [{ ...base[0]!, first_line: "flush" }];
+      // A first-line edit is a hard boundary: it has its own group, and the editor freezes it at once.
+      const projection = await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(base, flush)!,
+        inputOrigin: "set_first_line", undoGroupId: "018f0000-0000-7001-8000-0000002365e1",
+        createdAt: "2026-08-15T08:00:00.000Z" });
+      const group = await freezeOneIntentSubmission(test.workspace, crypto);
+      const reopened = await test.reopen();
+      expect({ base: base[0]!.first_line, appended: projection.blocks, group: group.ordered_coverage.length,
+        rebuilt: (await rebuildPendingProjection(reopened)).blocks }).toEqual({ base: "indented", appended: flush,
+        group: 1, rebuilt: flush });
+    } finally {
+      await test.close();
+    }
+  });
 
 // #2382: a paste of a line break and a line at the end of the paragraph keeps the text of the first Block.
 it("stores a paste that makes a new paragraph after the text of a paragraph as one record, and rebuilds it after a "
@@ -176,6 +197,49 @@ it("stores Enter over a selection from the end of a paragraph into the next one 
         { kind: "split_block", manuscript_block_id: BLOCK, offset: 2, new_manuscript_block_id: ids[1] }]],
       ["typing", [{ kind: "replace_block_selection", manuscript_block_id: ids[1], from: 0, to: 0, text: "x" }]]],
     groups: 3, failure: undefined });
+  } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
+});
+
+// ADR 0126: a first-line change is its own group, and the next letter starts a later one. One replay of the Journal
+// after a reload gives the text and the first line.
+it("rebuilds a first-line change and the typing after it in one replay after a reload", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const { ManuscriptEditor } = await import("../../src/manuscript-editor.tsx");
+  const { applyTrustedInput } = await import("../support/browser-command-client.ts");
+  const { userEvent } = await import("vitest/browser");
+  let failure: unknown;
+  const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin,
+    fetchImpl: () => new Promise<Response>(() => {}), onFailure: (error) => { failure = error; } });
+  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    function View() {
+      const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
+      return createElement(ManuscriptEditor, { blocks: projection.blocks, editable: true, writing });
+    }
+    await act(async () => { root.render(createElement(View)); });
+    const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    surface.focus();
+    const text = surface.querySelector("p")!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 0);
+    document.dispatchEvent(new Event("selectionchange"));
+    await new Promise(requestAnimationFrame);
+    await userEvent.keyboard("{Backspace}");
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(2);
+    const records = (await readJournalSnapshot(test.workspace)).records;
+    const reopened = await test.reopen();
+    expect({ records: records.map((record) => [record.input_origin, record.author_edit_unit?.normalized_primitives]),
+      groups: new Set(records.map((record) => record.undo_group_binding.undo_group_id)).size,
+      rebuilt: (await rebuildPendingProjection(reopened)).blocks, failure }).toEqual({ records: [
+      ["set_first_line", [{ kind: "set_first_line", manuscript_block_id: BLOCK, first_line: "flush" }]],
+      ["typing", [{ kind: "replace_block_selection", manuscript_block_id: BLOCK, from: 0, to: 0, text: "x" }]]],
+    groups: 2, rebuilt: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "xBase", first_line: "flush" }],
+    failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
 });

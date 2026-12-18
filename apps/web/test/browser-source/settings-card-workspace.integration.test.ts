@@ -1,6 +1,6 @@
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
@@ -9,7 +9,7 @@ import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE } from "../../src/address-chapter.ts
 import { CONVERSATION_BUSY_SENTENCE } from "../../src/writing-assistant-panel.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import {
-  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, useArrivalWorkspace,
+  AUTHOR_EDITS, CHAPTER_B, CHAPTER_C, P, READ_B, RUN, openWorkspace, seedRun, useArrivalWorkspace,
 } from "./chapter-arrival-harness.ts";
 import { cardShown } from "./settings-card-host.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -466,4 +466,266 @@ it.each([
   await expect.poll(() => field()?.value).toBe("Old rule.");
   const focused = document.activeElement!;
   expect([focused.closest("[data-project-settings]") !== null, focused.matches(":focus-visible")]).toEqual([true, ring]);
+});
+
+// The memory line of an answer opens each entry in the settings card (ADR 0130): at 记忆, or at 人物 with its character
+// selected, with the entry in view, the focus, and the landing mark.
+const [BELL, LIN, GONE] = ["018f0000-0000-7001-8000-0000000a2111", "018f0000-0000-7001-8000-0000000a2112",
+  "018f0000-0000-7001-8000-0000000a2113"];
+const storedEntry = (id: string, number: string, entry_type: MemoryEntryInspect["entry_type"], title: string) => ({
+  ...entry(null), memory_entry_id: id, entry_number: number, entry_type, title });
+const lineWrite = (id: string, entry_type: string, title: string) => ({ kind: "memory_write",
+  decision_id: "018f0000-0000-7001-8000-0000000a2114", action: "create", memory_entry_id: id, entry_type, title,
+  current: true });
+const LINE_ANSWER = { kind: "answer", decision_id: "018f0000-0000-7001-8000-0000000a2114", text: "记住了。" };
+
+/** Opens the workspace with a settled Run whose results are `results` and the Memory Entries `entries`. */
+async function openLine(entries: MemoryEntryInspect[], results: object[], prepare: (server: Server) => void = () => {}) {
+  const workspace = await openWorkspace((server) => {
+    settingsRoutes(server, entries);
+    seedRun(server, CHAPTER, []);
+    server.run = { ...server.run!, results: [...results, LINE_ANSWER] };
+    prepare(server);
+  });
+  await expect.poll(() => document.querySelector("[data-memory-line]")).not.toBeNull();
+  document.querySelector<HTMLElement>("[data-memory-line-count]")?.click();
+  return workspace;
+}
+const lineLink = (id: string) => document.querySelector<HTMLElement>(`button[data-memory-line-entry="${id}"]`)!;
+/** The section, the selected name, the element with the focus, and the marked entries of the card. */
+const landed = () => {
+  const focused = document.activeElement as HTMLElement;
+  return { section: document.querySelector('[data-settings-item][aria-current="true"]')?.getAttribute(
+    "data-settings-item"), name: document.querySelector(
+    '[data-settings-panel]:not([hidden]) [data-character-name][aria-current="true"]')?.textContent ?? null,
+  focused: focused.getAttribute("data-memory-entry-id") ?? focused.getAttribute("data-settings-item"),
+  marked: [...document.querySelectorAll(".landing-mark")].map((item) => item.getAttribute("data-memory-entry-id")) };
+};
+/** Presses the line of `id`, and gives what the card shows when the focus is in it, and the focus after Esc. */
+async function pressLine(id: string) {
+  lineLink(id).click();
+  await expect.poll(() => cardShown() && document.querySelector("[data-memory-entry-id]") !== null).toBe(true);
+  await expect.poll(() => document.activeElement?.closest("[data-project-settings]") !== null).toBe(true);
+  const shown = landed();
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+  return { ...shown, back: document.activeElement === lineLink(id) };
+}
+
+// An entry that the settings read does not have opens the section with no mark.
+it("opens the entry of a press on the memory line at its section, with the focus and the landing mark", async () => {
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃"),
+    storedEntry("018f0000-0000-7001-8000-0000000a2115", "2", "character", "阿禾"),
+    storedEntry(LIN, "3", "character", "林舟")],
+  [lineWrite(LIN, "character", "林舟"), lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(GONE, "other", "旧雨")]);
+
+  expect({ lin: await pressLine(LIN), bell: await pressLine(BELL), gone: await pressLine(GONE),
+    unexpected: workspace.server.unexpected }).toEqual({
+    lin: { section: "characters", name: "林舟", focused: LIN, marked: [LIN], back: true },
+    bell: { section: "memory", name: null, focused: BELL, marked: [BELL], back: true },
+    gone: { section: "memory", name: null, focused: "memory", marked: [], back: true },
+    unexpected: [],
+  });
+});
+
+// A later write changed the type of each entry: the card opens the section that has the entry now.
+it("opens the section of the type that the settings read gives, also when a later write changed the type", async () => {
+  const workspace = await openLine([storedEntry(BELL, "1", "character", "铜铃"), storedEntry(LIN, "2", "other", "林舟")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")]);
+
+  expect({ bell: await pressLine(BELL), lin: await pressLine(LIN), unexpected: workspace.server.unexpected }).toEqual({
+    bell: { section: "characters", name: "铜铃", focused: BELL, marked: [BELL], back: true },
+    lin: { section: "memory", name: null, focused: LIN, marked: [LIN], back: true },
+    unexpected: [],
+  });
+});
+
+// A failed read of the settings keeps the open at the entry: 重新读取 gives the entries, and the card marks the entry.
+it("marks the entry of the memory line after 重新读取 when the first read of the settings failed", async () => {
+  let reads = 0;
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")], (server) => {
+      const answer = server.routes.get(`GET ${P}/memory-entries`)!;
+      server.routes.set(`GET ${P}/memory-entries`, (...args) => {
+        reads += 1;
+        return reads === 1 ? jsonResponse({ schema_id: "storyos.problem.v1", code: "internal_error",
+          message: "Failed." }, 500) : answer(...args);
+      });
+    });
+  lineLink(BELL).click();
+  await expect.poll(() => document.querySelector("[data-memory-read-failed]")).not.toBeNull();
+  const failed = landed();
+  document.querySelector<HTMLElement>("[data-memory-read-again]")!.click();
+  await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+    .toBe(BELL);
+
+  expect({ failed, after: landed(), reads, unexpected: workspace.server.unexpected }).toEqual({
+    failed: { section: "memory", name: null, focused: "memory", marked: [] },
+    after: { section: "memory", name: null, focused: BELL, marked: [BELL] },
+    reads: 2,
+    unexpected: [],
+  });
+});
+
+// The choice of a section and a close end an open at an entry: the read that answers later moves and marks nothing.
+it.each([
+  ["the author chooses another section", async () => { click('[data-settings-item="instruction"]'); }],
+  ["the card closes and the gear opens it again", async () => {
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(cardShown).toBe(false);
+    click("[data-project-settings-link]");
+    await expect.poll(cardShown).toBe(true);
+  }],
+])("ends the open at an entry of the memory line when %s before the read answers", async (_, step) => {
+  const held: (() => void)[] = [];
+  const workspace = await openLine([storedEntry(BELL, "1", "character", "铜铃")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")], (server) => {
+      const answer = server.routes.get(`GET ${P}/memory-entries`)!;
+      server.routes.set(`GET ${P}/memory-entries`, (...args) => new Promise<Response>((resolve) => {
+        held.push(() => resolve(answer(...args) as Response));
+      }));
+    });
+  lineLink(BELL).click();
+  await expect.poll(() => cardShown() && held.length > 0).toBe(true);
+  await step();
+  const section = () => document.querySelector('[data-settings-item][aria-current="true"]')
+    ?.getAttribute("data-settings-item");
+  await expect.poll(section).toBe("instruction");
+  for (const answer of held.splice(0)) answer();
+  await expect.poll(() => document.querySelector(`[data-memory-entry-id="${BELL}"]`)).not.toBeNull();
+
+  expect({ section: section(), marked: landed().marked, focused: document.activeElement
+    ?.getAttribute("data-memory-entry-id") ?? null, unexpected: workspace.server.unexpected })
+    .toEqual({ section: "instruction", marked: [], focused: null, unexpected: [] });
+});
+
+// A press on a used entry marks its exact sentence. When the text of the entry does not have the sentence now, the
+// mark is on the entry (ADR 0131).
+it("marks the sentence of a used entry, or the entry when its text does not have the sentence now", async () => {
+  const sentence = "铃声在第三章响过。";
+  const use = (id: string, entry_type: string, title: string) => ({ kind: "memory_use",
+    decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: id, entry_type, title, sentence,
+    sentence_number: 2, current: true });
+  const workspace = await openLine([{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text: `铜铃会再响。${sentence}` },
+    { ...storedEntry(LIN, "2", "character", "林舟"), text: "他不说话。" }],
+  [use(BELL, "foreshadowing", "铜铃"), use(LIN, "character", "林舟")]);
+  const marked = () => [...document.querySelectorAll(".landing-mark")].map((item) =>
+    item.hasAttribute("data-landing-sentence") ? item.textContent : item.getAttribute("data-memory-entry-id"));
+  const press = async (id: string) => {
+    lineLink(id).click();
+    await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+      .toBe(id);
+    const shown = marked();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(cardShown).toBe(false);
+    return shown;
+  };
+
+  expect({ bell: await press(BELL), lin: await press(LIN), unexpected: workspace.server.unexpected })
+    .toEqual({ bell: [sentence], lin: [LIN], unexpected: [] });
+});
+
+// The author changed a used entry after the Run (ADR 0132): its text does not have the sentence now, so the mark is on
+// the entry.
+it("marks the entry when the author changed its text after the Run", async () => {
+  const sentence = "铃声在第三章响过。";
+  const entries = [{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text: `铜铃会再响。${sentence}` }];
+  const workspace = await openLine(entries, [{ kind: "memory_use", decision_id: "018f0000-0000-7001-8000-0000000a2114",
+    memory_entry_id: BELL, entry_type: "foreshadowing", title: "铜铃", sentence, sentence_number: 2, current: true }],
+  (server) => server.routes.set(`PUT ${P}/memory-entries/${BELL}`, () => {
+    entries[0] = { ...entries[0]!, version: "2", text: "铜铃不会再响。", origin: "author_edit" };
+    return jsonResponse({ schema_id: "storyos.command.update-memory-entry.response.v1",
+      correlation_id: "018f0000-0000-7001-8000-0000000a2116", project_scope: SCOPE, effect: {
+        kind: "authoritative_applied", memory_entry_id: BELL, version: "2", memory_revision: "9",
+        project_activity_position: "7" } });
+  }));
+  const marked = () => [...document.querySelectorAll(".landing-mark")].map((item) =>
+    item.hasAttribute("data-landing-sentence") ? item.textContent : item.getAttribute("data-memory-entry-id"));
+  const open = async () => {
+    lineLink(BELL).click();
+    await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+      .toBe(BELL);
+    return marked();
+  };
+  const before = await open();
+  click("[data-memory-edit]");
+  await expect.poll(() => document.querySelector("[data-memory-edit-text]")).not.toBeNull();
+  typeInto(document.querySelector<HTMLTextAreaElement>("[data-memory-edit-text]")!, "铜铃不会再响。");
+  click("[data-memory-save]");
+  await expect.poll(() => document.querySelector(`[data-memory-entry-id="${BELL}"] .memory-entry-text`)?.textContent)
+    .toBe("铜铃不会再响。");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+
+  expect({ before, after: await open(), origin: document.querySelector("[data-memory-entry-origin]")?.textContent,
+    unexpected: workspace.server.unexpected }).toEqual({ before: [sentence], after: [BELL], origin: "你改过的",
+    unexpected: [] });
+});
+
+// The marked sentence of a long entry comes into view near the middle of the entry, and the focus stays on the entry
+// (ADR 0131). The last sentence cannot come to the middle, because the scroll ends: it is fully in view.
+it.each([
+  { name: "a sentence in the middle", after: 40, middle: true },
+  { name: "the last sentence", after: 0, middle: false },
+])("scrolls $name of a long entry into view and keeps the focus on the entry", async ({ after, middle }) => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
+  const sentence = "这一句在中间。";
+  const lines = (from: number, count: number) => Array.from({ length: count }, (_, index) => `第 ${from + index} 行。`);
+  const text = [...lines(1, 40), sentence, ...lines(42, after)].join("\n");
+  const { width, height } = { width: innerWidth, height: innerHeight };
+  await page.viewport(1440, 860);
+  try {
+    await openLine([{ ...storedEntry(BELL, "1", "foreshadowing", "铜铃"), text }], [{ kind: "memory_use",
+      decision_id: "018f0000-0000-7001-8000-0000000a2114", memory_entry_id: BELL, entry_type: "foreshadowing",
+      title: "铜铃", sentence, sentence_number: 41, current: true }]);
+    lineLink(BELL).click();
+    await expect.poll(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-memory-entry-id"))
+      .toBe(BELL);
+    const mark = document.querySelector<HTMLElement>("[data-landing-sentence]")!;
+    const view = document.querySelector<HTMLElement>("[data-memory-file]")!.getBoundingClientRect();
+    const box = mark.getBoundingClientRect();
+    const centre = (top: number, bottom: number) => (top + bottom) / 2;
+    expect([mark.textContent, box.top >= view.top && box.bottom <= view.bottom,
+      Math.abs(centre(box.top, box.bottom) - centre(view.top, view.bottom)) <= box.height]).toEqual([sentence, true, middle]);
+  } finally {
+    styles.remove();
+    await page.viewport(width, height);
+  }
+});
+
+// The card stays mounted after a close while a command waits. A close ends the open at an entry, so a read that
+// answers later and a later open of the card mark nothing.
+it("ends the open at an entry when the card closes while a save waits", async () => {
+  const held: (() => void)[] = [];
+  let give: (response: Response) => void = () => {};
+  const workspace = await openLine([storedEntry(BELL, "1", "foreshadowing", "铜铃")],
+    [lineWrite(BELL, "foreshadowing", "铜铃"), lineWrite(LIN, "character", "林舟")], (server) => {
+      const answer = server.routes.get(`GET ${P}/memory-entries`)!;
+      server.routes.set(`GET ${P}/memory-entries`, (...args) => new Promise<Response>((resolve) => {
+        held.push(() => resolve(answer(...args) as Response));
+      }));
+      server.routes.set(`PUT ${INSTRUCTION}`, () => new Promise<Response>((resolve) => { give = resolve; }));
+    });
+  click("[data-project-settings-link]");
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  typeInto(field()!, "New rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(() => workspace.server.requests.includes(`PUT ${INSTRUCTION}`)).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(cardShown).toBe(false);
+  lineLink(BELL).click();
+  await expect.poll(cardShown).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(cardShown).toBe(false);
+  for (const answer of held.splice(0)) answer();
+  await expect.poll(() => document.querySelector(`[data-memory-entry-id="${BELL}"]`)).not.toBeNull();
+  click("[data-project-settings-link]");
+  await expect.poll(cardShown).toBe(true);
+  const shown = { marked: landed().marked, focused: document.activeElement?.getAttribute("data-memory-entry-id")
+    ?? null };
+  give(saved("applied"));
+
+  expect({ shown, unexpected: workspace.server.unexpected }).toEqual({ shown: { marked: [], focused: null },
+    unexpected: [] });
 });

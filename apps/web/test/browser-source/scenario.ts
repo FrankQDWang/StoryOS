@@ -2,6 +2,7 @@ import type {
   ApplyAuthorEditResponse,
   CreateEditorSessionResponse,
   DigestValue,
+  FirstLine,
   GetChapterResponse,
   GetProjectResponse,
   Release1ProtocolProfile,
@@ -24,7 +25,8 @@ export const SESSION = "018f0000-0000-7001-8000-000000000021";
 export const EDITOR_SNAPSHOT = "018f0000-0000-7001-8000-000000000022";
 export const BLOCK = "018f0000-0000-7001-8000-0000000000b1";
 
-export function chapterRevision(revisionId: string, body: string, blockId = BLOCK) {
+/** A Revision of one paragraph. `firstLine` is its first line, which the Server keeps at each edit of its text. */
+export function chapterRevision(revisionId: string, body: string, blockId = BLOCK, firstLine?: FirstLine) {
   return {
     revision_id: revisionId,
     body,
@@ -32,6 +34,7 @@ export function chapterRevision(revisionId: string, body: string, blockId = BLOC
       manuscript_block_id: blockId,
       block_kind: "paragraph" as const,
       text: body,
+      ...firstLine === undefined ? {} : { first_line: firstLine },
     }],
   };
 }
@@ -71,6 +74,8 @@ export function createBrowserScenario(): BrowserScenario {
     schema_id: "storyos.query.project.response.v1",
     correlation_id: "018f0000-0000-7001-8000-000000000010",
     project_scope: { owner_user_id: OWNER, project_id: PROJECT },
+    paragraph_first_line: "indented",
+    revision: "1",
     project: { project_id: PROJECT, title: "Project A", open: { kind: "current_chapter", current_chapter_id: CHAPTER } },
   };
   const chapter: GetChapterResponse = {
@@ -231,8 +236,10 @@ interface AppliedAuthorEditResponseOptions {
   readonly authoritativeRevisionId?: string;
   readonly body?: string;
   /** The Blocks of the Revision, when they are not one Block with `body`. */
-  readonly blocks?: readonly { manuscript_block_id: string; text: string }[];
+  readonly blocks?: readonly { manuscript_block_id: string; text: string; first_line?: FirstLine }[];
   readonly commandDigest: DigestValue;
+  /** The first line of the one paragraph of the Revision. */
+  readonly firstLine?: FirstLine;
   readonly commandId?: string;
   readonly idempotencyKey: string;
   readonly projectActivityPosition?: string;
@@ -283,7 +290,8 @@ export function createAppliedAuthorEditResponse(
     },
     effect: {
       kind: "authoritative_applied",
-      authoritative_revision: options.blocks === undefined ? chapterRevision(revisionId, options.body ?? "Base!?")
+      authoritative_revision: options.blocks === undefined
+        ? chapterRevision(revisionId, options.body ?? "Base!?", BLOCK, options.firstLine)
         : { revision_id: revisionId, body: options.body ?? "",
           blocks: options.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) },
       authoritative_commit_id: commitId,
@@ -332,10 +340,6 @@ export async function createAppliedActivityEvent(
     authoritative_commit_id: options.commitId,
     author_action_sequence: options.authorActionSequence ?? options.sequence,
   };
-  const digest = new Uint8Array(await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify(canonicalJson(payload))),
-  ));
   return {
     envelope_version: 1,
     activity_profile: "storyos.project-activity.v1",
@@ -361,11 +365,36 @@ export async function createAppliedActivityEvent(
     payload_digest: {
       algorithm: "sha256",
       profile: "storyos.event-payload.jcs.v1",
-      value_hex_lowercase: [...digest]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join(""),
+      value_hex_lowercase: await payloadDigest(payload),
     },
     application_wire_record_ref: options.eventId,
     limit_profile_revision: "storyos.foundation.absolute.v1",
   };
+}
+
+async function payloadDigest(payload: unknown): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode(JSON.stringify(canonicalJson(payload)))));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The Activity event of an Update Project of another tab, which gives the Project `title` at `revision`. */
+export async function projectUpdatedEvent(title: string, revision: string, sequence = "1"): Promise<ProjectActivityEvent> {
+  const payload = { kind: "project_updated", title, revision };
+  const base = await createAppliedActivityEvent({ eventId: "018f0000-0000-7001-8000-0000002365b1",
+    commandId: "018f0000-0000-7001-8000-0000002365b2", receiptId: "018f0000-0000-7001-8000-0000002365b3",
+    correlationId: "018f0000-0000-7001-8000-0000002365b4", revisionId: REVISION,
+    commitId: "018f0000-0000-7001-8000-0000002365b5", sequence, occurredAt: "2026-08-20T04:00:01.000Z" });
+  return { ...base, event_schema: "storyos.event.project-updated.v1", event_kind: "project_updated",
+    aggregate_ref: { kind: "project", id: PROJECT }, payload,
+    payload_digest: { ...base.payload_digest, value_hex_lowercase: await payloadDigest(payload) } };
+}
+
+/** The Activity stream of `events` after the cursor of the read, as the Server gives it. The cursor is `cursor-<sequence>`. */
+export function activityStream(events: readonly ProjectActivityEvent[], init: RequestInit | undefined): Response {
+  const cursor = new Headers(init?.headers).get("last-event-id");
+  const after = cursor === null ? 0 : Number(cursor.slice("cursor-".length));
+  return new Response(events.filter((event) => Number(event.stream_sequence) > after).map((event) =>
+    `id: cursor-${event.stream_sequence}\nevent: storyos.project-activity\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+  { status: 200, headers: { "content-type": "text/event-stream" } });
 }

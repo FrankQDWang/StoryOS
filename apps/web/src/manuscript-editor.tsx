@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksKey, type HeldBlock } from "./accepted-at-click.ts";
@@ -26,6 +27,7 @@ import {
   isStoryosHydrateTransaction,
   originFromTransaction,
   pageSelection,
+  setParagraphFirstLine,
   storyosEditorProps,
   storyosManuscriptExtensions,
 } from "./manuscript-tiptap-adapter.ts";
@@ -124,6 +126,13 @@ export interface ManuscriptEditorProps {
    */
   onEditLimit?: ((limit: EditLimit | undefined) => void) | undefined;
 }
+
+/** The default first line of the paragraphs of the Project that the page shows (ADR 0126). */
+export const ParagraphFirstLine = createContext<FirstLine>("indented");
+
+/** The identity, the kind, and the first line of a Block: a change of one hydrates the editor (ADR 0126). */
+const blockForm = (block: ManuscriptParagraph) =>
+  `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}:${block.first_line ?? ""}`;
 
 const ignoreChanges = () => () => {};
 const noCandidates: readonly OpenCandidate[] = [];
@@ -329,6 +338,7 @@ export function ManuscriptEditor({
         || edit.kind === "join_blocks"
         || edit.kind === "move_block"
         || edit.kind === "retype_block"
+        || edit.kind === "set_first_line"
         ? edit.kind
         : originFromTransaction(transaction, edit.kind === "contiguous_replacement"
             ? {
@@ -596,15 +606,21 @@ export function ManuscriptEditor({
     return () => { editor.view.dom.removeEventListener("click", onClick); };
   }, [editor]);
 
+  // The default first line shows at once: the style reads the attribute, and the keys and the rows read the editor.
+  const paragraphFirstLine = useContext(ParagraphFirstLine);
+  useLayoutEffect(() => {
+    if (editor === null) return;
+    editor.view.dom.setAttribute("data-paragraph-first-line", paragraphFirstLine);
+    setParagraphFirstLine(editor.view, paragraphFirstLine);
+  }, [editor, paragraphFirstLine]);
+
   const written = useSyncExternalStore(writing?.subscribe ?? ignoreChanges, () => writing?.snapshot());
   const inputAtRender = capturedInputRef.current;
   useEffect(() => {
     if (editor === null || editor.view.composing || composingRef.current) return;
-    const identityKey = blocks.map((block) =>
-      `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}`).join(" ");
+    const identityKey = blocks.map(blockForm).join(" ");
     const rendered = readManuscriptParagraphs(editor.state.doc);
-    const renderedKey = rendered?.map((block) =>
-      `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}`).join(" ");
+    const renderedKey = rendered?.map(blockForm).join(" ");
     // Author input after this render is newer than these blocks. The render for that input does this check again.
     if (capturedInputRef.current === inputAtRender && (renderedKey !== identityKey || (rendered !== undefined
       && !paragraphsEqual(rendered, blocks) && written?.projection.save_state === "saved"
@@ -615,8 +631,7 @@ export function ManuscriptEditor({
     observedBlocksRef.current = readManuscriptParagraphs(editor.state.doc)
       ?? blocks.map((block) => ({ ...block }));
     syncManuscriptSurface(editor.view.dom, observedBlocksRef.current);
-  }, [blocks.map((block) =>
-    `${block.manuscript_block_id}:${block.block_kind ?? "paragraph"}:${block.text}`).join(" "),
+  }, [blocks.map((block) => `${blockForm(block)}:${block.text}`).join(" "),
     written?.projection.save_state, editor, refusedCompositions]);
 
   useEffect(() => {

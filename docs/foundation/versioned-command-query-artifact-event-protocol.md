@@ -2222,6 +2222,16 @@ version gives `conflicted` with `entry_changed`, and an entry of no version in
 the Project answers as an unavailable resource. The Web client accepts the
 Activity kind and shows nothing for it.
 
+`updateMemoryEntry` is the author command that changes the title and the text
+of one entry (ADR 0132). Its path names the entry, and its body gives the
+version that the page showed, the title, and the text. It settles as
+`deleteMemoryEntry` does, with the Activity kind `memory_entry_changed`. An
+applied change writes the next version with the origin `author_request`; the
+same title and text give `no_effect` with `unchanged`, a stale version gives
+`conflicted` with `entry_changed`, and a deleted entry gives `conflicted` with
+`entry_deleted`. The rules of `write_memory` and a character entry refuse the
+command before Admission with no Receipt.
+
 In a Run of a Project Conversation, the Agent gets the Memory Index and reads
 Memory Entries only through Host Tools (ADR 0094). `search_memory` and
 `read_memory_entry` read the current entries. `write_memory` creates, changes,

@@ -235,6 +235,10 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
     ),
     Patch(
+        UUID,
+        &["/$defs/AgentRunResultInspect/oneOf/2/properties/memory_entry_id"],
+    ),
+    Patch(
         Edit::MaxLength(512),
         &[
             "/$defs/ToolUseInspect/oneOf/1/properties/query",

@@ -1,6 +1,7 @@
 /** The editor of the wait tests: a fake Server that can refuse a Challenge with 429 and hold a request. */
 import type {
   DigestValue,
+  FirstLine,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
@@ -75,8 +76,16 @@ export async function openWaitEditor(options: {
   /** The crypto of the writing controller. */
   cryptoImpl?: Crypto;
   submitGroup?: typeof submitOnePendingAuthorEdit;
+  /** The first line of the Block of the base. */
+  firstLine?: FirstLine;
 }) {
   const scenario = createBrowserScenario();
+  const firstLine = options.firstLine;
+  if (firstLine !== undefined) {
+    for (const revision of [scenario.chapter.chapter.current_revision, scenario.session.base_snapshot.materialized_revision]) {
+      revision.blocks = revision.blocks.map((block) => ({ ...block, first_line: firstLine }));
+    }
+  }
   let head = REVISION;
   let body = scenario.session.base_snapshot.materialized_revision.body;
   let canonicalSession: GetEditorSessionResponse = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
@@ -160,14 +169,14 @@ export async function openWaitEditor(options: {
       head = id("a1");
       canonicalSession = { ...canonicalSession, correlation_id: id("a5"), base_snapshot: {
         ...canonicalSession.base_snapshot, snapshot_id: id("a6"), project_activity_position: String(index),
-        authoritative_head_revision_id: head, materialized_revision: chapterRevision(head, body),
+        authoritative_head_revision_id: head, materialized_revision: chapterRevision(head, body, undefined, firstLine),
         materialized_payload_digest: { algorithm: "sha256", profile: "storyos.canonical-payload.sha256.v1",
           value_hex_lowercase: await sha256Hex(body) },
         created_at: "2026-08-15T08:00:00.000Z" } };
       return jsonResponse(createAppliedAuthorEditResponse({ request, commandDigest: digest, idempotencyKey: key,
         commandId: id("a2"), authorCommandAdmissionId: id("a3"), receiptId: id("a4"),
         authoritativeRevisionId: head, authoritativeCommitId: id("a7"), projectActivityPosition: String(index),
-        priorRevisionId: prior, body }));
+        priorRevisionId: prior, body, ...firstLine === undefined ? {} : { firstLine } }));
     }
     throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
   };

@@ -3,6 +3,13 @@
     "ExportHumanReadableManuscriptInput": {
       "additionalProperties": false,
       "properties": {
+        "chapter_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
         "client_contract_revision": {
           "type": "string"
         },

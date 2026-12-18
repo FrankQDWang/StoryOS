@@ -487,7 +487,11 @@ async fn a_prose_continuation_opens_a_proposal_with_its_tool_result_lineage() {
                 "resp_e55_2",
                 &[
                     ("call_propose", "propose_edit", &change.to_string()),
-                    ("call_finish", "finish", r#"{"answer":"Done."}"#),
+                    (
+                        "call_finish",
+                        "finish",
+                        r#"{"answer":"Done.","used_memory":[]}"#,
+                    ),
                 ],
             )]
         },

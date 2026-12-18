@@ -30,6 +30,8 @@
 //! - `SCRIPT:search_memory ...` gets the Memory search script of `search_memory_plan`.
 //! - `SCRIPT:update_plan` gets the plan script of `update_plan_plan`.
 //! - `SCRIPT:start_subrun` gets the Subrun script of `subrun_plan`.
+//! - A line `SCRIPT:used_memory [...]` gives the list `used_memory` of the `finish` call of a Run
+//!   of the author, which is an empty list with no such line (ADR 0131).
 //! - `SCRIPT:partial`, `SCRIPT:incomplete`, `SCRIPT:failed`, `SCRIPT:cancelled`,
 //!   `SCRIPT:unknown`, `SCRIPT:tool_partial`, and `SCRIPT:refusal` get the response outcome of
 //!   `create_plan::response_outcome` in the first request.
@@ -173,7 +175,23 @@ pub(crate) fn answer(request: &CreateRequest) -> String {
 
 /// The arguments of the `finish` call of the fake for `request`.
 pub(crate) fn finish_arguments(request: &CreateRequest) -> String {
-    serde_json::json!({ "answer": answer(request) }).to_string()
+    finish_with(request, &answer(request))
+}
+
+/// The arguments of a `finish` call with `answer`. When the request declares the `finish` call
+/// of a Run of the author, they also have the list `used_memory`: the JSON list of the line
+/// `SCRIPT:used_memory [...]` of the message, or an empty list (ADR 0131).
+pub(crate) fn finish_with(request: &CreateRequest, answer: &str) -> String {
+    let author = (request.tool_exposure.tools.iter())
+        .any(|tool| tool.spec.revision == storyos_core::AUTHOR_FINISH_TOOL_SPEC.revision);
+    if !author {
+        return serde_json::json!({ "answer": answer }).to_string();
+    }
+    let used = (request.author_message.lines())
+        .find_map(|line| line.trim().strip_prefix("SCRIPT:used_memory "))
+        .and_then(|list| serde_json::from_str::<serde_json::Value>(list).ok())
+        .unwrap_or_else(|| serde_json::json!([]));
+    serde_json::json!({ "answer": answer, "used_memory": used }).to_string()
 }
 
 /// `request` with only the function outputs of its own Run. The first request of a Run after a

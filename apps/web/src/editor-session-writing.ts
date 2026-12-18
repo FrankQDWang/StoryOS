@@ -119,7 +119,8 @@ export class AuthorUndoUnavailableError extends Error {
 }
 
 const HARD_INPUT: readonly InputOrigin[] = ["composition_confirmation", "paste", "cut", "drop"];
-const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block"];
+const STRUCTURAL_INPUT: readonly InputOrigin[] = ["split_block", "join_blocks", "move_block", "retype_block",
+  "set_first_line"];
 
 function candidateKey(edit: CapturedEdit): string | undefined {
   return "kind" in edit && edit.kind === "candidate_selection"
@@ -269,7 +270,8 @@ export function createEditorSessionWritingController({
       unsettled_intent_count: state.projection.unsettled_intent_count + newIntents,
       ...(blocks === undefined ? {} : { body: flattenChapterBody(blocks),
         blocks: blocks.map((block) => ({ manuscript_block_id: block.manuscript_block_id,
-          block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const, text: block.text })) }) } });
+          block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const, text: block.text,
+          ...block.first_line === undefined ? {} : { first_line: block.first_line } })) }) } });
   };
 
   const setCandidate = (key: string, revisions: readonly string[], text: string): void => {

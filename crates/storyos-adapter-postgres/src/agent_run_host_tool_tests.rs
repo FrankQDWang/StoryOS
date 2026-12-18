@@ -95,17 +95,17 @@ async fn a_finish_call_settles_in_process_and_ends_the_run_with_its_answer() {
                 "decision_position": 0, "call_id": "call_finish", "call_position": 0,
                 "caller_route": "model", "function_name": "finish",
                 "registration_id": "host_tools", "tool_registration_revision": host,
-                "tool_spec_revision": "storyos.tool.finish.v2",
-                "arguments": {"answer": ADVISORY_TEXT},
+                "tool_spec_revision": "storyos.tool.finish.v3",
+                "arguments": {"answer": ADVISORY_TEXT, "used_memory": []},
                 "argument_digest":
-                  "sha256:9a99488439c469dba2796e68f1fa68cfd9ec415d824e256af424ace1c59ad1bf",
+                  "sha256:79f7849fd10b16d8a296078dec80148fd2ff23a08b3ab364147dcf7333500de5",
                 "state": "settled", "refusal": null, "destination_attempt_id": null,
                 "attempt": null, "effect_outcome": null, "result_text": "",
                 "result_digest": empty, "result_bytes": 0,
             }],
             "events": [{"kind": "tool_call_settled", "payload": {
                 "call_id": "call_finish", "tool_registration_revision": host,
-                "tool_spec_revision": "storyos.tool.finish.v2", "destination_attempt_id": null,
+                "tool_spec_revision": "storyos.tool.finish.v3", "destination_attempt_id": null,
                 "state": "settled", "refusal": null, "outcome": null, "result_bytes": 0,
             }}],
         })

@@ -236,5 +236,6 @@ fn call<'a>(
         state,
         arguments: &tool.1,
         result_text: result.map(String::as_str),
+        memory_entry_id: None,
     }
 }

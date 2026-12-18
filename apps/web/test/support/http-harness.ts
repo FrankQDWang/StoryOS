@@ -344,10 +344,11 @@ export async function createStory(server: TestServer, options: {
 
 /** Adds one Volume with one Chapter for each title to the Project. On an empty Project, the first Chapter becomes
  * the Current Chapter. */
-export async function addVolume(project: TestProject, chapters: readonly string[]): Promise<TestStory> {
+export async function addVolume(project: TestProject, chapters: readonly string[], title = "Volume A"):
+  Promise<TestStory> {
   const volume = await project.send("createVolume", { request: {
     command_schema: "storyos.command.create-volume.request.v1",
-    create_volume_input: { title: "Volume A", expected_tree_revision: await project.treeRevision(), ...project.binding() },
+    create_volume_input: { title, expected_tree_revision: await project.treeRevision(), ...project.binding() },
   } });
   assert.equal(volume.response.effect.kind, "authoritative_applied");
   if (volume.response.effect.kind !== "authoritative_applied") throw new Error("Create Volume must apply");
@@ -493,15 +494,28 @@ export function deleteMemoryEntryInput(project: TestProject, memoryEntryId: stri
   }, path: { memoryEntryId } };
 }
 
-/** Writes the entry 1 of the Project of User A with SQL as its version 1 with a new identity, and gives the
- * identity. The values are test constants. */
-export async function seedMemoryEntry(projectId: string): Promise<string> {
+export function updateMemoryEntryInput(project: TestProject, memoryEntryId: string, expectedVersion: string,
+  title: string, text: string): CommandInput<"updateMemoryEntry"> {
+  return { request: {
+    command_schema: "storyos.command.update-memory-entry.request.v1",
+    update_memory_entry_input: { expected_version: expectedVersion, title, text, ...project.binding() },
+  }, path: { memoryEntryId } };
+}
+
+/** Writes the entry `entryNumber` of the Project of User A with SQL as its version 1, at the Memory revision
+ * `entryNumber`, with a new identity and the type `entryType`, and gives the identity. Write the entries in the
+ * order of their numbers. The values are test constants. */
+export async function seedMemoryEntry(projectId: string, entryType = "character", entryNumber = 1): Promise<string> {
   const memoryEntryId = randomUUID();
   await queryStoryOSPostgres(`
-    WITH head AS (INSERT INTO storyos.project_memory_heads VALUES ('${USER_A}', '${projectId}', 1, 2))
+    WITH head AS (INSERT INTO storyos.project_memory_heads VALUES ('${USER_A}', '${projectId}', ${entryNumber},
+        ${entryNumber + 1})
+      ON CONFLICT (owner_user_id, project_id) DO UPDATE
+        SET memory_revision = EXCLUDED.memory_revision, next_entry_number = EXCLUDED.next_entry_number)
     INSERT INTO storyos.memory_entry_versions (owner_user_id, project_id, memory_entry_id, entry_number, version,
       memory_revision, state, entry_type, origin, title, description, text, cause, source_references)
-    VALUES ('${USER_A}', '${projectId}', '${memoryEntryId}', 1, 1, 1, 'current', 'character',
+    VALUES ('${USER_A}', '${projectId}', '${memoryEntryId}', ${entryNumber}, 1, ${entryNumber}, 'current',
+      '${entryType}',
       'author_request', '阿青', '渡口的船夫。', '阿青在渡口撑船。', '{"kind": "author_request"}', '[]')`);
   return memoryEntryId;
 }

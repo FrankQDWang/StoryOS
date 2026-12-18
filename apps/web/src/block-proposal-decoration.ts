@@ -48,6 +48,7 @@ const PROPOSAL_ATTRIBUTES = [
   "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
   "copyEligible", "conditionKind", "validity", "sessionEligible",
   "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation", "inputRefused",
+  "firstLine",
 ] as const;
 
 function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
@@ -165,6 +166,9 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         explanation: proposal.explanation ?? "",
         focused: proposal.focused ?? false,
         inputRefused: proposal.inputRefused ?? false,
+        // The first line of the target Block, which an Acceptance keeps (ADR 0126): none for a small heading, and null
+        // for a paragraph that follows the default of the Project.
+        firstLine: node.type.name === "heading" ? "none" : node.attrs.firstLine ?? null,
       };
       next.push(candidateType.create(attrs, text.length ? schema.text(text) : undefined));
     }
@@ -270,6 +274,7 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-validity": node.attrs.validity ?? "",
       "data-proposal-condition": node.attrs.conditionKind ?? "absent",
       "data-proposal-session": node.attrs.sessionEligible === true ? "eligible" : "ineligible",
+      ...node.attrs.firstLine == null ? {} : { "data-first-line": node.attrs.firstLine },
       role: "group",
       "aria-label": removal ? "建议删除这一段" : eligible || rejectEligible ? "候选文字，尚未成为正文"
         : "候选文字，暂不可操作",

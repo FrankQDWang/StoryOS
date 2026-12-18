@@ -1,4 +1,5 @@
-//! Pure Core classification for Update Project: a rename, an archive, or a restore (ADR 0120).
+//! Pure Core classification for Update Project: a rename, an archive, a restore (ADR 0120), or a
+//! change of the first line of a paragraph with no value of its own (ADR 0126).
 
 use super::TransitionOutcome;
 use crate::transition_outcome::reason_codes;
@@ -12,6 +13,9 @@ pub struct UpdateProject {
     /// The list placement that the request sets, or `None` when it keeps the current one.
     pub listing: Option<ProjectListing>,
     pub current_listing: ProjectListing,
+    /// The default first line that the request sets, or `None` when it keeps the current one.
+    pub paragraph_first_line: Option<crate::FirstLine>,
+    pub current_paragraph_first_line: crate::FirstLine,
 }
 
 /// Where the Project list of the home page shows a Project.
@@ -36,7 +40,7 @@ pub type UpdateProjectResult = TransitionOutcome<
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UpdateProjectNoEffect {
-    /// The request changes neither the title nor the list placement.
+    /// The request changes neither the title, the list placement, nor the default first line.
     TitleUnchanged,
 }
 
@@ -63,7 +67,13 @@ pub fn update_project(command: &UpdateProject) -> UpdateProjectResult {
         return UpdateProjectResult::Conflicted(UpdateProjectConflict::StaleProjectRevision);
     }
     let listing = command.listing.unwrap_or(command.current_listing);
-    if command.title == command.current_title && listing == command.current_listing {
+    let paragraph_first_line = command
+        .paragraph_first_line
+        .unwrap_or(command.current_paragraph_first_line);
+    if command.title == command.current_title
+        && listing == command.current_listing
+        && paragraph_first_line == command.current_paragraph_first_line
+    {
         return UpdateProjectResult::NoEffect(UpdateProjectNoEffect::TitleUnchanged);
     }
     UpdateProjectResult::Applied(UpdateProjectApplied {

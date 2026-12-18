@@ -34,7 +34,7 @@ pub(super) async fn delete_memory_entry(
         &DELETE_MEMORY_ENTRY,
         |body: &contracts::DeleteMemoryEntryRequest| {
             Ok(DeleteMemoryEntryInput {
-                memory_entry_id: memory_entry_id.clone(),
+                memory_entry_id: canonical_uuid(&memory_entry_id)?,
                 expected_version: positive(&body.delete_memory_entry_input.expected_version)?,
             })
         },

@@ -12,8 +12,8 @@ use axum::{Json, Router, routing};
 use secrecy::{ExposeSecret, SecretString};
 use storyos_adapter_postgres::{PostgresProjectReader, StorageActivationProofError};
 use storyos_application::{
-    DiagnosticField as _, ProjectCommandChallengeError, ProjectId,
-    ProjectScope as ApplicationScope, SqlState, UserId, open_project,
+    DiagnosticField as _, OpenedProject, ProjectCommandChallengeError, ProjectId,
+    ProjectScope as ApplicationScope, SqlState, UserId, first_line_to_wire, open_project,
 };
 use storyos_contracts as contracts;
 use uuid::Uuid;
@@ -68,6 +68,7 @@ mod steer_agent_run;
 mod subrun;
 mod undo_latest_author_action;
 mod update_chapter;
+mod update_memory_entry;
 mod update_project;
 mod update_project_assistance;
 mod update_project_instruction;
@@ -133,6 +134,7 @@ use steer_agent_run::steer_agent_run;
 use subrun::get_subrun;
 use undo_latest_author_action::undo_latest_author_action;
 use update_chapter::update_chapter;
+use update_memory_entry::update_memory_entry;
 use update_project::update_project;
 use update_project_assistance::{get_project_assistance, update_project_assistance};
 use update_project_instruction::{get_project_instruction, update_project_instruction};
@@ -378,6 +380,10 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::DELETE_MEMORY_ENTRY_METHOD),
                 delete_memory_entry,
+            )
+            .on(
+                method_filter(contracts::UPDATE_MEMORY_ENTRY_METHOD),
+                update_memory_entry,
             ),
         )
         .route(
@@ -653,7 +659,11 @@ async fn get_project(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     let reader = project_reader(&state).await?;
-    let Some(project) = open_project(&reader, &scope)
+    let Some(OpenedProject {
+        project,
+        revision,
+        paragraph_first_line,
+    }) = open_project(&reader, &scope)
         .await
         .map_err(service_unavailable)?
     else {
@@ -673,6 +683,8 @@ async fn get_project(
                 None => contracts::ProjectOpenState::Empty,
             },
         },
+        revision: revision.to_string(),
+        paragraph_first_line: first_line_to_wire(paragraph_first_line),
     }))
 }
 
@@ -783,13 +795,20 @@ fn validate_session_binding(
 }
 
 fn valid_uuid(value: &str) -> Result<(), ApiError> {
-    Uuid::parse_str(value).map(|_| ()).map_err(|_| {
-        problem(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "The request identity is invalid.",
-        )
-    })
+    canonical_uuid(value).map(|_| ())
+}
+
+/// The value of a request identity in the canonical form of the Server.
+fn canonical_uuid(value: &str) -> Result<String, ApiError> {
+    Uuid::parse_str(value)
+        .map(|uuid| uuid.to_string())
+        .map_err(|_| {
+            problem(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "The request identity is invalid.",
+            )
+        })
 }
 
 async fn project_reader(state: &ServerState) -> Result<PostgresProjectReader, ApiError> {
@@ -1000,6 +1019,7 @@ fn contract_chapter_revision(
                     }
                 },
                 text: block.text,
+                first_line: block.first_line.map(first_line_to_wire),
             })
             .collect(),
     }

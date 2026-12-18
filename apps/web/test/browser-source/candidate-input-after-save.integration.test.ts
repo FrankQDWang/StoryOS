@@ -6,7 +6,8 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
-import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestApplyAuthorEdit, type FirstLine }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
@@ -25,11 +26,10 @@ const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const SAVED_REVISION = "018f0000-0000-7001-8000-000000000034";
 // The first block of the Chapter. The open Proposal targets the second block, `BLOCK`.
 const FIRST = "018f0000-0000-7001-8000-0000000019a1";
-const revision = (revisionId: string, first: string) => ({ revision_id: revisionId, body: `${first}\nBase`,
-  blocks: [{ manuscript_block_id: FIRST, block_kind: "paragraph" as const, text: first },
+const revision = (revisionId: string, first: string, firstLine?: FirstLine) => ({ revision_id: revisionId,
+  body: `${first}\nBase`, blocks: [{ manuscript_block_id: FIRST, block_kind: "paragraph" as const, text: first,
+    ...firstLine === undefined ? {} : { first_line: firstLine } },
     { manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" }] });
-const BASE = revision(REVISION, "雨夜。");
-const SAVED = revision(SAVED_REVISION, "雨夜。!");
 const scenario = createBrowserScenario();
 const PROPOSAL = { ...proposalFixture.proposal, chapter_id: CHAPTER, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: REVISION, operations: proposalFixture.proposal.operations
@@ -58,9 +58,12 @@ async function sha256(text: string): Promise<string> {
  * A fake Server of one Project whose Chapter has two blocks and one open Proposal for the second block. The first
  * Author Edit, of the first block with no Proposal head, applies as on the Server and moves the Editor Session base.
  * Each later Author Edit gets no response, so the test sees that it went out. It records each Author Edit request, and
- * it records and throws on each request that it does not serve.
+ * it records and throws on each request that it does not serve. The first block has the first line `firstLine` on the
+ * Server, and an applied edit keeps it.
  */
-async function fakeServer() {
+async function fakeServer(firstLine?: FirstLine) {
+  const BASE = revision(REVISION, "雨夜。", firstLine);
+  const SAVED = revision(SAVED_REVISION, "雨夜。!", firstLine);
   const edits: Record<string, unknown>[] = [];
   const unexpected: string[] = [];
   const base = (at: typeof BASE, snapshotId: string, position: string, digest: string) => ({
@@ -158,9 +161,10 @@ function caretAtEnd(surface: HTMLElement, name: "paragraph" | "blockProposal") {
   editor.view.focus();
 }
 
-it("keeps Enter at the end of a candidate and the typing after it in the candidate after a saved Chapter text edit",
-  async () => {
-    const server = await fakeServer();
+// #2365: the first block also has a first line on the Server, which the Journal and the editor keep.
+it.each([undefined, "flush"] as const)("keeps Enter at the end of a candidate and the typing after it in the candidate "
+  + "after a saved Chapter text edit, with the first line %s", async (firstLine) => {
+    const server = await fakeServer(firstLine);
     const { timers, fire } = manualTimers();
     const databases = new Set<IDBDatabase>();
     const open = IDBFactory.prototype.open;
@@ -198,13 +202,14 @@ it("keeps Enter at the end of a candidate and the typing after it in the candida
         // The Server applies the first edit only with no Proposal head, because the edit does not name the target.
         const [first, second] = server.edits;
         expect({ blocks: [...editor().querySelectorAll(":scope > p")].map((block) => block.textContent),
+          firstLine: editor().querySelector(":scope > p")?.getAttribute("data-first-line"),
           first: [first?.expected_proposal_head_revision_ids, first?.observed_ownership_partition],
           candidate: candidate()?.querySelector(".block-proposal-text")?.textContent,
           editable: manuscriptIsEditable(editor()), save: status()?.getAttribute("data-save-state"),
           failure: status()?.getAttribute("data-editor-failure"),
           target: (second?.proposal_target as { proposal_id?: string } | undefined)?.proposal_id,
           unexpected: server.unexpected })
-          .toEqual({ blocks: ["雨夜。!", "Base"], first: [[], "authoritative"], candidate: `${PROPOSAL.candidate_text}\n灯`, editable: true, save: "saving",
+          .toEqual({ blocks: ["雨夜。!", "Base"], firstLine: firstLine ?? null, first: [[], "authoritative"], candidate: `${PROPOSAL.candidate_text}\n灯`, editable: true, save: "saving",
             failure: "", target: PROPOSAL.proposal_id, unexpected: [] });
       } finally {
         view.unmount();

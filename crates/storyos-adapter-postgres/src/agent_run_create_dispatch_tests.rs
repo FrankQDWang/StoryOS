@@ -161,7 +161,11 @@ async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_f
         vec![
             calls_stream(
                 "resp_4d3",
-                &[("call_finish", "finish", r#"{"answer":"Keep\u0000it."}"#)],
+                &[(
+                    "call_finish",
+                    "finish",
+                    r#"{"answer":"Keep\u0000it.","used_memory":[]}"#,
+                )],
             ),
             finish_stream("resp_4d3_2"),
         ]
@@ -177,7 +181,7 @@ async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_f
                 "resp_4d4",
                 &[
                     ("call_propose", "propose_edit", &arguments),
-                    ("call_finish", "finish", r#"{"answer":"Done."}"#),
+                    ("call_finish", "finish", r#"{"answer":"Done.","used_memory":[]}"#),
                 ],
             ),
             finish_stream("resp_4d4_2"),

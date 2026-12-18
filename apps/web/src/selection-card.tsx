@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { followEditorPlace } from "./editor-place.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
 import { refusedBlocks } from "./candidate-input-rule.ts";
-import { retypeCurrentBlock } from "./manuscript-tiptap-adapter.ts";
+import type { FirstLine } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { changesParagraphFirstLine, retypeCurrentBlock, setCurrentFirstLine, shownFirstLine }
+  from "./manuscript-tiptap-adapter.ts";
 import { placeInWindow } from "./menu.tsx";
 import { composing } from "./composing.ts";
 import { selectedEntries, useReferenceCopy, type EditorReferenceSource } from "./selection-reference-control.tsx";
@@ -13,7 +16,9 @@ import {
 } from "./selection-reference-draft.ts";
 import { shownSkillName } from "./skill-selection.ts";
 import { SymbolButton } from "./symbol-button.tsx";
-import { BodyTextSymbol, ConversationSymbol, HeadingSymbol, SendSymbol, SkillSymbol } from "./ui-symbols.tsx";
+import {
+  BodyTextSymbol, ConversationSymbol, FlushSymbol, HeadingSymbol, IndentedSymbol, SendSymbol, SkillSymbol,
+} from "./ui-symbols.tsx";
 import "./selection-card.css";
 
 const CARD_WIDTH = 272;
@@ -32,6 +37,8 @@ type Shown = {
   entries: Omit<DraftReference, "key">[];
   /** The kind of the one Block of the selection when the author may change it, else `undefined`. */
   kind: "paragraph" | "heading" | undefined;
+  /** The first line that the paragraph of the selection shows, or `undefined` for a small heading (ADR 0126). */
+  firstLine: FirstLine | undefined;
   count: number;
   top: number;
   bottom: number;
@@ -55,7 +62,8 @@ function readSelection(editor: Editor, source: EditorReferenceSource): Shown | u
   const view = editor.view.dom.closest(".editor-panel")?.getBoundingClientRect();
   const inView = end.bottom > Math.max(0, view?.top ?? 0)
     && start.top < Math.min(innerHeight, view?.bottom ?? innerHeight);
-  return { from, to, entries, kind, count: chapterCharacterCount([editor.state.doc.textBetween(from, to, "\n")]),
+  const firstLine = kind === undefined ? undefined : shownFirstLine(editor.state, block);
+  return { from, to, entries, kind, firstLine, count: chapterCharacterCount([editor.state.doc.textBetween(from, to, "\n")]),
     top: start.top, bottom: end.bottom, left: end.left, inView };
 }
 
@@ -180,8 +188,13 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
         first.focus();
       }
     };
+    // A new default of the Project changes the first line that a paragraph with no value of its own shows.
+    const defaultChange = ({ transaction }: { transaction: Transaction }) => {
+      if (changesParagraphFirstLine(transaction)) update();
+    };
     editor.on("selectionUpdate", update);
     editor.on("update", update);
+    editor.on("transaction", defaultChange);
     editor.on("focus", update);
     editor.on("blur", blur);
     dom.addEventListener("pointerdown", press);
@@ -196,6 +209,7 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
       stop();
       editor.off("selectionUpdate", update);
       editor.off("update", update);
+      editor.off("transaction", defaultChange);
       editor.off("focus", update);
       editor.off("blur", blur);
       dom.removeEventListener("pointerdown", press);
@@ -243,6 +257,11 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
     editor.view.focus();
     retypeCurrentBlock(editor.view);
   };
+  const setFirstLine = (firstLine: FirstLine) => {
+    if (shown.kind !== "paragraph" || shown.firstLine === firstLine) return;
+    editor.view.focus();
+    setCurrentFirstLine(editor.view, firstLine);
+  };
   const toChat = (andThen?: () => void) => {
     dismissed.current = `${shown.from}:${shown.to}`;
     addDraftReferences(source.scope, shown.entries, tracked);
@@ -281,6 +300,11 @@ export function SelectionCard({ editor, source, tracked, onShown }: {
           onClick={() => retype("paragraph")}><BodyTextSymbol /></SymbolButton>
         <SymbolButton name="小标题" aria-pressed={shown.kind === "heading"} data-selection-kind="heading"
           onClick={() => retype("heading")}><HeadingSymbol /></SymbolButton>
+        <span className="selection-card-divider" aria-hidden="true" />
+        <SymbolButton name="首行空两格" aria-pressed={shown.firstLine === "indented"} disabled={shown.kind !== "paragraph"}
+          data-selection-first-line="indented" onClick={() => setFirstLine("indented")}><IndentedSymbol /></SymbolButton>
+        <SymbolButton name="顶格" aria-pressed={shown.firstLine === "flush"} disabled={shown.kind !== "paragraph"}
+          data-selection-first-line="flush" onClick={() => setFirstLine("flush")}><FlushSymbol /></SymbolButton>
       </>}
       <span className="selection-card-count" data-selection-count="">{shown.count} 字</span>
     </div>

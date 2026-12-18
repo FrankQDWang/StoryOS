@@ -17,16 +17,17 @@ macro_rules! blank_answer_pattern {
 }
 pub(crate) use blank_answer_pattern;
 
-/// The row `(model_attempt_id, decision_id, answer)` of the `finish` call that counted in the
-/// active RunStep of the Run with the alias `$run`. A `finish` call counts when it settled and
-/// no other call of its response was refused (ADR 0091). When a response has more than
-/// one `finish` call, only the first in item order can count, so each reader gets the same
-/// answer. The answer can be blank.
+/// The row `(model_attempt_id, decision_id, answer, arguments, decision_position, call_position)`
+/// of the `finish` call that counted in the active RunStep of the Run with the alias `$run`. A
+/// `finish` call counts when it settled and no other call of its response was refused (ADR
+/// 0091). When a response has more than one `finish` call, only the first in item order can
+/// count, so each reader gets the same answer. The answer can be blank.
 macro_rules! counted_finish_rows {
     ($run:literal) => {
         concat!(
             "SELECT finish.model_attempt_id, finish.decision_id,
-                    finish.arguments ->> 'answer' AS answer
+                    finish.arguments ->> 'answer' AS answer, finish.arguments,
+                    finish.decision_position, finish.call_position
                FROM storyos.tool_calls AS finish
               WHERE (finish.owner_user_id, finish.project_id, finish.run_id) =
                     (",
@@ -132,8 +133,9 @@ pub(crate) async fn finish_counted(
     Ok(storyos_core::finish_counts(&calls))
 }
 
-/// The row `(decision_id, answer, blank)` of the `finish` call that counted in the active RunStep
-/// of the completed Run `run_id`.
+/// The row `(decision_id, answer, blank, decision_position, call_position, used)` of the `finish`
+/// call that counted in the active RunStep of the completed Run `run_id`. `used` is the JSON list
+/// of its checked Memory uses (ADR 0131).
 pub(crate) async fn counted_answer(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -145,7 +147,9 @@ pub(crate) async fn counted_answer(
                 "SELECT counted.decision_id::text, counted.answer,
                         counted.answer ~ ",
                 blank_answer_pattern!(),
-                "
+                ", counted.decision_position::bigint, counted.call_position, (",
+                crate::agent_run_memory_uses::memory_use_rows!("run", "counted"),
+                ")
                    FROM storyos.agent_runs AS run
                   CROSS JOIN LATERAL (",
                 counted_finish_rows!("run"),

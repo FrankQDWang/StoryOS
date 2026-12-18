@@ -1,5 +1,6 @@
 {
   "correlation_id": "018f0000-0000-7001-8000-000000000005",
+  "paragraph_first_line": "indented",
   "project": {
     "open": {
       "current_chapter_id": "018f0000-0000-7001-8000-000000000003",
@@ -12,5 +13,6 @@
     "owner_user_id": "018f0000-0000-7001-8000-000000000001",
     "project_id": "018f0000-0000-7001-8000-000000000002"
   },
+  "revision": "1",
   "schema_id": "storyos.query.project.response.v1"
 }

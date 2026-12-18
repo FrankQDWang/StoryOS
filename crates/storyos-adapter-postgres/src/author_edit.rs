@@ -208,6 +208,7 @@ async fn classify_author_edit(
                     | AuthorEditPrimitive::JoinBlocks { .. }
                     | AuthorEditPrimitive::MoveBlock { .. }
                     | AuthorEditPrimitive::RetypeBlock { .. }
+                    | AuthorEditPrimitive::SetFirstLine { .. }
             )
         })
     });

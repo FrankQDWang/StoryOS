@@ -23,7 +23,7 @@
 //! };
 //! ```
 
-pub use storyos_core::{ManuscriptBlock, ManuscriptBlockKind};
+pub use storyos_core::{FirstLine, ManuscriptBlock, ManuscriptBlockKind};
 
 use std::future::Future;
 
@@ -45,7 +45,7 @@ mod model_rejection;
 mod model_stream_commit;
 mod tool_gateway;
 mod tool_gateway_ports;
-pub use author_edit_wire::author_edit_units_from_wire;
+pub use author_edit_wire::{author_edit_units_from_wire, first_line_from_wire, first_line_to_wire};
 mod author_edit_outcome;
 mod diagnostics;
 pub use diagnostics::{DiagnosticField, DiagnosticId, SqlState, register_sql_state};
@@ -86,6 +86,7 @@ mod research_source;
 mod set_current_chapter;
 mod snapshot;
 mod undo_latest_author_action;
+mod update_memory_entry;
 mod update_project_assistance;
 mod update_project_instruction;
 mod withdraw_proposal;
@@ -173,8 +174,9 @@ pub use manuscript_tree::{
 pub use memory_capture::{MemoryCaptureSource, MemoryCaptureStartRefusal, StartedMemoryCapture};
 pub use memory_consolidation::{StartedIntentPass, StartedMemoryConsolidation};
 pub use memory_entries::{
-    MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryReader,
-    MemoryEntrySourceItem, MemoryIntentChapterItem, list_memory_entries,
+    MemoryEntryFlagItem, MemoryEntryIntentItem, MemoryEntryListItem, MemoryEntryListOrigin,
+    MemoryEntryReader, MemoryEntrySourceItem, MemoryIntentChapterItem, list_memory_entries,
+    memory_entry_type_inspect,
 };
 pub use memory_work_schedule::{
     ClaimedMemoryWork, MemoryWorkOutcome, MemoryWorkScheduleStore, MemoryWorkSource,
@@ -237,11 +239,12 @@ pub use project_settings::{
     delete_project,
 };
 pub use readable_export::{
-    ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptInput,
-    GetHumanReadableManuscriptExport, HumanReadableManuscriptExportPage,
-    HumanReadableManuscriptExportProgress, HumanReadableManuscriptExportReader,
-    ReadableExportOperation, get_human_readable_manuscript_export,
-    readable_volumes_from_canonical_facts,
+    ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
+    ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
+    HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress,
+    HumanReadableManuscriptExportReader, ReadableExportExtent, ReadableExportOperation,
+    ReadableExportSelectionChanged, get_human_readable_manuscript_export,
+    readable_volumes_from_canonical_facts, tree_of_readable_export_extent,
 };
 pub use readable_export_work::{
     ClaimedReadableExport, CompleteReadableExport, CompleteReadableExportError,
@@ -264,6 +267,9 @@ pub use tool_gateway_ports::{
 pub use undo_latest_author_action::{
     AuthorUndoFrontierPosition, UndoApplied, UndoLatestAuthorActionInput,
     UndoLatestAuthorActionSettlement, UndoRecords,
+};
+pub use update_memory_entry::{
+    MemoryEntryChanged, UpdateMemoryEntryError, UpdateMemoryEntryInput, UpdateMemoryEntrySettlement,
 };
 pub use update_project_assistance::{
     ProjectAssistanceAcknowledgement, ProjectAssistanceRecord, UpdateProjectAssistanceInput,
@@ -506,6 +512,15 @@ pub struct Project {
     pub current_chapter_id: Option<ChapterId>,
 }
 
+/// The Project of a Project read, with its revision and the first line that a paragraph with no
+/// value of its own has (ADR 0126). A Command-response Project does not have them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpenedProject {
+    pub project: Project,
+    pub revision: u64,
+    pub paragraph_first_line: FirstLine,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chapter {
     pub chapter_id: ChapterId,
@@ -546,7 +561,7 @@ pub trait ProjectReader: Sync {
     fn read_project(
         &self,
         scope: &ProjectScope,
-    ) -> impl Future<Output = Result<Option<Project>, ProjectReadError>> + Send;
+    ) -> impl Future<Output = Result<Option<OpenedProject>, ProjectReadError>> + Send;
 
     fn read_chapter(
         &self,
@@ -569,7 +584,7 @@ pub trait ProjectReader: Sync {
 pub async fn open_project(
     reader: &impl ProjectReader,
     scope: &ProjectScope,
-) -> Result<Option<Project>, ProjectReadError> {
+) -> Result<Option<OpenedProject>, ProjectReadError> {
     reader.read_project(scope).await
 }
 

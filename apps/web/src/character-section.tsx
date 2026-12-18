@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import type { MemoryEntryInspect, MemoryEntryIntentInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { EMPTY_SENTENCE, EntryDelete, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE } from "./memory-section.tsx";
+import { EMPTY_SENTENCE, EntryDelete, EntryText, Flag, OriginLine, ReadFailed, SOURCE_SENTENCE } from "./memory-section.tsx";
 import type { SettingsSectionProps } from "./project-settings.tsx";
 
 /** The author approved the placeholder and the heading with the sketch of the page on 2026-11-22. */
@@ -34,7 +34,7 @@ function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryE
  * The section "人物" of the settings card (ADR 0101): a search, the list of the names, and the file of the
  * selected character. The only control that changes an entry is its delete control.
  */
-export function CharacterSection({ scope, memory }: SettingsSectionProps) {
+export function CharacterSection({ scope, memory, landing, now }: SettingsSectionProps) {
   const [search, setSearch] = useState("");
   // The selected name. After "确认删除" in its file, also the other names of all names, the next names first, so that
   // the search at the end of the delete selects among them.
@@ -50,6 +50,16 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
     if (entry?.entry_type === "character") {
       setChosen({ name: entry.title });
       if (!entry.title.includes(search.trim())) setSearch("");
+    }
+  }
+  // An open of the card at a character entry selects its character, after the read gives the entry.
+  const [landed, setLanded] = useState<number>();
+  if (landing !== undefined && landing.round !== landed && typeof entries === "object") {
+    setLanded(landing.round);
+    const entry = entries.find((item) => item.memory_entry_id === landing.memoryEntryId);
+    if (entry?.entry_type === "character") {
+      setChosen({ name: entry.title });
+      setSearch("");
     }
   }
   if (entries === undefined) return <CharacterFrame />;
@@ -95,16 +105,17 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
           // and its text. Each later part has its origin line and its delete control on its first line.
           <article className="character-file soft-edge" aria-labelledby="character-file-name" data-character-file="">
             {file.map((entry, index) => (
-              <div key={entry.memory_entry_id} className="character-part" data-character-entry={entry.entry_number}>
+              <div key={entry.memory_entry_id} className="character-part" data-character-entry={entry.entry_number}
+                data-memory-entry-id={entry.memory_entry_id} tabIndex={-1}>
                 <div className="character-part-head">
                   {index === 0 ? <h3 id="character-file-name">{selected}</h3>
-                    : <OriginLine entry={entry} projectId={scope.project_id} />}
+                    : <OriginLine entry={entry} projectId={scope.project_id} now={now} />}
                   <EntryDelete entry={entry} memory={memory} onConfirm={keep} />
                 </div>
-                {index === 0 ? <OriginLine entry={entry} projectId={scope.project_id} /> : null}
+                {index === 0 ? <OriginLine entry={entry} projectId={scope.project_id} now={now} /> : null}
                 <Flag entry={entry} projectId={scope.project_id} />
                 {index === 0 ? <h4>{FILE_HEADING}</h4> : null}
-                <p className="memory-entry-text">{entry.text}</p>
+                <EntryText entry={entry} landing={landing} />
               </div>
             ))}
             {intent === undefined ? null : <IntentBlocks intent={intent} />}

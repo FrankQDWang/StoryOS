@@ -5,6 +5,7 @@
 
 use std::future::Future;
 
+use storyos_contracts::MemoryEntryTypeInspect;
 use storyos_core::{MemoryEntryOrigin, MemoryEntryType};
 
 use crate::{ProjectReadError, ProjectScope};
@@ -54,6 +55,30 @@ pub struct MemoryEntryIntentItem {
     pub recorded_at: String,
 }
 
+/// The origin of an entry as the memory page shows it: the stored origin, or a change of the author
+/// when the last version that changed the title or the text came from `updateMemoryEntry` (ADR 0132).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemoryEntryListOrigin {
+    AuthorRequest,
+    AuthorEdit,
+    Conversation,
+    Chapter,
+}
+
+impl MemoryEntryListOrigin {
+    /// The stored origin `origin`, or a change of the author when `author_edit` is true.
+    pub fn new(origin: MemoryEntryOrigin, author_edit: bool) -> Self {
+        if author_edit {
+            return Self::AuthorEdit;
+        }
+        match origin {
+            MemoryEntryOrigin::AuthorRequest => Self::AuthorRequest,
+            MemoryEntryOrigin::Conversation => Self::Conversation,
+            MemoryEntryOrigin::Chapter => Self::Chapter,
+        }
+    }
+}
+
 /// The current version of one Memory Entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemoryEntryListItem {
@@ -64,7 +89,7 @@ pub struct MemoryEntryListItem {
     pub title: String,
     pub description: String,
     pub text: String,
-    pub origin: MemoryEntryOrigin,
+    pub origin: MemoryEntryListOrigin,
     /// `None` when the version has no source reference that decodes.
     pub source: Option<MemoryEntrySourceItem>,
     /// RFC 3339 in UTC with milliseconds.
@@ -98,4 +123,16 @@ pub async fn list_memory_entries(
         entries.sort_by_key(|entry| (entry.entry_type, entry.number));
     }
     Ok(entries)
+}
+
+/// The wire form of the type of a Memory Entry.
+pub fn memory_entry_type_inspect(entry_type: MemoryEntryType) -> MemoryEntryTypeInspect {
+    match entry_type {
+        MemoryEntryType::WritingPreference => MemoryEntryTypeInspect::WritingPreference,
+        MemoryEntryType::Foreshadowing => MemoryEntryTypeInspect::Foreshadowing,
+        MemoryEntryType::Character => MemoryEntryTypeInspect::Character,
+        MemoryEntryType::Relationship => MemoryEntryTypeInspect::Relationship,
+        MemoryEntryType::MajorEvent => MemoryEntryTypeInspect::MajorEvent,
+        MemoryEntryType::Other => MemoryEntryTypeInspect::Other,
+    }
 }

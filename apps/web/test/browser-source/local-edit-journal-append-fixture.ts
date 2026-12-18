@@ -1,3 +1,4 @@
+import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
 import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
 import {
@@ -150,8 +151,15 @@ export function withDigestBudget(cryptoImpl: Crypto, remaining: number): Crypto 
   return withDigest(cryptoImpl, digest);
 }
 
-export async function openJournalAppendTestWorkspace() {
+/** Opens a workspace of the scenario. The one Block of the base has the first line `firstLine` when the test gives it. */
+export async function openJournalAppendTestWorkspace(firstLine?: FirstLine) {
   const scenario = createBrowserScenario();
+  if (firstLine !== undefined) {
+    const revision = scenario.chapter.chapter.current_revision;
+    const withValue = { ...revision, blocks: revision.blocks.map((block) => ({ ...block, first_line: firstLine })) };
+    scenario.chapter.chapter.current_revision = withValue;
+    scenario.session.base_snapshot.materialized_revision = withValue;
+  }
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/anti-forgery-challenges")) {

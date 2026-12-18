@@ -14,6 +14,7 @@ import {
   RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
+  FirstLine,
   GetChapterResponse,
   GetManuscriptTreeResponse,
   GetProjectResponse,
@@ -39,12 +40,16 @@ import type {
   ControlledProjectState,
   EditorReadyState,
   PendingEditProjection,
+  ProjectActivityEvent,
   ProjectReadyState,
 } from "./editor-types.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
 import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWritingController }
   from "./editor-session-writing.ts";
+import { ParagraphFirstLine } from "./manuscript-editor.tsx";
+import type { FirstLineSetting } from "./body-text-section.tsx";
+import { fieldsOf, useProjectFields } from "./project-fields.ts";
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
@@ -115,8 +120,10 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   onLocalRecoveryContinued: (state: ControlledProjectState) => void;
   /** The title and the revision of the Project, with a waiting rename over them. */
   name: ProjectChange;
-  /** The Project title and revision that the workspace holds now: from the last taken state or a settled rename. */
-  heldProject: () => { projectId: string; title: string; revision: string } | undefined;
+  /** The default first line of the paragraphs, with a waiting change over it (ADR 0126). */
+  paragraphFirstLine: FirstLine;
+  /** The events of the Activity of the Project after the position of the tab. */
+  onProjectActivity: (events: readonly ProjectActivityEvent[]) => void;
   unsavedNotice: ArrivalNotice;
   /** The caret that the first editor of the workspace starts with. */
   startCaret?: EditorSelection | undefined;
@@ -222,15 +229,6 @@ const AUTHOR_UNDO_UNAVAILABLE_MESSAGES: Record<AuthorUndoUnavailableError["reaso
   no_frontier: "没有可以撤销的操作。",
   source_unavailable: "无法撤销：这个操作的记录已不可用。",
 };
-
-/** The blocks of a Pending Edit Projection, as the editor shows them. */
-function pendingParagraphs(pending: PendingEditProjection) {
-  return pending.blocks.map((block) => ({
-    manuscript_block_id: block.manuscript_block_id,
-    block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
-    text: block.text,
-  }));
-}
 
 /**
  * The workspace of one Project. A command opens the Project again and gives a new `state`. The contents list and the
@@ -356,7 +354,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         canSubmit: status.canSubmit && props.settingsControl.commands === "idle",
         waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
           || (status.canSubmit && props.settingsControl.commands === "waiting")),
-        baseUrl, fetchImpl, cryptoImpl, reads: state.reads,
+        baseUrl, fetchImpl, cryptoImpl, reads: state.reads, openMemoryEntry: props.settingsControl.openEntry,
       }}
       tree={(
         <>
@@ -388,10 +386,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
             <ManuscriptExport
               projectId={projectId}
               title={name.title}
-              counts={shownTree === undefined ? undefined : {
-                volumes: shownTree.volumes.length + changes.added.volumes,
-                chapters: shownTree.volumes.reduce((count, volume) => count + volume.chapters.length, 0)
-                  + changes.added.chapters }}
+              tree={shownTree}
+              newRows={changes.newRows}
+              onCreated={changes.onCreated}
+              currentChapterId={currentChapterId}
+              onSelectionChanged={readTree}
               baseUrl={baseUrl}
               fetchImpl={fetchImpl}
               cryptoImpl={cryptoImpl}
@@ -419,8 +418,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
-  unsavedNotice,
-  handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
+  unsavedNotice, paragraphFirstLine, onProjectActivity,
+  handOverStore, caretStore, waitingStore, placeStore, activityStore,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -889,7 +888,7 @@ function ProjectEditorView({
             if (generation !== switchGenerationRef.current) return;
             // The switch writes the settled base of the Chapter that the tab leaves.
             copies.write(currentChapterId, { title: selectedChapter.chapter.title,
-              revisionId: settled.authoritative_revision_id, blocks: pendingParagraphs(settled) });
+              revisionId: settled.authoritative_revision_id, blocks: editorParagraphs(settled.blocks) });
             for (;;) {
               const chapter = goal();
               // After an unknown result, the tab reads the Project to learn the Current Chapter of the Server before it
@@ -1215,7 +1214,7 @@ function ProjectEditorView({
 
   const editorBlocks = handOver !== undefined ? handOver.blocks()
     : selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
-    ? pendingParagraphs(pending)
+    ? editorParagraphs(pending.blocks)
     : editorParagraphs(selectedChapter.chapter.current_revision.blocks);
   const onEditorFailure = (error: unknown) => {
     if (historicalAcknowledgementUnavailable(error)) {
@@ -1371,94 +1370,92 @@ function ProjectEditorView({
       </div>
       <h2>{shownTitle}</h2>
       <ArrivalNoticeSlot notice={unsavedNotice} />
-      <BlockProposalDisplay
-        key={selectedChapter.chapter.chapter_id}
-        arriving={arrival === undefined ? undefined
-          : input === undefined ? { key: "earlier", blocks: editorBlocks }
-          : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
-            initialSelection: input.focusAt(),
-            // An Arriving Chapter that accepts no input moves the Block of the place into view.
-            place: !accepting && place?.chapterId === arrival ? place : undefined }}
-        scope={state.project.project_scope}
-        chapterId={selectedChapter.chapter.chapter_id}
-        authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
-          && pending !== null ? pending.authoritative_revision_id
-          : selectedChapter.chapter.current_revision.revision_id}
-        focusProposal={proposalFocus}
-        focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
-        onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
-        locators={proposalLocators}
-        refreshKey={proposalRefresh}
-        reportedAt={proposalReports}
-        onSuggestionReads={(part, failed) => {
-          if (failed) failedReadsRef.current.add(part);
-          else failedReadsRef.current.delete(part);
-        }}
-        safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
-          || selectedChapter.chapter.chapter_id !== currentChapterId
-          || saveState === "saved"
-          || (pending !== null
-            && pending.body === savedRevision.body
-            && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
-        onDecisionEnd={copies.proposalsChanged}
-        shownWork={shownWork}
-        challengeTimers={writingTimers}
-        onAccepted={async (settled, accepted, removed) => {
-          // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
-          // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on
-          // the screen (#1967). A decision with no settled response opens the Project with each check of the first open.
-          const held = heldProject();
-          const shown = held?.projectId === state.project.project.project_id ? held
-            : { title: state.project.project.title, revision: state.revision };
-          const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted,
-            { baseUrl, fetchImpl, shown });
-          // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
-          const removalCaret = accepted?.effect.kind !== "applied" ? undefined
-            : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
-          const given = removalCaret === undefined ? undefined
-            : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
-          await reopenWithCaret(caretStore, given, async () => {
-            onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
-              projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
-          });
-        }}
-        onUndoCurrentChapter={(chapterId) => {
-          // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
-          if (chapterId === currentChapterId) return;
-          void reopen(chapterId).then(onReopened);
-        }}
-        blocks={editorBlocks}
-        arrival={handOver}
-        initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
-        acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
-          ? acceptedCaret : undefined}
-        onSuggestionList={handOver === undefined ? undefined : decideHandOver}
-        // A Selection Reference needs saved text, so none is available while the hand-over waits.
-        referenceSource={handOver !== undefined ? undefined : {
-          scope: state.project.project_scope,
-          chapterId: selectedChapter.chapter.chapter_id,
-          revisionId: selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
-            ? pending.authoritative_revision_id : selectedChapter.chapter.current_revision.revision_id,
-          saved: selectedChapter.chapter.chapter_id !== currentChapterId || pending === null
-            || saveState === "saved",
-          tree: shownTree,
-        }}
-        editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
-        // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
-        startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
-        persistWorkspace={
-          state.editor.kind === "editor-ready"
-            && selectedChapter.chapter.chapter_id === currentChapterId
-            ? state.editor
-            : undefined
-        }
-        writing={selectedChapter.chapter.chapter_id === currentChapterId ? writing : undefined}
-        baseUrl={baseUrl}
-        fetchImpl={fetchImpl}
-        cryptoImpl={cryptoImpl}
-        onFailure={onEditorFailure}
-        onEditLimit={onEditLimit}
-      />
+      <ParagraphFirstLine.Provider value={paragraphFirstLine}>
+        <BlockProposalDisplay
+          key={selectedChapter.chapter.chapter_id}
+          arriving={arrival === undefined ? undefined
+            : input === undefined ? { key: "earlier", blocks: editorBlocks }
+            : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
+              initialSelection: input.focusAt(),
+              // An Arriving Chapter that accepts no input moves the Block of the place into view.
+              place: !accepting && place?.chapterId === arrival ? place : undefined }}
+          scope={state.project.project_scope}
+          chapterId={selectedChapter.chapter.chapter_id}
+          authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId
+            && pending !== null ? pending.authoritative_revision_id
+            : selectedChapter.chapter.current_revision.revision_id}
+          focusProposal={proposalFocus}
+          focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
+          onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
+          locators={proposalLocators}
+          refreshKey={proposalRefresh}
+          reportedAt={proposalReports}
+          onSuggestionReads={(part, failed) => {
+            if (failed) failedReadsRef.current.add(part);
+            else failedReadsRef.current.delete(part);
+          }}
+          safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
+            || selectedChapter.chapter.chapter_id !== currentChapterId
+            || saveState === "saved"
+            || (pending !== null
+              && pending.body === savedRevision.body
+              && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
+          onDecisionEnd={copies.proposalsChanged}
+          shownWork={shownWork}
+          challengeTimers={writingTimers}
+          onAccepted={async (settled, accepted, removed) => {
+            // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
+            // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
+            // first open.
+            const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted);
+            // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
+            const removalCaret = accepted?.effect.kind !== "applied" ? undefined
+              : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
+            const given = removalCaret === undefined ? undefined
+              : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
+            await reopenWithCaret(caretStore, given, async () => {
+              onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
+                projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+            });
+          }}
+          onUndoCurrentChapter={(chapterId) => {
+            // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
+            if (chapterId === currentChapterId) return;
+            void reopen(chapterId).then(onReopened);
+          }}
+          blocks={editorBlocks}
+          arrival={handOver}
+          initialSelection={handOver === undefined ? caret?.selection : handOver.selection()}
+          acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
+            ? acceptedCaret : undefined}
+          onSuggestionList={handOver === undefined ? undefined : decideHandOver}
+          // A Selection Reference needs saved text, so none is available while the hand-over waits.
+          referenceSource={handOver !== undefined ? undefined : {
+            scope: state.project.project_scope,
+            chapterId: selectedChapter.chapter.chapter_id,
+            revisionId: selectedChapter.chapter.chapter_id === currentChapterId && pending !== null
+              ? pending.authoritative_revision_id : selectedChapter.chapter.current_revision.revision_id,
+            saved: selectedChapter.chapter.chapter_id !== currentChapterId || pending === null
+              || saveState === "saved",
+            tree: shownTree,
+          }}
+          editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
+          // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
+          startSuggestionRead={() => copies.suggestionRead(selectedChapter.chapter.chapter_id)}
+          persistWorkspace={
+            state.editor.kind === "editor-ready"
+              && selectedChapter.chapter.chapter_id === currentChapterId
+              ? state.editor
+              : undefined
+          }
+          writing={selectedChapter.chapter.chapter_id === currentChapterId ? writing : undefined}
+          baseUrl={baseUrl}
+          fetchImpl={fetchImpl}
+          cryptoImpl={cryptoImpl}
+          onFailure={onEditorFailure}
+          onEditLimit={onEditLimit}
+        />
+      </ParagraphFirstLine.Provider>
       <div className="editor-status">
       <ManuscriptStatisticsPanel
         projectId={state.project.project.project_id}
@@ -1494,7 +1491,7 @@ function ProjectEditorView({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         revisionKey={pending?.authoritative_revision_id ?? ""}
-        onEvents={copies.activity}
+        onEvents={(events) => { copies.activity(events); onProjectActivity(events); }}
         place={activityStore}
         stopped={activityStopped}
         onUnavailable={(code) => {
@@ -1608,7 +1605,7 @@ function EmptyProjectReadyView({
       assistant={{
         scope: project.project_scope,
         canSubmit: false,
-        baseUrl, fetchImpl, cryptoImpl,
+        baseUrl, fetchImpl, cryptoImpl, openMemoryEntry: settingsControl.openEntry,
       }}
       tree={(
         <>
@@ -1934,13 +1931,6 @@ function baseOf(state: ControlledProjectState) {
     ? state.editor.session.base_snapshot.snapshot_id : undefined;
 }
 
-/** The Project, its title, and its revision of a state that opened a Project. */
-function projectName(state: ControlledProjectState) {
-  return state.kind === "project-ready" || state.kind === "empty-project-ready"
-    ? { projectId: state.project.project.project_id, title: state.project.project.title, revision: state.revision }
-    : undefined;
-}
-
 function Stage1View({
   state, baseUrl, fetchImpl, cryptoImpl, writingTimers, searchTimers, setBootState, settingsShown = false,
 }: Stage1ViewProps & { setBootState: (kind: string) => void }) {
@@ -1948,36 +1938,36 @@ function Stage1View({
   // A settled command changes the base of the open Editor Session in place, so the key of the editor part uses the
   // base of the state when the view took it. Another render of the view does not start the editor part again.
   const [takenBase, setTakenBase] = useState(() => baseOf(state));
-  // The Project title and revision that the workspace holds: from the last taken state or a settled rename. Only a
-  // rename changes the revision, by 1, so a state with a lower revision is earlier and keeps the held values (#1888).
-  const held = useRef(projectName(state));
-  const [heldName, setHeldName] = useState(held.current);
-  const hold = (name: ReturnType<typeof projectName>) => { held.current = name; setHeldName(name); };
+  // The one owner of the title, the revision, and the default first line of the open Project (project-fields.ts).
+  const fields = useProjectFields({ baseUrl, fetchImpl, opened: state });
   const take = (next: ControlledProjectState) => {
     setTakenBase(baseOf(next));
-    const name = held.current;
-    // Equal also keeps them: an open takes the title from the Project read and the revision from the list read.
-    if ((next.kind === "project-ready" || next.kind === "empty-project-ready") && name !== undefined
-      && name.projectId === next.project.project.project_id && BigInt(next.revision) <= BigInt(name.revision)) {
-      setCurrent({ ...next, revision: name.revision,
-        project: { ...next.project, project: { ...next.project.project, title: name.title } } });
-      return;
-    }
-    hold(projectName(next));
+    fields.take(next);
     setCurrent(next);
   };
-  // The rename of the open Project stays through each change of the view during its wait (ADR 0123). A late answer of
-  // an earlier revision, or of another Project, changes nothing. A no-effect answer confirms the sent title at the sent
-  // revision.
-  const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
-    const name = held.current;
-    if (answer.kind === "conflicted" || name === undefined || name.projectId !== answer.projectId) return;
-    if (BigInt(answer.revision) >= BigInt(name.revision)) {
-      hold({ projectId: answer.projectId, title: answer.title, revision: answer.revision });
-    }
+  // The rename and the change of the default first line of the open Project wait for each other, and stay through each
+  // change of the view during their wait (ADR 0123). The owner takes each answer that is not a conflict.
+  const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, current: (projectId) => {
+    const now = fields.now();
+    return now?.projectId === projectId ? now : undefined;
+  }, onAnswer: (answer) => {
+    const now = fields.now();
+    if (answer.kind === "conflicted" || now?.projectId !== answer.projectId) return;
+    fields.answered({ projectId: answer.projectId, title: answer.title, revision: answer.revision,
+      firstLine: answer.firstLine ?? now.firstLine });
   } });
-  const nameOf = (open: ReturnType<typeof projectName> & object) =>
-    renames.of(heldName?.projectId === open.projectId ? heldName : open);
+  const openFields = fieldsOf(current);
+  const shownFields = fields.shown !== undefined && fields.shown.projectId === openFields?.projectId ? fields.shown
+    : openFields;
+  const change = shownFields === undefined ? undefined : renames.of(shownFields);
+  // The tree shows the failure of a rename, and the section 正文 the failure of a change of the default first line.
+  // A change of the default first line that waits does not stop a rename: the rename goes after it.
+  const name = change === undefined ? undefined : { ...change,
+    waits: change.waitsFor.some((command) => command !== "first_line") };
+  const firstLine: FirstLineSetting = { shown: change?.firstLine ?? "indented",
+    waits: change?.waitsFor.includes("first_line") ?? false,
+    failure: change?.firstLineFailure?.sentence,
+    choose: (value) => { change?.chooseFirstLine(value); } };
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [unsaved, setUnsaved] = useState<UnsavedArrival>();
   const [noticeActions] = useState(() => ({ show: setUnsaved, close: () => { setUnsaved(undefined); } }));
@@ -2016,12 +2006,12 @@ function Stage1View({
   // settings address only opens or closes the settings card.
   const shownPath = useRef(globalThis.location.pathname);
   const settings = useSettingsCard({ scope: openScope, baseUrl, fetchImpl, cryptoImpl, initiallyShown: settingsShown,
-    shownPath });
+    shownPath, firstLine });
   const settingsMoved = useEffectEvent(settings.moved);
   const openedFromHome = (next: ControlledProjectState) => {
-    const name = projectName(next);
-    if (name === undefined) return;
-    shownPath.current = projectPath(name.projectId);
+    const opened = fieldsOf(next);
+    if (opened === undefined) return;
+    shownPath.current = projectPath(opened.projectId);
     globalThis.history.pushState(null, "", shownPath.current);
   };
   useEffect(() => {
@@ -2074,8 +2064,9 @@ function Stage1View({
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
         onReopened={take}
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
-        name={nameOf(projectName(current)!)}
-        heldProject={() => held.current}
+        name={name!}
+        paragraphFirstLine={firstLine.shown}
+        onProjectActivity={fields.activity}
         unsavedNotice={unsavedNotice}
         startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
         settingsControl={settings.control}
@@ -2089,7 +2080,7 @@ function Stage1View({
         key={current.project.project.project_id}
         project={current.project}
         searchTimers={searchTimers}
-        name={nameOf(projectName(current)!)}
+        name={name!}
         tree={current.tree}
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
@@ -2123,7 +2114,7 @@ function Stage1View({
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
         setCurrent={(next) => { openedFromHome(next); take(next); }}
-        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(projectName(next)?.projectId); take(next); }}
+        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(fieldsOf(next)?.projectId); take(next); }}
       />
     );
   }

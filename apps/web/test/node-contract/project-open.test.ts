@@ -303,18 +303,18 @@ test("a reopen fails closed when the Project read has another Scope", async () =
   });
 });
 
-test("a reopen opens the Current Chapter of the Project read with the revision of the list", async () => {
+test("a reopen opens the Current Chapter of the Project read with the title and the revision of that read", async () => {
   const profile = fixture<Release1ProtocolProfile>("get-protocol-profile.json");
   const project = fixture<GetProjectResponse>("get-project.json");
   const listed = fixture<ListProjectsResponse>("list-projects.json");
   const chapter = fixture<GetChapterResponse>("get-chapter.json");
   const projectId = project.project.project_id;
   const chapterId = project.project.open.kind === "current_chapter" ? project.project.open.current_chapter_id : "";
-  // Another tab renamed the Project, so the list has a new revision.
-  listed.projects = listed.projects.map((entry) => entry.project_scope.project_id === projectId
-    ? { ...entry, title: "Renamed", revision: "7" } : entry);
+  // Another tab renamed the Project. The Project read gives the new title and revision together, and the list read
+  // only shows that the Project is not deleted.
   const fake = exactFake(new Map([
-    [`GET /api/v1/projects/${projectId}`, { body: { ...project, project: { ...project.project, title: "Renamed" } } }],
+    [`GET /api/v1/projects/${projectId}`, { body: { ...project, revision: "7",
+      project: { ...project.project, title: "Renamed" } } }],
     ["GET /api/v1/projects", { body: listed }],
     [`GET /api/v1/projects/${projectId}/chapters/${chapterId}`, { body: chapter }],
   ]));

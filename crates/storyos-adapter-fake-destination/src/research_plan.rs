@@ -46,7 +46,7 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         function_call(ToolOperation::SubmitResearch, suffix, arguments)
     };
     let finish_arguments = match variant {
-        "quiet" => serde_json::json!({ "answer": "" }).to_string(),
+        "quiet" => crate::tool_loop_plan::finish_with(request, ""),
         _ => crate::tool_loop_plan::finish_arguments(request),
     };
     let finish = function_call(ToolOperation::Finish, "", &finish_arguments);

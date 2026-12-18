@@ -5,6 +5,7 @@ import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import {
   FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto, holdJournalStore,
   openJournalAppendTestWorkspace,
@@ -487,6 +488,22 @@ it("does not install a Journal read that started before newer input", async () =
     const shown = session.bodies.slice(session.bodies.indexOf("Base!"));
     expect({ shown: [...new Set(shown)], journal: session.writing.snapshot().projection.body, failures: session.failures })
       .toEqual({ shown: ["Base!"], journal: "Base!", failures: [] });
+  } finally {
+    await session.close();
+  }
+});
+
+it("shows the first line of a captured edit at once, before the Journal has it", async () => {
+  const session = await openWriting();
+  try {
+    const base = [{ manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" }];
+    const flush = [{ ...base[0]!, first_line: "flush" as const }];
+    session.writing.capture(captureManuscriptChange(base, flush)!, "set_first_line", flush);
+    const shown = session.writing.snapshot().projection;
+    // A first-line edit is a hard boundary, so its save starts at once.
+    await session.sentCount(1);
+    expect({ shown: [shown.save_state, shown.blocks], journal: (await rebuildPendingProjection(session.workspace)).blocks,
+      failures: session.failures }).toEqual({ shown: ["saving", flush], journal: flush, failures: [] });
   } finally {
     await session.close();
   }

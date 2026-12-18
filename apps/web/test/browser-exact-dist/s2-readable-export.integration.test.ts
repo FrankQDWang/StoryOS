@@ -1,7 +1,7 @@
-import { selectTreeChapter } from "../support/inline-chapter-creation.ts";
+import { beginInlineChapterCreation, selectTreeChapter } from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
 
-import { updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { resetCommandChallengeRateWindows, updateClientSessionCookie } from "../support/browser-command-client.ts";
 import { expectedFile, exportThroughCard, shownFile } from "../support/exact-dist-export.ts";
 import {
   manuscriptEditor,
@@ -22,6 +22,7 @@ import {
 
 const CHAPTER_A = "Hello world";
 const CHAPTER_B = "雨落在窗沿。";
+const CHAPTER_C = "灯还亮着。";
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -77,4 +78,36 @@ it("exports a durable human-readable manuscript through the Worker", { timeout: 
   expect(shownFile(second.file)).toEqual(expectedFile("Readable Export Novel", second.artifact));
   expect(shownFile(second.file).text)
     .toBe(`# Volume A\n\n## Chapter A\n\n${CHAPTER_A}\n\n## Chapter B\n\n${CHAPTER_B}\n`);
+
+  // A selection of two Chapters from two Volumes (#2363). The new Chapter C is the Current Chapter. The journey sends
+  // more Command Challenges than the rate window of the Project lets in one minute.
+  await resetCommandChallengeRateWindows();
+  await submitVolumeForm(frame, "Volume B");
+  const volumeB = () => [...appRoot(frame).querySelectorAll<HTMLElement>("li[data-volume-id]")]
+    .find((volume) => volume.querySelector("[data-volume-title]")?.textContent === "Volume B")
+    ?.getAttribute("data-volume-id") ?? undefined;
+  await expect.poll(volumeB).toBeTruthy();
+  await beginInlineChapterCreation(frame.contentDocument, volumeB());
+  await submitChapterForm(frame, "Chapter C");
+  await expect.poll(() => {
+    const editor = appRoot(frame).querySelector(MANUSCRIPT_EDITOR_SELECTOR);
+    return appRoot(frame).querySelector("h2")?.textContent === "Chapter C" && editor !== null
+      && manuscriptIsEditable(editor);
+  }, { timeout: 15_000 }).toBe(true);
+  await typeIntoEditableChapter(frame, CHAPTER_C);
+  const third = await exportThroughCard(frame, async (page) => {
+    page.querySelector<HTMLInputElement>('[data-export-range="selected"]')?.click();
+    const row = (title: string) => [...page.querySelectorAll<HTMLElement>("[data-export-chapter]")]
+      .find((each) => each.textContent === title);
+    await expect.poll(() => row("Chapter C")?.querySelector("input")?.checked).toBe(true);
+    [...page.querySelectorAll<HTMLElement>("[data-export-volume]")].find((volume) =>
+      volume.querySelector(".export-volume-row")?.textContent?.startsWith("Volume A"))
+      ?.querySelector<HTMLButtonElement>("[data-export-fold]")?.click();
+    await expect.poll(() => row("Chapter A")).toBeTruthy();
+    row("Chapter A")?.querySelector("input")?.click();
+    await expect.poll(() => page.querySelector("[data-export-count]")?.textContent).toBe("已选 2 章");
+  });
+  expect(shownFile(third.file)).toEqual(expectedFile("Readable Export Novel", third.artifact));
+  expect(shownFile(third.file).text)
+    .toBe(`# Volume A\n\n## Chapter A\n\n${CHAPTER_A}\n\n# Volume B\n\n## Chapter C\n\n${CHAPTER_C}\n`);
 });

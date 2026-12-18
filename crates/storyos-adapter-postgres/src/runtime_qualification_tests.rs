@@ -747,7 +747,7 @@ async fn a_real_adapter_attempt_records_its_mapping_usage_report_and_response_re
         let mut body = serde_json::json!({"id": id, "status": "completed", "output": [
             {"id": "fc_01", "type": "function_call", "status": "completed",
              "call_id": "call_finish", "name": "finish",
-             "arguments": "{\"answer\":\"Keep it.\"}"}
+             "arguments": "{\"answer\":\"Keep it.\",\"used_memory\":[]}"}
         ]});
         if let Some(usage) = usage {
             body["usage"] = usage;

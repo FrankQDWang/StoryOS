@@ -40,6 +40,7 @@ pub(super) async fn load_chapter_proposal_heads(
                     | AuthorEditPrimitive::JoinBlocks { .. }
                     | AuthorEditPrimitive::MoveBlock { .. }
                     | AuthorEditPrimitive::RetypeBlock { .. }
+                    | AuthorEditPrimitive::SetFirstLine { .. }
             )
         })
     });
@@ -131,6 +132,10 @@ pub(super) async fn load_chapter_proposal_heads(
                         ..
                     }
                     | AuthorEditPrimitive::RetypeBlock {
+                        manuscript_block_id: edited_block_id,
+                        ..
+                    }
+                    | AuthorEditPrimitive::SetFirstLine {
                         manuscript_block_id: edited_block_id,
                         ..
                     } => edited_block_id == &manuscript_block_id,

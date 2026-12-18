@@ -309,6 +309,7 @@ pub fn split_accepted_candidate(
             manuscript_block_id: new_block_id(),
             block_kind: crate::ManuscriptBlockKind::Paragraph,
             text: text.to_owned(),
+            first_line: None,
         }))
         .collect()
 }

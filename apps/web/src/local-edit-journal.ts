@@ -66,6 +66,7 @@ const INPUT_ORIGINS = new Set<InputOrigin>([
   "join_blocks",
   "move_block",
   "retype_block",
+  "set_first_line",
 ]);
 function areProposalAnchors(value: unknown): boolean {
   if (!Array.isArray(value)) {
@@ -93,6 +94,7 @@ const HARD_BOUNDARY_INPUT_ORIGINS = new Set<InputOrigin>([
   "join_blocks",
   "move_block",
   "retype_block",
+  "set_first_line",
 ]);
 
 export function mayAppendJournalSubmissionRecord(
@@ -257,13 +259,15 @@ function checkpointMaterialization(base: EditorBaseSnapshot): string {
 }
 
 function blocksMaterialization({ blocks, body }: { blocks: readonly ManuscriptBlock[]; body: string }): string {
-  if (blocks.length <= 1 && blocks.every((block) => block.block_kind === "paragraph")) {
+  // A lone paragraph with a first line of its own is a Block array, so the checkpoint keeps the value (ADR 0126).
+  if (blocks.length <= 1 && blocks.every((block) => block.block_kind === "paragraph" && block.first_line === undefined)) {
     return body;
   }
   return JSON.stringify(blocks.map((block) => ({
     manuscript_block_id: block.manuscript_block_id,
     block_kind: block.block_kind,
     text: block.text,
+    ...block.first_line === undefined ? {} : { first_line: block.first_line },
   })));
 }
 
@@ -273,7 +277,9 @@ function isCheckpointBlock(value: unknown): value is ManuscriptBlock {
   return typeof block.manuscript_block_id === "string"
     && UUID.test(block.manuscript_block_id)
     && (block.block_kind === "paragraph" || block.block_kind === "heading")
-    && typeof block.text === "string";
+    && typeof block.text === "string"
+    && (block.first_line === undefined
+      || block.block_kind === "paragraph" && (block.first_line === "indented" || block.first_line === "flush"));
 }
 
 function blocksFromCheckpoint(
@@ -288,6 +294,7 @@ function blocksFromCheckpoint(
           manuscript_block_id: block.manuscript_block_id,
           block_kind: block.block_kind === "heading" ? "heading" as const : "paragraph" as const,
           text: block.text,
+          ...block.first_line === undefined ? {} : { first_line: block.first_line },
         }));
       }
     } catch {
@@ -307,6 +314,7 @@ function checkpointBlocksForChain(chain: JournalPayloadChain): ManuscriptBlock[]
     || firstPrimitive?.kind === "split_block"
     || firstPrimitive?.kind === "move_block"
     || firstPrimitive?.kind === "retype_block"
+    || firstPrimitive?.kind === "set_first_line"
     ? firstPrimitive.manuscript_block_id
     : firstPrimitive?.kind === "join_blocks"
       ? firstPrimitive.left_manuscript_block_id
@@ -322,7 +330,8 @@ function manuscriptBlocksEqual(
     && left.every((block, index) =>
       block.manuscript_block_id === right[index]?.manuscript_block_id
       && block.block_kind === right[index]?.block_kind
-      && block.text === right[index]?.text);
+      && block.text === right[index]?.text
+      && block.first_line === right[index]?.first_line);
 }
 
 async function journalDigest(value: unknown, profile: string, cryptoImpl: Crypto): Promise<DigestValue> {
@@ -365,7 +374,7 @@ function isAppliedSettlement(group: JournalSubmissionGroup) {
 }
 
 const AUTHOR_EDIT_PRIMITIVE_KINDS = new Set(["replace_selection", "replace_block_selection", "split_block",
-  "join_blocks", "move_block", "retype_block"]);
+  "join_blocks", "move_block", "retype_block", "set_first_line"]);
 const ZERO_AUTHORITY_EFFECT_KINDS = new Set(["proposal_revised", "no_effect", "conflicted", "refused"]);
 
 /**
@@ -1124,7 +1133,12 @@ async function prepareJournalAppend(workspace: EditorWorkspace) {
   return snapshot;
 }
 
-type ResultingBlock = { manuscript_block_id: string; text: string; block_kind?: "paragraph" | "heading" };
+type ResultingBlock = {
+  manuscript_block_id: string;
+  text: string;
+  block_kind?: "paragraph" | "heading";
+  first_line?: ManuscriptBlock["first_line"];
+};
 
 /** The parts of one Block edit that differ by edit kind. */
 type BlockEdit = {
@@ -1148,9 +1162,11 @@ function sameResultingBlocks(
   resulting: readonly ResultingBlock[],
   compareBlockKind: boolean,
 ): boolean {
+  // The first line is always in the comparison: each edit keeps, moves, or removes it by its rule (ADR 0126).
   const shape = (block: ResultingBlock, blockKind: ResultingBlock["block_kind"]) => compareBlockKind
-    ? { manuscript_block_id: block.manuscript_block_id, block_kind: blockKind, text: block.text }
-    : { manuscript_block_id: block.manuscript_block_id, text: block.text };
+    ? { manuscript_block_id: block.manuscript_block_id, block_kind: blockKind, text: block.text,
+      first_line: block.first_line ?? null }
+    : { manuscript_block_id: block.manuscript_block_id, text: block.text, first_line: block.first_line ?? null };
   return JSON.stringify(expected.map((block) => shape(block, block.block_kind)))
     === JSON.stringify(resulting.map((block) => shape(block, block.block_kind ?? "paragraph")));
 }
@@ -1675,6 +1691,18 @@ export async function appendAuthorEdit(
       extraUtf8: "",
       inputOrigin: edit.inputOrigin ?? "retype_block",
       compareBlockKind: true,
+    }, cryptoImpl);
+    case "set_first_line": return persistBlockEdit(workspace, {
+      ...input,
+      primitives: () => [{
+        kind: "set_first_line",
+        manuscript_block_id: edit.manuscript_block_id,
+        first_line: edit.first_line,
+      }],
+      from: 0,
+      to: 0,
+      extraUtf8: "",
+      inputOrigin: edit.inputOrigin ?? "set_first_line",
     }, cryptoImpl);
     case "contiguous_replacement": return persistBlockEdit(workspace, {
       ...input,

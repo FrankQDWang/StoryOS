@@ -28,6 +28,8 @@ async function openProject(project: TestProject) {
 
 test("updateProject applies, replays, refuses, and conflicts", async () => {
   const project = await createProject(server, { title: "Empty Novel" });
+  const read = () => getProject({ baseUrl: project.baseUrl, projectId: project.projectId, fetchImpl: project.fetchImpl });
+  const first = await read();
   const applied = await project.send("updateProject", rename(project, "Renamed Novel", "1"));
   const { effect, receipt } = applied.response;
   assert.equal(applied.response.schema_id, "storyos.command.update-project.response.v1");
@@ -41,6 +43,10 @@ test("updateProject applies, replays, refuses, and conflicts", async () => {
   const listed = (await listProjects({ baseUrl: project.baseUrl, fetchImpl: project.fetchImpl })).projects
     .find((item) => item.project_scope.project_id === project.projectId);
   assert.deepEqual([listed?.title, listed?.revision], ["Renamed Novel", "2"]);
+  // The Project read gives the revision of the list, with the title and the first line of the same row.
+  const renamed = await read();
+  assert.deepEqual([first.revision, renamed.revision, renamed.project.title, renamed.paragraph_first_line],
+    ["1", listed?.revision, "Renamed Novel", "indented"]);
 
   const changed = rename(project, "Changed Retry", "1");
   const { status, code } = await problemOf(applied.command.send({ request: changed.request }));
@@ -89,6 +95,43 @@ test("updateProject archives and restores a Project that listProjects marks, and
     effects: ["authoritative_applied", "no_effect", "authoritative_applied"],
     replay: { response: archived.response, body: archived.body },
     nullFlag: { status: 422, code: "invalid_request_shape" },
+  });
+});
+
+test("updateProject changes the default first line that getProject gives, and refuses a null default", async () => {
+  const project = await createProject(server, { title: "Default Novel" });
+  type FirstLine = "indented" | "flush" | null;
+  const change = (paragraphFirstLine: FirstLine, expectedProjectRevision: string): CommandInput<"updateProject"> => ({
+    request: { command_schema: "storyos.command.update-project.request.v1",
+      update_project_input: { title: "Default Novel", paragraph_first_line: paragraphFirstLine,
+        expected_project_revision: expectedProjectRevision, ...project.binding(),
+      } as CommandInput<"updateProject">["request"]["update_project_input"] } });
+  const read = async () => (await getProject({ baseUrl: project.baseUrl, projectId: project.projectId,
+    fetchImpl: project.fetchImpl })).paragraph_first_line;
+  const before = await read();
+  const flush = await project.send("updateProject", change("flush", "1"));
+  const afterFlush = await read();
+  const again = await project.send("updateProject", change("flush", "2"));
+  const stale = await project.send("updateProject", change("indented", "1"));
+  const kept = await project.send("updateProject", rename(project, "Default Novel", "2"));
+  assert.deepEqual({
+    before, afterFlush, afterStale: await read(),
+    effects: [flush, again, stale, kept].map(({ response }) => response.effect),
+    replay: await flush.command.send(),
+    nullDefault: await problemOf(project.send("updateProject", change(null, "2")))
+      .then(({ status, code }) => ({ status, code })),
+  }, {
+    before: "indented", afterFlush: "flush", afterStale: "flush",
+    effects: [
+      { kind: "authoritative_applied", title: "Default Novel", revision: "2",
+        project_activity_position: flush.response.effect.kind === "authoritative_applied"
+          ? flush.response.effect.project_activity_position : "" },
+      { kind: "no_effect", reason: "title_unchanged" },
+      { kind: "conflicted", reason: "stale_project_revision" },
+      { kind: "no_effect", reason: "title_unchanged" },
+    ],
+    replay: { response: flush.response, body: flush.body },
+    nullDefault: { status: 422, code: "invalid_request_shape" },
   });
 });
 

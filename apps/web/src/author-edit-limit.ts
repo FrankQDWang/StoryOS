@@ -69,6 +69,8 @@ export function authorEditUnitOf(edit: CapturedManuscriptEdit): AuthorEditUnit {
       to_index: edit.to_index }]);
     case "retype_block": return unit([{ kind: edit.kind, manuscript_block_id: edit.manuscript_block_id,
       block_kind: edit.block_kind }]);
+    case "set_first_line": return unit([{ kind: edit.kind, manuscript_block_id: edit.manuscript_block_id,
+      first_line: edit.first_line }]);
     case "contiguous_replacement": return unit(edit.primitives, edit.from, edit.to);
   }
 }

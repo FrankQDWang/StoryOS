@@ -6,6 +6,8 @@ import type { MemoryEntryInspect, ProjectScope }
 import { deleteMemoryEntryOnce } from "./delete-memory-entry.ts";
 import type { MemoryDeleteFlight } from "./delete-memory-entry.ts";
 import { sameScope } from "./project-instruction.ts";
+import { updateMemoryEntryOnce } from "./update-memory-entry.ts";
+import type { MemorySaveFlight, MemorySaveOutcome } from "./update-memory-entry.ts";
 
 /** The step of the delete control of one entry, and the sentence under the entry after a delete. */
 export type DeleteStep = "confirm" | "sending" | "changed" | "failed";
@@ -19,9 +21,22 @@ export type MemoryEntries = {
   setStep: (memoryEntryId: string, step: DeleteStep | undefined) => void;
   /** Sends the delete of `entry`. */
   confirmDelete: (entry: MemoryEntryInspect) => Promise<void>;
-  /** True while a delete waits for its answer. */
+  /**
+   * Sends the change of the entry `memoryEntryId` to `title` and `text` at the version `version` (ADR 0132). One change
+   * waits at a time. The entry shows the change from the click to the answer, with the time `at` of the click. After
+   * `entry_changed` the page reads the list again; the answer does not wait for that read. `kept` is true when a change
+   * with no known result is kept for the next 保存. The change ends also when the promise rejects.
+   */
+  saveEntry: (memoryEntryId: string, change: { title: string; text: string; version: string }, at: string)
+    => Promise<{ outcome: MemorySaveOutcome; kept: boolean; readAfter: number }>;
+  /** The number of the newest read that gave the entries. After `entry_changed`, a read from `readAfter` on has them. */
+  shownRead: number;
+  /** True while a delete or a change waits for its answer. */
   waiting: boolean;
-  /** The entries of the deletes that ended with `changed` or `failed`, in the order of their ends. */
+  /**
+   * The entries of the deletes that ended with `changed` or `failed`, and of the changes that did not apply, in the
+   * order of their ends.
+   */
   failed: readonly string[];
 };
 
@@ -40,6 +55,9 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   // Each entry has its own step and its own delete intent, so a delete of one entry does not change another entry.
   const [steps, setSteps] = useState<ReadonlyMap<string, DeleteStep>>(new Map());
   const flights = useRef(new Map<string, MemoryDeleteFlight>());
+  const saveFlights = useRef(new Map<string, MemorySaveFlight>());
+  // The change that waits for its answer. The entry shows it from the click.
+  const [saving, setSaving] = useState<{ memoryEntryId: string; title: string; text: string; at: string }>();
   // The entries of a delete that waits for its answer, with the title of each author character entry, whose intent
   // ends with it. They leave each list at the click (ADR 0123).
   const [deleting, setDeleting] = useState<ReadonlyMap<string, string | undefined>>(new Map());
@@ -53,16 +71,20 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const removed = useRef(new Set<string>());
   // The number of the newest read. Only that read can show its entries.
   const reading = useRef(0);
+  const [shownRead, setShownRead] = useState(0);
   const { owner_user_id: ownerUserId, project_id: projectId } = scope;
-  useEffect(() => {
-    const read = ++reading.current;
-    listMemoryEntries({ baseUrl, fetchImpl, projectId })
+  // One read of the list. Only the newest read shows its entries.
+  const read = async () => {
+    const mine = ++reading.current;
+    const answer = await listMemoryEntries({ baseUrl, fetchImpl, projectId })
       .then((response) => sameScope(response.project_scope, { owner_user_id: ownerUserId, project_id: projectId })
-        ? response.entries : "failed" as const, () => "failed" as const)
-      .then((answer) => {
-        if (reading.current !== read) return;
-        setEntries(answer === "failed" ? answer : answer.filter((item) => !removed.current.has(item.memory_entry_id)));
-      });
+        ? response.entries : "failed" as const, () => "failed" as const);
+    if (reading.current !== mine) return;
+    setEntries(answer === "failed" ? answer : answer.filter((item) => !removed.current.has(item.memory_entry_id)));
+    if (answer !== "failed") setShownRead(mine);
+  };
+  useEffect(() => {
+    void read();
     return () => { reading.current += 1; };
   }, [baseUrl, fetchImpl, ownerUserId, projectId, reads]);
   const setStep = (memoryEntryId: string, step: DeleteStep | undefined) => setSteps((shown) => {
@@ -98,14 +120,58 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     setFailed((ended) => [...ended, memoryEntryId]);
     if (result.outcome === "changed") setReads((count) => count + 1);
   };
+  const saveEntry = async (memoryEntryId: string, change: { title: string; text: string; version: string },
+    at: string) => {
+    setSaving({ memoryEntryId, title: change.title, text: change.text, at });
+    try {
+      return await sendSave(memoryEntryId, change, at);
+    } finally {
+      setSaving(undefined);
+    }
+  };
+  const sendSave = async (memoryEntryId: string, change: { title: string; text: string; version: string },
+    at: string) => {
+    const result = await updateMemoryEntryOnce({ baseUrl, fetchImpl, cryptoImpl, scope, memoryEntryId,
+      ...change, flight: saveFlights.current.get(memoryEntryId) });
+    if (result.flight === undefined) saveFlights.current.delete(memoryEntryId);
+    else saveFlights.current.set(memoryEntryId, result.flight);
+    const { outcome } = result;
+    if (outcome.kind === "applied") {
+      // A read that started before the change must not show the version before it.
+      reading.current += 1;
+      setEntries((shown) => typeof shown !== "object" ? shown : shown.map((item) => {
+        if (item.memory_entry_id !== memoryEntryId) return item;
+        const next: MemoryEntryInspect = { ...item, title: change.title, text: change.text, version: outcome.version,
+          origin: "author_edit", changed_at: at };
+        delete next.flag;
+        return next;
+      }));
+    } else if (outcome.kind !== "unchanged") {
+      setFailed((ended) => [...ended, memoryEntryId]);
+      // The page shows the version of the Server below the fields, and the next 保存 goes against it. A change with
+      // no known result, an entry that is not there, and an entry that is a character now also read the list again.
+      if (outcome.kind === "changed") void read();
+      else if (outcome.kind !== "refused" || outcome.code === "memory_entry_character") setReads((count) => count + 1);
+    }
+    return { outcome, kept: saveFlights.current.has(memoryEntryId), readAfter: reading.current };
+  };
   const readAgain = () => {
     setEntries(undefined);
     setReads((count) => count + 1);
   };
-  const shown = typeof entries === "object" && deleting.size > 0
+  const kept = typeof entries === "object" && deleting.size > 0
     ? withoutIntent(entries.filter((item) => !deleting.has(item.memory_entry_id)),
       [...deleting.values()].filter((title) => title !== undefined)) : entries;
-  return { entries: shown, steps, readAgain, setStep, confirmDelete, waiting: deleting.size > 0, failed };
+  // A change shows at the click as a change of the author at the time of the click, with no conflict flag.
+  const shown = typeof kept === "object" && saving !== undefined ? kept.map((item) => {
+    if (item.memory_entry_id !== saving.memoryEntryId) return item;
+    const next: MemoryEntryInspect = { ...item, title: saving.title, text: saving.text, origin: "author_edit",
+      changed_at: saving.at };
+    delete next.flag;
+    return next;
+  }) : kept;
+  return { entries: shown, steps, readAgain, setStep, confirmDelete, saveEntry, shownRead,
+    waiting: deleting.size > 0 || saving !== undefined, failed };
 }
 
 /** The entries, with no intent result on a character entry with one of the titles `ended`. */
