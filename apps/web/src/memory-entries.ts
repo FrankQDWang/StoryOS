@@ -24,11 +24,13 @@ export type MemoryEntries = {
   /**
    * Sends the change of the entry `memoryEntryId` to `title` and `text` at the version `version` (ADR 0132). One change
    * waits at a time. The entry shows the change from the click to the answer, with the time `at` of the click. After
-   * `entry_changed` the answer comes after the read again, so that the page has the present version. `kept` is true
-   * when a change with no known result is kept for the next 保存.
+   * `entry_changed` the page reads the list again; the answer does not wait for that read. `kept` is true when a change
+   * with no known result is kept for the next 保存. The change ends also when the promise rejects.
    */
   saveEntry: (memoryEntryId: string, change: { title: string; text: string; version: string }, at: string)
-    => Promise<{ outcome: MemorySaveOutcome; kept: boolean }>;
+    => Promise<{ outcome: MemorySaveOutcome; kept: boolean; readAfter: number }>;
+  /** The number of the newest read that gave the entries. After `entry_changed`, a read from `readAfter` on has them. */
+  shownRead: number;
   /** True while a delete or a change waits for its answer. */
   waiting: boolean;
   /**
@@ -69,6 +71,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const removed = useRef(new Set<string>());
   // The number of the newest read. Only that read can show its entries.
   const reading = useRef(0);
+  const [shownRead, setShownRead] = useState(0);
   const { owner_user_id: ownerUserId, project_id: projectId } = scope;
   // One read of the list. Only the newest read shows its entries.
   const read = async () => {
@@ -78,6 +81,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
         ? response.entries : "failed" as const, () => "failed" as const);
     if (reading.current !== mine) return;
     setEntries(answer === "failed" ? answer : answer.filter((item) => !removed.current.has(item.memory_entry_id)));
+    if (answer !== "failed") setShownRead(mine);
   };
   useEffect(() => {
     void read();
@@ -119,6 +123,14 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const saveEntry = async (memoryEntryId: string, change: { title: string; text: string; version: string },
     at: string) => {
     setSaving({ memoryEntryId, title: change.title, text: change.text, at });
+    try {
+      return await sendSave(memoryEntryId, change, at);
+    } finally {
+      setSaving(undefined);
+    }
+  };
+  const sendSave = async (memoryEntryId: string, change: { title: string; text: string; version: string },
+    at: string) => {
     const result = await updateMemoryEntryOnce({ baseUrl, fetchImpl, cryptoImpl, scope, memoryEntryId,
       ...change, flight: saveFlights.current.get(memoryEntryId) });
     if (result.flight === undefined) saveFlights.current.delete(memoryEntryId);
@@ -138,11 +150,10 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
       setFailed((ended) => [...ended, memoryEntryId]);
       // The page shows the version of the Server below the fields, and the next 保存 goes against it. A change with
       // no known result, an entry that is not there, and an entry that is a character now also read the list again.
-      if (outcome.kind === "changed") await read();
+      if (outcome.kind === "changed") void read();
       else if (outcome.kind !== "refused" || outcome.code === "memory_entry_character") setReads((count) => count + 1);
     }
-    setSaving(undefined);
-    return { outcome, kept: saveFlights.current.has(memoryEntryId) };
+    return { outcome, kept: saveFlights.current.has(memoryEntryId), readAfter: reading.current };
   };
   const readAgain = () => {
     setEntries(undefined);
@@ -159,7 +170,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     delete next.flag;
     return next;
   }) : kept;
-  return { entries: shown, steps, readAgain, setStep, confirmDelete, saveEntry,
+  return { entries: shown, steps, readAgain, setStep, confirmDelete, saveEntry, shownRead,
     waiting: deleting.size > 0 || saving !== undefined, failed };
 }
 

@@ -98,8 +98,8 @@ type Draft = {
   sentence?: string;
   /** A change with no known result is kept: the next 保存 sends, also with the text at the open. */
   kept?: boolean;
-  /** After `entry_changed`: 保存 waits until a read gives the present version of the entry. */
-  waitsRead?: boolean;
+  /** After `entry_changed`: 保存 waits until a read from this number on gives the entry. */
+  waitsRead?: number | undefined;
   /** The present entry from the read after `entry_changed`. */
   present?: { title: string; text: string } | undefined;
   /** The sentence of an entry that is not there or that is a character now. 保存 is disabled. */
@@ -154,8 +154,9 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
   // After `entry_changed`, the first read that gives a new version of the entry is the present entry.
   const listed = typeof entries === "object" ? entries.find((entry) => entry.memory_entry_id === editing?.memoryEntryId)
     : undefined;
-  if (editing?.waitsRead === true && listed !== undefined && listed.version !== editing.base.version) {
-    setDraft({ ...editing, waitsRead: false, base: { title: listed.title, text: listed.text, version: listed.version },
+  if (editing?.waitsRead !== undefined && memory.shownRead >= editing.waitsRead && listed !== undefined) {
+    setDraft({ ...editing, waitsRead: undefined,
+      base: { title: listed.title, text: listed.text, version: listed.version },
       present: { title: listed.title, text: listed.text } });
   }
   // A read with no such entry, or with the entry as a character, disables 保存; the fields stay.
@@ -194,8 +195,9 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
     }
     setDraft({ ...change, saving: true });
     setFocusEdit((count) => count + 1);
+    const unknown = { outcome: { kind: "unknown" as const }, kept: false, readAfter: 0 };
     void memory.saveEntry(change.memoryEntryId, { title, text, version: change.base.version },
-      new Date().toISOString()).then(({ outcome, kept }) => {
+      new Date().toISOString()).catch(() => unknown).then(({ outcome, kept, readAfter }) => {
       if (outcome.kind === "applied" || outcome.kind === "unchanged") {
         setDraft(undefined);
         return;
@@ -205,7 +207,8 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
         || (outcome.kind === "refused" && outcome.code === "memory_entry_character");
       setChosen({ id: change.memoryEntryId });
       setDraft({ ...change, saving: false, sentence, kept: outcome.kind === "unknown" && kept,
-        waitsRead: outcome.kind === "changed", present: undefined, blocked: gone ? sentence : undefined });
+        waitsRead: outcome.kind === "changed" ? readAfter : undefined, present: undefined,
+        blocked: gone ? sentence : undefined });
     });
   };
   const columns = editing !== undefined || selected !== undefined;
@@ -239,7 +242,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
               <div key={editing.memoryEntryId} className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
                 {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
                 <EntryEdit edit={editing} sentence={blocked ?? editing.sentence}
-                  canSave={blocked === undefined && editing.waitsRead !== true} onChange={setDraft} onCancel={close}
+                  canSave={blocked === undefined && editing.waitsRead === undefined} onChange={setDraft} onCancel={close}
                   onSave={() => save(editing)} />
               </div>
             ) : (

@@ -1,5 +1,5 @@
 import type { Root } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { MemoryEntryInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -198,6 +198,7 @@ const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-so
 
 afterEach(() => {
   for (const root of roots.splice(0)) root.unmount();
+  vi.restoreAllMocks();
   expect(unexpected.splice(0)).toEqual([]);
   document.body.replaceChildren();
 });
@@ -1271,17 +1272,22 @@ it("sends the same idempotency key at the next 保存 after a failed request, an
 
 it("disables 保存 after entry_changed until a read gives the entry, then shows it below the fields", async () => {
   const later = [{ ...ENTRIES[0]!, version: "2", text: "克制。" }, ...ENTRIES.slice(1)];
-  const reread = held();
-  const server = fakeServer([listed(ENTRIES), new TypeError("Failed to fetch"), reread.answer], [],
+  const [first, reread] = [held(), held()];
+  const server = fakeServer([listed(ENTRIES), first.answer, reread.answer], [],
     [updated({ kind: "conflicted", reason: "entry_changed" }), changedTo("3")]);
   await settingsPage(server.fetchImpl);
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await change(4, "语调", "克制，短句。");
   save();
-  // The read after the conflict failed: the fields stay, also while 重新读取 waits, and 保存 waits for the entry.
+  // The change does not wait for the read after the conflict: the fields open at once, and 保存 waits for the entry.
   const changedSentence = "这条记忆有了新的内容（见下方），你的修改没有保存。";
   await expect.poll(fields).toEqual({ title: "语调", text: "克制，短句。", save: "disabled", notice: changedSentence,
     current: null });
+  expect(server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  // The read fails: the fields stay, also while 重新读取 waits.
+  first.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => section()!.querySelector("[data-memory-read-again]")).not.toBeNull();
+  expect(fields()?.save).toBe("disabled");
   section()!.querySelector<HTMLButtonElement>("[data-memory-read-again]")!.click();
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(3);
   expect(fields()?.save).toBe("disabled");
@@ -1291,6 +1297,41 @@ it("disables 保存 after entry_changed until a read gives the entry, then shows
   save();
   await expect.poll(() => changes(server).map((item) => item[1])).toEqual(["1", "2"]);
   await expect.poll(() => shownEntry().text).toBe("克制，短句。");
+});
+
+it("keeps the fields and the version at the open when a read gives a newer version of the entry", async () => {
+  const reply = held();
+  const newer = [{ ...ENTRIES[0]!, version: "2", text: "克制。\n短句。" }, ...ENTRIES.slice(1)];
+  const server = fakeServer([listed(ENTRIES), listed(newer), listed(newer)], [reply.answer],
+    [updated({ kind: "conflicted", reason: "entry_changed" })]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await confirmDelete(2);
+  await change(4, "语调", "克制。");
+  reply.give(deleted({ kind: "conflicted", reason: "entry_changed" }));
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const kept = [fields(), leavePrompt()];
+  // The next 保存 goes against the version at the open, and the Server gives entry_changed.
+  save();
+  await expect.poll(() => fields()?.current).toBe("语气克制。\n短句。");
+  expect([kept, changes(server).map((item) => item[1])]).toEqual([[{ title: "语调", text: "克制。", save: "enabled",
+    notice: null, current: null }, true], ["1"]]);
+});
+
+it("ends the change and keeps 编辑 usable when the send of 保存 throws", async () => {
+  const server = fakeServer([listed(ENTRIES)]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  // The identity of the change needs random values, before each request.
+  const random = vi.spyOn(crypto, "getRandomValues").mockImplementation(() => { throw new Error("no random values"); });
+  save();
+  await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
+  random.mockRestore();
+  document.querySelector<HTMLButtonElement>("[data-memory-edit-cancel]")!.click();
+  await expect.poll(controlState).toEqual(["on", "on"]);
+  expect([shownEntry().title, changes(server).length]).toEqual(["语气", 0]);
 });
 
 it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {
