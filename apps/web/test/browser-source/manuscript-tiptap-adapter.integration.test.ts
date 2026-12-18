@@ -316,6 +316,10 @@ it.each([
   { name: "a paste over a selection from the end of a paragraph into the next one", type: "paste" as const,
     blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "甲乙"]] as const, from: 2, to: 5,
     text: "\n二", after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二乙"]] },
+  // The text after the selection leaves the small heading for a new paragraph, as on the Server.
+  { name: "a paste over a selection that ends in a small heading", type: "paste" as const,
+    blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "heading", "甲乙"]] as const, from: 2, to: 5,
+    text: "\n二", after: [[BLOCK_ID, "paragraph", "一"], ["new", "paragraph", "二乙"]] },
   { name: "a paste over a selection from the end of a paragraph to the end of the next one", type: "paste" as const,
     blocks: [[BLOCK_ID, "paragraph", "一"], [SECOND_ID, "paragraph", "甲"], [THIRD_ID, "paragraph", "乙"]] as const,
     from: 2, to: 5, text: "\n二",

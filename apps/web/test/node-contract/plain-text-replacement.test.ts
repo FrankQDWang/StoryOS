@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
 import type { AuthorEditPrimitive, ManuscriptBlock }
@@ -12,6 +14,8 @@ import {
   type ManuscriptParagraph,
 } from "../../src/manuscript-doc.ts";
 
+const MAIN = JSON.parse(readFileSync(new URL("./plain-text-replacement-main.json", import.meta.url), "utf8")) as
+  { changes: number; no_edit_bitmap_base64: string; digest_of_edits: string };
 const id = (suffix: number) => `018f0000-0000-7001-8000-00000000f${suffix.toString(16).padStart(3, "0")}`;
 
 /** The primitives that an edit sends to the Server. */
@@ -25,30 +29,29 @@ function primitivesOf(edit: CapturedManuscriptEdit): AuthorEditPrimitive[] {
   return [primitive as AuthorEditPrimitive];
 }
 
-/** Each list of one to three Blocks of these texts, with a paragraph or a heading first. */
+/** Each list of one to three Blocks of these texts, each a paragraph or a small heading. */
 function blockLists(): ManuscriptParagraph[][] {
   const texts = ["", "一", "甲乙"];
   const lists: ManuscriptParagraph[][] = [];
-  const grow = (list: string[]) => {
-    if (list.length > 0) {
+  const grow = (list: ManuscriptParagraph[]) => {
+    if (list.length > 0) lists.push(list);
+    if (list.length === 3) return;
+    for (const text of texts) {
       for (const kind of ["paragraph", "heading"] as const) {
-        lists.push(list.map((text, index) => ({ manuscript_block_id: id(index), text,
-          block_kind: index === 0 ? kind : "paragraph" })));
+        grow([...list, { manuscript_block_id: id(list.length), text, block_kind: kind }]);
       }
     }
-    if (list.length < 3) for (const text of texts) grow([...list, text]);
   };
   grow([]);
   return lists;
 }
 
-// #2382: each change that a paste, a cut, or a drop of plain text can make gives one edit, and the rule of the Server
-// (the local copy that the Journal uses) gives the same Blocks from it.
-test("each plain text replacement over a selection of one to three Blocks gives an edit with the result of the Server",
-  () => {
+interface Change { index: number; name: string; blocks: ManuscriptParagraph[]; next: ManuscriptParagraph[] }
+
+/** Each change that a paste, a cut, or a drop of these texts makes over a selection of a list of `blockLists`. */
+function changes(): Change[] {
   const texts = ["", "x", "\n", "\n二", "二\n", "\n二\n三", "二\n三"];
-  const failures: string[] = [];
-  let changes = 0;
+  const found: Change[] = [];
   for (const blocks of blockLists()) {
     const places = blocks.flatMap((block, index) =>
       Array.from({ length: block.text.length + 1 }, (_, offset) => [index, offset] as const));
@@ -60,30 +63,55 @@ test("each plain text replacement over a selection of one to three Blocks gives 
           const next = paragraphsFromPlainTextReplacement(blocks, startIndex, startOffset, endIndex, endOffset, text,
             () => id(minted++));
           if (next === undefined || paragraphsEqual(blocks, next)) continue;
-          changes += 1;
-          const name = `${JSON.stringify(blocks.map((block) => [block.block_kind, block.text]))} `
-            + `[${startIndex},${startOffset}]-[${endIndex},${endOffset}] ${JSON.stringify(text)}`;
-          const edit = captureManuscriptChange(blocks, next);
-          if (edit === undefined) {
-            failures.push(`${name}: no edit`);
-            continue;
-          }
-          const applied: ManuscriptBlock[] = blocks.map((block) => ({ ...block,
-            block_kind: block.block_kind ?? "paragraph" }));
-          try {
-            for (const primitive of primitivesOf(edit)) applyAuthorEditPrimitive(applied, primitive);
-          } catch {
-            failures.push(`${name}: the Server refuses the edit`);
-            continue;
-          }
-          const shape = (list: readonly ManuscriptParagraph[]) => JSON.stringify(list.map((block) =>
-            [block.manuscript_block_id, block.block_kind ?? "paragraph", block.text]));
-          if (shape(applied) !== shape(next)) {
-            failures.push(`${name}: another result`);
-          }
+          found.push({ index: found.length, blocks, next, name: `${JSON.stringify(blocks.map((block) =>
+            [block.block_kind, block.text]))} [${startIndex},${startOffset}]-[${endIndex},${endOffset}] `
+            + JSON.stringify(text) });
         }
       }
     }
   }
-  assert.deepEqual({ failures, searched: changes > 1000 }, { failures: [], searched: true });
+  return found;
+}
+
+const shape = (list: readonly ManuscriptParagraph[]) => JSON.stringify(list.map((block) =>
+  [block.manuscript_block_id, block.block_kind ?? "paragraph", block.text]));
+
+// #2382: each change that a paste, a cut, or a drop of plain text can make gives one edit, and
+// `applyAuthorEditPrimitive` (the rule of the Server that the Journal uses) gives the same Blocks from it.
+test("each plain text replacement over a selection of one to three Blocks gives an edit with the result of the Server",
+  () => {
+  const failures: string[] = [];
+  const found = changes();
+  for (const { name, blocks, next } of found) {
+    const edit = captureManuscriptChange(blocks, next);
+    if (edit === undefined) {
+      failures.push(`${name}: no edit`);
+      continue;
+    }
+    const applied: ManuscriptBlock[] = blocks.map((block) => ({ ...block,
+      block_kind: block.block_kind ?? "paragraph" }));
+    try {
+      for (const primitive of primitivesOf(edit)) applyAuthorEditPrimitive(applied, primitive);
+    } catch {
+      failures.push(`${name}: the Server refuses the edit`);
+      continue;
+    }
+    if (shape(applied) !== shape(next)) failures.push(`${name}: another result`);
+  }
+  assert.deepEqual({ failures, changes: found.length }, { failures: [], changes: MAIN.changes });
+});
+
+// #2382: the new rule changes no edit of main. On main `3bffb665` (the fixture), a change gave either no edit (a bit in
+// the bitmap) or an edit; the digest is the SHA-256 of `${index}:${JSON.stringify(edit)}\n` of each edit, in order.
+test("each plain text replacement that gave an edit on main gives the same edit", () => {
+  const bitmap = Buffer.from(MAIN.no_edit_bitmap_base64, "base64");
+  const hash = createHash("sha256");
+  let added = 0;
+  for (const { index, blocks, next } of changes()) {
+    const edit = captureManuscriptChange(blocks, next);
+    if ((bitmap[index >> 3]! & (1 << (index & 7))) !== 0) added += 1;
+    else hash.update(`${index}:${JSON.stringify(edit)}\n`);
+  }
+  assert.deepEqual({ changes: changes().length, added, digest: hash.digest("hex") },
+    { changes: MAIN.changes, added: 5556, digest: MAIN.digest_of_edits });
 });
