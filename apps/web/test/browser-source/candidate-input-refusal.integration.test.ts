@@ -173,9 +173,6 @@ const INPUTS: { input: string; from: Place; to?: Place; before?: () => Promise<v
   { input: "Backspace in the text", from: [0, 4], act: key("{Backspace}") },
   { input: "Delete in the text", from: [0, 0], act: key("{Delete}") },
   { input: "a paste", from: [0, 4], act: async (editor) => clipboard(editor, "paste") },
-  // The candidate refuses it before the limit of one Author Edit does (ADR 0136).
-  { input: "a paste of 2,001 primitives", from: [0, 4], act: async (editor) => clipboard(editor, "paste",
-    "\n雨".repeat(2000)) },
   { input: "a paste of the same text over the paragraph", from: [0, 0], to: [0, 4],
     act: async (editor) => clipboard(editor, "paste", "Base") },
   { input: "a cut", from: [0, 1], to: [0, 3], act: async (editor) => clipboard(editor, "cut") },
@@ -778,4 +775,22 @@ it("shows the Blocks of a new Revision that came during a refused composition af
   } finally {
     await unmountEditor();
   }
+});
+
+// #2389: a paste into the candidate text whose request is above the size limit of one Author Edit changes nothing and
+// sends nothing.
+it.each([
+  ["600,000 double quotes (JSON 1.2 MB)", "\"".repeat(600_000)],
+  ["1,100,000 letters", "a".repeat(1_100_000)],
+])("refuses a paste of %s into the candidate text", async (_name, text) => {
+  await withCandidate("change", async (tab) => {
+    await select(tab.editor, ["candidate", 5]);
+    const before = shown(tab);
+    await act(async () => { clipboard(tab.editor, "paste", text); });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const after = shown(tab);
+    expect({ save: after.save, candidate: after.candidate?.length, failures: tab.failures.map(String),
+      edits: tab.edits.length }).toEqual({ save: before.save, candidate: before.candidate?.length, failures: [],
+      edits: 0 });
+  });
 });

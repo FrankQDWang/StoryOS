@@ -166,6 +166,29 @@ it("shows the missing target text after a refused Acceptance and keeps Accept an
   });
 });
 
+// #2389: the Server refuses an Acceptance whose Chapter is larger than the store holds. As after each refused click
+// (ADR 0123 rule 4), the Proposal is as before the click, and its status gives the sentence of the full Chapter.
+it("shows the Proposal as before the click and the full Chapter text after an Acceptance that the size of the Chapter "
+  + "refuses", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  await withActEnvironment(async () => {
+    const shown = await display(test.workspace, proposal,
+      answerAcceptance(test.workspace, proposal, [{ kind: "refused", reason: "chapter_too_large" }]));
+    try {
+      await expect.poll(() => shown.card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+      const before = { text: shown.card()?.textContent, controls: shown.controls() };
+      await act(async () => { shown.card()?.querySelector<HTMLButtonElement>("button[data-proposal-accept]")?.click(); });
+      await expect.poll(() => ({ status: shown.status(), text: shown.card()?.textContent, controls: shown.controls(),
+        failures: shown.tab.failures, accepts: shown.sent.filter(({ path }) => path.endsWith("/acceptances")).length }))
+        .toEqual({ status: "这一章已经太长，这次接受没有执行，候选文字仍保留。请把一部分内容放到新的一章。", ...before,
+          failures: [], accepts: 1 });
+    } finally {
+      await shown.tab.unmount(); await test.close();
+    }
+  });
+});
+
 it("keeps the refusal text of a refused Acceptance through a reload until the next decision", async () => {
   const test = await openJournalAppendTestWorkspace();
   const workspace = test.workspace;

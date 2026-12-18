@@ -96,11 +96,14 @@ it("stores a paste that makes a new paragraph after the text of a paragraph as o
   }
 });
 
-// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit.
+// ADR 0136: the sentence of a refused edit says "2,000 段或约 20 万字", so such a paste fits one Author Edit. The editor
+// measures the request that the freeze sends: only the digits of the sequence differ.
 it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters below the size limit", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
-  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, exceedsAuthorEditLimit } = await import("../../src/local-edit-journal.ts");
+  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES, authorEditRequest, authorEditUnitOf, chapterEditLimit }
+    = await import("../../src/author-edit-limit.ts");
+  const { authorEditRequestFields } = await import("../../src/local-edit-journal.ts");
   let minted = 0;
   try {
     const base: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
@@ -111,11 +114,15 @@ it("builds the request of a paste of 2,000 lines with 200,000 Chinese characters
     await appendAuthorEdit(test.workspace, { ...edit, inputOrigin: "paste",
       undoGroupId: "018f0000-0000-7001-8000-0000000023f5", createdAt: "2026-08-15T08:00:00.000Z" });
     const group = await freezeOneIntentSubmission(test.workspace);
-    const bytes = new TextEncoder().encode(JSON.stringify(group.frozen_request_body)).byteLength;
+    const size = (request: unknown) => new TextEncoder().encode(JSON.stringify(request)).byteLength;
+    const bytes = size(group.frozen_request_body);
+    const fields = authorEditRequestFields(test.workspace);
     expect({ characters: [...text.replaceAll("\n", "")].length, blocks: pasted.length,
       primitives: edit.kind === "contiguous_replacement" ? edit.primitives.length : 0,
-      refused: exceedsAuthorEditLimit(edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES })
-      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: false, fits: true });
+      refused: chapterEditLimit(fields, edit), fits: bytes < AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+      measured: size(authorEditRequest(fields, [authorEditUnitOf(edit)])) - bytes })
+      .toEqual({ characters: 200_000, blocks: 2000, primitives: 2000, refused: undefined, fits: true,
+        measured: String(Number.MAX_SAFE_INTEGER).length - group.frozen_request_body.local_intent_sequence.length });
   } finally {
     await test.close();
   }
@@ -466,4 +473,31 @@ it("shows a changed Journal projection before its install completes", async () =
       .toEqual({ shown: "Base!", installed: settled, failure: undefined });
   } finally { await act(async () => { root.unmount(); }); writing.close(); host.remove(); await test.close();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct }); }
+});
+
+// ADR 0136: a group of typed records stops before a record that puts its request above the size limit. Two small
+// records go as one Author Edit, and two records of 300,000 quotes, each 600 KB in JSON, go as two.
+it.each([
+  { name: "two small records", text: "a", covered: 2 },
+  { name: "two records above the size limit", text: "\"".repeat(300_000), covered: 1 },
+])("freezes $name of one undo group as one group of the records that fit", async ({ text, covered }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { freezeOneIntentSubmission } = await import("../../src/author-edit-submission.ts");
+  const { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } = await import("../../src/author-edit-limit.ts");
+  const undoGroupId = "018f0000-0000-7001-8000-0000000023f6";
+  try {
+    let blocks: ManuscriptParagraph[] = [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" }];
+    for (const createdAt of ["2026-08-15T08:00:00.000Z", "2026-08-15T08:00:00.100Z"]) {
+      const typed = [{ ...blocks[0]!, text: `${blocks[0]!.text}${text}` }];
+      await appendAuthorEdit(test.workspace, { ...captureManuscriptChange(blocks, typed)!, inputOrigin: "typing",
+        undoGroupId, createdAt });
+      blocks = typed;
+    }
+    const group = await freezeOneIntentSubmission(test.workspace);
+    expect({ covered: group.ordered_coverage.length,
+      fits: new TextEncoder().encode(JSON.stringify(group.frozen_request_body)).byteLength
+        <= AUTHOR_EDIT_MAX_WIRE_BODY_BYTES }).toEqual({ covered, fits: true });
+  } finally {
+    await test.close();
+  }
 });

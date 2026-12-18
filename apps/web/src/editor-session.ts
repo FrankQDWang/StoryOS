@@ -30,6 +30,7 @@ import {
   JOURNAL_DATABASE_VERSION,
   JOURNAL_OBJECT_STORES,
   appendAuthorEdit,
+  authorEditRequestFields,
   journalHasOpenWork,
   readJournalSnapshot,
   rebuildPendingProjection,
@@ -860,7 +861,9 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       } else {
         text = await earlierBaseText(stored, chapter.chapter.chapter_id, shown);
         const current = chapter.chapter.current_revision.blocks;
-        if (text !== undefined && stepsOnCurrent(current, blocksOnCurrent(text, current, mintId)) === undefined) {
+        // The Session that the load creates has the fields of the stored Session, apart from its base.
+        if (text !== undefined && stepsOnCurrent(current, blocksOnCurrent(text, current, mintId),
+          authorEditRequestFields(stored)) === undefined) {
           text = undefined;
         }
         if (text !== undefined) {
@@ -965,7 +968,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     await transactionResult(transaction);
     // The tab changes to the new Session only after its Journal has the text, so a stop keeps the stored Session.
     const current = session.base_snapshot.materialized_revision.blocks;
-    const catchUp = text === undefined ? [] : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
+    const catchUp = text === undefined ? []
+      : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId), authorEditRequestFields(workspace));
     if (catchUp === undefined) throw new Error("The text of the stored Editor Session has no Author Edit form");
     const undoGroupId = uuidV7(cryptoImpl);
     const createdAt = new Date().toISOString();

@@ -137,6 +137,7 @@ export function arrivalServer() {
     editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
+    editRefusal: undefined as string | undefined,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createRevisions: [] as string[],
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
@@ -333,6 +334,18 @@ export function arrivalServer() {
           : { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued",
             expires_at: "2026-09-12T00:00:00.000Z" } } });
     }
+    // With `editRefusal`, the Server refuses each Author Edit with this reason, and the Chapter does not change.
+    if (name === AUTHOR_EDITS && server.editRefusal !== undefined) {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      server.editRequests.push(request);
+      const head = texts[current]!.revision;
+      const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+      return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: null, effect: { kind: "refused", reason: server.editRefusal },
+        receipt: { ...answer.receipt, result: "refused", resulting_heads: [head], authoritative_revision_ids: [],
+          authoritative_commit_ids: [], author_action_sequence: null } });
+    }
     if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string;
         editor_session_id: string; expected_authoritative_revision_id: string };
@@ -408,12 +421,15 @@ export function arrivalServer() {
       texts[current] = { ...texts[current]!, revision, body, blocks };
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      // The answer of the Server: this fake keeps no base of the Editor Session, so the state does not move.
+      // As the Server does, the base of the Editor Session moves to the new Revision, and the answer has that state
+      // (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs`).
+      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
       return jsonResponse({ ...createAppliedAuthorEditResponse({ request, body, blocks, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }),
-        schema_id: "storyos.command.apply-author-edit.response.v3", editor_session_state: null });
+        schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: { ...state, author_undo_frontier_sequence: snapshot.position } });
     }
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",

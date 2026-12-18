@@ -11,6 +11,7 @@ import { showLandingMark } from "./landing-mark.ts";
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
 import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
+import type { EditLimit } from "./author-edit-limit.ts";
 import {
   captureManuscriptChange,
   type ManuscriptParagraph,
@@ -118,10 +119,10 @@ export interface ManuscriptEditorProps {
    */
   acceptedCaret?: { current: BlockCaret | undefined } | undefined;
   /**
-   * Gets true for each edit that one Author Edit cannot have, which the editor refuses, and false for each edit that it
-   * takes (ADR 0136).
+   * Gets the limit of each edit that one Author Edit or the Chapter cannot have, which the editor refuses, and
+   * `undefined` for each edit that it takes (ADR 0136).
    */
-  onEditLimit?: ((exceeded: boolean) => void) | undefined;
+  onEditLimit?: ((limit: EditLimit | undefined) => void) | undefined;
 }
 
 const ignoreChanges = () => () => {};
@@ -236,7 +237,8 @@ export function ManuscriptEditor({
           && (crossingCompositionRef.current !== undefined || refusedCompositionRef.current !== undefined),
         (origin) => arrivalRef.current?.accepts(origin) !== false,
         (blockIds) => refuseInputRef.current(blockIds),
-        (exceeded) => onEditLimitRef.current?.(exceeded)),
+        (limit) => onEditLimitRef.current?.(limit),
+        (candidate) => writingRef.current?.requestFields(candidate)),
     ],
     content: manuscriptBlocksJson(blocks),
     editable,

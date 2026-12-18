@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } from "../../src/local-edit-journal.ts";
+import { AUTHOR_EDIT_MAX_WIRE_BODY_BYTES } from "../../src/author-edit-limit.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -22,6 +22,7 @@ afterEach(() => { vi.useRealTimers(); });
 const LARGE = { timeout: 60_000 };
 
 const TOO_LARGE = "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。";
+const FULL_CHAPTER = "这一章已经太长，这次改动没有执行。请把一部分内容放到新的一章。";
 
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
 
@@ -141,4 +142,37 @@ it.each([{ inFlight: false }, { inFlight: true }])("puts the letters after a let
   expect({ paragraphs: page(workspace).paragraphs, steps: steps.map((step) => step.units),
     groups: new Set(steps.map((step) => step.group)).size }).toEqual({ paragraphs: ["Baabcd三"],
     steps: [["join_blocks+a"], ["b", "c", "d"]], groups: 2 });
+});
+
+// #2389: two pastes, each below the size limit of one Author Edit, make a Chapter of about 1.2 MB. The second one
+// changes nothing, the sentence of a full Chapter shows, and the editor stays in use.
+it("refuses a paste that makes the Chapter larger than the store holds", async () => {
+  const workspace = await openWorkspace((server) => { server.acceptEdits = true; });
+  const half = lines(1000, () => "字".repeat(200));
+  await putAtEnd(workspace, "paste", half);
+  await expect.poll(() => workspace.server.editRequests.length, LARGE).toBe(1);
+  await expect.poll(() => workspace.saveState(), LARGE).toBe("saved");
+  const before = page(workspace);
+  await putAtEnd(workspace, "paste", half);
+  await new Promise(requestAnimationFrame);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const after = page(workspace);
+  expect({ failure: after.failure, line: after.line, editable: after.editable, alert: after.alert,
+    count: after.paragraphs.length, sent: workspace.server.editRequests.length })
+    .toEqual({ failure: before.failure, line: before.line, editable: true, alert: FULL_CHAPTER,
+      count: before.paragraphs.length, sent: 1 });
+});
+
+// #2389: the Server refuses an Author Edit whose Chapter is larger than the store holds. The page settles the edit as
+// each refused Author Edit, and the editor asks for attention. The page of the earlier release does not know the
+// reason, and it also ends in a failure of the editor, not in a save that does not end.
+it.each([
+  { reason: "chapter_too_large", failure: "Author Edit requires attention" },
+  { reason: "a_reason_of_a_later_release", failure: "Author Edit acknowledgement does not converge" },
+])("ends a save that the Server refuses with $reason", async ({ reason, failure }) => {
+  const workspace = await openWorkspace((server) => { server.editRefusal = reason; });
+  await putAtEnd(workspace, "paste", "x");
+  await expect.poll(() => page(workspace), LARGE).toEqual({ line: "需要处理", failure, alert: undefined,
+    editable: false, paragraphs: ["Basex"] });
+  expect(workspace.server.editRequests.length).toBe(1);
 });

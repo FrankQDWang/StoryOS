@@ -12,6 +12,8 @@ import type {
   ManuscriptBlock,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { applyAuthorEditPrimitive } from "./author-edit-primitive.ts";
+import { AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES, AUTHOR_EDIT_MAX_UNITS, AUTHOR_EDIT_MAX_WIRE_BODY_BYTES,
+  type AuthorEditRequestFields } from "./author-edit-limit.ts";
 import { readUnsettledAcceptanceJournal } from "./acceptance-journal.ts";
 import type {
   EditorWorkspace,
@@ -51,26 +53,34 @@ const EDITOR_CONTRACT_REVISION = "storyos.editor-contract.release-1.v3";
 export const AUTHOR_EDIT_BATCH_POLICY_REVISION =
   "storyos.author-edit-batch.release-1.preview.v1";
 export const AUTHOR_EDIT_BATCH_IDLE_MS = 250;
-export const AUTHOR_EDIT_MAX_UNITS = 240;
-/** The primitives of all units of one Author Edit (ADR 0136). */
-export const AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES = 2000;
-export const AUTHOR_EDIT_MAX_WIRE_BODY_BYTES = 1024 * 1024;
-// The UTF-8 bytes of an Author Edit request apart from its units: its IDs, schemas, and revisions.
-const AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES = 32 * 1024;
+// The value of an ID or a sequence of a request that is not frozen yet: each has the length of the real value.
+const UNFROZEN_ID = "00000000-0000-7000-8000-000000000000";
+const UNFROZEN_SEQUENCE = String(Number.MAX_SAFE_INTEGER);
 
 /**
- * True when one Author Edit cannot have the edit: more primitives than its limit, or a request above the size limit.
- * The JSON of the text is measured only for a long text: JSON writes a UTF-16 code unit in 6 UTF-8 bytes or less, and
- * a primitive has less than 256 bytes apart from its text.
+ * The fields of the next Author Edit request of `workspace`, for its size (ADR 0136). An input into the text of a
+ * candidate names its target. The IDs and the sequence that the freeze gives have the length of their real values.
  */
-export function exceedsAuthorEditLimit(edit: CapturedManuscriptEdit): boolean {
-  const primitives = edit.kind === "contiguous_replacement" ? edit.primitives : undefined;
-  if ((primitives?.length ?? 1) > AUTHOR_EDIT_MAX_NORMALIZED_PRIMITIVES) return true;
-  const texts = (primitives ?? [edit]).map((primitive) => "text" in primitive ? primitive.text : "");
-  const room = AUTHOR_EDIT_MAX_WIRE_BODY_BYTES - AUTHOR_EDIT_REQUEST_ENVELOPE_BYTES;
-  if (texts.reduce((length, text) => length + text.length, 0) * 6 + texts.length * 256 <= room) return false;
-  const json = JSON.stringify(primitives ?? texts[0]);
-  return new TextEncoder().encode(json).byteLength + (primitives === undefined ? 256 : 0) > room;
+export function authorEditRequestFields(workspace: Pick<EditorWorkspace, "partition" | "session">,
+  candidate?: AuthorEditProposalTarget): AuthorEditRequestFields {
+  const base = workspace.session.base_snapshot;
+  return {
+    command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
+    client_contract_revision: workspace.partition.client_contract_revision,
+    security_policy_revision: workspace.partition.security_policy_revision,
+    correlation_id: UNFROZEN_ID,
+    editor_session_id: workspace.partition.editor_session_id,
+    chapter_id: base.chapter_id,
+    expected_authoritative_revision_id: base.authoritative_head_revision_id,
+    expected_proposal_head_revision_ids: base.proposal_head_revision_ids,
+    ...(candidate === undefined ? {} : { proposal_target: candidate }),
+    target_refs: base.target_refs,
+    observed_ownership_partition: candidate === undefined ? base.observed_ownership_partition : "mixed",
+    editor_contract_revision: EDITOR_CONTRACT_REVISION,
+    undo_group_id: UNFROZEN_ID,
+    completed_intent_record_id: UNFROZEN_ID,
+    local_intent_sequence: UNFROZEN_SEQUENCE,
+  };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

@@ -3,6 +3,7 @@ import { test } from "vitest";
 
 import { blocksOnCurrent, candidateConflicts, keepCandidateText, namedBlockIds, stepsOnCurrent }
   from "../../src/earlier-base-catch-up.ts";
+import { NO_SESSION_FIELDS } from "../../src/author-edit-limit.ts";
 import type { JournalSubmissionGroup } from "../../src/editor-types.ts";
 import type { LocalRecoveryMaterial } from "../../src/local-recovery-record.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
@@ -17,7 +18,7 @@ const mint = () => MINTED;
 
 /** The blocks after the last step of `stepsOnCurrent`, and the kind of each step. */
 function applySteps(current: ManuscriptParagraph[], result: ManuscriptParagraph[]) {
-  const steps = stepsOnCurrent(current, result);
+  const steps = stepsOnCurrent(current, result, NO_SESSION_FIELDS);
   assert.ok(steps !== undefined);
   return { kinds: steps.map((edit) => edit.kind), blocks: steps.at(-1)?.resultingBlocks };
 }
@@ -148,7 +149,8 @@ test("a paste of many paragraphs is one replacement also when the other tab dele
 test("edits that are more than one Author Edit can have give no steps", () => {
   const current = Array.from({ length: 241 }, (_, index) => block(many(index), "雨夜。"));
 
-  assert.equal(stepsOnCurrent(current, current.map((item) => ({ ...item, text: "雨夜，风起。" })))?.length, undefined);
+  assert.equal(stepsOnCurrent(current, current.map((item) => ({ ...item, text: "雨夜，风起。" })), NO_SESSION_FIELDS)
+    ?.length, undefined);
 });
 
 // ADR 0136: the Server counts the primitives of all steps of one Author Edit.
@@ -156,10 +158,24 @@ test("steps whose primitives are more than one Author Edit can have in all give 
   const current = [block(A, "雨夜。"), block(B, "渡口。")];
   const after = (first: number) => Array.from({ length: 1100 }, (_, index) => block(many(first + index), "风起。"));
   const result = [block(A, "雨夜，"), ...after(0), block(B, "渡口，"), ...after(1100)];
-  const one = stepsOnCurrent(current, [block(A, "雨夜，"), ...after(0), block(B, "渡口。")]);
+  const one = stepsOnCurrent(current, [block(A, "雨夜，"), ...after(0), block(B, "渡口。")], NO_SESSION_FIELDS);
 
   assert.deepEqual({ one: one?.map((edit) => edit.kind === "contiguous_replacement" ? edit.primitives.length : 1),
-    both: stepsOnCurrent(current, result) }, { one: [1101], both: undefined });
+    both: stepsOnCurrent(current, result, NO_SESSION_FIELDS) }, { one: [1101], both: undefined });
+});
+
+// #2389: the steps go as one request, so steps that each fit one Author Edit can be above its size limit together. A
+// result that the store cannot hold gives no steps too.
+test("steps whose request or whose Chapter is above the size limit give no steps", () => {
+  const small = [block(A, "雨夜。"), block(B, "渡口。")];
+  const quotes = "\"".repeat(400_000);
+  // The request of 200,000 letters fits, and the Chapter with 900,000 more letters does not.
+  const large = [block(A, "a".repeat(900_000)), block(B, "渡口。")];
+  const rows: [ManuscriptParagraph[], ManuscriptParagraph[]][] = [[small, [block(A, quotes), block(B, "渡口。")]],
+    [small, [block(A, quotes), block(B, quotes)]], [large, [large[0]!, block(B, "a".repeat(100_000))]],
+    [large, [large[0]!, block(B, "a".repeat(200_000))]]];
+  assert.deepEqual(rows.map(([current, result]) => stepsOnCurrent(current, result, NO_SESSION_FIELDS)?.length),
+    [1, undefined, 1, undefined]);
 });
 
 // ADR 0135: the text that goes again when an open candidate stopped a group.
@@ -221,7 +237,7 @@ test("a new, removed, moved, or retyped Block sends nothing again, and each run 
 test("a join of an empty paragraph with the candidate before 240 paragraphs sends nothing again", () => {
   const base = [block(EMPTY, ""), ...Array.from({ length: 240 }, (_, index) => block(many(index), `${index}。`))];
   const { text, runs } = keepCandidateText({ base, shown: [block(EMPTY, "0。"), ...base.slice(2)] }, new Set([EMPTY]));
-  assert.deepEqual({ runs, steps: stepsOnCurrent(base, blocksOnCurrent(text, base, mint)) },
+  assert.deepEqual({ runs, steps: stepsOnCurrent(base, blocksOnCurrent(text, base, mint), NO_SESSION_FIELDS) },
     { runs: [{ manuscript_block_id: EMPTY, text: "0。" }], steps: [] });
 });
 

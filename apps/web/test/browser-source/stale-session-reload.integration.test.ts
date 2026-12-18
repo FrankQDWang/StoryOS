@@ -403,3 +403,29 @@ it.each([
     kept: (await readLocalRecovery(next)).map((item) => item.text).sort() }).toEqual({ session: NEW_SESSION,
     requests: [NEW_SESSION_READ], kept: ["Base!", ...earlier].sort() });
 });
+
+// #2389: two records of the stored Session, each below the size limit, become one catch-up above it, so the stored
+// Session stays with the base of its Journal.
+it("keeps the stored Editor Session at a load when the request of the catch-up is above the size limit", async () => {
+  const [first, second] = ["018f0000-0000-7001-8000-000000000a46", "018f0000-0000-7001-8000-000000000a47"];
+  const base = [{ manuscript_block_id: first, block_kind: "paragraph" as const, text: "雨夜。" },
+    { manuscript_block_id: second, block_kind: "paragraph" as const, text: "渡口。" }];
+  const revisions = { base: { revision_id: REVISION, body: "雨夜。\n渡口。", blocks: base },
+    later: chapterRevision(LATER_REVISION, "雨夜，风起。", first) };
+  const big = "\"".repeat(400_000);
+  const server = await prepare(undefined, false, async (workspace) => {
+    const steps = [base, [{ ...base[0]!, text: big }, base[1]!], [{ ...base[0]!, text: big }, { ...base[1]!, text: big }]];
+    for (const index of [0, 1]) {
+      await appendAuthorEdit(workspace, { ...captureManuscriptChange(steps[index]!, steps[index + 1]!)!,
+        inputOrigin: "typing", undoGroupId: UNDO_GROUP,
+        createdAt: index === 0 ? "2026-08-15T08:00:00.000Z" : "2026-08-15T08:00:05.000Z" });
+      // Each record goes as its own request, below the size limit, but neither went out.
+      await freezeOneIntentSubmission(workspace);
+    }
+  }, revisions);
+
+  const state = await load(server);
+
+  expect({ kind: state.kind, stored: sessionStorage.getItem(ACTIVE_KEY), requests: server.requests })
+    .toEqual({ kind: "editor-read-only-recovery", stored: SESSION, requests: [SESSION_READ] });
+});

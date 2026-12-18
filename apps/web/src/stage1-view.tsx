@@ -1,3 +1,4 @@
+import type { EditLimit } from "./author-edit-limit.ts";
 import { LocalRecoveryPanel } from "./local-recovery-panel.tsx";
 import {
   useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
@@ -205,7 +206,12 @@ function compositionEnded(typed: ArrivalInput): Promise<void> {
 const CHAPTER_BUSY_SENTENCE = "现在不能打开这个章节，请等当前的章节操作完成。";
 
 /** The sentence of an edit that one Author Edit cannot have (ADR 0136). */
-const AUTHOR_EDIT_TOO_LARGE_MESSAGE = "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。";
+/** The sentence of an edit that one Author Edit or the Chapter cannot have (ADR 0136). */
+const EDIT_LIMIT_MESSAGES: Readonly<Record<EditLimit, string>> = {
+  edit: "这次改动太大，没有执行。请分几次进行，一次最多 2,000 段或约 20 万字。",
+  chapter: "这一章已经太长，这次改动没有执行。请把一部分内容放到新的一章。",
+};
+const EDIT_LIMIT_SENTENCES: readonly string[] = Object.values(EDIT_LIMIT_MESSAGES);
 
 export const INPUT_BOUND_STOP_MESSAGE =
   "等待保存时输入过多，编辑器已停止输入。已写入本机的输入会在刷新页面后继续保存，最后几次输入可能没有保存。请先复制需要保留的文字，再刷新页面。";
@@ -1227,8 +1233,8 @@ function ProjectEditorView({
   };
   onEditorFailureRef.current = onEditorFailure;
   // The sentence of a refused large edit shows until the next edit that the editor takes.
-  const onEditLimit = (exceeded: boolean) => setSwitchRecovery((current) => exceeded ? AUTHOR_EDIT_TOO_LARGE_MESSAGE
-    : current === AUTHOR_EDIT_TOO_LARGE_MESSAGE ? undefined : current);
+  const onEditLimit = (limit: EditLimit | undefined) => setSwitchRecovery((current) => limit !== undefined
+    ? EDIT_LIMIT_MESSAGES[limit] : current !== undefined && EDIT_LIMIT_SENTENCES.includes(current) ? undefined : current);
   const openedProposal = (locator: ProposalLocator) => {
     copies.proposalsChanged();
     rememberLocator(locator);

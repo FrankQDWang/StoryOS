@@ -621,8 +621,9 @@ async function expectRequests(server: { requests: string[] }, before: number, st
   }).toEqual(groups.flatMap((group) => Array.isArray(group) ? group : [...group.anyOrder].sort()));
 }
 
-// The save of an Author Edit of Chapter B: the command, the read of the Editor Session, and then reads with no order.
-const SAVE_B: (string[] | AnyOrder)[] = [[CHALLENGE, AUTHOR_EDITS, SESSION_READ],
+// The save of an Author Edit of Chapter B: the command, and then reads with no order. The answer has the moved state of
+// the Editor Session, so the editor reads no Editor Session.
+const SAVE_B: (string[] | AnyOrder)[] = [[CHALLENGE, AUTHOR_EDITS],
   { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }];
 
 const READY = { title: "Chapter B", body: "Beta", editable: true, alert: undefined };
@@ -874,8 +875,8 @@ it("hands the Arrival Input over only after an IME composition in the editor of 
   // The reads after the first save come with no order to the second save. The state line changes to "saved" one time,
   // so the statistics read one time.
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    [CHALLENGE, AUTHOR_EDITS, SESSION_READ], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS,
-      SESSION_READ, openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/manuscript/statistics`] });
+    [CHALLENGE, AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS,
+      openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/manuscript/statistics`] });
   expect(waiting).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", save: "saving" });
 });
 
@@ -933,8 +934,8 @@ it.each([
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
     { anyOrder: [openProposals(CHAPTER_B), proposal, `${run}/research-sources`] },
-    ...(saved ? [[CHALLENGE, AUTHOR_EDITS, SESSION_READ], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY,
-      CHALLENGE, AUTHOR_EDITS, SESSION_READ, openProposals(CHAPTER_B), ACTIVITY,
+    ...(saved ? [[CHALLENGE, AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY,
+      CHALLENGE, AUTHOR_EDITS, openProposals(CHAPTER_B), ACTIVITY,
       `GET ${P}/manuscript/statistics`] }] : []));
   // The report of a Proposal ends the fact "no open suggestion" of each copy.
   expect(waiting).toEqual({ ...READY, body: "Beta?中", arriving: "false", save: "saving", notice: undefined });
@@ -999,7 +1000,7 @@ it("opens no Chapter for a Proposal navigation that started before a selection, 
   // The first read of the list also reads the Proposal of the Run, and that read fails. The tests are not about it.
   // After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
-  const save: (string[] | AnyOrder)[] = [[CHALLENGE, AUTHOR_EDITS, SESSION_READ],
+  const save: (string[] | AnyOrder)[] = [[CHALLENGE, AUTHOR_EDITS],
     { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }];
   await expectRequests(workspace.server, before, [READ_C, ...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, proposal], ...save, ...save);
@@ -1044,7 +1045,7 @@ it.each([
   // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [READ_B, READ_C, CHALLENGE, SWITCH, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, proposal], [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
+    [...PANEL_READS, ACTIVITY, proposal], [CHALLENGE, AUTHOR_EDITS],
     { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
     [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
     { anyOrder: [...panelReads(CHAPTER), proposal] });
@@ -1084,7 +1085,7 @@ it("sends no command of a Proposal navigation whose Command Challenge answers af
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [READ_B, READ_C, "GET /api/v1/protocol", `GET ${P}`,
     "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, CHALLENGE, SWITCH,
-    ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal], [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
+    ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal], [CHALLENGE, AUTHOR_EDITS],
     { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
     [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
     { anyOrder: [...panelReads(CHAPTER), proposal] });
@@ -1188,8 +1189,8 @@ it.each([
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ ...READY, body: "Beta?中", alert, save: "saved", notice: undefined });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS],
-    [...PANEL_READS, ACTIVITY, ...proposal], [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
-    { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS, SESSION_READ,
+    [...PANEL_READS, ACTIVITY, ...proposal], [CHALLENGE, AUTHOR_EDITS],
+    { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS,
       openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/manuscript/statistics`] });
   expect(refused).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", alert, save: "saving", notice: undefined });
 });
@@ -1215,8 +1216,8 @@ it.each([
   // The key "中" ends the composition. The typed key and the composition are two Author Edits, and the reads after the
   // first save come with no order to the second save.
   { during: "an IME composition of the hand-over is open", switching: false, compose: true, key: "中", saves: [
-    [CHALLENGE, AUTHOR_EDITS, SESSION_READ], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS,
-      SESSION_READ, openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }] },
+    [CHALLENGE, AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS,
+      openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }] },
 ])("runs a selection of Chapter C after the hand-over ended when $during, so the Arrival Input is saved first",
   async ({ switching, compose, key, saves }) => {
     const workspace = await openWorkspace();
@@ -2423,7 +2424,7 @@ it("hands the Arrival Input of a return to the Current Chapter over to its edito
         notice: undefined });
     // The editor reads its list of open suggestions again, and the list decides the hand-over. No command goes out.
     await expectRequests(workspace.server, before, [openProposals(CHAPTER_B), READ_B, openProposals(CHAPTER)], [],
-      [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
+      [CHALLENGE, AUTHOR_EDITS],
       { anyOrder: [openProposals(CHAPTER), `GET ${P}/manuscript/statistics`, ACTIVITY] });
     expect({ stored: workspace.server.texts[CHAPTER]!.body, switches: workspace.server.switches }).toEqual({
       stored: "Base?", switches: [] });
