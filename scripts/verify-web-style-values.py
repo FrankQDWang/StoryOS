@@ -4,13 +4,16 @@
 The guard stops the usual regression by a person or an agent who does not know the standard. It is no defence against
 an attacker. It allows a small set and refuses all else:
 - In CSS, a colour, radius, text size, font family, shadow, or filter is a variable of its group, `0`, or a keyword with
-  no value of its own. A property with a vendor prefix has the check of its property. The groups are the tables of the standard. `var()` has no fallback, and a custom property outside
-  the :root rule of ui-base.css is a layout size. `--accent` is only on the send button and the export button. Each
-  property whose name ends in `opacity` is 0 or 1, also in the :root rule: it only hides or shows a part.
+  no value of its own. A property with a vendor prefix has the check of its property. The groups are the tables of the
+  standard. `var()` has no fallback, and a custom property outside the :root rule of ui-base.css is a layout size.
+  `--accent` is only on the send button and the export button. Each property whose name ends in `opacity` is 0 or 1,
+  also in the :root rule: it only hides or shows a part.
 - In TS and TSX, a style is a literal object with only the names of a place or a size, or a call of a function of the
-  same file whose written return type is one such object type. A node style sets only those names. No string names a
-  style or is a colour value. An SVG colour is `none` or `currentColor`, and an SVG opacity is 0 or 1. An HTML file has
-  no style.
+  same file whose written return type is one such object type. A node style sets only those names. No string, also in
+  the `${…}` of a template, names a style or is a colour value; only an issue number in brackets, `(#123)`, is free.
+  An SVG colour (an attribute, a `setAttribute`, or the key `fill` or `stroke` of an object) is the string `none` or
+  `currentColor`. An SVG opacity (an attribute, a `setAttribute`, or a key whose name ends in `opacity`, in camel case
+  or with a hyphen) is 0 or 1, as a number or a string. An HTML file has no style.
 - The :root rule of ui-base.css has only the variables of the tables of the standard, each one time, with their values.
 scripts/verify-web-source-guards.sh runs this script, and scripts/verify-web-style-values-tests.py tests it."""
 
@@ -51,10 +54,12 @@ FONT_WORDS = {"inherit", "normal", "italic", "bold", "100", "200", "300", "400",
 LENGTH_WORDS = {"calc", "clamp", "min", "max", "+", "-", "*"}
 BRACKETS = {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}
 VENDOR = re.compile(r"^-(?:webkit|moz|ms|o)-")
-# A colour value in a string: a hex colour that is not an issue number in brackets, or a colour function.
-COLOUR_VALUE = re.compile(r"(?<![\w#(])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|"
-                          r"oklab|oklch|color)\(", re.IGNORECASE)
-SVG_OPACITY = ("opacity", "fillOpacity", "strokeOpacity", "stopOpacity", "floodOpacity")
+# A colour value in a string: a hex colour or a colour function. An issue number in brackets is removed first.
+COLOUR_VALUE = re.compile(r"(?<![\w#])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|"
+                          r"oklab|oklch|color|color-mix)\(", re.IGNORECASE)
+ISSUE_NUMBER = re.compile(r"\(#\d+\)")
+SVG_COLOUR_ATTRIBUTE = r"fill|stroke|color|stopColor|floodColor|lightingColor|stop-color|flood-color|lighting-color"
+OPACITY_NAME = r"[\w-]*[oO]pacity"
 STRING = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`")
 
 
@@ -298,12 +303,48 @@ def style_expression(blank: str, text: str, places: set[str]) -> list[str]:
     return problems
 
 
-def svg_colour_problem(blank: str, text: str, allowed: tuple[str, ...]) -> bool:
-    """True when an SVG attribute value, a string or each branch in braces, is not one of `allowed`."""
+def svg_value_problem(blank: str, text: str, colour: bool) -> bool:
+    """True when a branch of an SVG value is not allowed: a colour is the string `none` or `currentColor`, and an
+    opacity is 0 or 1, as a number or a string. A value in the braces of a TSX attribute has the braces."""
     if blank.startswith("{") and closing(blank, 0) == len(blank):
-        return any(branch_text.strip("\"'`") not in allowed or (branch_text[:1] in "\"'`") != (allowed[0] == "none")
-                   for _, branch_text in branches(blank[1:-1], text[1:-1]))
-    return text[1:-1] not in allowed
+        blank, text = blank[1:-1], text[1:-1]
+    for _, branch in branches(blank, text):
+        quoted = len(branch) >= 2 and branch[0] in "\"'`" and branch[-1] == branch[0]
+        content = branch[1:-1] if quoted else branch
+        if (colour and not (quoted and content in ("none", "currentColor"))) \
+                or (not colour and content not in ("0", "1")):
+            return True
+    return False
+
+
+def value_end(blank: str, start: int) -> int:
+    """The end of the value that starts at `start`: a `,` or a `;` in no bracket, or the bracket that closes around it."""
+    depth = 0
+    for index in range(start, len(blank)):
+        depth += BRACKETS.get(blank[index], 0)
+        if depth < 0 or (depth == 0 and blank[index] in ",;"):
+            return index
+    return len(blank)
+
+
+def strings_of(text: str, offset: int = 0):
+    """Each string of a script, with its place and the text to read: a template without its `${…}` parts, and then
+    each string in those parts."""
+    for match in STRING.finditer(text):
+        start, content = offset + match.start(), match.group()[1:-1]
+        if match.group()[0] != "`":
+            yield start, match.group(), content
+            continue
+        blank, literal, index = without_strings(content), [], 0
+        for part in re.finditer(r"\$\{", blank):
+            end = closing(blank, part.end() - 1) if part.start() >= index else None
+            if end is None:
+                continue
+            literal.append(content[index:part.start()])
+            yield from strings_of(content[part.end():end - 1], start + 1 + part.end())
+            index = end
+        literal.append(content[index:])
+        yield start, match.group(), " ".join(literal)
 
 
 def check_script(relative: str, text: str) -> list[str]:
@@ -348,38 +389,40 @@ def check_script(relative: str, text: str) -> list[str]:
             snippet = text[start:start + 40].split("\n")[0].strip()
             failures.append(f"{relative}:{line(start)}: `{snippet}` is a style in another form. Set {PLACES_TEXT} by "
                             "`element.style.NAME` or `style={{…}}`, and each other look by a class of a CSS file.")
-    opacity_remedy = "Use `--faint` by a class for a disabled control, or 0 or 1 to hide or show a part."
-    for match in re.finditer(r"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`]([\w-]*opacity)[\"'`]\s*,\s*", text):
-        if re.match(r"[\"'`][01][\"'`]\s*\)", text[match.end():]) is None:
-            failures.append(f"{relative}:{line(match.start())}: The SVG opacity `{match.group(1)}` is no 0 or 1. "
-                            f"{opacity_remedy}")
-    for match in re.finditer(r"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`](fill|stroke)[\"'`]\s*,\s*", text):
-        value = re.match(r"[\"'`](none|currentColor)[\"'`]\s*\)", text[match.end():])
-        if value is None:
-            failures.append(f"{relative}:{line(match.start())}: The SVG colour `{match.group(1)}` is no `none` or "
-                            "`currentColor`. Use currentColor, and give the colour by the CSS `color` of a class.")
+    def svg_value(position: int, shown: str, value_blank: str, value_text: str, colour: bool) -> None:
+        if svg_value_problem(value_blank.strip(), value_text.strip(), colour):
+            failures.append(f"{relative}:{line(position)}: The SVG {'colour' if colour else 'opacity'} `{shown}` is no "
+                            + ("`none` or `currentColor`. Use currentColor, and give the colour by the CSS `color` of "
+                               "a class." if colour else "0 or 1. Use `--faint` by a class for a disabled control, or "
+                               "0 or 1 to hide or show a part."))
+
+    for match in re.finditer(rf"\bsetAttribute(?:NS)?\s*\((?:[^,()]*,)?\s*[\"'`](fill|stroke|{OPACITY_NAME})[\"'`]\s*,",
+                             text):
+        end = value_end(blank, match.end())
+        svg_value(match.start(), match.group(1), blank[match.end():end], text[match.end():end],
+                  match.group(1) in ("fill", "stroke"))
     if relative.endswith(".tsx"):
-        for match in re.finditer(r"(?<=\s)(fill|stroke|color|stopColor|floodColor|lightingColor)\s*=\s*([\"'{])",
-                                 blank):
+        for match in re.finditer(rf"(?<=\s)({SVG_COLOUR_ATTRIBUTE}|{OPACITY_NAME})\s*=\s*([\"'{{])", blank):
             start = match.end() - 1
             end = closing(blank, start) if match.group(2) == "{" else blank.index(match.group(2), start + 1) + 1
-            if svg_colour_problem(blank[start:end], text[start:end], ("none", "currentColor")):
-                failures.append(f"{relative}:{line(match.start(1))}: The SVG colour `{match.group(1)}="
-                                f"{' '.join(text[start:end].split())}` is no `none` or `currentColor`. Use "
-                                "currentColor, and give the colour by the CSS `color` of a class.")
-        for match in re.finditer(rf"(?<=\s)({'|'.join(SVG_OPACITY)})\s*=\s*([\"'{{])", blank):
-            start = match.end() - 1
-            end = closing(blank, start) if match.group(2) == "{" else blank.index(match.group(2), start + 1) + 1
-            if svg_colour_problem(blank[start:end], text[start:end], ("0", "1")):
-                failures.append(f"{relative}:{line(match.start(1))}: The SVG opacity `{match.group(1)}="
-                                f"{' '.join(text[start:end].split())}` is no 0 or 1. {opacity_remedy}")
+            svg_value(match.start(1), f"{match.group(1)}={' '.join(text[start:end].split())}", blank[start:end],
+                      text[start:end], re.fullmatch(OPACITY_NAME, match.group(1)) is None)
+    # A key of an object, on a line that no rule above refused (a key of a style object has its own message).
+    refused = {failure.split(":")[1] for failure in failures}
+    for match in re.finditer(rf"[{{,]\s*(?:(fill|stroke|{OPACITY_NAME})|([\"'])(fill|stroke|{OPACITY_NAME})\2)\s*:(?!:)",
+                             text):
+        if blank[match.start()] not in "{," or str(line(match.end())) in refused:
+            continue
+        name = match.group(1) or match.group(3)
+        end = value_end(blank, match.end())
+        svg_value(match.end(), f"{name}: {' '.join(text[match.end():end].split())}", blank[match.end():end],
+                  text[match.end():end], name in ("fill", "stroke"))
     # A colour value in a string, on a line that no rule above refused.
     refused = {failure.split(":")[1] for failure in failures}
-    for match in STRING.finditer(text):
-        if COLOUR_VALUE.search(re.sub(r"\$\{[^}]*\}", "", match.group()[1:-1])) \
-                and str(line(match.start())) not in refused:
-            failures.append(f"{relative}:{line(match.start())}: The string {match.group()} is a colour value. Use a "
-                            "class of a CSS file with a colour variable, or currentColor in an SVG.")
+    for start, shown, content in strings_of(text):
+        if COLOUR_VALUE.search(ISSUE_NUMBER.sub("", content)) and str(line(start)) not in refused:
+            failures.append(f"{relative}:{line(start)}: The string {shown} is a colour value. Use a class of a CSS file "
+                            "with a colour variable, or currentColor in an SVG.")
     return failures
 
 

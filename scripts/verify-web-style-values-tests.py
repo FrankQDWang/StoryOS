@@ -318,30 +318,52 @@ class GeneralRuleTests(unittest.TestCase):
         self.assertEqual(guard.check_base(":root { --ink: #23221e; }\nbody { margin: 0; }\n", STANDARD), [])
 
     def test_a_string_in_a_script_is_no_colour_value(self):
-        for value in ('"#ff0000"', "'#fff'", '"rgb(1, 2, 3)"', '"rgba(0,0,0,.2)"', '"hsl(0 0% 50%)"', "`#${hex}`",
-                      '"1px solid #ccc"'):
+        for value in ('"#ff0000"', "'#fff'", '"rgb(1, 2, 3)"', '"rgba(0,0,0,.2)"', '"hsl(0 0% 50%)"', '"1px solid #ccc"',
+                      '"color-mix(in srgb, red, blue)"', '"linear-gradient(#fff, #000)"', '"(#123"'):
             with self.subTest(value=value):
-                failures = found({"ui-symbols-dom.ts": f"const line = {{ stroke: {value} }};\n"})
-                self.assertEqual(failures, [] if value == "`#${hex}`"
-                                 else [f"ui-symbols-dom.ts:1: The string {value} is a colour value"])
+                self.assertEqual(found({"part.ts": f"const tone = {value};\n"}),
+                                 [f"part.ts:1: The string {value} is a colour value"])
+        # A string in the `${…}` of a template is a string of its own.
+        template = '`${on ? "#ff0000" : "#fff"}`'
+        self.assertEqual(found({"part.ts": f"const tone = {template};\n"}),
+                         ['part.ts:1: The string "#ff0000" is a colour value',
+                          'part.ts:1: The string "#fff" is a colour value'])
         failure = guard.check_script("part.ts", 'const tone = "#ff0000";\n')[0]
         self.assertRegex(failure, REMEDY)
         self.assertEqual(found({"part.ts": 'const issue = "(#2166)";\nconst id = "#section";\n'
-                                           'const label = "red";\nconst path = "M0 0";\n'}), [])
+                                           'const label = "red";\nconst path = "M0 0";\nconst tone = `#${hex}`;\n'
+                                           'const name = `${kind}-${"(#12)"}`;\n'}), [])
 
-    def test_an_opacity_attribute_of_an_svg_part_is_0_or_1(self):
+    def test_an_svg_colour_is_none_or_current_colour_also_as_a_key_of_an_object(self):
+        for line, shown in (('const line = { fill: "none", stroke: "red" };', 'stroke: "red"'),
+                            ("const line = {\n  stroke: tone,\n};", "stroke: tone"),
+                            ("const a = { 'fill': on ? \"none\" : \"#fff\" };", 'fill: on ? "none" : "#fff"')):
+            with self.subTest(line=line):
+                self.assertEqual(found({"ui-symbols-dom.ts": line + "\n"}),
+                                 [f"ui-symbols-dom.ts:{1 + line.count(chr(10)) // 2}: The SVG colour `{shown}` is no "
+                                  "`none` or `currentColor`"])
+        self.assertEqual(found({"part.tsx": "export const A = () => <path fill={on ? 'none' : 'currentColor'} "
+                                            "stroke=\"currentColor\" />;\n",
+                                "part.ts": 'const line = { fill: "none", stroke: "currentColor" };\n'
+                                           'node.setAttribute("fill", "none");\nconst k = on ? fill : stroke;\n'}), [])
+
+    def test_an_svg_opacity_is_0_or_1_as_a_number_or_a_string(self):
         for attribute in ("opacity={0.3}", "fillOpacity={0.3}", 'strokeOpacity=".5"', "stopOpacity={on ? 1 : .4}",
-                          "floodOpacity={level}"):
+                          "floodOpacity={level}", 'fill-opacity="0.3"'):
             with self.subTest(attribute=attribute):
                 failures = found({"part.tsx": f"export const A = () => <path {attribute} />;\n"})
-                self.assertEqual(len(failures), 1)
-                self.assertTrue(failures[0].startswith("part.tsx:1: The SVG opacity `"), failures[0])
+                self.assertEqual(failures, [f"part.tsx:1: The SVG opacity `{attribute}` is no 0 or 1"])
+        for key in ("opacity: 0.3", "strokeOpacity: 0.3", '"fill-opacity": ".3"'):
+            with self.subTest(key=key):
+                self.assertEqual(len(found({"ui-symbols-dom.ts": f"const line = {{ {key} }};\n"})), 1)
         self.assertEqual(found({"part.ts": 'path.setAttribute("fill-opacity", ".3");\n'}),
                          ['part.ts:1: The SVG opacity `fill-opacity` is no 0 or 1'])
         self.assertRegex(guard.check_script("part.tsx", "export const A = () => <path opacity={0.3} />;\n")[0], REMEDY)
         self.assertEqual(found({"part.tsx": 'export const A = () => <path opacity={0} fillOpacity="1" '
-                                            "strokeOpacity={on ? 1 : 0} />;\n",
-                                "part.ts": 'path.setAttribute("opacity", "0");\n'}), [])
+                                            'strokeOpacity={on ? 1 : 0} fill-opacity="0" />;\n'
+                                            'export const B = () => <path opacity={"1"} />;\n',
+                                "part.ts": 'path.setAttribute("opacity", "0");\npath.setAttribute("opacity", 1);\n'
+                                           "const line = { opacity: 1, strokeOpacity: \"0\" };\n"}), [])
 
 
 class MessageTests(unittest.TestCase):
