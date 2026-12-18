@@ -1,0 +1,82 @@
+[
+  {
+    "model_attempt_id": "01a288c4-fda3-7fd0-8b14-04456a2ebc85",
+    "run_id": "01a288c4-fd72-7af0-b6d1-97c0968921b0",
+    "file": "wire/S1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-e8cd-7c43-9d09-3c6a31766c6a",
+    "run_id": "01a288c5-e848-7450-b0a1-a7fc9d3da597",
+    "file": "wire/S2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-ec5c-7ed2-9933-d569406628e8",
+    "run_id": "01a288c5-ebfb-70f2-84c5-e658378fe8d1",
+    "file": "wire/S3-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-ee95-7cc2-a589-5d07819a5f6e",
+    "run_id": "01a288c5-ee59-7fe3-8d21-b3de4ef26360",
+    "file": "wire/S4-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-f106-7460-bba0-641cd94c1025",
+    "run_id": "01a288c5-f0c0-7951-b4b6-e856bfe84ea9",
+    "file": "wire/S5-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-f2d8-7ee2-92f8-f1fc37815db1",
+    "run_id": "01a288c5-f2c5-7d12-bf46-67289cf4a4fb",
+    "file": "wire/S6-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-f4d8-7d40-a467-5ece70c9ef8d",
+    "run_id": "01a288c5-f4c6-7e00-9fde-258d4b901f10",
+    "file": "wire/T1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-f6ad-75e3-9664-e7aec033d92a",
+    "run_id": "01a288c5-f698-7831-8dc2-7307ae20ada6",
+    "file": "wire/T2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c5-f8ae-7d01-90ff-4393320701d4",
+    "run_id": "01a288c5-f89d-7ce0-b161-ef6a4b6831ef",
+    "file": "wire/T3-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-d4c1-7412-9030-9d597b998653",
+    "run_id": "01a288c6-d48b-76c3-9ed3-ba63062aed3f",
+    "file": "wire/N1b-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-d7af-7c31-8212-2ad7f2719137",
+    "run_id": "01a288c6-d750-7ed3-8cce-e63b62f5b316",
+    "file": "wire/N2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-d98e-77b1-b1c2-5332a4b115ad",
+    "run_id": "01a288c6-d97c-7850-8d30-ac9c8146e56f",
+    "file": "wire/N3b-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-db4a-72b0-9a0d-d13516eebebf",
+    "run_id": "01a288c6-db3a-7070-9553-c29454c49498",
+    "file": "wire/E1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-df3d-7382-ad42-546ba6429fb2",
+    "run_id": "01a288c6-df1e-7bb2-9b46-618884f128ea",
+    "file": "wire/E2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-e0ec-7160-93ed-d3c618fb9c4b",
+    "run_id": "01a288c6-e0dd-7172-b1cd-619e0214eb31",
+    "file": "wire/E3-M1.json"
+  },
+  {
+    "model_attempt_id": "01a288c6-e2a3-7401-bdf3-e07b694d3cf2",
+    "run_id": "01a288c6-e293-79d3-8568-ae66b4535490",
+    "file": "wire/E4-M1.json"
+  }
+]

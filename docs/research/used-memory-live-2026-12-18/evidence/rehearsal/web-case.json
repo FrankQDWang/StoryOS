@@ -1,0 +1,6 @@
+{
+  "question": "第五章那封信，写信的人到底是谁？\nSCRIPT:read_memory_entry 8\nSCRIPT:used_memory [{\"entry\":8,\"sentence\":\"写信的人其实是周伯失踪多年的女儿。\"}]",
+  "line": "参考了：伏笔 · 无名信 · 第 2 句",
+  "marked": "写信的人其实是周伯失踪多年的女儿。",
+  "run_id": "01a288c6-fc46-7fa0-9c48-703525c02996"
+}

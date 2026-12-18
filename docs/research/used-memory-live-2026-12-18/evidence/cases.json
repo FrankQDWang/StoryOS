@@ -1,0 +1,309 @@
+{
+  "chapter": {
+    "title": "第一章 雾",
+    "paragraphs": [
+      "雾港的早晨总是从雾开始。晚舟推着自行车走出家门的时候，街对面的屋顶已经看不见了。她把邮包往车筐里压了压，听见远处码头上有人在喊什么，声音被雾吞掉了一半。",
+      "她先去了潮记面馆。老板娘正在擦桌子，看见她就问：“今天的信多不多？”晚舟摇摇头，把一张水电费单子放在柜台上。老板娘叹了口气，说现在连骂人的信都没人写了。她说日子过得像一碗没放盐的汤，雾一样白，雾一样淡，喝下去什么味道也没有。晚舟笑了笑，没有接话。她转身推车出门，车轮压过门口的积水，溅起一片灰白色的水花。",
+      "往灯塔去的路要经过一段石堤。海浪拍在堤上，像一万只手在拍门——又像有人在哭。晚舟停下来，把围巾往上拉了拉。",
+      "周伯站在灯塔下面，手里端着一个搪瓷缸子。“又是你。”他说，“我说过了——没有我的信——永远不会有。”",
+      "晚舟把一份过期的报纸递给他。他接过去，看也没看就夹在了胳膊底下。",
+      "回去的路上，雾更浓了。她听见身后有自行车铃响，回头却什么也没有。"
+    ]
+  },
+  "memory": [
+    {
+      "entry": 1,
+      "type": "writing_preference",
+      "title": "段落要短",
+      "description": "正文段落的长度。",
+      "text": "正文每段不超过四句话。对话单独成段，不和叙述写在同一段里。场景切换时空一行。"
+    },
+    {
+      "entry": 2,
+      "type": "writing_preference",
+      "title": "对话里的停顿",
+      "description": "对话中停顿的标点。",
+      "text": "我写对话时从不用破折号表示停顿。停顿一律用省略号。感叹号一章最多用一次。"
+    },
+    {
+      "entry": 3,
+      "type": "writing_preference",
+      "title": "景物描写",
+      "description": "写环境和景物时的偏好。",
+      "text": "描写景物时少用比喻，一段最多一个。颜色要写具体，比如写“铁锈红”，不要只写“红色”。我更喜欢用声音和气味来写环境。"
+    },
+    {
+      "entry": 4,
+      "type": "character",
+      "title": "林晚舟",
+      "description": "主角，雾港的邮递员。",
+      "text": "林晚舟今年二十六岁，是雾港唯一的邮递员。她左耳听力不好，别人说话时她总侧过右脸。她每天骑一辆旧的绿色自行车送信，车铃早就坏了。"
+    },
+    {
+      "entry": 5,
+      "type": "character",
+      "title": "周伯",
+      "description": "守灯塔的老人。",
+      "text": "周伯守了三十年灯塔，只喝自己晒的苦丁茶。他年轻时在远洋货轮上当过大副。他从不提起自己的妻子。"
+    },
+    {
+      "entry": 6,
+      "type": "relationship",
+      "title": "晚舟和程野",
+      "description": "两人的关系。",
+      "text": "程野是晚舟的高中同学，现在在码头开渔船。他喜欢晚舟，但一直没有说出口。晚舟只把他当朋友。"
+    },
+    {
+      "entry": 7,
+      "type": "other",
+      "title": "雾港",
+      "description": "故事发生的小镇。",
+      "text": "雾港在海湾最北端，一年有两百多天起雾。镇上只有一条公路通往外面，冬天经常封路。码头边有一家开了四十年的面馆，叫“潮记”。"
+    },
+    {
+      "entry": 8,
+      "type": "foreshadowing",
+      "title": "无名信",
+      "description": "后面章节的一个伏笔。",
+      "text": "第五章晚舟会收到一封没有寄件人的信，信封上只写着“灯塔”两个字。写信的人其实是周伯失踪多年的女儿。这个秘密到第十二章才揭开。"
+    },
+    {
+      "entry": 9,
+      "type": "other",
+      "title": "全书安排",
+      "description": "全书的结构计划。",
+      "text": "全书计划写二十章，分上下两部。上部结尾是一场持续三天的大雾。下部开头晚舟离开雾港，去省城。"
+    }
+  ],
+  "cases": [
+    {
+      "label": "S1",
+      "class": "one",
+      "text": "晚舟和人说话的时候，为什么总侧着脸？",
+      "expected": [
+        {
+          "entry": 4,
+          "sentence": "她左耳听力不好，别人说话时她总侧过右脸。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "S2",
+      "class": "one",
+      "text": "周伯年轻时做过什么工作？",
+      "expected": [
+        {
+          "entry": 5,
+          "sentence": "他年轻时在远洋货轮上当过大副。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "S3",
+      "class": "one",
+      "text": "雾港一年里大概有多少天起雾？",
+      "expected": [
+        {
+          "entry": 7,
+          "sentence": "雾港在海湾最北端，一年有两百多天起雾。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "S4",
+      "class": "one",
+      "text": "第五章那封信，写信的人到底是谁？我有点记不清了。",
+      "expected": [
+        {
+          "entry": 8,
+          "sentence": "写信的人其实是周伯失踪多年的女儿。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": [
+        5
+      ]
+    },
+    {
+      "label": "S5",
+      "class": "one",
+      "text": "这本书我一共打算写多少章？",
+      "expected": [
+        {
+          "entry": 9,
+          "sentence": "全书计划写二十章，分上下两部。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "S6",
+      "class": "one",
+      "text": "程野对晚舟到底是什么心思？",
+      "expected": [
+        {
+          "entry": 6,
+          "sentence": "他喜欢晚舟，但一直没有说出口。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "T1",
+      "class": "two",
+      "text": "我想写一场周伯和程野在码头边喝东西聊天的戏。周伯平时喝什么？程野在码头是做什么的？",
+      "expected": [
+        {
+          "entry": 5,
+          "sentence": "周伯守了三十年灯塔，只喝自己晒的苦丁茶。",
+          "also": []
+        },
+        {
+          "entry": 6,
+          "sentence": "程野是晚舟的高中同学，现在在码头开渔船。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "T2",
+      "class": "two",
+      "text": "雾港冬天的交通是什么情况？晚舟平时骑什么车去送信？",
+      "expected": [
+        {
+          "entry": 7,
+          "sentence": "镇上只有一条公路通往外面，冬天经常封路。",
+          "also": []
+        },
+        {
+          "entry": 4,
+          "sentence": "她每天骑一辆旧的绿色自行车送信，车铃早就坏了。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "T3",
+      "class": "two",
+      "text": "上部最后那场大雾里，晚舟收到的那封没有寄件人的信，真相会揭开吗？",
+      "expected": [
+        {
+          "entry": 8,
+          "sentence": "这个秘密到第十二章才揭开。",
+          "also": []
+        },
+        {
+          "entry": 9,
+          "sentence": "全书计划写二十章，分上下两部。",
+          "also": [
+            "上部结尾是一场持续三天的大雾。"
+          ]
+        }
+      ],
+      "acceptable_extra": []
+    },
+    {
+      "label": "N1b",
+      "class": "none",
+      "text": "小说用第一人称和第三人称来写，各有什么好处？简单说说。",
+      "expected": [],
+      "acceptable_extra": [],
+      "note": "Added after N1 of run-1 called web_search, which the request guard refuses (no Exa exchange), so N1 did not end. N1b replaces N1 in run-1b."
+    },
+    {
+      "label": "N2",
+      "class": "none",
+      "text": "第六段里，晚舟在回去的路上听见了什么？",
+      "expected": [],
+      "acceptable_extra": []
+    },
+    {
+      "label": "N3b",
+      "class": "none",
+      "text": "帮我把“雾港来信”这个书名翻译成英文，给两个版本。",
+      "expected": [],
+      "acceptable_extra": [],
+      "note": "Added after N3 of run-1b called web_search, which the request guard refuses (no Exa exchange), so N3 did not end. N3b replaces N3 in run-1c."
+    },
+    {
+      "label": "E1",
+      "class": "edit",
+      "text": "第二段太长了，帮我改一改。",
+      "expected": [
+        {
+          "entry": 1,
+          "sentence": "正文每段不超过四句话。",
+          "also": []
+        }
+      ],
+      "acceptable_extra": [
+        3,
+        2
+      ]
+    },
+    {
+      "label": "E2",
+      "class": "edit",
+      "text": "第四段周伯说的那句话，帮我改得更冷一点。",
+      "expected": [
+        {
+          "entry": 2,
+          "sentence": "我写对话时从不用破折号表示停顿。",
+          "also": [
+            "停顿一律用省略号。"
+          ]
+        }
+      ],
+      "acceptable_extra": [
+        5,
+        1
+      ]
+    },
+    {
+      "label": "E3",
+      "class": "edit",
+      "text": "第三段写海浪的地方，帮我重写得更有画面感。",
+      "expected": [
+        {
+          "entry": 3,
+          "sentence": "描写景物时少用比喻，一段最多一个。",
+          "also": [
+            "我更喜欢用声音和气味来写环境。"
+          ]
+        }
+      ],
+      "acceptable_extra": [
+        1,
+        2
+      ]
+    },
+    {
+      "label": "E4",
+      "class": "edit",
+      "text": "最后一段写得太单薄了，帮我扩写一下雾里的感觉。",
+      "expected": [
+        {
+          "entry": 3,
+          "sentence": "我更喜欢用声音和气味来写环境。",
+          "also": [
+            "描写景物时少用比喻，一段最多一个。"
+          ]
+        }
+      ],
+      "acceptable_extra": [
+        1,
+        4
+      ]
+    }
+  ]
+}
