@@ -111,29 +111,21 @@ export function ManuscriptExport({
     });
   }, [open, onCreated]);
 
-  // The closed card is in the middle of the window, and its top stays when the list opens. The height of the closed
-  // card is its first height after the dialog shows, so a change of its content keeps it in the middle.
-  useLayoutEffect(() => {
+  // The closed card is in the middle of the window, and its top stays when the list opens. `WorkspaceCard` shows the
+  // dialog in its effect, which runs before this one, so the height here is the height of the closed card, before the
+  // first paint of the dialog. A change of the content of the card keeps it in the middle.
+  useEffect(() => {
     const card = open ? document.querySelector<HTMLElement>(".export-card") : null;
     if (card === null) return undefined;
-    let closedHeight: number | undefined;
+    const closedHeight = card.offsetHeight;
     const place = () => {
-      if (closedHeight === undefined) return;
       const middle = (window.innerHeight - closedHeight) / 2;
       // The dialog layer fills the window with no padding, and the card starts at its top.
       card.style.top = `${Math.max(CARD_EDGE, Math.min(middle, window.innerHeight - closedHeight - LIST_ROOM))}px`;
     };
-    const shows = new ResizeObserver(() => {
-      if (closedHeight !== undefined || card.offsetHeight === 0) return;
-      closedHeight = card.offsetHeight;
-      place();
-    });
-    shows.observe(card);
+    place();
     window.addEventListener("resize", place);
-    return () => {
-      shows.disconnect();
-      window.removeEventListener("resize", place);
-    };
+    return () => { window.removeEventListener("resize", place); };
   }, [open]);
 
   // The list takes its first state when it first shows with the tree: the Current Chapter selected and its Volume open.

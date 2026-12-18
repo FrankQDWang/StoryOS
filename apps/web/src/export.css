@@ -26,10 +26,11 @@
 /* With nothing selected, 导出 is grey and does nothing. */
 .export-card .workspace-card-foot .export-button[data-export-empty] { background: var(--fill); color: var(--faint); cursor: default; }
 /* The list of 选择卷和章: a Volume row stays at the top while its Chapters scroll. */
-.export-list { max-height: min(252px, 100vh - 306px); margin: 6px 10px 0; padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--assistant-panel); scrollbar-width: thin; }
+.export-list { max-height: min(252px, 100vh - 306px); margin: 6px 10px 0; padding: 0 5px 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--assistant-panel); scrollbar-width: thin; }
 .export-row { display: flex; align-items: center; padding-right: 10px; border-radius: var(--radius-8); scroll-margin: 40px; }
 .export-row:hover { background: var(--fill); }
-/* The Volume row shows whole at the top of the list, with a band edge of 4 px below it ("Scroll"). */
+/* The Volume row shows whole at the top of the list, with a band edge of 4 px below it ("Scroll"). The list has no
+   padding at the top, so no text shows above the row. */
 .export-volume-row { position: sticky; top: 0; z-index: 1; background: var(--assistant-panel); }
 .export-volume-row::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); pointer-events: none; }
 .export-chapter-row { padding-left: 50px; }

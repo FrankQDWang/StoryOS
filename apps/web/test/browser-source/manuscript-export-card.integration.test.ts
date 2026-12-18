@@ -449,9 +449,6 @@ it("opens with 全部稿件, and 选择卷和章 shows each Volume with a Chapte
   try {
     await shown.open();
     const top = () => document.querySelector(".export-card")?.getBoundingClientRect().top;
-    // The card takes its place before the paint of the frame where the dialog first shows: a resize observer runs after
-    // the animation frame callbacks of a frame.
-    for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
     // The closed card is in the middle of the window, and the card top stays when the list opens. The layout box has
     // no transform of the open animation.
     const box = document.querySelector<HTMLElement>(".export-card")!;
