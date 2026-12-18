@@ -93,10 +93,16 @@ fn agent_run_query_rejects_a_malformed_memory_use_and_memory_read() {
     }]);
     assert!(validator.is_valid(&response));
     for (path, value) in [
-        ("/results/0/memory_entry_id", serde_json::json!("not-a-uuid")),
+        (
+            "/results/0/memory_entry_id",
+            serde_json::json!("not-a-uuid"),
+        ),
         ("/results/0/title", serde_json::json!("锁".repeat(31))),
         ("/results/0/title", serde_json::json!("")),
-        ("/tool_uses/0/memory_entry_id", serde_json::json!("not-a-uuid")),
+        (
+            "/tool_uses/0/memory_entry_id",
+            serde_json::json!("not-a-uuid"),
+        ),
     ] {
         let mut malformed = response.clone();
         *malformed.pointer_mut(path).expect("the field exists") = value;
