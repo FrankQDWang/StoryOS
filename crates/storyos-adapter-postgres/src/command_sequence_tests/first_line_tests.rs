@@ -120,12 +120,12 @@ async fn stored_payload(admin: &Client, revision_id: &str) -> (String, String) {
 async fn the_first_line_edit_conflicts_on_a_reserved_block_and_one_undo_takes_it_back() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0xf100).await;
+    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0x1e80).await;
     let before = read_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
 
-    let reserved = set_first_line(&store, &proposal, /*block*/ 0, 0xf109, 3).await;
+    let reserved = set_first_line(&store, &proposal, /*block*/ 0, 0x1e89, 3).await;
     let after_conflict = read_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
-    let applied = set_first_line(&store, &proposal, /*block*/ 1, 0xf10a, 4).await;
+    let applied = set_first_line(&store, &proposal, /*block*/ 1, 0x1e8a, 4).await;
     let AuthorEditSettlementEffect::AuthoritativeApplied { blocks, .. } = applied else {
         panic!("the edit of the unreserved Block must apply, got {applied:?}");
     };
@@ -136,7 +136,7 @@ async fn the_first_line_edit_conflicts_on_a_reserved_block_and_one_undo_takes_it
     let call = issued_undo(
         &store,
         &proposal.scope,
-        /*suffix*/ 0xf10b,
+        /*suffix*/ 0x1e8b,
         UndoLatestAuthorActionInput {
             editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &proposal.scope).await,
@@ -184,12 +184,12 @@ async fn the_first_line_edit_conflicts_on_a_reserved_block_and_one_undo_takes_it
 async fn a_written_revision_with_no_first_line_keeps_the_bytes_and_the_digest_of_before() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0xf140).await;
+    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0x2380).await;
     let edited = crate::shared_tests::command_sequence_secondary_operation::edit_block(
         &store,
         &proposal,
         /*block*/ 1,
-        /*suffix*/ 0xf149,
+        /*suffix*/ 0x2389,
         /*local_intent_sequence*/ 3,
         Vec::new(),
     )
@@ -218,7 +218,7 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, mut input, _chapter_a_head) =
-        acceptable_proposal_with(&store, &admin, /*base*/ 0xf180, "One.\nTwo.").await;
+        acceptable_proposal_with(&store, &admin, /*base*/ 0x2680, "One.\nTwo.").await;
     let row = admin
         .query_one(
             "SELECT manuscript_block_id::text, chapter_id::text FROM storyos.proposals
@@ -241,7 +241,7 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
     )
     .await;
     let prior = read_blocks(&store, &scope, &chapter_id).await;
-    let call = issued(&store, &scope, 0xf189, &ACCEPT_PROPOSAL, input).await;
+    let call = issued(&store, &scope, 0x2689, &ACCEPT_PROPOSAL, input).await;
     let TransitionOutcome::Applied(_) = accept_proposal(&store, &call).await.unwrap().outcome
     else {
         panic!("the Acceptance must apply");
@@ -254,7 +254,7 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
     let undo_call = issued_undo(
         &store,
         &scope,
-        /*suffix*/ 0xf18a,
+        /*suffix*/ 0x268a,
         UndoLatestAuthorActionInput {
             editor_session_id: call.input.editor_session_id.clone(),
             expected_author_undo_frontier_sequence: latest_forward(&admin, &scope).await,
@@ -289,8 +289,8 @@ async fn an_acceptance_keeps_the_first_line_of_its_target_and_a_new_block_has_no
 async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0xf1c0).await;
-    let applied = set_first_line(&store, &proposal, /*block*/ 1, 0xf1c9, 3).await;
+    let proposal = one_operation_proposal(&store, &admin, /*base*/ 0x2a80).await;
+    let applied = set_first_line(&store, &proposal, /*block*/ 1, 0x2a89, 3).await;
     assert!(matches!(
         applied,
         AuthorEditSettlementEffect::AuthoritativeApplied { .. }
@@ -307,7 +307,7 @@ async fn the_export_archive_keeps_the_default_and_the_first_line_in_a_round_trip
     let change = issued(
         &store,
         &scope,
-        /*suffix*/ 0xf1ca,
+        /*suffix*/ 0x2a8a,
         &UPDATE_PROJECT,
         UpdateProjectInput {
             title: project.get(/*idx*/ 0),
