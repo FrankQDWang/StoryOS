@@ -27,11 +27,9 @@ test("updateMemoryEntry refuses before Admission with the code of each refusal",
 
   const cases: [string, string, string, UpdateMemoryEntryRefusalCode][] = [
     ["1", " ", "文。", "memory_entry_invalid"],
-    // PostgreSQL cannot keep U+0000, so the Server refuses it before it writes the request, also with a version
-    // that would give a conflict.
+    // PostgreSQL cannot keep U+0000, so the Server refuses it before it writes the request.
     ["1", "渡\u0000口", "文。", "memory_entry_invalid"],
     ["1", "渡口", "文\u0000。", "memory_entry_invalid"],
-    ["5", "渡\u0000口", "文。", "memory_entry_invalid"],
     ["1", "渡口", "长".repeat(601), "memory_entry_too_long"],
     // The seeded entry 2 has the title 阿青 and the same type.
     ["1", "阿青", "文。", "memory_entry_exists"],
@@ -42,7 +40,12 @@ test("updateMemoryEntry refuses before Admission with the code of each refusal",
       title, text)));
     refused.push([problem.status, problem.code]);
   }
-  assert.deepEqual(refused, cases.map(([, , , code]) => [422, code]));
+  // Also with a version that would give a conflict: the entry is at version 2, and the change goes against version 1.
+  const changed = await story.send("updateMemoryEntry", updateMemoryEntryInput(story, entry, "1", "渡口", "文。"));
+  const stale = await problemOf(story.send("updateMemoryEntry",
+    updateMemoryEntryInput(story, entry, "1", "渡\u0000口", "文。")));
+  assert.deepEqual([refused, changed.response.effect.kind, stale.status, stale.code],
+    [cases.map(([, , , code]) => [422, code]), "authoritative_applied", 422, "memory_entry_invalid"]);
 });
 
 test("updateMemoryEntry applies with the canonical identity and an exact retry replays", async () => {

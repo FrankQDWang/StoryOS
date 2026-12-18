@@ -663,13 +663,16 @@ it("marks the entry when the author changed its text after the Run", async () =>
 });
 
 // The marked sentence of a long entry comes into view near the middle of the entry, and the focus stays on the entry
-// (ADR 0131).
-it("scrolls the marked sentence of a long entry into view and keeps the focus on the entry", async () => {
+// (ADR 0131). The last sentence cannot come to the middle, because the scroll ends: it is fully in view.
+it.each([
+  { name: "a sentence in the middle", after: 40, middle: true },
+  { name: "the last sentence", after: 0, middle: false },
+])("scrolls $name of a long entry into view and keeps the focus on the entry", async ({ after, middle }) => {
   const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
   await new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; document.head.append(styles); });
   const sentence = "这一句在中间。";
-  const lines = (from: number) => Array.from({ length: 40 }, (_, index) => `第 ${from + index} 行。`).join("\n");
-  const text = `${lines(1)}\n${sentence}\n${lines(42)}`;
+  const lines = (from: number, count: number) => Array.from({ length: count }, (_, index) => `第 ${from + index} 行。`);
+  const text = [...lines(1, 40), sentence, ...lines(42, after)].join("\n");
   const { width, height } = { width: innerWidth, height: innerHeight };
   await page.viewport(1440, 860);
   try {
@@ -682,9 +685,9 @@ it("scrolls the marked sentence of a long entry into view and keeps the focus on
     const mark = document.querySelector<HTMLElement>("[data-landing-sentence]")!;
     const view = document.querySelector<HTMLElement>("[data-memory-file]")!.getBoundingClientRect();
     const box = mark.getBoundingClientRect();
-    const middle = (top: number, bottom: number) => (top + bottom) / 2;
+    const centre = (top: number, bottom: number) => (top + bottom) / 2;
     expect([mark.textContent, box.top >= view.top && box.bottom <= view.bottom,
-      Math.abs(middle(box.top, box.bottom) - middle(view.top, view.bottom)) <= box.height]).toEqual([sentence, true, true]);
+      Math.abs(centre(box.top, box.bottom) - centre(view.top, view.bottom)) <= box.height]).toEqual([sentence, true, middle]);
   } finally {
     styles.remove();
     await page.viewport(width, height);

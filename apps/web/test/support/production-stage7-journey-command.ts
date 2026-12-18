@@ -142,8 +142,10 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       await page.locator('[data-settings-item="memory"]').click();
       await page.locator("[data-memory-section] [data-memory-group], [data-memory-empty]").first().waitFor();
     };
-    // 记忆 shows one entry: the journey selects it in the list (ADR 0132).
+    // 记忆 shows one entry: the journey selects it in the list (ADR 0132), below the name of its type.
     const choose = (number: number) => page.locator(`[data-memory-item="${number}"]`).click();
+    const groupOf = (number: number) => page.locator(`[data-memory-list] li:has([data-memory-item="${number}"])`)
+      .locator("xpath=preceding-sibling::li[@data-memory-group][1]").getAttribute("data-memory-group");
 
     // 1. The author types in Chapter A, saves a Project Instruction with the gear, and sends a message. The Run binds
     // Revision 1, and its request has the text.
@@ -174,6 +176,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await current.locator(".memory-line-sum").click();
     const bell = page.locator('[data-memory-file] [data-memory-entry="1"]');
     await expect(bell).toBeFocused();
+    assert.equal(await groupOf(1), "foreshadowing");
     await expect(bell.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("你让助手记住的");
     assert.equal(await bell.locator(".memory-entry-text").textContent(), BELL);
 
@@ -208,6 +211,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     const fire = page.locator('[data-memory-file] [data-memory-entry="3"]');
     await choose(3);
     await expect(fire.locator('a[data-memory-entry-origin="chapter"]')).toHaveText("来自章节《Chapter B》");
+    assert.deepEqual([await groupOf(2), await groupOf(3)], ["relationship", "major_event"]);
     await choose(2);
     await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
     // The link of the Conversation origin opens Conversation A in the panel. The panel shows no turn for the work. The

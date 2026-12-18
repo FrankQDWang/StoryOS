@@ -135,6 +135,9 @@ export async function verifyProductionMemorySettings(context: BrowserContext): P
     await page.reload();
     await page.locator('[data-settings-item="memory"]').click();
     await expect(page.locator("[data-memory-group]")).toHaveCount(1);
+    // The list shows the entry below the name of its type.
+    assert.equal(await page.locator("[data-memory-list] li:has([data-memory-item])")
+      .locator("xpath=preceding-sibling::li[@data-memory-group][1]").getAttribute("data-memory-group"), "foreshadowing");
     const chapterOrigin = page.locator('[data-memory-file] a[data-memory-entry-origin="chapter"]');
     await expect(chapterOrigin).toHaveText("来自章节《Chapter B》");
     assert.equal(await chapterOrigin.getAttribute("href"), `/projects/${setup.projectId}?chapter=${chapterB}`);
