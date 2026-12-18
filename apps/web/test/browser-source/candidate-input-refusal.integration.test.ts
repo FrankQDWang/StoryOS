@@ -603,14 +603,22 @@ it("cancels a forward deletion of the page at the end of the paragraph before a 
 // The Server counts a Proposal that is not a Block edit as a head of each Author Edit of its Chapter (ADR 0135).
 it("refuses a letter in each paragraph of the Chapter of an open Reversal Proposal, with the reason on its card",
   async () => {
-  await withCandidate("change", async (tab) => {
-    await select(tab.editor, [1, 6]);
-    const before = shown(tab);
-    await letter();
-    await sentenceShown(tab);
-    expect({ shown: { ...shown(tab), sentence: before.sentence }, routes: tab.routes })
-      .toEqual({ shown: before, routes: [] });
-  }, 0, undefined, "reversal");
+  const results: Record<string, unknown> = {};
+  // The card is at the first paragraph, and the second paragraph has no card. Each paragraph has its own tab, so each
+  // shows the sentence from none.
+  for (const place of [[0, 2], [1, 6]] satisfies Place[]) {
+    await withCandidate("change", async (tab) => {
+      await select(tab.editor, place);
+      const before = shown(tab);
+      await letter();
+      await sentenceShown(tab);
+      results[place[0]] = { sentence: before.sentence, shown: { ...shown(tab), sentence: before.sentence },
+        routes: tab.routes, before };
+    }, 0, undefined, "reversal");
+  }
+  const before = (name: string) => (results[name] as { before: unknown } | undefined)?.before;
+  expect(results).toEqual(Object.fromEntries(["0", "1"].map((name) => [name,
+    { sentence: null, shown: before(name), routes: [], before: before(name) }])));
 });
 
 /** A card with 接受, 拒绝, and 复制 on the first Block. */
