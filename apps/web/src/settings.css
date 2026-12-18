@@ -66,3 +66,10 @@
 .character-intent-text, .character-intent ul { margin: 0; font-size: var(--text-13); line-height: 1.7; }
 .character-intent ul { padding-left: 18px; }
 .character-intent-chapter { margin: 4px 0 0; color: var(--muted); font-size: var(--text-12); }
+
+/* The landing mark of an entry that the memory line of an answer opened (landing-mark.ts). */
+.settings-card .landing-mark { border-radius: var(--radius-6); }
+.settings-card .landing-mark-0 { animation: landing-mark-0 1.8s ease-out; }
+.settings-card .landing-mark-1 { animation: landing-mark-1 1.8s ease-out; }
+/* The focus ring of ui-base.css, inside the box of the entry, so that the frame of a list or a file does not cut it. */
+.settings-card [data-memory-entry-id]:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }

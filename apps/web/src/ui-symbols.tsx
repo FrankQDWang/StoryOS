@@ -49,7 +49,8 @@ export const InstructionSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M4 2.5h5.5L12 5v8.5H4z M6 7.5h4M6 10h4" {...line} />
 </svg>;
 
-export const MemorySymbol = () => <svg {...symbol} width="16" height="16">
+/** The bookmark of 记忆. The memory line of an answer shows it at 14 px. */
+export const MemorySymbol = ({ size = 16 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
   <path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" {...line} />
 </svg>;
 

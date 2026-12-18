@@ -347,7 +347,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         canSubmit: status.canSubmit && props.settingsControl.commands === "idle",
         waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
           || (status.canSubmit && props.settingsControl.commands === "waiting")),
-        baseUrl, fetchImpl, cryptoImpl, reads: state.reads,
+        baseUrl, fetchImpl, cryptoImpl, reads: state.reads, openMemoryEntry: props.settingsControl.openEntry,
       }}
       tree={(
         <>
@@ -1596,7 +1596,7 @@ function EmptyProjectReadyView({
       assistant={{
         scope: project.project_scope,
         canSubmit: false,
-        baseUrl, fetchImpl, cryptoImpl,
+        baseUrl, fetchImpl, cryptoImpl, openMemoryEntry: settingsControl.openEntry,
       }}
       tree={(
         <>
