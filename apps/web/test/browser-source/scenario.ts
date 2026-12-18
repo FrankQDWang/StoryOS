@@ -2,6 +2,7 @@ import type {
   ApplyAuthorEditResponse,
   CreateEditorSessionResponse,
   DigestValue,
+  FirstLine,
   GetChapterResponse,
   GetProjectResponse,
   Release1ProtocolProfile,
@@ -24,7 +25,8 @@ export const SESSION = "018f0000-0000-7001-8000-000000000021";
 export const EDITOR_SNAPSHOT = "018f0000-0000-7001-8000-000000000022";
 export const BLOCK = "018f0000-0000-7001-8000-0000000000b1";
 
-export function chapterRevision(revisionId: string, body: string, blockId = BLOCK) {
+/** A Revision of one paragraph. `firstLine` is its first line, which the Server keeps at each edit of its text. */
+export function chapterRevision(revisionId: string, body: string, blockId = BLOCK, firstLine?: FirstLine) {
   return {
     revision_id: revisionId,
     body,
@@ -32,6 +34,7 @@ export function chapterRevision(revisionId: string, body: string, blockId = BLOC
       manuscript_block_id: blockId,
       block_kind: "paragraph" as const,
       text: body,
+      ...firstLine === undefined ? {} : { first_line: firstLine },
     }],
   };
 }
@@ -232,6 +235,8 @@ interface AppliedAuthorEditResponseOptions {
   readonly authoritativeRevisionId?: string;
   readonly body?: string;
   readonly commandDigest: DigestValue;
+  /** The first line of the one paragraph of the Revision. */
+  readonly firstLine?: FirstLine;
   readonly commandId?: string;
   readonly idempotencyKey: string;
   readonly projectActivityPosition?: string;
@@ -282,7 +287,7 @@ export function createAppliedAuthorEditResponse(
     },
     effect: {
       kind: "authoritative_applied",
-      authoritative_revision: chapterRevision(revisionId, options.body ?? "Base!?"),
+      authoritative_revision: chapterRevision(revisionId, options.body ?? "Base!?", BLOCK, options.firstLine),
       authoritative_commit_id: commitId,
       author_action_sequence: position,
       project_activity_position: position,

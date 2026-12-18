@@ -5,6 +5,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import type { FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
@@ -51,8 +52,8 @@ type Tab = { host: HTMLElement; editor: HTMLElement; routes: string[]; edits: Re
  * gets each request other than the reads.
  */
 async function withCandidate(kind: "change" | "removal", check: (tab: Tab) => Promise<void>, target: 0 | 1 = 0,
-  texts?: string[], proposalKind = "block_edit") {
-  const test = await openBlocksWorkspace(2, texts);
+  texts?: string[], proposalKind = "block_edit", firstLines: readonly (FirstLine | undefined)[] = []) {
+  const test = await openBlocksWorkspace(2, texts, firstLines);
   const proposal = { ...proposalOf(test.workspace, kind, test.workspace.openedProjection.blocks[target]!
     .manuscript_block_id), kind: proposalKind };
   const routes: string[] = [];
@@ -166,7 +167,7 @@ const selectAll = async () => { await applyTrustedInput({ operation: "select_all
  * `candidate` needs the candidate text of a change.
  */
 const INPUTS: { input: string; from: Place; to?: Place; before?: () => Promise<void>; candidate?: true; target?: 1;
-  act: (editor: HTMLElement) => Promise<string | void> }[] = [
+  firstLines?: (FirstLine | undefined)[]; act: (editor: HTMLElement) => Promise<string | void> }[] = [
   { input: "a letter", from: [0, 4], act: letter },
   { input: "Enter", from: [0, 2], act: key("{Enter}") },
   { input: "Shift-Enter", from: [0, 2], act: key("{Shift>}{Enter}{/Shift}") },
@@ -178,7 +179,11 @@ const INPUTS: { input: string; from: Place; to?: Place; before?: () => Promise<v
   { input: "a cut", from: [0, 1], to: [0, 3], act: async (editor) => clipboard(editor, "cut") },
   { input: "a drop in the paragraph, with the caret in the next paragraph", from: [1, 2],
     act: async (editor) => clipboard(editor, "drop", "雨", [0, 4]) },
-  { input: "Backspace at the start of the next paragraph", from: [1, 0], act: key("{Backspace}") },
+  // The first line is an edit of the paragraph with the candidate; the next paragraph shows flush, so Backspace joins.
+  { input: "Backspace at the start of the paragraph", from: [0, 0], act: key("{Backspace}") },
+  { input: "Tab at the start of the paragraph", from: [0, 0], firstLines: ["flush"], act: key("{Tab}") },
+  { input: "Backspace at the start of the next paragraph", from: [1, 0], firstLines: [undefined, "flush"],
+    act: key("{Backspace}") },
   { input: "Delete at the end of the paragraph", from: [0, 4], act: key("{Delete}") },
   { input: "Delete at the end of the paragraph before the paragraph", target: 1, from: [0, 4], act: key("{Delete}") },
   { input: "a letter over the edge of the paragraph", from: [0, 2], to: [1, 3], act: letter },
@@ -205,7 +210,7 @@ for (const kind of ["change", "removal"] as const) {
     + "and the selection, no write of the clipboard, and the reason on the card", async () => {
     const results: Record<string, unknown> = {};
     const rows = INPUTS.filter((row) => kind === "change" || row.candidate !== true);
-    for (const { input, from, to, before: prepare, act: run, target = 0 } of rows) {
+    for (const { input, from, to, before: prepare, act: run, target = 0, firstLines } of rows) {
       await withCandidate(kind, async (tab) => {
         await select(tab.editor, from, to);
         await prepare?.();
@@ -217,7 +222,7 @@ for (const kind of ["change", "removal"] as const) {
         results[input] = { change: { ...shown(tab), sentence: before.sentence }, sentence: shown(tab).sentence,
           written, routes: tab.routes, failures: tab.failures };
         results[`${input} before`] = before;
-      }, target);
+      }, target, undefined, undefined, firstLines);
     }
     expect(results).toEqual(Object.fromEntries(rows.flatMap(({ input }) => [[input, { change: results[`${input} before`],
       sentence: SENTENCE, written: "", routes: [], failures: [] }], [`${input} before`, results[`${input} before`]]])));
@@ -603,14 +608,22 @@ it("cancels a forward deletion of the page at the end of the paragraph before a 
 // The Server counts a Proposal that is not a Block edit as a head of each Author Edit of its Chapter (ADR 0135).
 it("refuses a letter in each paragraph of the Chapter of an open Reversal Proposal, with the reason on its card",
   async () => {
-  await withCandidate("change", async (tab) => {
-    await select(tab.editor, [1, 6]);
-    const before = shown(tab);
-    await letter();
-    await sentenceShown(tab);
-    expect({ shown: { ...shown(tab), sentence: before.sentence }, routes: tab.routes })
-      .toEqual({ shown: before, routes: [] });
-  }, 0, undefined, "reversal");
+  const results: Record<string, unknown> = {};
+  // The card is at the first paragraph, and the second paragraph has no card. Each paragraph has its own tab, so each
+  // shows the sentence from none.
+  for (const place of [[0, 2], [1, 6]] satisfies Place[]) {
+    await withCandidate("change", async (tab) => {
+      await select(tab.editor, place);
+      const before = shown(tab);
+      await letter();
+      await sentenceShown(tab);
+      results[place[0]] = { sentence: before.sentence, shown: { ...shown(tab), sentence: before.sentence },
+        routes: tab.routes, before };
+    }, 0, undefined, "reversal");
+  }
+  const before = (name: string) => (results[name] as { before: unknown } | undefined)?.before;
+  expect(results).toEqual(Object.fromEntries(["0", "1"].map((name) => [name,
+    { sentence: null, shown: before(name), routes: [], before: before(name) }])));
 });
 
 /** A card with 接受, 拒绝, and 复制 on the first Block. */

@@ -116,11 +116,20 @@ it("splits and joins adjacent Blocks and reopens the same identities", async () 
   const reopenedEditor = manuscriptEditor(reopenedRoot, applicationWindow(reopened));
   const reopenedRevisionId = reopenedRoot.querySelector("[data-save-state]")
     ?.getAttribute("data-authoritative-revision-id") ?? "";
+  // The first Backspace at the start of an indented paragraph makes it flush, and the second one joins (ADR 0126).
   focusParagraphStart(reopenedEditor, applicationWindow(reopened), 1);
+  await applyTrustedInput({ operation: "backspace" });
+  await expect.poll(() => reopenedEditor.querySelectorAll("p")[1]?.getAttribute("data-first-line"), { timeout: 10_000 })
+    .toBe("flush");
+  const flushRevisionId = await waitSaved(reopenedRoot, reopenedRevisionId);
+  expect((await readRevision(reopened, projectId, chapterId)).blocks).toEqual([
+    { manuscript_block_id: leftId, block_kind: "paragraph", text: "Hello" },
+    { manuscript_block_id: rightId, block_kind: "paragraph", text: "World", first_line: "flush" },
+  ]);
   await applyTrustedInput({ operation: "backspace" });
   await expect.poll(() => reopenedEditor.querySelectorAll("p").length, { timeout: 10_000 }).toBe(1);
   await expect.poll(() => manuscriptBody(reopenedEditor), { timeout: 10_000 }).toBe("HelloWorld");
-  await waitSaved(reopenedRoot, reopenedRevisionId);
+  await waitSaved(reopenedRoot, flushRevisionId);
 
   const joined = await readRevision(reopened, projectId, chapterId);
   expect(joined.blocks).toEqual([{
