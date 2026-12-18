@@ -6,7 +6,8 @@ import { lockSessionForScan, lockStoredEditorSession, releaseEditorSession } fro
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { examinePartition, sessionTransferTarget, version5SessionIds } from "./journal-version-5-upgrade.ts";
 import {
-  earlierJournalKey, partitionMarkKey, partitionSeenKey, recoveryPrefix, type EarlierJournalText,
+  earlierJournalKey, openProposalKey, partitionMarkKey, partitionSeenKey, recoveryPrefix, type EarlierJournalText,
+  type OpenProposalText,
 } from "./local-recovery-record.ts";
 
 /**
@@ -257,13 +258,15 @@ async function decisionWork(database: IDBDatabase, partitionId: string, withReco
 }
 
 /**
- * Ends a copy to a new Session in one transaction: the stored partition gets the mark `left` with the new Session, and
- * the mark `copying` of the new partition goes. A stop before it keeps the stored Session with no mark.
+ * Ends a copy to a new Session in one transaction: the stored partition gets the mark `left` with the new Session, the
+ * mark `copying` of the new partition goes, and the text that the copy did not send goes to local recovery (`kept`). A
+ * stop before it keeps the stored Session with no mark.
  */
 export async function endSessionCopy(database: IDBDatabase, storedPartitionId: string,
-  to: { editor_session_id: string; journal_partition_id: string }): Promise<void> {
+  to: { editor_session_id: string; journal_partition_id: string }, kept: readonly OpenProposalText[] = []): Promise<void> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
+  for (const text of kept) metadata.put({ key: openProposalKey(text), value: text });
   metadata.put({ key: partitionMarkKey(storedPartitionId), value: { by: "left", to } satisfies PartitionMark });
   metadata.delete(partitionMarkKey(to.journal_partition_id));
   await transactionResult(transaction);

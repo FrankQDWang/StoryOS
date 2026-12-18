@@ -1472,32 +1472,35 @@ it("opens the empty Project when a take-over does not open and the Project has n
 });
 
 // #1972 covers only a group with no known result or no Admission. A group with a known conflict keeps the Chapter that
-// the other tab set, as before.
-it("opens the Chapter that another tab set current at a load when the group of the tab has a known conflict",
-  async () => {
-    const server = fakeServer();
-    server.hooks.conflict = "ownership_changed";
-    const { timers, fire } = manualTimers();
-    await withView(server, async (root) => {
-      await type(root, "无人");
-      await expect.poll(() => unsettled(root)).toBe("1");
-      fire();
-      await expect.poll(() => shown(root).save).toBe("needs_attention");
-    }, timers);
-    releaseEditorSession(SESSION);
-    server.setCurrentInOtherTab(CHAPTER_B);
-    const before = server.requests.length;
+// the other tab set, as before. ADR 0135: the page closed before the catch-up after a change of ownership stopped the
+// group, so the load keeps the text of its Block in local recovery.
+it("opens the Chapter that another tab set current at a load, and keeps the text of the group in local recovery, when "
+  + "a change of ownership stopped the group", async () => {
+  const server = fakeServer();
+  server.hooks.conflict = "ownership_changed";
+  const { timers, fire } = manualTimers();
+  await withView(server, async (root) => {
+    // The catch-up waits at its Project read, and the page closes.
+    server.gates.project = new Promise(() => {});
+    await type(root, "无人");
+    await expect.poll(() => unsettled(root)).toBe("1");
+    fire();
+    await expect.poll(() => shown(root).editable).toBe(false);
+  }, timers);
+  delete server.gates.project;
+  releaseEditorSession(SESSION);
+  server.setCurrentInOtherTab(CHAPTER_B);
+  const before = server.requests.length;
 
-    await withReload(server, heldTimers, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: false,
-        save: "needs_attention", failure: "", stored: SESSION });
-    });
-    expect({ requests: server.requests.slice(before).sort(), switches: server.switches,
-      unexpected: server.unexpected }).toEqual({ requests: ["GET /api/v1/protocol", PROJECT_READ, "GET /api/v1/projects",
-      `${PROJECT_READ}/manuscript/tree`, `${PROJECT_READ}/manuscript/statistics`, `${PROJECT_READ}/assistance`,
-      `${PROJECT_READ}/skills`, CHAPTER_B_READ, `${CHAPTER_B_READ}/open-proposals`,
-      `${PROJECT_READ}/editor-sessions/${SESSION}`].sort(), switches: [], unexpected: [] });
+  await withReload(server, heldTimers, async (root) => {
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: true,
+      save: "saved", failure: "", stored: NEW_SESSION });
+    await expect.poll(() => [...root.querySelectorAll("[data-local-recovery-text]")].map((row) => row.textContent))
+      .toEqual(["渡口。无人"]);
   });
+  expect({ edits: server.requests.slice(before).filter((request) => request === AUTHOR_EDIT).length,
+    switches: server.switches, unexpected: server.unexpected }).toEqual({ edits: 0, switches: [], unexpected: [] });
+});
 
 // #1972: a Set Current Chapter moves the Server base of the Session to the head of the Chapter. On a later Revision of
 // another tab, the records of the group would not bind that base, and a later load would show them as saved. So the

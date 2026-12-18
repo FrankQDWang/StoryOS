@@ -34,7 +34,8 @@ import {
   rebuildPendingProjection,
   validateJournalSnapshot,
 } from "./local-edit-journal.ts";
-import { blocksOnCurrent, stepsOnCurrent, type EarlierBaseText } from "./earlier-base-catch-up.ts";
+import { blocksOnCurrent, ownershipConflict, stepsOnCurrent, withheldBlockIds, withholdBlocks,
+  type EarlierBaseText } from "./earlier-base-catch-up.ts";
 import { paragraphsEqual } from "./manuscript-doc.ts";
 import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
@@ -47,7 +48,7 @@ import {
   clientRevisions, endSessionCopy, endTakeOver, partitionRevisions, partitionHasDecisionWork, takeOverClosedTab,
   takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
-import { partitionMarkKey, partitionSeenKey } from "./local-recovery-record.ts";
+import { partitionMarkKey, partitionSeenKey, type OpenProposalText } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
 import {
   claimVersion5Session, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
@@ -689,10 +690,12 @@ async function partitionHasOpenWork(workspace: EditorWorkspace): Promise<boolean
  * `undefined` when its open work is not only Author Edit text of the Chapter. A group that went out with no known
  * result, input in a Proposal candidate, and decision work keep the stored Session, because the catch-up cannot know
  * if they applied. A group that never went to the Server has no result, so its text can catch up (#1964). `shown` is
- * the text that a live tab shows, with its input that is not in the Journal.
+ * the text that a live tab shows, with its input that is not in the Journal. The Blocks that an open candidate stopped
+ * keep their Server text, and `kept` has the text of the tab for them (ADR 0135).
  */
 async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
-  shown: readonly ManuscriptParagraph[] | undefined): Promise<EarlierBaseText | undefined> {
+  shown: readonly ManuscriptParagraph[] | undefined): Promise<EarlierBaseText & { kept: OpenProposalText[] }
+  | undefined> {
   const base = workspace.session.base_snapshot;
   if (base.chapter_id !== chapterId || await partitionHasDecisionWork(workspace.database,
     workspace.partition.journal_partition_id)) return undefined;
@@ -704,16 +707,35 @@ async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   for (const group of snapshot.groups) {
     if (await groupNeverSent(workspace, group)) unsent.add(group.journal_submission_group_id);
   }
-  // Only a later head stopped the text. A refused edit, or a conflict for another reason, needs its recovery.
-  const known = ({ journal_submission_group_id: id, settlement }: (typeof snapshot.groups)[number]) => unsent.has(id)
-    || settlement.kind === "applied_receipt_settled"
-    || settlement.kind === "zero_authority_receipt_settled" && (settlement.effect.kind === "proposal_revised"
-      || settlement.effect.kind === "no_effect" || settlement.effect.kind === "conflicted"
-      && settlement.effect.reason === "stale_authoritative_head");
+  // A conflict stopped the text. A refused edit needs its recovery.
+  const known = (group: (typeof snapshot.groups)[number]) => {
+    const { settlement } = group;
+    return unsent.has(group.journal_submission_group_id) || settlement.kind === "applied_receipt_settled"
+      || settlement.kind === "zero_authority_receipt_settled" && (settlement.effect.kind === "proposal_revised"
+        || settlement.effect.kind === "no_effect" || settlement.effect.kind === "conflicted"
+        && (settlement.effect.reason === "stale_authoritative_head" || ownershipConflict(group) !== undefined));
+  };
   if (!snapshot.groups.every(known) || snapshot.records.some((record) => record.proposal_target !== undefined
     && !revisedCandidate.has(record.local_intent_sequence))) return undefined;
-  return { base: base.materialized_revision.blocks,
+  const withheld = withheldBlockIds(snapshot.groups, snapshot.records);
+  if (withheld === undefined) return undefined;
+  const text = { base: base.materialized_revision.blocks,
     shown: shown ?? (await rebuildPendingProjection(workspace)).blocks };
+  const refused = snapshot.groups.find((group) => ownershipConflict(group) !== undefined);
+  if (refused === undefined || withheld.size === 0) return { ...text, kept: [] };
+  const { text: rest, runs } = withholdBlocks(text, withheld);
+  return { ...rest, kept: runs.map((run): OpenProposalText => ({ format_version: 1,
+    disposition: "retained_from_open_proposal", project_scope: workspace.partition.project_scope,
+    journal_partition_id: workspace.partition.journal_partition_id,
+    journal_submission_group_id: refused.journal_submission_group_id, ...run })) };
+}
+
+/**
+ * True when a Chapter edit group of the Journal settled with a conflict that an open candidate or a change of ownership
+ * gave (ADR 0135).
+ */
+async function hasOwnershipConflict(workspace: EditorWorkspace): Promise<boolean> {
+  return (await readJournalSnapshot(workspace)).groups.some((group) => ownershipConflict(group) !== undefined);
 }
 
 /** A `fetch` that `signal` stops: its request ends, and its promise is refused. */
@@ -771,7 +793,9 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   const scope = project.project_scope;
   let start = await started;
   // The text of the stored Session that the new Editor Session puts on the current Chapter (ADR 0107).
-  let text: EarlierBaseText | undefined;
+  let text: (EarlierBaseText & { kept: OpenProposalText[] }) | undefined;
+  // The text that the copy to the new Editor Session does not send (ADR 0135).
+  let kept: OpenProposalText[] = [];
   const mintId = () => uuidV7(cryptoImpl);
   // ADR 0107: another Editor Session can write, so the stored Session can have an earlier base than the Chapter read.
   // When its Journal partition has no open work, the load opens a new Editor Session, as a new tab does. When its open
@@ -789,8 +813,10 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   const journalBound = stored !== undefined && journal!.snapshot_id !== server?.snapshot_id
     && journal!.chapter_id === server?.chapter_id && await partitionHasOpenWork(stored).catch(() => false)
     && await earlierBaseText(stored, journal!.chapter_id, shown).catch(() => undefined) !== undefined;
+  // Such a conflict starts the catch-up also at the same Revision (ADR 0135).
   if (start.kind === "started" && start.active
-    && baseIsNotChapter(journalBound ? stored!.session : start.sessionValue, chapter)) {
+    && (baseIsNotChapter(journalBound ? stored!.session : start.sessionValue, chapter)
+      || stored !== undefined && await hasOwnershipConflict(stored).catch(() => false))) {
     // When the text does not fit in one Author Edit, the stored Session stays with the base of its Journal, so the
     // records keep their base and the recovery shows them.
     if (journalBound) start = { ...start, sessionValue: stored!.session };
@@ -806,6 +832,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
         }
         if (text !== undefined) {
           start = { ...start, active: null };
+          kept = text.kept;
         } else if (stored.session.base_snapshot.chapter_id === chapter.chapter.chapter_id
           && await lostGroupResult(stored) !== undefined) {
           // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission. The
@@ -817,7 +844,10 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           // Another tab set another Chapter current, and the text of this tab has no change to send, so `otherChapter`
           // opened that Chapter. Nothing is lost, and the open shows it in a new Editor Session.
           const own = await earlierBaseText(stored, stored.session.base_snapshot.chapter_id, shown);
-          if (own !== undefined && paragraphsEqual(own.shown, own.base)) start = { ...start, active: null };
+          if (own !== undefined && paragraphsEqual(own.shown, own.base)) {
+            start = { ...start, active: null };
+            kept = own.kept;
+          }
         }
       }
     } catch {
@@ -914,7 +944,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     // tab copies the same text again (#1965).
     if (replaced) {
       const to = { editor_session_id: sessionId, journal_partition_id: partition.journal_partition_id };
-      await endSessionCopy(database, stored!.partition.journal_partition_id, to);
+      await endSessionCopy(database, stored!.partition.journal_partition_id, to, kept);
       await recordSessionTransfer(database, stored!.partition.editor_session_id, to);
     }
     if (!isProjectDeleted(scope.project_id)) {

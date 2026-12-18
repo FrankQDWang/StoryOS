@@ -6,6 +6,7 @@ import { freezeOneIntentSubmission, openEditorWorkspace, submitOnePendingAuthorE
   from "../../src/editor-session.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
+import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { captureManuscriptChange } from "../../src/manuscript-doc.ts";
 import { commitProtectedTransportSend } from "../../src/protected-transport-capsule.ts";
 import {
@@ -35,6 +36,7 @@ const NO_CHANGE = [{ from: 4, to: 4, text: "x", resultingBody: "Basex", inputOri
   resultingBody: "Base", inputOrigin: "typing" as const, undoGroupId: UNDO_GROUP, createdAt: "2026-08-15T08:00:00.001Z" }];
 const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
+const NEW_SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${NEW_SESSION}`;
 const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
 const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
 const AUTHOR_EDIT = `POST /api/v1/projects/${PROJECT}/manuscript/author-edits`;
@@ -71,6 +73,8 @@ const RESULTS = {
     current_authoritative_revision_id: LATER_REVISION }, head: LATER_REVISION },
   proposal_head_present: { effect: { kind: "conflicted", reason: "proposal_head_present",
     current_authoritative_revision_id: REVISION }, head: REVISION },
+  ownership_changed: { effect: { kind: "conflicted", reason: "ownership_changed",
+    current_authoritative_revision_id: REVISION }, head: REVISION },
 } as const;
 
 async function fakeServer(edit?: Result, { base, later, created: at } = REVISIONS) {
@@ -89,6 +93,9 @@ async function fakeServer(edit?: Result, { base, later, created: at } = REVISION
     requests.push(name);
     if (name === SESSION_READ) {
       return jsonResponse({ ...stored, schema_id: "storyos.query.editor-session.response.v2" });
+    }
+    if (name === NEW_SESSION_READ) {
+      return jsonResponse({ ...created, schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === CHALLENGE) {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
@@ -325,7 +332,6 @@ it("keeps the stored Editor Session and its input on the base of the Session at 
 
 // Each case leaves work in the Journal of the stored Session that the catch-up cannot put on the current Chapter.
 it.each([
-  ["an Author Edit that conflicted for another reason", "proposal_head_present", submitted],
   ["Proposal candidate input that no group revised", undefined, async (workspace: EditorReadyState) => {
     await appendAuthorEdit(workspace, { kind: "candidate_selection", target: { proposal_id: PROPOSAL,
       operation_id: OPERATION, revision_id: PROPOSAL_REVISION, manuscript_block_id: BLOCK },
@@ -349,4 +355,36 @@ it.each([
   // The load does not remove or change the input of the stored Session.
   if (state.kind === "editor-ready") state.database.close();
   expect(await journalRows("intents")).toEqual(records);
+});
+
+// ADR 0135: an open candidate, or a change of ownership, stopped the Author Edit of a tab that did not show the card.
+// The Block that the edit names keeps the Server text, and the text of the tab for it goes to local recovery.
+it.each([
+  ["an open candidate, at a later Revision", "proposal_head_present", REVISIONS, LATER_BODY],
+  ["an open candidate, at the same Revision", "proposal_head_present",
+    { base: REVISIONS.base, later: REVISIONS.base }, "Base"],
+  ["a change of ownership", "ownership_changed", REVISIONS, LATER_BODY],
+] as const)("opens a new Editor Session with the Server text of the Block and keeps the text of the tab in local "
+  + "recovery at a load when %s stopped its Author Edit", async (_, edit, revisions, text) => {
+  const server = await prepare(edit, false, submitted, revisions);
+  const records = await journalRows("intents");
+
+  const state = await load(server);
+
+  requireEditorReady(state);
+  const kept = await readLocalRecovery(state);
+  expect({ session: state.session.editor_session.editor_session_id, stored: sessionStorage.getItem(ACTIVE_KEY),
+    requests: server.requests, text: state.openedProjection.body, save: state.openedProjection.save_state,
+    records: (await journalRows("intents")).length - records.length,
+    kept: kept.map((item) => [item.disposition, item.text]) }).toEqual({ session: NEW_SESSION, stored: NEW_SESSION,
+    requests: [SESSION_READ, CHALLENGE, CREATION], text, save: "saved", records: 0,
+    kept: [["retained_from_open_proposal", "Base!"]] });
+  // The next load opens the new Editor Session: the refused group left no open work.
+  state.database.close();
+  server.requests.length = 0;
+  const next = await load(server);
+  requireEditorReady(next);
+  expect({ session: next.session.editor_session.editor_session_id, requests: server.requests,
+    kept: (await readLocalRecovery(next)).map((item) => item.text) }).toEqual({ session: NEW_SESSION,
+    requests: [NEW_SESSION_READ], kept: ["Base!"] });
 });
