@@ -6,11 +6,12 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
+use storyos_application::MemoryEntryListOrigin;
 use storyos_application::{
     ConversationSelection, MemoryCaptureSource, MemoryWorkOutcome, MemoryWorkScheduleStore,
     MemoryWorkSource, NoContractFaults, ProjectScope,
 };
-use storyos_core::{ConsolidationSkip, MemoryEntryOrigin};
+use storyos_core::ConsolidationSkip;
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -343,7 +344,7 @@ async fn run_once_takes_two_runs_through_a_capture_and_a_pass_to_the_entries() {
                 [1, "completed", ["observations_recorded"], ["applied"]]
             ]),
             Some(json!([true, true, null])),
-            vec![(1, MemoryEntryOrigin::Conversation)]
+            vec![(1, MemoryEntryListOrigin::Conversation)]
         )
     );
 }

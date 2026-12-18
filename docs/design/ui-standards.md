@@ -187,6 +187,15 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
 - A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence.
 
+### Memory page
+
+- 记忆 has the layout of 人物: at the left a list of 208 px with the titles below their type names, in the order of the Memory Index; at the right the selected entry. The first entry is selected. The list scrolls alone, with the fade of the standard at an edge that has more.
+- The entry has its title (`--font-serif`, 17 px, 600), the origin line, 编辑 and 删除 at the right of the title, and its text. The origin line is one item and the time: the source as a link, 你让助手记住的 as a link to its Conversation, or 你改过的 as text with no link. The link is `--muted` with a `--line-strong` underline. The time has the form of the time of an answer (2 天前), with the full date and time at hover.
+- A flag is the tag 可能已过时 after the title (12 px, `--muted` on `--fill`, `--radius-12`) and a note below the text (`--fill`, `--radius-8`): the reason, its source, and 改成对的内容，或删除这条记忆。. 人物 keeps its flag.
+- 编辑 changes the entry in place into 标题 (34 px), 内容 (200 px), 取消, and 保存, with the focus at the end of the text. The fields have `--fill` and no border, and a focused field has `--surface` with a `--faint` border, as each field of the card. 保存 is disabled while the title or the text is empty, and it sends both with no white space at their two ends. The entry shows the change at the click, with 你改过的, 刚刚, and no 可能已过时. After 保存 or 取消 the focus is on 编辑. One change waits at a time: while it waits, 编辑 of each entry and 删除 of its entry are disabled.
+- A refusal or a failure opens the fields again with the text of the author, one sentence, and the focus in 内容. When the entry changed on the Server, the sentence says so, 保存 waits for the new read, the present entry shows below the fields, and the next 保存 goes against it. When the read has no such entry, or has it as a character, the fields stay with their sentence and 保存 is disabled.
+- Text that is not saved asks with the question card 这条记忆有未保存的修改 (确定离开吗？, 离开, 留下) before the choice of another entry, the choice of another section, and a close of the card. With text not saved in 项目指令 too, a close asks with 项目指令和这条记忆有未保存的修改.
+
 ## Other pages
 
 The home page, the page of a deleted Project, the recovery panels, the Subrun drawer, and the question before a Project Deletion use the base values and the common parts. Their content does not change.

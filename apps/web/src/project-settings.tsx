@@ -26,7 +26,16 @@ export type SettingsSectionProps = {
   onCommand?: ((state: "waiting" | "applied" | "failed") => void) | undefined;
   /** The entry that the card opens at. The section shows it; the card then marks it. */
   landing?: Landing | undefined;
+  /** Asks the question of the card before an action that drops the text that is not saved; 离开 runs `then`. */
+  ask?: (then: () => void) => void;
+  /** A new number drops the text that is not saved: 离开 of the question of the card. */
+  discards?: number;
+  /** The clock of the relative times of the card. */
+  now: Date;
 };
+
+// The step of the clock of the relative times, as in the assistant panel.
+const CLOCK_STEP = 60_000;
 
 /** An open of the card at a Memory Entry. A new round marks the entry again. */
 export type Landing = MemoryEntryTarget & { round: number };
@@ -91,7 +100,8 @@ function sourceOf(href: string): SettingsSource | undefined {
   return chapterId === null ? undefined : { kind: "chapter", chapterId };
 }
 
-type Leaving = { kind: "close"; via: SettingsClose } | { kind: "source"; source: SettingsSource };
+type Leaving = { kind: "close"; via: SettingsClose } | { kind: "source"; source: SettingsSource }
+  | { kind: "action"; then: () => void };
 type HeldTarget = { kind: "close" } | { kind: "source"; source: SettingsSource };
 
 /**
@@ -137,17 +147,26 @@ export function ProjectSettingsCard({
   const [saveWaits, setSaveWaits] = useState(false);
   const [saveFailures, setSaveFailures] = useState(0);
   // The target that waits for the commands, and the number of failures of each kind at its click.
-  const [held, setHeld] = useState<{ target: HeldTarget; saves: number; deletes: number }>();
+  // The count of the failures of each section at the hold: the saves of the instruction, and the ends of the commands
+  // of 记忆 with no effect.
+  const [held, setHeld] = useState<{ target: HeldTarget; saves: number; memoryEnds: number }>();
   // The section of each delete, from its click. A held target that ends with a failure shows the section of the failure.
   const deleteSections = useRef(new Map<string, string>());
   const [section, setSection] = useState(SECTIONS[0]!.key);
   // 离开 drops the text that is not saved: the instruction section starts again with the saved text.
   const [instructionStart, setInstructionStart] = useState(0);
+  // 离开 drops the change of an entry in the memory section.
+  const [memoryDiscards, setMemoryDiscards] = useState(0);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
   const dropped = useRef(false);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const clock = setInterval(() => setNow(new Date()), CLOCK_STEP);
+    return () => clearInterval(clock);
+  }, []);
   const body = useRef<HTMLDivElement>(null);
   // The open at an entry: the card shows the section of the type in the result at once. The read of the settings
   // gives the type of the entry now, which can be another, and the card marks the entry after that read.
@@ -176,11 +195,13 @@ export function ProjectSettingsCard({
     const entry = body.current?.querySelector<HTMLElement>(
       `[data-settings-panel="${key}"] [data-memory-entry-id="${landing.memoryEntryId}"]`);
     if (entry === null || entry === undefined) return;
-    body.current?.querySelector(`[data-settings-panel="${key}"] [aria-current="true"][data-character-name]`)
-      ?.scrollIntoView({ block: "nearest" });
-    // The marked sentence comes into view, and the focus stays on its entry.
+    body.current?.querySelector(`[data-settings-panel="${key}"] [aria-current="true"]:is([data-character-name],
+      [data-memory-item])`)?.scrollIntoView({ block: "nearest" });
+    // The marked sentence comes into view near the middle of the visible part, and the focus stays on its entry.
     const mark = entry.querySelector<HTMLElement>("[data-landing-sentence]") ?? entry;
-    mark.scrollIntoView({ block: "nearest" });
+    const view = mark.closest(".character-file")?.getBoundingClientRect();
+    const place = mark.getBoundingClientRect();
+    if (view === undefined || place.top < view.top || place.bottom > view.bottom) mark.scrollIntoView({ block: "center" });
     entry.focus({ preventScroll: true });
     showLandingMarkOn(mark);
   }, [landing, shown, memory.entries]);
@@ -193,6 +214,9 @@ export function ProjectSettingsCard({
     });
   }])), []);
   const hasUnsaved = unsaved.size > 0;
+  // The sections whose text that is not saved asks before a close: a text whose save started does not ask, and the
+  // wait of one section does not skip the question of another.
+  const asking = [...unsaved].filter((key) => key !== "instruction" || !saveWaits);
   const commandWaits = saveWaits || memory.waiting;
   useEffect(() => { onCommands(commandWaits); }, [commandWaits]);
   const failures = saveFailures + memory.failed.length;
@@ -209,8 +233,15 @@ export function ProjectSettingsCard({
     deleteSections.current.set(entry.memory_entry_id, key);
     return memory.confirmDelete(entry);
   } });
-  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, deletes: memory.failed.length });
-  const discard = () => setInstructionStart((count) => count + 1);
+  const hold = (target: HeldTarget) => setHeld({ target, saves: saveFailures, memoryEnds: memory.failed.length });
+  const discard = (keys: readonly string[] = [...unsaved]) => {
+    if (keys.includes("instruction")) setInstructionStart((count) => count + 1);
+    if (keys.includes("memory")) setMemoryDiscards((count) => count + 1);
+  };
+  const ask = (then: () => void) => {
+    leaveFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setLeaving({ kind: "action", then });
+  };
   const open = (source: SettingsSource) => {
     const result = onSource(source);
     if (!result.opened) setRefused(result.sentence);
@@ -225,7 +256,7 @@ export function ProjectSettingsCard({
     if (held === undefined || commandWaits) return;
     setHeld(undefined);
     // At a failure, the card shows the section of the failure: the instruction section when a save failed.
-    const failedDelete = memory.failed.slice(held.deletes).at(-1);
+    const failedDelete = memory.failed.slice(held.memoryEnds).at(-1);
     const failedAt = saveFailures > held.saves ? "instruction"
       : failedDelete === undefined ? undefined : deleteSections.current.get(failedDelete) ?? "memory";
     if (failedAt !== undefined) {
@@ -250,7 +281,7 @@ export function ProjectSettingsCard({
   }, [hasUnsaved]);
   // A text whose save started does not ask: the close is at the click, and a failure shows the card again.
   const requestClose = (via: SettingsClose) => {
-    if (!hasUnsaved || saveWaits) {
+    if (asking.length === 0) {
       close(via);
       return;
     }
@@ -291,8 +322,14 @@ export function ProjectSettingsCard({
     setLeaving(undefined);
     if (leaving.kind === "close") {
       leaveFrom.current = null;
-      discard();
+      discard(asking);
       close(leaving.via);
+      return;
+    }
+    if (leaving.kind === "action") {
+      leaveFrom.current = null;
+      setMemoryDiscards((count) => count + 1);
+      leaving.then();
       return;
     }
     dropped.current = true;
@@ -315,9 +352,13 @@ export function ProjectSettingsCard({
                 <button type="button" aria-current={key === section ? "true" : undefined} data-settings-item={key}
                   {...(key === section ? { "data-card-focus": "" } : {})}
                   onClick={() => {
-                    setSection(key);
-                    setRefused(undefined);
-                    endLanding();
+                    const go = () => {
+                      setSection(key);
+                      setRefused(undefined);
+                      endLanding();
+                    };
+                    // The change of an entry asks before another section shows (ADR 0132).
+                    if (key !== section && section === "memory" && unsaved.has("memory")) ask(go); else go();
                   }}><Symbol />{item}</button>
               </li>
             ))}
@@ -334,14 +375,17 @@ export function ProjectSettingsCard({
               <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
                 memory={sectionMemory(key)} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" ? onCommand : undefined}
-                landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined} />
+                landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
+                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards } : {})} />
             </div>
           ))}
         </div>
       </div>
     </WorkspaceCard>
     {leaving === undefined || !shown ? null : (
-      <WorkspaceCard title="项目指令有未保存的修改" className="question-card" question mark="data-settings-leave-confirm"
+      <WorkspaceCard title={questionTitle(leaving.kind === "action" ? ["memory"]
+        : leaving.kind === "close" ? asking : [...unsaved])}
+        className="question-card" question mark="data-settings-leave-confirm"
         opener={leaveFrom} onClose={() => stay()}
         foot={<>
           <button type="button" className="card-cancel" data-settings-leave="" onClick={leave}>离开</button>
@@ -351,4 +395,11 @@ export function ProjectSettingsCard({
       </WorkspaceCard>
     )}
   </>;
+}
+
+/** The title of the question of the card for the sections `keys` with a text that is not saved. */
+function questionTitle(keys: readonly string[]): string {
+  const memory = keys.includes("memory");
+  if (memory && keys.includes("instruction")) return "项目指令和这条记忆有未保存的修改";
+  return memory ? "这条记忆有未保存的修改" : "项目指令有未保存的修改";
 }
