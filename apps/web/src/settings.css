@@ -68,7 +68,10 @@
 .settings-section .memory-list-group { margin: 0; padding: 14px 12px 4px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
 .settings-section .memory-list-group:first-child { padding-top: 0; }
 .memory-file .memory-entry { padding: 0; border: 0; }
-.memory-file .memory-entry-origin { margin-top: 4px; }
+.memory-file h3 { font-family: var(--font-serif); font-weight: 600; line-height: 30px; }
+.memory-file .memory-entry-origin { gap: 10px; margin-top: 0; }
+.memory-file .memory-entry-origin a { color: var(--muted); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.memory-file .memory-entry-origin a:hover { color: var(--ink); }
 .memory-file .memory-entry-text { margin: 16px 0 0; color: var(--ink-soft); line-height: 22px; }
 .memory-entry-buttons { display: flex; flex: none; align-items: flex-start; gap: 4px; }
 .memory-entry-buttons .memory-entry-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 320px; }
