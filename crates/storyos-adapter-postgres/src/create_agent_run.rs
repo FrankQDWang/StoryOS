@@ -32,7 +32,7 @@ mod conversation_read;
 #[path = "agent_run_earlier_turns.rs"]
 pub(crate) mod earlier_turns;
 #[path = "create_agent_run_place.rs"]
-mod place;
+pub(crate) mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
 #[path = "create_agent_run_supersession.rs"]

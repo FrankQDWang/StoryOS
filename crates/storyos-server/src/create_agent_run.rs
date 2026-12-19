@@ -944,7 +944,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::ConversationBusy => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "conversation_busy",
-            "The Project Conversation already has a non-terminal Run.",
+            "The request cannot get its place: the Conversation has a Run in work, the new Run identity is not above an earlier Run, or the Server found a database conflict.",
         ),
         CreateAgentRunRefusal::InvalidChapterJoin => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -970,7 +970,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::RunNotCompleted => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "run_not_completed",
-            "The Run is not completed. Start a branch at a completed Run.",
+            "The Run has no final answer. Start a branch at a completed Run with an answer.",
         ),
         CreateAgentRunRefusal::WorkingTargetUnavailable => problem(
             StatusCode::UNPROCESSABLE_ENTITY,

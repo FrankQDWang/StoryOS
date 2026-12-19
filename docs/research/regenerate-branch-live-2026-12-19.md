@@ -19,7 +19,7 @@ This report gives the result of the live run of [#2406](https://github.com/Frank
 
 The proof of each case is the stored wire payload of the first request of the Run: its `previous_response_id` and its section of earlier turns. The answer text is the second sign. Each step gave the expected stored wire, codes, and Proposals. Two results were not in the plan: A1 wrote two Memory entries (see "The Memory Entries of A1"), and the check of the D1 read stopped the script after the last step (see "The Read of D1 after the Accept").
 
-**The route accepted a second continuation of one response:** A2 and A2v both continued the response of A1, which is the open question of ADR 0138.
+**The route accepted a second continuation of one response:** A2 and A2v both continued the response of A1. ADR 0138 makes a version continue the response that the request of its Run continued, so the destination gets one response reference two times; the run shows that it accepts that.
 
 | Step | Command | Expected | First request (stored wire) | Answer | Result |
 | --- | --- | --- | --- | --- | --- |
