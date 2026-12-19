@@ -1,0 +1,258 @@
+[
+  {
+    "model_attempt_id": "01a28d63-f7aa-79b3-ac3d-1669c8a250ce",
+    "run_id": "01a28d63-f709-7981-beec-62e6f46202d1",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_02179766846880891086942d6b69e2d45a41d49ebee6cb9db1836",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6271,
+      "output_tokens": 89
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_3tj2s9ljqirwfy418eqvrmvq"
+      ],
+      "selected": true,
+      "decision_id": "01a28d64-0469-7170-a027-605ef45e951b",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179766846967200000000000000000000ffffac1557e87c1288",
+        "refusal": null,
+        "summary": "The user wants an 8-character code,comprising uppercase letters, digits, I'll provide the code now",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_3tj2s9ljqirwfy418eqvrmvq",
+        "item_id": "fc_02179766847194100000000000000000000ffffac1557e8bb3ea0",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"answer\": \"K7P2QX9D\", \"used_memory\": []}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a28d64-e20d-70e0-b8e3-4c17045a9c2d",
+    "run_id": "01a28d64-e1bd-7242-a0d1-7e8b2f716490",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_0217976685287707f29a989afbc646bab445076b5b342bae3dd5e",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6878,
+      "output_tokens": 96
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_gwkp8m3iar97f2dbc6xinem2"
+      ],
+      "selected": true,
+      "decision_id": "01a28d64-ebac-7171-9335-c7e0bc8392fc",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179766852989800000000000000000000ffffac15426d835a4d",
+        "refusal": null,
+        "summary": "The user asks for the old code (K7P2QX9D) and a new 8-character code. Answer in format.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_gwkp8m3iar97f2dbc6xinem2",
+        "item_id": "fc_02179766853083300000000000000000000ffffac15426d1fc19d",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"answer\": \"旧编号K7P2QX9D，新编号M4R8WT3F\", \"used_memory\": []}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a28d64-edec-7650-9b57-59d3d87de78b",
+    "run_id": "01a28d64-ed9f-7c80-8a1f-d683bc6e106c",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_0217976685318062231ed35e8dc787f87cda6d2a858ee8ea5125b",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6878,
+      "output_tokens": 84
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_aj53i8tb5t2kigvo34cz0aw6"
+      ],
+      "selected": true,
+      "decision_id": "01a28d64-f518-7a11-a001-06c8518ea3e6",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179766853237100000000000000000000ffffac15b4cee36c74",
+        "refusal": null,
+        "summary": "Old: K7P2QX9D. 4M8ZT3LA.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_aj53i8tb5t2kigvo34cz0aw6",
+        "item_id": "fc_02179766853324400000000000000000000ffffac15b4ce606cdf",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"answer\": \"旧编号K7P2QX9D，新编号4M8ZT3LA\", \"used_memory\": []}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a28d64-f79b-7bc1-aa33-46a104bb1d89",
+    "run_id": "01a28d64-f767-7d53-a701-2047c45bf803",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_02179766853428435bcc8cdb529b29ea5f17673d1ce5b02a99072",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6344,
+      "output_tokens": 42
+    },
+    "decision": null,
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179766853541900000000000000000000ffffac15035398fc7f",
+        "refusal": null,
+        "summary": "The author asks: what was the number in my previous answer?Previous answer was K7P2QX9D.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": null,
+        "role": "assistant",
+        "text": "K7P2QX9D",
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "msg_02179766853650700000000000000000000ffffac1503539eef22",
+        "refusal": null,
+        "summary": null,
+        "arguments": null,
+        "native_type": null
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a28d65-0114-7551-9aad-95cb3e0d499b",
+    "run_id": "01a28d64-f767-7d53-a701-2047c45bf803",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_021797668536709c4987add51b6b99fb771453230df6fc1531dfb",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6392,
+      "output_tokens": 71
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_p4jg74u2elexofgvt2q0kx7f"
+      ],
+      "selected": true,
+      "decision_id": "01a28d65-09ae-7d52-8255-4d3e45ca7aa3",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179766853773000000000000000000000ffffac153c76a95487",
+        "refusal": null,
+        "summary": "The author asked what the number was, only answer number, call finish.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_p4jg74u2elexofgvt2q0kx7f",
+        "item_id": "fc_02179766853847600000000000000000000ffffac153c76cf2499",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"answer\": \"K7P2QX9D\", \"used_memory\": []}",
+        "native_type": "function_call"
+      }
+    ]
+  }
+]

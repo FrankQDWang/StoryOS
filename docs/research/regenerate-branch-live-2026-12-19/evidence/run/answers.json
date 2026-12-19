@@ -1,0 +1,424 @@
+{
+  "labels": {
+    "01a28d5c-aafc-7672-9c0a-9062ef109fca": "A1",
+    "01a28d5d-95f7-7951-a7ce-5bcda01cc07d": "A2",
+    "01a28d5d-a5e5-7b12-b181-1e124c1d30eb": "A2v",
+    "01a28d5d-ae43-76b1-b7c8-8a666335bb3f": "B",
+    "01a28d5d-ba29-7d32-8df2-30251ac461ad": "C1",
+    "01a28d5d-ce23-71c0-b1e1-735eb9718391": "C2",
+    "01a28d5d-d8da-7060-923b-7849f48915f6": "D1",
+    "01a28d5e-014a-7912-9574-0ce964b78056": "D1v"
+  },
+  "answers": {
+    "A1": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a77000f",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5c-aafd-7313-8af7-8cccd6520d9b",
+      "author_command_admission_id": "01a28d5c-aafd-7313-8af7-8cdd9429967e",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-aafc-7672-9c0a-9062ef109fca"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+      "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+        "run_id": "01a28d5c-aafc-7672-9c0a-9062ef109fca",
+        "project_activity_position": "7",
+        "closed_proposal_ids": []
+      }
+    },
+    "A2": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a770011",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5d-95f8-72f2-b1c8-2d608ccd8c6d",
+      "author_command_admission_id": "01a28d5d-95f8-72f2-b1c8-2d76bc8821ae",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5d-95f7-7951-a7ce-5bcda01cc07d"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+      "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+        "run_id": "01a28d5d-95f7-7951-a7ce-5bcda01cc07d",
+        "project_activity_position": "8",
+        "closed_proposal_ids": []
+      }
+    },
+    "A2v": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a770013",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5d-a5e4-7940-9023-872e25678948",
+      "author_command_admission_id": "01a28d5d-a5e4-7940-9023-873190af69ec",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5d-a5e5-7b12-b181-1e124c1d30eb"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+      "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+        "run_id": "01a28d5d-a5e5-7b12-b181-1e124c1d30eb",
+        "project_activity_position": "9",
+        "closed_proposal_ids": []
+      }
+    },
+    "B": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a770015",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5d-ae43-76b1-b7c8-8a8bd9267600",
+      "author_command_admission_id": "01a28d5d-ae43-76b1-b7c8-8a9d3f00d00b",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5d-ae43-76b1-b7c8-8a666335bb3f"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+      "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        "memory_settings_revision": "01a28d5c-ab04-7ce3-a5c8-9a67af0f04b3",
+        "run_id": "01a28d5d-ae43-76b1-b7c8-8a666335bb3f",
+        "project_activity_position": "10",
+        "closed_proposal_ids": []
+      }
+    },
+    "C1": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a770017",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5d-ba2a-7501-a3aa-f153757871b1",
+      "author_command_admission_id": "01a28d5d-ba2a-7501-a3aa-f164d36f7d67",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5d-ba29-7d32-8df2-30251ac461ad"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+      "memory_settings_revision": "01a28d5d-ba2d-7001-81a5-426d0d75163b",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+        "memory_settings_revision": "01a28d5d-ba2d-7001-81a5-426d0d75163b",
+        "run_id": "01a28d5d-ba29-7d32-8df2-30251ac461ad",
+        "project_activity_position": "11",
+        "closed_proposal_ids": []
+      }
+    },
+    "C2": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a770019",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5d-ce24-7721-8e5d-020c3bd4a8a5",
+      "author_command_admission_id": "01a28d5d-ce24-7721-8e5d-0210d4aa9ef4",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5d-ce23-71c0-b1e1-735eb9718391"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+      "memory_settings_revision": "01a28d5d-ba2d-7001-81a5-426d0d75163b",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+        "memory_settings_revision": "01a28d5d-ba2d-7001-81a5-426d0d75163b",
+        "run_id": "01a28d5d-ce23-71c0-b1e1-735eb9718391",
+        "project_activity_position": "12",
+        "closed_proposal_ids": []
+      }
+    },
+    "D1": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a77001b",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5d-d8db-71c3-b03b-ba05e52b6c7e",
+      "author_command_admission_id": "01a28d5d-d8db-71c3-b03b-ba199dba8ef1",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5d-d8da-7060-923b-7849f48915f6"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5d-d8da-7060-923b-783b3f689dce",
+      "memory_settings_revision": "01a28d5d-d8dd-7810-8643-3de49821b53e",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5d-d8da-7060-923b-783b3f689dce",
+        "memory_settings_revision": "01a28d5d-d8dd-7810-8643-3de49821b53e",
+        "run_id": "01a28d5d-d8da-7060-923b-7849f48915f6",
+        "project_activity_position": "13",
+        "closed_proposal_ids": []
+      }
+    },
+    "D1v": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a77001d",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5e-0148-7521-ae26-75f5e2db6c17",
+      "author_command_admission_id": "01a28d5e-0148-7521-ae26-760d0b506686",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5e-014a-7912-9574-0ce964b78056"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+      "conversation_id": "01a28d5d-d8da-7060-923b-783b3f689dce",
+      "memory_settings_revision": "01a28d5d-d8dd-7810-8643-3de49821b53e",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5c-aafc-7672-9c0a-9074422b6008",
+        "conversation_id": "01a28d5d-d8da-7060-923b-783b3f689dce",
+        "memory_settings_revision": "01a28d5d-d8dd-7810-8643-3de49821b53e",
+        "run_id": "01a28d5e-014a-7912-9574-0ce964b78056",
+        "project_activity_position": "14",
+        "closed_proposal_ids": [
+          "01a28d5d-f547-7732-8b33-0dc33d411b9d"
+        ]
+      }
+    },
+    "accept": {
+      "schema_id": "storyos.command.accept-proposal.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-03025a77001f",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+      },
+      "command_id": "01a28d5e-249f-7f80-9198-e97c80dd475b",
+      "author_command_admission_id": "01a28d5e-249f-7f80-9198-e98ba0c04b04",
+      "receipt": {
+        "receipt_id": "01a28d5e-249f-7f80-9198-e99a04fae769",
+        "project_scope": {
+          "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+          "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e"
+        },
+        "command_digest": {
+          "algorithm": "sha256",
+          "profile": "storyos.command.acceptProposal.jcs.v1",
+          "value_hex_lowercase": "d2f402fedfb02de33c65b197f051e008067cbe8d2c313e6cf522e0f42f2560f4"
+        },
+        "idempotency_key": "018f0000-0000-7001-8000-03025a770020",
+        "author_command_admission_id": "01a28d5e-249f-7f80-9198-e98ba0c04b04",
+        "proposal_id": "01a28d5e-1548-7681-9647-6cc172b41ab5",
+        "proposal_revision_id": "01a28d5e-1548-7681-9647-6cd9a9a2712c",
+        "validation_receipt_id": "01a28d5e-1548-7681-9647-6cedde12463b",
+        "selected_operation_ids": [
+          "01a28d5e-154d-7e31-ba2a-598aff173a15"
+        ],
+        "prior_authoritative_revision_ids": [
+          "01a28d5c-aa1e-7661-a973-fcf8d6eed982"
+        ],
+        "resulting_authoritative_revision_ids": [
+          "01a28d5e-24a3-73b1-b2b1-b77eba82bfe5"
+        ],
+        "authoritative_commit_ids": [
+          "01a28d5e-24a3-73b1-b2b1-b7966de57751"
+        ],
+        "condition_refs": [],
+        "result": "applied",
+        "created_at": "2026-12-19T08:14:46.947Z"
+      },
+      "project": {
+        "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+        }
+      },
+      "effect": {
+        "kind": "applied",
+        "author_action_sequence": "5",
+        "authoritative_commit_id": "01a28d5e-24a3-73b1-b2b1-b7966de57751",
+        "authoritative_revision": {
+          "revision_id": "01a28d5e-24a3-73b1-b2b1-b77eba82bfe5",
+          "body": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。\n守塔的人每天傍晚爬上一百二十级台阶去点灯。\n夜里的雾很重，船都停在港里。",
+          "blocks": [
+            {
+              "manuscript_block_id": "01a28d5c-a9fb-7542-b953-95f3910012ff",
+              "block_kind": "paragraph",
+              "text": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。"
+            },
+            {
+              "manuscript_block_id": "018f0000-0000-7001-8000-03025a77000c",
+              "block_kind": "paragraph",
+              "text": "守塔的人每天傍晚爬上一百二十级台阶去点灯。"
+            },
+            {
+              "manuscript_block_id": "018f0000-0000-7001-8000-03025a77000d",
+              "block_kind": "paragraph",
+              "text": "夜里的雾很重，船都停在港里。"
+            }
+          ]
+        },
+        "project_activity_position": "15",
+        "target_resolution": "exact_base"
+      },
+      "editor_session_state": {
+        "editor_session": {
+          "editor_session_id": "01a28d5c-aa01-7000-a2d1-9212d5e091b0",
+          "client_session_binding_ref": "9957951b8bac06dc88f8f695fa9144fab9c8f94a980446679cef776b58b4b689",
+          "client_session_generation": "1",
+          "client_contract_revision": "storyos.web-client.release-1.v3",
+          "security_policy_revision": "storyos.web-security-policy.release-1.v1",
+          "opened_at": "2026-12-19T08:13:10.018Z",
+          "disposition": "open"
+        },
+        "base_snapshot": {
+          "snapshot_id": "01a28d5e-24a7-78e0-8d6d-4866a77ea545",
+          "chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0",
+          "project_activity_position": "15",
+          "authoritative_head_revision_id": "01a28d5e-24a3-73b1-b2b1-b77eba82bfe5",
+          "proposal_head_revision_ids": [],
+          "target_refs": [
+            "manuscript:01a28d5c-a9f8-72c1-a407-85cac07aabb0"
+          ],
+          "observed_ownership_partition": "authoritative",
+          "materialized_revision": {
+            "revision_id": "01a28d5e-24a3-73b1-b2b1-b77eba82bfe5",
+            "body": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。\n守塔的人每天傍晚爬上一百二十级台阶去点灯。\n夜里的雾很重，船都停在港里。",
+            "blocks": [
+              {
+                "manuscript_block_id": "01a28d5c-a9fb-7542-b953-95f3910012ff",
+                "block_kind": "paragraph",
+                "text": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。"
+              },
+              {
+                "manuscript_block_id": "018f0000-0000-7001-8000-03025a77000c",
+                "block_kind": "paragraph",
+                "text": "守塔的人每天傍晚爬上一百二十级台阶去点灯。"
+              },
+              {
+                "manuscript_block_id": "018f0000-0000-7001-8000-03025a77000d",
+                "block_kind": "paragraph",
+                "text": "夜里的雾很重，船都停在港里。"
+              }
+            ]
+          },
+          "materialized_payload_digest": {
+            "algorithm": "sha256",
+            "profile": "storyos.canonical-payload.sha256.v1",
+            "value_hex_lowercase": "14408802373e8f3e5594adebdc434bbd139f17fcf1fd3d2215d4ba20e69849a4"
+          },
+          "created_at": "2026-12-19T08:14:46.951Z"
+        },
+        "author_undo_frontier_sequence": "5"
+      }
+    }
+  }
+}

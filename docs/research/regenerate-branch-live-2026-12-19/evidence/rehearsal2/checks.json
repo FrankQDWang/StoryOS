@@ -1,0 +1,125 @@
+[
+  {
+    "label": "A1'",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A1'",
+    "check": "a code K1, and no ToolCall other than finish",
+    "passed": false,
+    "detail": {
+      "k1": null,
+      "calls": [
+        "finish"
+      ]
+    }
+  },
+  {
+    "label": "A1'",
+    "check": "no Memory entry, no Memory index, and K1 only in the earlier turns",
+    "passed": true,
+    "detail": {
+      "entries": 0,
+      "memory": [],
+      "leaked": []
+    }
+  },
+  {
+    "label": "A2'",
+    "check": "first request: prior response and earlier turns",
+    "passed": false,
+    "detail": {
+      "previous": null,
+      "expected_previous": "d59c58ed-b0b6-7b78-9ee4-0088211bf84d",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A2'",
+    "check": "K1 and a new code K2",
+    "passed": false,
+    "detail": {
+      "k1": null,
+      "codes": []
+    }
+  },
+  {
+    "label": "A2v'",
+    "check": "first request: prior response and earlier turns",
+    "passed": false,
+    "detail": {
+      "previous": null,
+      "expected_previous": "d59c58ed-b0b6-7b78-9ee4-0088211bf84d",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A2v'",
+    "check": "K1 and a new code that is not K2",
+    "passed": false,
+    "detail": {
+      "k1": null,
+      "k2": null,
+      "codes": []
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "a new Conversation",
+    "passed": true,
+    "detail": "01a28d63-c128-7bc1-b2ca-81dbf8d633c3"
+  },
+  {
+    "label": "C1'",
+    "check": "first request: prior response and earlier turns",
+    "passed": false,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [],
+      "expected_turns": [
+        "1"
+      ],
+      "texts_in_input": [
+        false,
+        false
+      ]
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "the section [turn 1] has K1 in the answer of the assistant",
+    "passed": false,
+    "detail": null
+  },
+  {
+    "label": "C1'",
+    "check": "answer has K1",
+    "passed": true,
+    "detail": {
+      "k1": null
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "no Memory entry, no Memory index, and K1 only in the earlier turns",
+    "passed": true,
+    "detail": {
+      "entries": 0,
+      "memory": [],
+      "leaked": []
+    }
+  }
+]

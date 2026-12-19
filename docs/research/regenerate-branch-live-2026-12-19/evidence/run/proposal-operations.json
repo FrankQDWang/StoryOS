@@ -1,0 +1,28 @@
+[
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+    "proposal_id": "01a28d5d-f547-7732-8b33-0dc33d411b9d",
+    "operation_id": "01a28d5d-f550-70a1-a142-ab63ebb1f17f",
+    "manuscript_block_id": "01a28d5c-a9fb-7542-b953-95f3910012ff",
+    "resolution": "pending",
+    "reservation_state": "resolved",
+    "candidate_text": "雾港的灯塔立在海湾北端，白塔斑驳，灯每九秒转过一圈，扫过灰色海面和码头旧木屋。",
+    "predecessor_operation_ids": [],
+    "candidate_blocks": null,
+    "operation_kind": "replacement"
+  },
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+    "proposal_id": "01a28d5e-1548-7681-9647-6cc172b41ab5",
+    "operation_id": "01a28d5e-154d-7e31-ba2a-598aff173a15",
+    "manuscript_block_id": "01a28d5c-a9fb-7542-b953-95f3910012ff",
+    "resolution": "applied",
+    "reservation_state": "resolved",
+    "candidate_text": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。",
+    "predecessor_operation_ids": [],
+    "candidate_blocks": null,
+    "operation_kind": "replacement"
+  }
+]

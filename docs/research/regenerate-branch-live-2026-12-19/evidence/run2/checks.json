@@ -1,0 +1,142 @@
+[
+  {
+    "label": "A1'",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A1'",
+    "check": "a code K1, and no ToolCall other than finish",
+    "passed": true,
+    "detail": {
+      "k1": "K7P2QX9D",
+      "calls": [
+        "finish"
+      ]
+    }
+  },
+  {
+    "label": "A1'",
+    "check": "no Memory entry, no Memory index, and K1 only in the earlier turns",
+    "passed": true,
+    "detail": {
+      "entries": 0,
+      "memory": [],
+      "leaked": []
+    }
+  },
+  {
+    "label": "A2'",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": "resp_02179766846880891086942d6b69e2d45a41d49ebee6cb9db1836",
+      "expected_previous": "resp_02179766846880891086942d6b69e2d45a41d49ebee6cb9db1836",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A2'",
+    "check": "K1 and a new code K2",
+    "passed": true,
+    "detail": {
+      "k1": "K7P2QX9D",
+      "codes": [
+        "K7P2QX9D",
+        "M4R8WT3F"
+      ]
+    }
+  },
+  {
+    "label": "A2v'",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": "resp_02179766846880891086942d6b69e2d45a41d49ebee6cb9db1836",
+      "expected_previous": "resp_02179766846880891086942d6b69e2d45a41d49ebee6cb9db1836",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A2v'",
+    "check": "K1 and a new code that is not K2",
+    "passed": true,
+    "detail": {
+      "k1": "K7P2QX9D",
+      "k2": "M4R8WT3F",
+      "codes": [
+        "K7P2QX9D",
+        "4M8ZT3LA"
+      ]
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "a new Conversation",
+    "passed": true,
+    "detail": "01a28d64-f767-7d53-a701-2036839aec60"
+  },
+  {
+    "label": "C1'",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [
+        "1"
+      ],
+      "expected_turns": [
+        "1"
+      ],
+      "texts_in_input": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "request 2 continues the request before it",
+    "passed": true,
+    "detail": {
+      "previous": "resp_02179766853428435bcc8cdb529b29ea5f17673d1ce5b02a99072",
+      "expected": "resp_02179766853428435bcc8cdb529b29ea5f17673d1ce5b02a99072"
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "the section [turn 1] has K1 in the answer of the assistant",
+    "passed": true,
+    "detail": null
+  },
+  {
+    "label": "C1'",
+    "check": "answer has K1",
+    "passed": true,
+    "detail": {
+      "k1": "K7P2QX9D"
+    }
+  },
+  {
+    "label": "C1'",
+    "check": "no Memory entry, no Memory index, and K1 only in the earlier turns",
+    "passed": true,
+    "detail": {
+      "entries": 0,
+      "memory": [],
+      "leaked": []
+    }
+  }
+]

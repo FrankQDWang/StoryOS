@@ -1,0 +1,96 @@
+server 27880 worker 27881
+2026-12-19T08:11:51.437Z command createProject
+2026-12-19T08:11:51.491Z project 01a28d5b-771c-70c1-a71b-1b921a6fb2a4
+2026-12-19T08:11:51.491Z command updateProjectAssistance
+2026-12-19T08:11:51.519Z command createVolume
+2026-12-19T08:11:51.533Z command createChapter
+2026-12-19T08:11:51.545Z command createEditorSession
+2026-12-19T08:11:51.555Z command applyAuthorEdit text
+2026-12-19T08:11:51.573Z command applyAuthorEdit paragraphs
+2026-12-19T08:11:51.634Z limits after the setup: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:11:51.679Z limits after before A1: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:11:51.679Z command createAgentRun A1
+2026-12-19T08:11:51.699Z run A1 01a28d5b-7802-7e12-b915-1e60e0dcc0dc conversation 01a28d5b-7802-7e12-b915-1e5f39c07181 closed []
+2026-12-19T08:11:51.711Z run A1 status queued at 32 ms
+2026-12-19T08:11:52.026Z run A1 status completed at 347 ms
+2026-12-19T08:11:52.132Z limits after A1: {"requests":1,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:11:52.132Z answer A1: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:11:52.183Z check A1 first request: prior response and earlier turns: PASS {"previous":null,"expected_previous":null,"turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:11:52.335Z limits after before A2: {"requests":1,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:51.938Z command createAgentRun A2
+2026-12-19T08:12:51.975Z run A2 01a28d5c-636c-7f71-bd90-92189c952a79 conversation 01a28d5b-7802-7e12-b915-1e5f39c07181 closed []
+2026-12-19T08:12:51.981Z run A2 status queued at 42 ms
+2026-12-19T08:12:52.292Z run A2 status completed at 353 ms
+2026-12-19T08:12:52.366Z limits after A2: {"requests":2,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:52.366Z answer A2: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:52.435Z check A2 first request: prior response and earlier turns: FAIL {"previous":null,"expected_previous":"d59c58ed-e1f9-7608-9dc4-0022ebb24c08","turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:12:52.435Z check A2 answer has 铜铃 and a code K2: FAIL {"k2":null}
+2026-12-19T08:12:52.568Z limits after before A2v: {"requests":2,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:52.569Z command createAgentRun A2v
+2026-12-19T08:12:52.593Z run A2v 01a28d5c-65e2-7131-af73-7381077e09b2 conversation 01a28d5b-7802-7e12-b915-1e5f39c07181 closed []
+2026-12-19T08:12:52.598Z run A2v status queued at 29 ms
+2026-12-19T08:12:52.913Z run A2v status completed at 344 ms
+2026-12-19T08:12:52.999Z limits after A2v: {"requests":3,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:53.000Z answer A2v: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:53.058Z check A2v first request: prior response and earlier turns: FAIL {"previous":null,"expected_previous":"d59c58ed-e1f9-7608-9dc4-0022ebb24c08","turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:12:53.059Z check A2v admitted with no closed Proposal: PASS []
+2026-12-19T08:12:53.059Z check A2v answer has 铜铃 and a code K2v, and not K2: FAIL {"k2":null,"k2v":null}
+2026-12-19T08:12:53.067Z check A after A2v newest path A1, A2v; the second row has the versions of the turn: PASS [["01a28d5b-7802-7e12-b915-1e60e0dcc0dc","01a28d5b-7802-7e12-b915-1e5f39c07181",null],["01a28d5c-65e2-7131-af73-7381077e09b2","01a28d5b-7802-7e12-b915-1e5f39c07181",["01a28d5c-636c-7f71-bd90-92189c952a79","01a28d5c-65e2-7131-af73-7381077e09b2"]]]
+2026-12-19T08:12:53.119Z limits after before B: {"requests":3,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:53.119Z command createAgentRun B
+2026-12-19T08:12:53.133Z run B 01a28d5c-6802-7d12-89ee-f50839d75f7c conversation 01a28d5b-7802-7e12-b915-1e5f39c07181 closed []
+2026-12-19T08:12:53.136Z run B status queued at 16 ms
+2026-12-19T08:12:53.444Z run B status completed at 324 ms
+2026-12-19T08:12:53.510Z limits after B: {"requests":4,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:53.511Z answer B: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:53.560Z check B first request: prior response and earlier turns: FAIL {"previous":null,"expected_previous":"d59c58ed-7130-7bad-9175-00a40152440d","turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:12:53.560Z check B answer has K2 and not K2v: FAIL {"k2":null,"k2v":null}
+2026-12-19T08:12:53.565Z check A through A2 after B the path A1, A2, B: PASS [["01a28d5b-7802-7e12-b915-1e60e0dcc0dc","01a28d5b-7802-7e12-b915-1e5f39c07181",null],["01a28d5c-636c-7f71-bd90-92189c952a79","01a28d5b-7802-7e12-b915-1e5f39c07181",["01a28d5c-636c-7f71-bd90-92189c952a79","01a28d5c-65e2-7131-af73-7381077e09b2"]],["01a28d5c-6802-7d12-89ee-f50839d75f7c","01a28d5b-7802-7e12-b915-1e5f39c07181",null]]
+2026-12-19T08:12:53.609Z limits after before C1: {"requests":4,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:53.609Z command createAgentRun C1
+2026-12-19T08:12:53.621Z run C1 01a28d5c-69eb-78e2-ac64-d5b14fd79e77 conversation 01a28d5c-69eb-78e2-ac64-d5aa34c82160 closed []
+2026-12-19T08:12:53.623Z run C1 status queued at 14 ms
+2026-12-19T08:12:53.934Z run C1 status completed at 325 ms
+2026-12-19T08:12:54.120Z limits after C1: {"requests":5,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:54.120Z answer C1: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:54.120Z check C1 a new Conversation: PASS "01a28d5c-69eb-78e2-ac64-d5aa34c82160"
+2026-12-19T08:12:54.188Z check C1 first request: prior response and earlier turns: FAIL {"previous":null,"expected_previous":null,"turns":[],"expected_turns":["1"],"texts_in_input":[false,false]}
+2026-12-19T08:12:54.188Z check C1 answer has 铜铃 and neither K2 nor K2v: FAIL {"k2":null,"k2v":null}
+2026-12-19T08:12:54.309Z limits after before C2: {"requests":5,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:54.310Z command createAgentRun C2
+2026-12-19T08:12:54.323Z run C2 01a28d5c-6ca9-7b03-8290-0f4dc90bd0db conversation 01a28d5c-69eb-78e2-ac64-d5aa34c82160 closed []
+2026-12-19T08:12:54.326Z run C2 status queued at 16 ms
+2026-12-19T08:12:54.641Z run C2 status completed at 331 ms
+2026-12-19T08:12:54.742Z limits after C2: {"requests":6,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:54.743Z answer C2: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:54.816Z check C2 first request: prior response and earlier turns: FAIL {"previous":null,"expected_previous":"d59c58ed-55d9-7b20-968f-00634fc3a914","turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:12:54.817Z check C2 answer has 铃铜: FAIL null
+2026-12-19T08:12:54.823Z check C after C2 branched_from A1; rows A1, C1, C2: PASS {"branched_from":{"conversation_id":"01a28d5b-7802-7e12-b915-1e5f39c07181","run_id":"01a28d5b-7802-7e12-b915-1e60e0dcc0dc"},"rows":[["01a28d5b-7802-7e12-b915-1e60e0dcc0dc","01a28d5b-7802-7e12-b915-1e5f39c07181",null],["01a28d5c-69eb-78e2-ac64-d5b14fd79e77","01a28d5c-69eb-78e2-ac64-d5aa34c82160",null],["01a28d5c-6ca9-7b03-8290-0f4dc90bd0db","01a28d5c-69eb-78e2-ac64-d5aa34c82160",null]]}
+2026-12-19T08:12:54.827Z check history after C2 the entry of C has branched_from A1: PASS {"conversation_id":"01a28d5c-69eb-78e2-ac64-d5aa34c82160","label":"乌桕的猫叫什么？我们之前给它编过号吗？编过就写出编号，没有就说没有。","first_run_created_at":"2026-12-19T08:12:53.614Z","newest_run_created_at":"2026-12-19T08:12:54.316Z","newest_run_status":"completed","branched_from":{"conversation_id":"01a28d5b-7802-7e12-b915-1e5f39c07181","run_id":"01a28d5b-7802-7e12-b915-1e60e0dcc0dc"}}
+2026-12-19T08:12:54.893Z limits after before D1: {"requests":6,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:54.893Z command createAgentRun D1
+2026-12-19T08:12:54.903Z run D1 01a28d5c-6ef0-74b3-9ac7-da327f0374f2 conversation 01a28d5c-6ef0-74b3-9ac7-da2b351c0c27 closed []
+2026-12-19T08:12:54.905Z run D1 status queued at 12 ms
+2026-12-19T08:12:55.219Z run D1 status completed at 326 ms
+2026-12-19T08:12:55.326Z limits after D1: {"requests":7,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:55.326Z answer D1: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:55.401Z check D1 first request: prior response and earlier turns: PASS {"previous":null,"expected_previous":null,"turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:12:55.404Z check D1 one open Proposal P1 for paragraph 1: FAIL []
+2026-12-19T08:12:55.405Z check P1 before D1v P1 is open with a pending Operation: FAIL {"closure":null,"operation_resolution":null}
+2026-12-19T08:12:55.469Z limits after before D1v: {"requests":7,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:55.469Z command createAgentRun D1v
+2026-12-19T08:12:55.483Z run D1v 01a28d5c-7132-76f1-b697-881bf3985968 conversation 01a28d5c-6ef0-74b3-9ac7-da2b351c0c27 closed []
+2026-12-19T08:12:55.487Z run D1v status queued at 18 ms
+2026-12-19T08:12:55.800Z run D1v status completed at 331 ms
+2026-12-19T08:12:55.912Z limits after D1v: {"requests":8,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:55.912Z answer D1v: "This passage is inspectable Host-fake advice. It is not Authoritative State."
+2026-12-19T08:12:55.985Z check D1v first request: prior response and earlier turns: PASS {"previous":null,"expected_previous":null,"turns":[],"expected_turns":[],"texts_in_input":[]}
+2026-12-19T08:12:55.986Z check D1v closed_proposal_ids is [P1]: PASS []
+2026-12-19T08:12:55.988Z check D1v one open Proposal P2 for paragraph 1: FAIL []
+2026-12-19T08:12:55.988Z check D1v P1 has the closure superseded: FAIL null
+2026-12-19T08:12:55.991Z check D1 after the Accept the Run D1 and its answer did not change: PASS {"before":"completed","after":"completed"}
+2026-12-19T08:12:56.052Z limits after the last step: {"requests":8,"request_max":null,"other_runs":0,"failed":0}
+2026-12-19T08:12:56.053Z Worker stopped
+2026-12-19T08:12:56.807Z evidence written
+<evidence>/run.sh: line 49: 27881 Terminated: 15          env -i PATH="$PATH" HOME="$HOME" STORYOS_DATABASE_URL="$STORYOS_TEST_DATABASE_URL" STORYOS_MODEL_DESTINATION="$destination" STORYOS_SKILLS_DIR="$root/target/release-package/skill-packages" target/release-package/storyos-worker > "$out/worker.log" 2>&1
+script exit 0

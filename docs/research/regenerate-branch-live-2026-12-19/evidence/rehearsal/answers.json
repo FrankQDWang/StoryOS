@@ -1,0 +1,294 @@
+{
+  "labels": {
+    "01a28d5b-7802-7e12-b915-1e60e0dcc0dc": "A1",
+    "01a28d5c-636c-7f71-bd90-92189c952a79": "A2",
+    "01a28d5c-65e2-7131-af73-7381077e09b2": "A2v",
+    "01a28d5c-6802-7d12-89ee-f50839d75f7c": "B",
+    "01a28d5c-69eb-78e2-ac64-d5b14fd79e77": "C1",
+    "01a28d5c-6ca9-7b03-8290-0f4dc90bd0db": "C2",
+    "01a28d5c-6ef0-74b3-9ac7-da327f0374f2": "D1",
+    "01a28d5c-7132-76f1-b697-881bf3985968": "D1v"
+  },
+  "answers": {
+    "A1": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e1000f",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5b-7802-7e12-b915-1e84344e26ad",
+      "author_command_admission_id": "01a28d5b-7802-7e12-b915-1e96d92ccdba",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+      "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+        "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc",
+        "project_activity_position": "7",
+        "closed_proposal_ids": []
+      }
+    },
+    "A2": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e10011",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-636d-7851-b3fb-bbf739698047",
+      "author_command_admission_id": "01a28d5c-636d-7851-b3fb-bc00f27f7141",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-636c-7f71-bd90-92189c952a79"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+      "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+        "run_id": "01a28d5c-636c-7f71-bd90-92189c952a79",
+        "project_activity_position": "8",
+        "closed_proposal_ids": []
+      }
+    },
+    "A2v": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e10013",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-65e0-7910-82a9-52904230f91b",
+      "author_command_admission_id": "01a28d5c-65e0-7910-82a9-52a0d34817f1",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-65e2-7131-af73-7381077e09b2"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+      "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+        "run_id": "01a28d5c-65e2-7131-af73-7381077e09b2",
+        "project_activity_position": "9",
+        "closed_proposal_ids": []
+      }
+    },
+    "B": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e10015",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-6803-78c1-bb37-dbaa7765cb1c",
+      "author_command_admission_id": "01a28d5c-6803-78c1-bb37-dbbfd5f27dae",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-6802-7d12-89ee-f50839d75f7c"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+      "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "memory_settings_revision": "01a28d5b-7808-7d20-9d37-75e476a95222",
+        "run_id": "01a28d5c-6802-7d12-89ee-f50839d75f7c",
+        "project_activity_position": "10",
+        "closed_proposal_ids": []
+      }
+    },
+    "C1": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e10017",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-69eb-78e2-ac64-d5def74b7923",
+      "author_command_admission_id": "01a28d5c-69eb-78e2-ac64-d5ebb14e666c",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-69eb-78e2-ac64-d5b14fd79e77"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+      "memory_settings_revision": "01a28d5c-69ef-7fb3-b303-0a0c177734c2",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+        "memory_settings_revision": "01a28d5c-69ef-7fb3-b303-0a0c177734c2",
+        "run_id": "01a28d5c-69eb-78e2-ac64-d5b14fd79e77",
+        "project_activity_position": "11",
+        "closed_proposal_ids": []
+      }
+    },
+    "C2": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e10019",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-6ca9-7b03-8290-0f65ba3faf1f",
+      "author_command_admission_id": "01a28d5c-6ca9-7b03-8290-0f740004a2c2",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-6ca9-7b03-8290-0f4dc90bd0db"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+      "memory_settings_revision": "01a28d5c-69ef-7fb3-b303-0a0c177734c2",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+        "memory_settings_revision": "01a28d5c-69ef-7fb3-b303-0a0c177734c2",
+        "run_id": "01a28d5c-6ca9-7b03-8290-0f4dc90bd0db",
+        "project_activity_position": "12",
+        "closed_proposal_ids": []
+      }
+    },
+    "D1": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e1001b",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-6ef0-74b3-9ac7-da56b5010776",
+      "author_command_admission_id": "01a28d5c-6ef0-74b3-9ac7-da6ab8ab0e0f",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-6ef0-74b3-9ac7-da327f0374f2"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5c-6ef0-74b3-9ac7-da2b351c0c27",
+      "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5c-6ef0-74b3-9ac7-da2b351c0c27",
+        "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+        "run_id": "01a28d5c-6ef0-74b3-9ac7-da327f0374f2",
+        "project_activity_position": "13",
+        "closed_proposal_ids": []
+      }
+    },
+    "D1v": {
+      "schema_id": "storyos.command.create-agent-run.response.v2",
+      "correlation_id": "018f0000-0000-7001-8000-0fcaf8e1001d",
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+      },
+      "command_id": "01a28d5c-7130-7121-ba93-487e7b8ed5f3",
+      "author_command_admission_id": "01a28d5c-7130-7121-ba93-48801e43d206",
+      "acknowledgement": "accepted",
+      "operation_ref": {
+        "kind": "agent_run",
+        "run_id": "01a28d5c-7132-76f1-b697-881bf3985968"
+      },
+      "project": {
+        "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4",
+        "title": "雾港",
+        "open": {
+          "kind": "current_chapter",
+          "current_chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70"
+        }
+      },
+      "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+      "conversation_id": "01a28d5c-6ef0-74b3-9ac7-da2b351c0c27",
+      "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+      "effect": {
+        "kind": "admitted",
+        "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+        "conversation_id": "01a28d5c-6ef0-74b3-9ac7-da2b351c0c27",
+        "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+        "run_id": "01a28d5c-7132-76f1-b697-881bf3985968",
+        "project_activity_position": "14",
+        "closed_proposal_ids": []
+      }
+    }
+  }
+}

@@ -1,0 +1,338 @@
+[
+  {
+    "label": "A1",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A1",
+    "check": "request 2 continues the request before it",
+    "passed": true,
+    "detail": {
+      "previous": "resp_03AaKNXKxirBUwlgAAAAB-u6x_AQKCczdttLbpGQCLaswIKCXppwo",
+      "expected": "resp_03AaKNXKxirBUwlgAAAAB-u6x_AQKCczdttLbpGQCLaswIKCXppwo"
+    }
+  },
+  {
+    "label": "A2",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": "resp_03AaKNXNIwrBUwlgAAAAB-u6x_AQFTXDVa7CqgjwCLaswIKCXppwo",
+      "expected_previous": "resp_03AaKNXNIwrBUwlgAAAAB-u6x_AQFTXDVa7CqgjwCLaswIKCXppwo",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A2",
+    "check": "answer has 铜铃 and a code K2",
+    "passed": true,
+    "detail": {
+      "k2": "7K3PQ9ZA"
+    }
+  },
+  {
+    "label": "A2v",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": "resp_03AaKNXNIwrBUwlgAAAAB-u6x_AQFTXDVa7CqgjwCLaswIKCXppwo",
+      "expected_previous": "resp_03AaKNXNIwrBUwlgAAAAB-u6x_AQFTXDVa7CqgjwCLaswIKCXppwo",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "A2v",
+    "check": "admitted with no closed Proposal",
+    "passed": true,
+    "detail": []
+  },
+  {
+    "label": "A2v",
+    "check": "answer has 铜铃 and a code K2v, and not K2",
+    "passed": true,
+    "detail": {
+      "k2": "7K3PQ9ZA",
+      "k2v": "K7Q2X9NB"
+    }
+  },
+  {
+    "label": "A after A2v",
+    "check": "newest path A1, A2v; the second row has the versions of the turn",
+    "passed": true,
+    "detail": [
+      [
+        "01a28d5c-aafc-7672-9c0a-9062ef109fca",
+        "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        null
+      ],
+      [
+        "01a28d5d-a5e5-7b12-b181-1e124c1d30eb",
+        "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        [
+          "01a28d5d-95f7-7951-a7ce-5bcda01cc07d",
+          "01a28d5d-a5e5-7b12-b181-1e124c1d30eb"
+        ]
+      ]
+    ]
+  },
+  {
+    "label": "B",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": "resp_021797668050621b21fcc5b974675a0540e9789aee028517fe434",
+      "expected_previous": "resp_021797668050621b21fcc5b974675a0540e9789aee028517fe434",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "B",
+    "check": "answer has K2 and not K2v",
+    "passed": true,
+    "detail": {
+      "k2": "7K3PQ9ZA",
+      "k2v": "K7Q2X9NB"
+    }
+  },
+  {
+    "label": "A through A2 after B",
+    "check": "the path A1, A2, B",
+    "passed": true,
+    "detail": [
+      [
+        "01a28d5c-aafc-7672-9c0a-9062ef109fca",
+        "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        null
+      ],
+      [
+        "01a28d5d-95f7-7951-a7ce-5bcda01cc07d",
+        "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        [
+          "01a28d5d-95f7-7951-a7ce-5bcda01cc07d",
+          "01a28d5d-a5e5-7b12-b181-1e124c1d30eb"
+        ]
+      ],
+      [
+        "01a28d5d-ae43-76b1-b7c8-8a666335bb3f",
+        "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        null
+      ]
+    ]
+  },
+  {
+    "label": "C1",
+    "check": "a new Conversation",
+    "passed": true,
+    "detail": "01a28d5d-ba29-7d32-8df2-3012d35d6d77"
+  },
+  {
+    "label": "C1",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [
+        "1"
+      ],
+      "expected_turns": [
+        "1"
+      ],
+      "texts_in_input": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "label": "C1",
+    "check": "answer has 铜铃 and neither K2 nor K2v",
+    "passed": true,
+    "detail": {
+      "k2": "7K3PQ9ZA",
+      "k2v": "K7Q2X9NB"
+    }
+  },
+  {
+    "label": "C2",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": "resp_021797668059816259c2bb718a0f70c90536daeeff9eb9ee6cb86",
+      "expected_previous": "resp_021797668059816259c2bb718a0f70c90536daeeff9eb9ee6cb86",
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "C2",
+    "check": "answer has 铃铜",
+    "passed": true,
+    "detail": null
+  },
+  {
+    "label": "C after C2",
+    "check": "branched_from A1; rows A1, C1, C2",
+    "passed": true,
+    "detail": {
+      "branched_from": {
+        "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        "run_id": "01a28d5c-aafc-7672-9c0a-9062ef109fca"
+      },
+      "rows": [
+        [
+          "01a28d5c-aafc-7672-9c0a-9062ef109fca",
+          "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+          null
+        ],
+        [
+          "01a28d5d-ba29-7d32-8df2-30251ac461ad",
+          "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+          null
+        ],
+        [
+          "01a28d5d-ce23-71c0-b1e1-735eb9718391",
+          "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "label": "history after C2",
+    "check": "the entry of C has branched_from A1",
+    "passed": true,
+    "detail": {
+      "conversation_id": "01a28d5d-ba29-7d32-8df2-3012d35d6d77",
+      "label": "乌桕的猫叫什么？我们之前给它编过号吗？编过就写出编号，没有就说没有。",
+      "first_run_created_at": "2026-12-19T08:14:19.692Z",
+      "newest_run_created_at": "2026-12-19T08:14:24.808Z",
+      "newest_run_status": "completed",
+      "branched_from": {
+        "conversation_id": "01a28d5c-aafc-7672-9c0a-90593bb7ea9f",
+        "run_id": "01a28d5c-aafc-7672-9c0a-9062ef109fca"
+      }
+    }
+  },
+  {
+    "label": "D1",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "D1",
+    "check": "request 2 continues the request before it",
+    "passed": true,
+    "detail": {
+      "previous": "resp_03AaKNXdmrrBX5FgAAAAB-u6x_AQEXr4fXAhwsLgCLaswIKCXppwo",
+      "expected": "resp_03AaKNXdmrrBX5FgAAAAB-u6x_AQEXr4fXAhwsLgCLaswIKCXppwo"
+    }
+  },
+  {
+    "label": "D1",
+    "check": "one open Proposal P1 for paragraph 1",
+    "passed": true,
+    "detail": [
+      [
+        "01a28d5d-f547-7732-8b33-0dc33d411b9d",
+        "01a28d5c-a9fb-7542-b953-95f3910012ff"
+      ]
+    ]
+  },
+  {
+    "label": "P1 before D1v",
+    "check": "P1 is open with a pending Operation",
+    "passed": true,
+    "detail": {
+      "closure": "open",
+      "operation_resolution": "pending"
+    }
+  },
+  {
+    "label": "D1v",
+    "check": "first request: prior response and earlier turns",
+    "passed": true,
+    "detail": {
+      "previous": null,
+      "expected_previous": null,
+      "turns": [],
+      "expected_turns": [],
+      "texts_in_input": []
+    }
+  },
+  {
+    "label": "D1v",
+    "check": "request 2 continues the request before it",
+    "passed": true,
+    "detail": {
+      "previous": "resp_03AaKNXgIhrBVaywAAAAB-u6x_AQFrdbDEYDOqmwCLaswIKCXppwo",
+      "expected": "resp_03AaKNXgIhrBVaywAAAAB-u6x_AQFrdbDEYDOqmwCLaswIKCXppwo"
+    }
+  },
+  {
+    "label": "D1v",
+    "check": "closed_proposal_ids is [P1]",
+    "passed": true,
+    "detail": [
+      "01a28d5d-f547-7732-8b33-0dc33d411b9d"
+    ]
+  },
+  {
+    "label": "D1v",
+    "check": "one open Proposal P2 for paragraph 1",
+    "passed": true,
+    "detail": [
+      [
+        "01a28d5e-1548-7681-9647-6cc172b41ab5",
+        "01a28d5c-a9fb-7542-b953-95f3910012ff"
+      ]
+    ]
+  },
+  {
+    "label": "D1v",
+    "check": "P1 has the closure superseded",
+    "passed": true,
+    "detail": "superseded"
+  },
+  {
+    "label": "Accept",
+    "check": "applied, and paragraph 1 is the candidate of P2",
+    "passed": true,
+    "detail": {
+      "result": "applied",
+      "text": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。",
+      "candidate": "雾港的灯塔立在海湾最北端，白色塔身斑驳，塔顶的灯每隔九秒扫过灰色海面和码头的旧木屋。"
+    }
+  },
+  {
+    "label": "D1 after the Accept",
+    "check": "the Run D1 and its answer did not change",
+    "passed": false,
+    "detail": {
+      "before": "completed",
+      "after": "completed"
+    }
+  }
+]

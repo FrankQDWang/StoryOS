@@ -1,0 +1,26 @@
+[
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+    "proposal_id": "01a28d5d-f547-7732-8b33-0dc33d411b9d",
+    "kind": "block_edit",
+    "chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0",
+    "manuscript_block_id": "01a28d5c-a9fb-7542-b953-95f3910012ff",
+    "source_run_id": "01a28d5d-d8da-7060-923b-7849f48915f6",
+    "source_decision_id": "01a28d5d-f535-7992-b3ca-837c85fe9142",
+    "bundle_policy": "none",
+    "source_lineage": null
+  },
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a28d5c-a996-7080-a1d5-2f0ba483b76e",
+    "proposal_id": "01a28d5e-1548-7681-9647-6cc172b41ab5",
+    "kind": "block_edit",
+    "chapter_id": "01a28d5c-a9f8-72c1-a407-85cac07aabb0",
+    "manuscript_block_id": "01a28d5c-a9fb-7542-b953-95f3910012ff",
+    "source_run_id": "01a28d5e-014a-7912-9574-0ce964b78056",
+    "source_decision_id": "01a28d5e-1535-7ee3-96bc-8eeea3d0e5ef",
+    "bundle_policy": "none",
+    "source_lineage": null
+  }
+]

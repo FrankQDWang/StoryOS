@@ -1,0 +1,701 @@
+{
+  "A after A2v": {
+    "schema_id": "storyos.query.project-conversation.response.v2",
+    "correlation_id": "01a28d5c-67ca-7ee0-bfe4-7745a704534a",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+    },
+    "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+    "completeness": "complete",
+    "runs": [
+      {
+        "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "author_message": "记住：灯塔守护人名叫「乌桕」，他养的猫叫「铜铃」。只回答「记住了」。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:11:51.685Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5b-783a-7fa1-a415-b539eb66be4e",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5b-7840-7990-8b39-ab567b9b6144"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5b-783a-7fa1-a415-b539eb66be4e",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      },
+      {
+        "run_id": "01a28d5c-65e2-7131-af73-7381077e09b2",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "versions": [
+          "01a28d5c-636c-7f71-bd90-92189c952a79",
+          "01a28d5c-65e2-7131-af73-7381077e09b2"
+        ],
+        "author_message": "给乌桕的猫编一个 8 位编号，大写字母和数字随机混合。只回答：「<猫的名字>的编号是<编号>」。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:12:52.583Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5c-660e-7830-827d-91c39f59f4c8",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5c-6619-76f0-b1fc-e8235df4bbcd"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5c-660e-7830-827d-91c39f59f4c8",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      }
+    ]
+  },
+  "A through A2 after B": {
+    "schema_id": "storyos.query.project-conversation.response.v2",
+    "correlation_id": "01a28d5c-69bc-7c93-89b1-5eb4c4624be6",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+    },
+    "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+    "completeness": "complete",
+    "runs": [
+      {
+        "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "author_message": "记住：灯塔守护人名叫「乌桕」，他养的猫叫「铜铃」。只回答「记住了」。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:11:51.685Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5b-783a-7fa1-a415-b539eb66be4e",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5b-7840-7990-8b39-ab567b9b6144"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5b-783a-7fa1-a415-b539eb66be4e",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      },
+      {
+        "run_id": "01a28d5c-636c-7f71-bd90-92189c952a79",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "versions": [
+          "01a28d5c-636c-7f71-bd90-92189c952a79",
+          "01a28d5c-65e2-7131-af73-7381077e09b2"
+        ],
+        "author_message": "给乌桕的猫编一个 8 位编号，大写字母和数字随机混合。只回答：「<猫的名字>的编号是<编号>」。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:12:51.960Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5c-63a2-7531-bdde-6ea1a68fb247",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5c-63a8-7f22-84b4-394c5a33f76f"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5c-63a2-7531-bdde-6ea1a68fb247",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      },
+      {
+        "run_id": "01a28d5c-6802-7d12-89ee-f50839d75f7c",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "author_message": "刚才那个编号是多少？只回答编号。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:12:53.126Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5c-681b-7000-b06f-93bd9c0c4641",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5c-681f-7602-8749-7e26273db58e"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5c-681b-7000-b06f-93bd9c0c4641",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      }
+    ]
+  },
+  "C after C2": {
+    "schema_id": "storyos.query.project-conversation.response.v2",
+    "correlation_id": "01a28d5c-6ea6-7401-a565-d9e7d3939f3c",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+    },
+    "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+    "completeness": "complete",
+    "runs": [
+      {
+        "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc",
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "author_message": "记住：灯塔守护人名叫「乌桕」，他养的猫叫「铜铃」。只回答「记住了」。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:11:51.685Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5b-783a-7fa1-a415-b539eb66be4e",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5b-7840-7990-8b39-ab567b9b6144"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5b-783a-7fa1-a415-b539eb66be4e",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      },
+      {
+        "run_id": "01a28d5c-69eb-78e2-ac64-d5b14fd79e77",
+        "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+        "author_message": "乌桕的猫叫什么？我们之前给它编过号吗？编过就写出编号，没有就说没有。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:12:53.614Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5c-6a00-7e32-9ed0-a5969e49b30e",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5c-6a04-7552-94cd-93640e546f2f"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5c-6a00-7e32-9ed0-a5969e49b30e",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      },
+      {
+        "run_id": "01a28d5c-6ca9-7b03-8290-0f4dc90bd0db",
+        "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+        "author_message": "把你上一条回答里猫的名字倒过来写，只回答这两个字。",
+        "chapter_id": "01a28d5b-7773-7d33-ae76-7414a9790c70",
+        "status": "completed",
+        "created_at": "2026-12-19T08:12:54.316Z",
+        "steering_inputs": [],
+        "decision": {
+          "kind": "advisory",
+          "decision_id": "01a28d5c-6cc4-7493-a2c4-d1be7daa09ed",
+          "selected": true,
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+          "continuation": {
+            "kind": "present",
+            "continuation_binding_id": "01a28d5c-6cc9-75f0-9b05-3ea8603ebbad"
+          }
+        },
+        "results": [
+          {
+            "kind": "answer",
+            "decision_id": "01a28d5c-6cc4-7493-a2c4-d1be7daa09ed",
+            "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+          }
+        ],
+        "unknown_create_successor": {
+          "kind": "absent"
+        }
+      }
+    ],
+    "branched_from": {
+      "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+      "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc"
+    }
+  },
+  "history after C2": {
+    "schema_id": "storyos.query.project-conversations.response.v1",
+    "correlation_id": "01a28d5c-6eaa-7f70-93a0-6f034b896805",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+    },
+    "completeness": "complete",
+    "conversations": [
+      {
+        "conversation_id": "01a28d5c-69eb-78e2-ac64-d5aa34c82160",
+        "label": "乌桕的猫叫什么？我们之前给它编过号吗？编过就写出编号，没有就说没有。",
+        "first_run_created_at": "2026-12-19T08:12:53.614Z",
+        "newest_run_created_at": "2026-12-19T08:12:54.316Z",
+        "newest_run_status": "completed",
+        "branched_from": {
+          "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+          "run_id": "01a28d5b-7802-7e12-b915-1e60e0dcc0dc"
+        }
+      },
+      {
+        "conversation_id": "01a28d5b-7802-7e12-b915-1e5f39c07181",
+        "label": "记住：灯塔守护人名叫「乌桕」，他养的猫叫「铜铃」。只回答「记住了」。",
+        "first_run_created_at": "2026-12-19T08:11:51.685Z",
+        "newest_run_created_at": "2026-12-19T08:12:53.126Z",
+        "newest_run_status": "completed"
+      }
+    ]
+  },
+  "D1 before D1v": {
+    "schema_id": "storyos.query.agent-run.response.v3",
+    "correlation_id": "01a28d5c-70f0-7dc3-a091-8938936e8671",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+    },
+    "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+    "conversation_id": "01a28d5c-6ef0-74b3-9ac7-da2b351c0c27",
+    "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+    "captured_memory_settings": {
+      "kind": "available",
+      "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+      "use_enabled": true,
+      "contribution_enabled": true
+    },
+    "steering_inputs": [],
+    "run_id": "01a28d5c-6ef0-74b3-9ac7-da327f0374f2",
+    "status": "completed",
+    "context": {
+      "operation_requirement_id": "01a28d5c-6ef5-7b61-831a-0a6076f86e4e",
+      "input_snapshot_id": "01a28d5c-6ef5-7b61-831a-0a78d4b78e41",
+      "purpose": "current_passage_assistance",
+      "token_counting_profile": {
+        "profile_revision": "storyos.token-counting.unicode-scalar.v1",
+        "algorithm_revision": "storyos.statistics.unicode-16.0.0.v1",
+        "item_token_limit": "32000"
+      },
+      "sufficiency": {
+        "kind": "complete"
+      },
+      "considered": [
+        {
+          "source_class": "host_control",
+          "source_version": "01a28d5c-6ef5-7b61-831a-0a6076f86e4e",
+          "token_count": "0",
+          "eligible": true
+        },
+        {
+          "source_class": "author_instruction",
+          "source_version": "01a28d5c-6ef5-7b61-831a-0a78d4b78e41",
+          "token_count": "37",
+          "eligible": true
+        },
+        {
+          "source_class": "working_target",
+          "source_version": "01a28d5b-779a-78c2-a0db-61fdfd4c5081",
+          "token_count": "96",
+          "eligible": true
+        },
+        {
+          "source_class": "instruction_binding",
+          "source_version": "absent",
+          "token_count": "0",
+          "eligible": true
+        },
+        {
+          "source_class": "skill_catalog",
+          "source_version": "sha256:d5b0d6b0334bb44ed8f0fd20d4a198f5708cda7ae0be875e1a69cbe022965253",
+          "token_count": "324",
+          "eligible": true
+        },
+        {
+          "source_class": "chapter_list",
+          "source_version": "sha256:81d3ef7f273912df1cfd0e2187100d70a25c9d22d393e5e41379273b632eafab",
+          "token_count": "38",
+          "eligible": true
+        }
+      ],
+      "selected": [
+        {
+          "source_class": "author_instruction",
+          "source_version": "01a28d5c-6ef5-7b61-831a-0a78d4b78e41",
+          "projection_mode": "exact_required",
+          "token_count": "37",
+          "content": "用 propose_edit 把第一段改写得更简短，只改第一段，然后结束。"
+        },
+        {
+          "source_class": "working_target",
+          "source_version": "01a28d5b-779a-78c2-a0db-61fdfd4c5081",
+          "projection_mode": "exact_required",
+          "token_count": "96",
+          "content": "雾港的灯塔在海湾最北端，白色的塔身被海风吹得斑驳，塔顶的灯每隔九秒转一圈，照亮整片灰色的海面，也照亮码头上那排旧木屋。\n守塔的人每天傍晚爬上一百二十级台阶去点灯。\n夜里的雾很重，船都停在港里。"
+        },
+        {
+          "source_class": "skill_catalog",
+          "source_version": "sha256:d5b0d6b0334bb44ed8f0fd20d4a198f5708cda7ae0be875e1a69cbe022965253",
+          "projection_mode": "exact_required",
+          "token_count": "324",
+          "content": "{\"description\":\"核对前后矛盾：把当前章节（或你选中的文字）与前面的章节和记忆逐项对照，列出人物、时间、地点、物件、情节上的矛盾及出处。只报告，不改稿。\",\"name\":\"conflict-check\"}\n{\"description\":\"局部去机器腔：只挑出本章最明显的几处（默认最多 5 处）机器腔，逐段给出改法，其余文字不动。每处改动都是一条可单独接受、修改或拒绝的建议。\",\"name\":\"local-revision\"}\n{\"description\":\"先对齐再动笔：写新场景之前，先用几行说清这场戏要做什么、谁的视角、冲突、转折和结尾，等你确认后再写。只在你要求先对思路时使用。\",\"name\":\"scene-brief\"}"
+        },
+        {
+          "source_class": "chapter_list",
+          "source_version": "sha256:81d3ef7f273912df1cfd0e2187100d70a25c9d22d393e5e41379273b632eafab",
+          "projection_mode": "exact_required",
+          "token_count": "38",
+          "content": "{\"volume\":\"第一卷\"}\n[1,96,\"灯塔\",\"current\"]"
+        }
+      ],
+      "rejected": [],
+      "host_control": {
+        "distinct_from_destination": true,
+        "destination_visible": true
+      },
+      "assembly_manifest_id": "01a28d5c-6ef5-7b61-831a-0a8a363049e9",
+      "destination_context_manifest": {
+        "kind": "present",
+        "manifest_id": "01a28d5c-6f01-7411-ade1-3f7246929c68"
+      },
+      "outbound_disclosure_manifest": {
+        "kind": "present",
+        "manifest_id": "01a28d5c-6f01-7411-ade1-3f86c07d960a"
+      },
+      "destination_io": {
+        "kind": "host_fake"
+      },
+      "current_availability": {
+        "working_target": {
+          "kind": "current"
+        }
+      }
+    },
+    "decision": {
+      "kind": "advisory",
+      "decision_id": "01a28d5c-6f04-7413-86db-0ad1d0953fc4",
+      "selected": true,
+      "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "continuation": {
+        "kind": "present",
+        "continuation_binding_id": "01a28d5c-6f07-7f50-9d3c-14cf4a9eff6f"
+      }
+    },
+    "results": [
+      {
+        "kind": "answer",
+        "decision_id": "01a28d5c-6f04-7413-86db-0ad1d0953fc4",
+        "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+      }
+    ],
+    "model_attempt": {
+      "kind": "present",
+      "model_attempt_id": "01a28d5c-6f01-7411-ade1-3f42de216272",
+      "destination_attempt_id": "01a28d5c-6f01-7411-ade1-3f532e484423",
+      "outbound_disclosure_event_id": "01a28d5c-6f01-7411-ade1-3f6e982ddeb0",
+      "model_invocation_id": "01a28d5c-6f01-7411-ade1-3fa4ab6d72bc",
+      "dispatch_state": "settled",
+      "prior_continuation": {
+        "kind": "absent"
+      },
+      "known_prior_continuation": {
+        "kind": "absent"
+      },
+      "input_mapping": "none",
+      "admission": {
+        "processing_destination_identity": "01a28d5b-7759-7fc3-b7f7-f819789a4587",
+        "evidence_revision": "1",
+        "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+        "adapter_mapping": "storyos.host-fake.mapping.v2",
+        "project_model_use_binding_revision": "01a28d5b-7759-7fc3-b7f7-f83b16c619bf",
+        "external_compatibility_decision": "01a28d5b-7759-7fc3-b7f7-f8454b738ebe"
+      }
+    },
+    "active_compaction": {
+      "kind": "absent"
+    },
+    "reference_recovery": {
+      "kind": "absent"
+    },
+    "original_result_retrieval": {
+      "kind": "absent"
+    },
+    "unknown_create_successor": {
+      "kind": "absent"
+    },
+    "items": [
+      {
+        "item_id": "fc_finish",
+        "role": "tool",
+        "state": "complete",
+        "phase": "complete",
+        "text": null,
+        "summary": "host_fake_function_call",
+        "call_id": "call_finish",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "refusal": null
+      }
+    ],
+    "usage": {
+      "kind": "unknown"
+    },
+    "cache": {
+      "kind": "not_recorded"
+    },
+    "redaction_profile": "storyos.author.v1"
+  },
+  "D1 after the Accept": {
+    "schema_id": "storyos.query.agent-run.response.v3",
+    "correlation_id": "01a28d5c-7337-7f11-8633-891dc45b1db3",
+    "project_scope": {
+      "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+      "project_id": "01a28d5b-771c-70c1-a71b-1b921a6fb2a4"
+    },
+    "project_agent_id": "01a28d5b-7802-7e12-b915-1e706a7b6782",
+    "conversation_id": "01a28d5c-6ef0-74b3-9ac7-da2b351c0c27",
+    "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+    "captured_memory_settings": {
+      "kind": "available",
+      "memory_settings_revision": "01a28d5c-6ef3-7410-8e07-2781f0e4bbdd",
+      "use_enabled": true,
+      "contribution_enabled": true
+    },
+    "steering_inputs": [],
+    "run_id": "01a28d5c-6ef0-74b3-9ac7-da327f0374f2",
+    "status": "completed",
+    "context": {
+      "operation_requirement_id": "01a28d5c-6ef5-7b61-831a-0a6076f86e4e",
+      "input_snapshot_id": "01a28d5c-6ef5-7b61-831a-0a78d4b78e41",
+      "purpose": "current_passage_assistance",
+      "token_counting_profile": {
+        "profile_revision": "storyos.token-counting.unicode-scalar.v1",
+        "algorithm_revision": "storyos.statistics.unicode-16.0.0.v1",
+        "item_token_limit": "32000"
+      },
+      "sufficiency": {
+        "kind": "complete"
+      },
+      "considered": [
+        {
+          "source_class": "host_control",
+          "source_version": "01a28d5c-6ef5-7b61-831a-0a6076f86e4e",
+          "token_count": "0",
+          "eligible": true
+        },
+        {
+          "source_class": "author_instruction",
+          "source_version": "01a28d5c-6ef5-7b61-831a-0a78d4b78e41",
+          "token_count": "37",
+          "eligible": true
+        },
+        {
+          "source_class": "working_target",
+          "source_version": "01a28d5b-779a-78c2-a0db-61fdfd4c5081",
+          "token_count": "96",
+          "eligible": true
+        },
+        {
+          "source_class": "instruction_binding",
+          "source_version": "absent",
+          "token_count": "0",
+          "eligible": true
+        },
+        {
+          "source_class": "skill_catalog",
+          "source_version": "sha256:d5b0d6b0334bb44ed8f0fd20d4a198f5708cda7ae0be875e1a69cbe022965253",
+          "token_count": "324",
+          "eligible": true
+        },
+        {
+          "source_class": "chapter_list",
+          "source_version": "sha256:81d3ef7f273912df1cfd0e2187100d70a25c9d22d393e5e41379273b632eafab",
+          "token_count": "38",
+          "eligible": true
+        }
+      ],
+      "selected": [
+        {
+          "source_class": "author_instruction",
+          "source_version": "01a28d5c-6ef5-7b61-831a-0a78d4b78e41",
+          "projection_mode": "exact_required",
+          "token_count": "37",
+          "content": "用 propose_edit 把第一段改写得更简短，只改第一段，然后结束。"
+        },
+        {
+          "source_class": "working_target",
+          "source_version": "01a28d5b-779a-78c2-a0db-61fdfd4c5081",
+          "projection_mode": "exact_required",
+          "token_count": "96",
+          "content": "雾港的灯塔在海湾最北端，白色的塔身被海风吹得斑驳，塔顶的灯每隔九秒转一圈，照亮整片灰色的海面，也照亮码头上那排旧木屋。\n守塔的人每天傍晚爬上一百二十级台阶去点灯。\n夜里的雾很重，船都停在港里。"
+        },
+        {
+          "source_class": "skill_catalog",
+          "source_version": "sha256:d5b0d6b0334bb44ed8f0fd20d4a198f5708cda7ae0be875e1a69cbe022965253",
+          "projection_mode": "exact_required",
+          "token_count": "324",
+          "content": "{\"description\":\"核对前后矛盾：把当前章节（或你选中的文字）与前面的章节和记忆逐项对照，列出人物、时间、地点、物件、情节上的矛盾及出处。只报告，不改稿。\",\"name\":\"conflict-check\"}\n{\"description\":\"局部去机器腔：只挑出本章最明显的几处（默认最多 5 处）机器腔，逐段给出改法，其余文字不动。每处改动都是一条可单独接受、修改或拒绝的建议。\",\"name\":\"local-revision\"}\n{\"description\":\"先对齐再动笔：写新场景之前，先用几行说清这场戏要做什么、谁的视角、冲突、转折和结尾，等你确认后再写。只在你要求先对思路时使用。\",\"name\":\"scene-brief\"}"
+        },
+        {
+          "source_class": "chapter_list",
+          "source_version": "sha256:81d3ef7f273912df1cfd0e2187100d70a25c9d22d393e5e41379273b632eafab",
+          "projection_mode": "exact_required",
+          "token_count": "38",
+          "content": "{\"volume\":\"第一卷\"}\n[1,96,\"灯塔\",\"current\"]"
+        }
+      ],
+      "rejected": [],
+      "host_control": {
+        "distinct_from_destination": true,
+        "destination_visible": true
+      },
+      "assembly_manifest_id": "01a28d5c-6ef5-7b61-831a-0a8a363049e9",
+      "destination_context_manifest": {
+        "kind": "present",
+        "manifest_id": "01a28d5c-6f01-7411-ade1-3f7246929c68"
+      },
+      "outbound_disclosure_manifest": {
+        "kind": "present",
+        "manifest_id": "01a28d5c-6f01-7411-ade1-3f86c07d960a"
+      },
+      "destination_io": {
+        "kind": "host_fake"
+      },
+      "current_availability": {
+        "working_target": {
+          "kind": "current"
+        }
+      }
+    },
+    "decision": {
+      "kind": "advisory",
+      "decision_id": "01a28d5c-6f04-7413-86db-0ad1d0953fc4",
+      "selected": true,
+      "text": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "continuation": {
+        "kind": "present",
+        "continuation_binding_id": "01a28d5c-6f07-7f50-9d3c-14cf4a9eff6f"
+      }
+    },
+    "results": [
+      {
+        "kind": "answer",
+        "decision_id": "01a28d5c-6f04-7413-86db-0ad1d0953fc4",
+        "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+      }
+    ],
+    "model_attempt": {
+      "kind": "present",
+      "model_attempt_id": "01a28d5c-6f01-7411-ade1-3f42de216272",
+      "destination_attempt_id": "01a28d5c-6f01-7411-ade1-3f532e484423",
+      "outbound_disclosure_event_id": "01a28d5c-6f01-7411-ade1-3f6e982ddeb0",
+      "model_invocation_id": "01a28d5c-6f01-7411-ade1-3fa4ab6d72bc",
+      "dispatch_state": "settled",
+      "prior_continuation": {
+        "kind": "absent"
+      },
+      "known_prior_continuation": {
+        "kind": "absent"
+      },
+      "input_mapping": "none",
+      "admission": {
+        "processing_destination_identity": "01a28d5b-7759-7fc3-b7f7-f819789a4587",
+        "evidence_revision": "1",
+        "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+        "adapter_mapping": "storyos.host-fake.mapping.v2",
+        "project_model_use_binding_revision": "01a28d5b-7759-7fc3-b7f7-f83b16c619bf",
+        "external_compatibility_decision": "01a28d5b-7759-7fc3-b7f7-f8454b738ebe"
+      }
+    },
+    "active_compaction": {
+      "kind": "absent"
+    },
+    "reference_recovery": {
+      "kind": "absent"
+    },
+    "original_result_retrieval": {
+      "kind": "absent"
+    },
+    "unknown_create_successor": {
+      "kind": "absent"
+    },
+    "items": [
+      {
+        "item_id": "fc_finish",
+        "role": "tool",
+        "state": "complete",
+        "phase": "complete",
+        "text": null,
+        "summary": "host_fake_function_call",
+        "call_id": "call_finish",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "refusal": null
+      }
+    ],
+    "usage": {
+      "kind": "unknown"
+    },
+    "cache": {
+      "kind": "not_recorded"
+    },
+    "redaction_profile": "storyos.author.v1"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "author_message": "请编一个 8 位编号，大写字母和数字随机混合，只回答这个编号。不要调用任何工具，不要写入记忆。",
+  "chapter_id": "01a28d62-cf0e-7a92-a619-4f641ab2c4f6",
+  "context": [
+    {
+      "content": "请编一个 8 位编号，大写字母和数字随机混合，只回答这个编号。不要调用任何工具，不要写入记忆。",
+      "source_class": "author_instruction"
+    },
+    {
+      "content": "雾港的灯塔在海湾最北端，白色的塔身被海风吹得斑驳，塔顶的灯每隔九秒转一圈，照亮整片灰色的海面，也照亮码头上那排旧木屋。\n守塔的人每天傍晚爬上一百二十级台阶去点灯。\n夜里的雾很重，船都停在港里。",
+      "source_class": "working_target"
+    },
+    {
+      "content": "{\"description\":\"核对前后矛盾：把当前章节（或你选中的文字）与前面的章节和记忆逐项对照，列出人物、时间、地点、物件、情节上的矛盾及出处。只报告，不改稿。\",\"name\":\"conflict-check\"}\n{\"description\":\"局部去机器腔：只挑出本章最明显的几处（默认最多 5 处）机器腔，逐段给出改法，其余文字不动。每处改动都是一条可单独接受、修改或拒绝的建议。\",\"name\":\"local-revision\"}\n{\"description\":\"先对齐再动笔：写新场景之前，先用几行说清这场戏要做什么、谁的视角、冲突、转折和结尾，等你确认后再写。只在你要求先对思路时使用。\",\"name\":\"scene-brief\"}",
+      "source_class": "skill_catalog"
+    },
+    {
+      "content": "{\"volume\":\"第一卷\"}\n[1,96,\"灯塔\",\"current\"]",
+      "source_class": "chapter_list"
+    }
+  ],
+  "declared_targets": [
+    {
+      "block_id": "01a28d62-cf12-7371-b50b-471d89e6a444",
+      "kind": "chapter_block"
+    },
+    {
+      "block_id": "018f0000-0000-7001-8000-763875ae000c",
+      "kind": "chapter_block"
+    },
+    {
+      "block_id": "018f0000-0000-7001-8000-763875ae000d",
+      "kind": "chapter_block"
+    }
+  ],
+  "mapping_revision": "storyos.host-fake.mapping.v2",
+  "reasoning": {
+    "effort": "medium"
+  },
+  "tool_choice": "required",
+  "tool_outputs": [],
+  "tools": [
+    "web_search",
+    "web_fetch",
+    "propose_edit",
+    "submit_research",
+    "read_tool_result",
+    "load_skill",
+    "read_skill_resource",
+    "read_chapter",
+    "search_manuscript",
+    "write_memory",
+    "read_memory_entry",
+    "search_memory",
+    "update_plan",
+    "start_subrun",
+    "finish"
+  ]
+}
