@@ -56,19 +56,19 @@ pub(super) async fn get_project_conversation(
         &project_id,
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
-    valid_uuid(&conversation_id)?;
-    if let Some(through_run_id) = query.through_run_id.as_deref() {
-        valid_uuid(through_run_id)?;
-    }
+    // The read gives each identity to PostgreSQL and back to the caller in the canonical form, as
+    // the command does: PostgreSQL does not read each form that `Uuid` reads (`urn:uuid:`).
+    let conversation_id = canonical_uuid(&conversation_id)?;
+    let through_run_id = query
+        .through_run_id
+        .as_deref()
+        .map(canonical_uuid)
+        .transpose()?;
     let reader = project_reader(&state).await?;
-    let Some(read) = read_conversation(
-        &reader,
-        &scope,
-        &conversation_id,
-        query.through_run_id.as_deref(),
-    )
-    .await
-    .map_err(service_unavailable)?
+    let Some(read) =
+        read_conversation(&reader, &scope, &conversation_id, through_run_id.as_deref())
+            .await
+            .map_err(service_unavailable)?
     else {
         return Err(resource_unavailable());
     };

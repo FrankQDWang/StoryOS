@@ -14,6 +14,51 @@ use crate::statement_cache::Client;
 
 use crate::command_sequence::unavailable;
 
+/// The admission query of `place_admission`. The parameters are the owner, the Project, the named
+/// Conversation (`NULL` for a new one), the new `run_id`, and the named Run (`NULL` for none).
+pub(crate) const PLACE_ADMISSION_SQL: &str = concat!(
+    "SELECT $3::text IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM storyos.project_conversations AS conversation
+           WHERE conversation.owner_user_id = $1::text::uuid
+             AND conversation.project_id = $2::text::uuid
+             AND conversation.conversation_id = $3::text::uuid),
+        $5::text IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM storyos.agent_runs AS named
+           WHERE (named.owner_user_id, named.project_id, named.run_id) =
+                 ($1::text::uuid, $2::text::uuid, $5::text::uuid)
+             AND named.run_kind = 'author'
+             AND ($3::text IS NULL OR named.conversation_id = $3::text::uuid)),
+        CASE WHEN $3::text IS NULL AND $5::text IS NOT NULL THEN EXISTS (
+          SELECT 1 FROM storyos.agent_runs AS named
+           WHERE (named.owner_user_id, named.project_id, named.run_id) =
+                 ($1::text::uuid, $2::text::uuid, $5::text::uuid)
+             AND named.run_kind = 'author'
+             AND (named.status <> 'completed' OR NOT EXISTS (
+               SELECT 1 FROM (",
+    crate::agent_run_final_answer::final_answer_rows!("named"),
+    ") AS answer WHERE COALESCE(answer.text, '') <> '')))
+        ELSE false END,
+        $5::text IS NOT NULL AND EXISTS ",
+    crate::agent_run_path::next_conversation_run!(
+        "$1::text::uuid",
+        "$2::text::uuid",
+        "$3::text::uuid",
+        "$5::text::uuid"
+    ),
+    ",
+        EXISTS (
+          SELECT 1 FROM storyos.agent_runs AS run
+           WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
+                 ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+             AND run.status IN ('queued', 'claimed', 'waiting', 'paused'))
+        OR EXISTS (
+          SELECT 1 FROM storyos.agent_runs AS later
+           WHERE (later.owner_user_id, later.project_id, later.conversation_id) =
+                 ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+             AND later.run_id >= $4::text::uuid)
+        OR $5::text::uuid >= $4::text::uuid"
+);
+
 /// The facts of the Conversation of a new Run and of its place. Each fact is read apart from the
 /// others, and Core gives the order of the refusals (ADR 0138).
 ///
@@ -22,7 +67,8 @@ use crate::command_sequence::unavailable;
 ///   Conversation (in any Conversation for a new one).
 /// - `branch`: the new Run is the first Run of a new Conversation after a named Run (ADR 0140).
 /// - `named_run_unfinished`: the named Run is a Run of the author with no final answer: it is not
-///   completed, or it completed with no answer (ADR 0140).
+///   completed, or it completed with no answer (ADR 0140). Only a branch reads this fact, so the
+///   query reads the final answer only for a branch and gives `false` for each other place.
 /// - `named_run_followed`: a Run of the named Conversation comes after the named Run
 ///   (`next_conversation_run`). A branch at the named Run is in another Conversation, so it does
 ///   not count.
@@ -44,47 +90,7 @@ pub(super) async fn place_admission(
     let (_, named) = crate::agent_run_path::place_params(place);
     let row = client
         .query_one(
-            concat!(
-                "SELECT $3::text IS NOT NULL AND NOT EXISTS (
-                      SELECT 1 FROM storyos.project_conversations AS conversation
-                       WHERE conversation.owner_user_id = $1::text::uuid
-                         AND conversation.project_id = $2::text::uuid
-                         AND conversation.conversation_id = $3::text::uuid),
-                    $5::text IS NOT NULL AND NOT EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS named
-                       WHERE (named.owner_user_id, named.project_id, named.run_id) =
-                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
-                         AND named.run_kind = 'author'
-                         AND ($3::text IS NULL OR named.conversation_id = $3::text::uuid)),
-                    EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS named
-                       WHERE (named.owner_user_id, named.project_id, named.run_id) =
-                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
-                         AND named.run_kind = 'author'
-                         AND (named.status <> 'completed' OR NOT EXISTS (
-                           SELECT 1 FROM (",
-                crate::agent_run_final_answer::final_answer_rows!("named"),
-                ") AS answer WHERE COALESCE(answer.text, '') <> ''))),
-                    $5::text IS NOT NULL AND EXISTS ",
-                crate::agent_run_path::next_conversation_run!(
-                    "$1::text::uuid",
-                    "$2::text::uuid",
-                    "$3::text::uuid",
-                    "$5::text::uuid"
-                ),
-                ",
-                    EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS run
-                       WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
-                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                         AND run.status IN ('queued', 'claimed', 'waiting', 'paused'))
-                    OR EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS later
-                       WHERE (later.owner_user_id, later.project_id, later.conversation_id) =
-                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                         AND later.run_id >= $4::text::uuid)
-                    OR $5::text::uuid >= $4::text::uuid"
-            ),
+            PLACE_ADMISSION_SQL,
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),

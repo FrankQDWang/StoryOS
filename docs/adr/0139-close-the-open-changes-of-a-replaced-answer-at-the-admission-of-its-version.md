@@ -2,6 +2,8 @@
 
 重新生成 of the Run **R** replaces the answer of R (ADR 0138). An open change of a replaced answer that stays open keeps its paragraphs reserved, so the new answer cannot propose for them, and the page keeps a candidate of an answer that the author replaced. So the admission of a version closes each open change of each replaced answer of the turn, in the transaction of the admission (#2404).
 
+A Proposal is one fact of the Project, not of a Conversation. So the closure is the same for each Conversation that shows the turn, also for a branch at that turn (ADR 0140): a new version of the turn closes its open changes there too, and an Accept from the view of a branch shows in the original Conversation. The author decided that a replaced answer keeps no open change, and the coordinator decided that this holds in each Conversation that shows the turn.
+
 ## The Rule
 
 A Run is replaced when a later version of its turn is admitted. The versions of a turn are its first version and each Run whose `version_of_run_id` is that first version (ADR 0138). One SQL fragment, `turn_versions` of `agent_run_path.rs`, gives them, and the closure and Author Undo use it. The author can ask for a version while they look at an earlier one, so the admission of a version of R replaces R, the first version, and each other version of the turn, not only R.

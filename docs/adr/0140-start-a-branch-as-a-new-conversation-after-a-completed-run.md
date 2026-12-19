@@ -1,6 +1,6 @@
 # Start a Branch as a New Conversation After a Completed Run
 
-The author can continue the talk from a Run **X** that is not the newest Run, or that has a later answer that the author does not want to keep. ADR 0137 gives the tree of the Runs: each Run of the author has the Run before it, and that Run can be a Run of another Conversation. This ADR gives the first message of a branch (#2405). It replaces the sentence of ADR 0138 "the first Run of a branch sends no earlier turns today": the first request of a branch sends the turns of its path.
+The author can continue the talk from a Run **X** that is not the newest Run, or that has a later answer that the author does not want to keep. ADR 0137 gives the tree of the Runs: each Run of the author has the Run before it, and that Run can be a Run of another Conversation. This ADR gives the first message of a branch (#2405). The first request of a branch sends the turns of its path ("The First Request").
 
 ## The Form
 
@@ -25,7 +25,7 @@ Only a branch reads the fact of step 3. A message in an existing Conversation af
 
 ## The First Request
 
-The start of a Run decides by its place, not by its Conversation, whether it has earlier turns. Only the first Run of a new Conversation after no named Run has no Run before it, so its start skips the read. Each other Run reads the earlier turns of the path that ends at the Run before it, by the rule and the limit of ADR 0102: the message, the steering inputs that a RunStep read, and the final answer of each completed Run.
+The start of a Run decides by its place, not by its Conversation, whether it has earlier turns. Only the first Run of a new Conversation after no named Run has no Run before it, so its start skips the read. Each other Run reads the earlier turns of the path that ends at the Run before it, by the rule and the limit of ADR 0102: the message, the steering inputs that a RunStep read, and the final answer of each completed Run. A turn of X above the limit of ADR 0102 is left out with the older turns. The admission does not read the size of a turn, so the branch is admitted. Its first request then has no section of earlier turns: no turn, and no line that older turns are left out, because the Host adds the section only when it has a message (`assemble_earlier_turns`).
 
 The first request of a branch has no prior response, because the prior response of a request comes only from a Run of its own Conversation (ADR 0137). The second Run of the branch continues the response of the first by the rule of today.
 
