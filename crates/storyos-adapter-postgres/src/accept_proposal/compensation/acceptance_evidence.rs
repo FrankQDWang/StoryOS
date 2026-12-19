@@ -2,7 +2,7 @@
 
 use storyos_application::ProjectCommandError;
 
-use super::{AcceptanceFacts, Lineage, LoadedAcceptance, database_error, evidence_usable};
+use super::{AcceptanceFacts, LoadedAcceptance, database_error, evidence_usable};
 use crate::undo_compensation::UndoRequest;
 
 pub(super) async fn enrich(
@@ -12,15 +12,13 @@ pub(super) async fn enrich(
 ) -> Result<LoadedAcceptance, ProjectCommandError> {
     let Some(row) = client
         .query_opt(
-            "SELECT acceptance.acceptance_receipt_id::text,
+            concat!("SELECT acceptance.acceptance_receipt_id::text,
                     acceptance.proposal_id::text,
                     acceptance.proposal_revision_id::text,
                     revision.candidate_text,
                     proposal.manuscript_block_id::text,
-                    CASE WHEN current_revision.closure = 'superseded' THEN 'superseded'
-                         WHEN head.current_revision_id IS DISTINCT FROM acceptance.proposal_revision_id
-                           OR current_revision.closure IS DISTINCT FROM 'open' THEN 'drifted'
-                         ELSE 'current' END,
+                    (head.current_revision_id = acceptance.proposal_revision_id
+                      AND current_revision.closure = 'open'),
                     COALESCE((SELECT array_agg(selected.id::text)
                                 FROM unnest(acceptance.selected_operation_ids) AS selected(id)),
                              ARRAY[]::text[]),
@@ -41,7 +39,10 @@ pub(super) async fn enrich(
                              ARRAY[]::text[]),
                     current_envelope.payload_digest,
                     convert_from(current_payload.canonical_bytes, 'UTF8'),
-                    prior_envelope.payload_digest
+                    prior_envelope.payload_digest,
+                    EXISTS (SELECT 1 FROM ", crate::agent_run_path::turn_versions!(
+                                "proposal.owner_user_id", "proposal.project_id", "proposal.source_run_id"),
+                            " AS later WHERE later.run_id > proposal.source_run_id)
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -85,7 +86,7 @@ pub(super) async fn enrich(
                 AND action.project_id = $2::text::uuid
                 AND action.author_action_sequence = $3::text::numeric
                 AND action.disposition = 'forward'
-                AND receipt.command_kind = 'acceptProposal'",
+                AND receipt.command_kind = 'acceptProposal'"),
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
@@ -105,11 +106,8 @@ pub(super) async fn enrich(
         proposal_revision_id: row.get(/*idx*/ 2),
         candidate_text: row.get(/*idx*/ 3),
         manuscript_block_id: row.get(/*idx*/ 4),
-        lineage: match row.get::<_, &str>(/*idx*/ 5) {
-            "superseded" => Lineage::Superseded,
-            "drifted" => Lineage::Drifted,
-            _ => Lineage::Current,
-        },
+        head_current: row.get(/*idx*/ 5),
+        source_run_replaced: row.get(/*idx*/ 12),
         selected_operation_ids: row.get(/*idx*/ 6),
         block_ids: row.get(/*idx*/ 7),
         removed_block_ids: row.get(/*idx*/ 8),

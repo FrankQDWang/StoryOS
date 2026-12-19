@@ -105,6 +105,7 @@ mod skill_use;
 mod start_subrun;
 mod statistics_profile;
 mod transition_outcome;
+mod undo_acceptance_link;
 mod undo_latest_author_action;
 mod update_chapter;
 mod update_memory_entry;
@@ -489,6 +490,7 @@ pub use tool_use::{
     tool_use, tool_uses,
 };
 pub use transition_outcome::{ReasonCode, ReceiptResult, TransitionOutcome};
+pub use undo_acceptance_link::{UndoAcceptanceLink, UndoAcceptanceLinkFacts, undo_acceptance_link};
 pub use undo_latest_author_action::{
     AuthorUndoFrontier, AuthorUndoFrontierKind, UndoLatestAuthorAction,
     UndoLatestAuthorActionApplied, UndoLatestAuthorActionConflict, UndoLatestAuthorActionOutcome,
@@ -820,6 +822,10 @@ mod update_volume_tests;
 #[cfg(test)]
 #[path = "set_current_chapter_tests.rs"]
 mod set_current_chapter_tests;
+
+#[cfg(test)]
+#[path = "undo_acceptance_link_tests.rs"]
+mod undo_acceptance_link_tests;
 
 #[cfg(test)]
 #[path = "undo_latest_author_action_tests.rs"]

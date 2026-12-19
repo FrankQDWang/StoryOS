@@ -49,6 +49,7 @@
           "properties": {
             "closed_proposal_ids": {
               "items": {
+                "format": "uuid",
                 "type": "string"
               },
               "type": "array"

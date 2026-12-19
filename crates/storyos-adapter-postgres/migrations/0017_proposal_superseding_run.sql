@@ -1,8 +1,5 @@
--- The admission of a version of a turn closes each open change of the replaced answer (ADR 0139).
--- superseding_run_id is the admitted version that gave a Proposal Revision the closure superseded.
--- A Revision has it exactly when its closure is superseded; a row of before this migration has no
--- superseded closure, so it has the column null. The owner role reads no row of a table that forces
--- Row Level Security, so the validation of the constraints needs the force off for this file only.
+-- superseding_run_id: the admitted version that closed the Revision (ADR 0139); null for each older row.
+-- The validation of the constraints needs the force of Row Level Security off, as in 0016.
 
 SET LOCAL ROLE storyos_owner;
 

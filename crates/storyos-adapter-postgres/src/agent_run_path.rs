@@ -268,6 +268,28 @@ macro_rules! placed_version_of {
 }
 pub(crate) use placed_version_of;
 
+/// The `run_id` of each version of the turn of the author Run `$run`, `$run` too (ADR 0139).
+macro_rules! turn_versions {
+    ($owner:literal, $project:literal, $run:literal) => {
+        concat!(
+            "(SELECT version.run_id FROM storyos.agent_runs AS turn_named
+               JOIN storyos.agent_runs AS version
+                 ON (version.owner_user_id, version.project_id) =
+                    (turn_named.owner_user_id, turn_named.project_id)
+                AND COALESCE(turn_named.version_of_run_id, turn_named.run_id)
+                    IN (version.run_id, version.version_of_run_id)
+              WHERE (turn_named.owner_user_id, turn_named.project_id, turn_named.run_id) = (",
+            $owner,
+            ", ",
+            $project,
+            ", ",
+            $run,
+            "))"
+        )
+    };
+}
+pub(crate) use turn_versions;
+
 /// The kind and the named Run of `place` for `placed_run_before` and `placed_version_of`.
 pub(crate) fn place_params(place: &storyos_application::RunPlace) -> (&'static str, Option<&str>) {
     match place {

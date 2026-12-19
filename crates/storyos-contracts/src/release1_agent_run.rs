@@ -263,8 +263,7 @@ pub enum CreateAgentRunEffect {
         memory_settings_revision: String,
         run_id: String,
         project_activity_position: String,
-        // The open changes of the replaced answer that the admission of a version closed, also
-        // at an exact retry (ADR 0139). It is empty for a message.
+        // The Proposals that the admission closed (ADR 0139); empty for a message.
         closed_proposal_ids: Vec<String>,
     },
 }

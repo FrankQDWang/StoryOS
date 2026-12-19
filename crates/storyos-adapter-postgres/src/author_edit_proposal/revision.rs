@@ -95,9 +95,7 @@ pub(crate) async fn append_proposal_revision_as(
     }
     let (edited_operation_id, prior_operation_candidate_text) = edited.unzip();
     let validation_receipt_id = Uuid::now_v7().to_string();
-    // A Forward edit has an open prior Revision. The Compensation of an edit keeps the closure of
-    // the head: a withdrawn head stays withdrawn, because only a producer Withdrawal can explain it
-    // (ADR 0069), and a superseded head stays superseded with its Run (ADR 0139).
+    // A Compensation keeps the closure of the head and its Run (ADR 0069, ADR 0139).
     client
         .execute(
             "INSERT INTO storyos.proposal_revisions
