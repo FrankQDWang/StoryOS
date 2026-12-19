@@ -542,47 +542,63 @@ it("sends the first message of the branch, shows the view again with the message
         { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }] });
 });
 
-// The order: a steering message of the Run waits for its answer, the Run Watch tells that the Run ended, the author
-// branches, and then the Server answers that the Run was settled. The message is of the earlier Run, so it goes to no
-// Run of the branch. After a reload, the composer sends the stored steering message again, and its answer comes in
-// the view.
-it.each([["in the page", false], ["after a reload", true]] as const)("sends nothing for a steering message of the Run "
-  + "before the branch view when its late answer is conflicted %s", async (_, reload) => {
-    const watch = runWatchFake();
-    const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
-      first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
-    await expect.poll(() => watch.open).toBe(1);
+// The order: a steering message with a reference of the Run waits for its answer, the Run Watch tells that the Run
+// ended, the author branches, and then the Server answers. The message is of the earlier Run, so it goes to no Run of the
+// branch and writes nothing to the view. After a reload, the composer sends the stored steering message again, and its
+// answer comes in the view.
+it.each([
+  ["conflicted in the page", false, "conflicted"],
+  ["conflicted after a reload", true, "conflicted"],
+  ["retained after a reload", true, "retained"],
+] as const)("sends nothing and writes nothing to the branch view for a steering message of the Run before the view "
+  + "when its late answer is %s", async (_, reload, effect) => {
+  const watch = runWatchFake();
+  const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
+    first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
+  await expect.poll(() => watch.open).toBe(1);
+  addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1,
+    last: 1 } }, reference: { kind: "chapter_text", chapter_id: CHAPTER, base_authoritative_revision_id: REVISION,
+    coordinate_profile: "storyos.editor.utf16-code-unit.v1", start: { manuscript_block_id: BLOCK, offset: 0 },
+    end: { manuscript_block_id: BLOCK, offset: 4 } } }]);
+  cleanup.push(async () => { clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key)); });
+  panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
+  const steering = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
+  await userEvent.fill(field(panel), "Shorter, please.");
+  await send(panel);
+  await expect.poll(() => steering.state.asked).toBe(true);
+  await act(async () => { watch.last.send(final(SECOND, "Second answer.")); });
+  await expect.poll(() => panel.answers(panel.current())).toEqual(["Second answer."]);
+
+  await panel.click(panel.history(), "从这里分出新对话");
+  const answer = () => jsonResponse({ ...steerFixture, project_scope: scope,
+    receipt: { ...steerFixture.receipt, project_scope: scope },
+    effect: effect === "retained" ? { ...steerFixture.effect, run_id: SECOND }
+      : { kind: "conflicted", reason: "terminal_run" } });
+  if (reload) {
+    // The reload reads the Run of the branch point, and the composer sends the stored steering message again.
+    panel.serve(`GET ${P}/agent-runs/${EARLIER}`, final(EARLIER, "Earlier answer."));
     panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
-    const steering = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
-    await userEvent.fill(field(panel), "Shorter, please.");
-    await send(panel);
-    await expect.poll(() => steering.state.asked).toBe(true);
-    await act(async () => { watch.last.send(final(SECOND, "Second answer.")); });
-    await expect.poll(() => panel.answers(panel.current())).toEqual(["Second answer."]);
+    panel.serve(`POST ${P}/agent-runs/${SECOND}/steering-inputs`, answer);
+    await panel.reload();
+    await expect.poll(() => panel.left(`POST ${P}/agent-runs/${SECOND}/steering-inputs`)).toBe(0);
+  } else steering.give(answer());
+  // The composer ends the control: it keeps a conflicted message for a resend of its own Run, and removes a retained one.
+  const control = () => JSON.parse(sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) ?? "null") as
+    { resend?: boolean } | null;
+  await expect.poll(() => effect === "retained" ? control() === null : control()?.resend === true).toBe(true);
+  await act(async () => { await Promise.resolve(); });
+  const record = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as
+    { guidance?: unknown } | null;
 
-    await panel.click(panel.history(), "从这里分出新对话");
-    const conflicted = () => jsonResponse({ ...steerFixture, project_scope: scope,
-      receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
-    if (reload) {
-      // The reload reads the Run of the branch point, and the composer sends the stored steering message again.
-      panel.serve(`GET ${P}/agent-runs/${EARLIER}`, final(EARLIER, "Earlier answer."));
-      panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
-      panel.serve(`POST ${P}/agent-runs/${SECOND}/steering-inputs`, conflicted);
-      await panel.reload();
-      await expect.poll(() => panel.left(`POST ${P}/agent-runs/${SECOND}/steering-inputs`)).toBe(0);
-    } else steering.give(conflicted());
-    // The composer keeps the message for a resend of its own Run, and then it ends with no send.
-    await expect.poll(() => (JSON.parse(sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) ?? "null") as
-      { resend?: boolean } | null)?.resend).toBe(true);
-    await act(async () => { await Promise.resolve(); });
-
-    expect({ view: { ...branchState(panel), rowShows: undefined, focused: undefined },
-      commands: panel.requests().filter((name) => name.startsWith("POST")).sort(), open: watch.open }).toEqual({
-      view: { turns: [], current: ["Earlier answer."], line: { text: "分自原对话", after: "current", origin: true },
-        rowShows: undefined, focused: undefined },
-      commands: [`POST ${P}/anti-forgery-challenges`, `POST ${P}/agent-runs/${SECOND}/steering-inputs`]
-        .flatMap((command) => reload ? [command, command] : [command]).sort(), open: 0 });
-  });
+  expect({ view: { ...branchState(panel), rowShows: undefined, focused: undefined }, status: panel.status(),
+    guidance: record?.guidance, commands: panel.requests().filter((name) => name.startsWith("POST")).sort(),
+    open: watch.open }).toEqual({
+    view: { turns: [], current: ["Earlier answer."], line: { text: "分自原对话", after: "current", origin: true },
+      rowShows: undefined, focused: undefined },
+    status: null, guidance: undefined,
+    commands: [`POST ${P}/anti-forgery-challenges`, `POST ${P}/agent-runs/${SECOND}/steering-inputs`]
+      .flatMap((command) => reload ? [command, command] : [command]).sort(), open: 0 });
+});
 
 it("opens a stored branch with its line, and 原对话 opens the newest path of the original", async () => {
   // The turn from the original has two versions, and no version switch in the branch.

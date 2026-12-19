@@ -181,7 +181,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     edited.current = false;
     setPending(intent);
     setBusy(true);
-    onStatus("正在确认任务操作…");
+    say("正在确认任务操作…");
     try {
       const response = await submitRunControl(context, intent);
       // The message waits for the next AgentRun, also through a reload, until the panel records its request.
