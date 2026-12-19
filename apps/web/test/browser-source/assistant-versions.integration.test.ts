@@ -619,6 +619,7 @@ it.each<[string, Leave, Order]>([
   ["新对话, and a conflicted answer", "new", "conflicted"],
   ["新对话, a conflicted answer, and a reload", "new", "conflicted, then a reload"],
   ["新对话, and a failed answer", "new", "a failure"],
+  ["新对话, and a retained answer", "new", "retained"],
 ])("holds nothing of a steering message of the Run before %s", async (_, leave, order) => {
   const watch = runWatchFake();
   const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
