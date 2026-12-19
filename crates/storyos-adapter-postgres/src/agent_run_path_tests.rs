@@ -918,3 +918,43 @@ async fn the_memory_work_reads_the_newest_path_after_the_last_read_run() {
     assert_eq!(due_after_settlement, Some(None));
     assert_eq!(second_read, json!([m[6], m[6], false, false]));
 }
+
+/// The admission refuses a Run whose `run_id` is below the newest Run of its Conversation as
+/// `conversation_busy`, and writes no Run (ADR 0137).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_admission_below_the_newest_run_of_its_conversation_is_busy_and_writes_no_run() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    park_queued_author_runs(&admin).await;
+    let prefix = |index: u16| format!("{:03x}", 0x4b8 + index);
+    let (scope, chapter_id, newest) = queued(&store, &prefix(1)).await;
+    complete(&store, &admin, &scope, &newest).await;
+    open_window(&admin, &scope).await;
+    let call = Admission {
+        conversation: conversation_of(&prefix(1)),
+        ..Default::default()
+    }
+    .issued(&store, &scope, &chapter_id, &prefix(0))
+    .await;
+    let refused = store.create_agent_run(&call.envelope, &call.input).await;
+    let written: i64 = admin
+        .query_one(
+            "SELECT count(*) FROM storyos.agent_runs WHERE run_id = $1::text::uuid",
+            &[&call.input.run_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+
+    assert!(call.input.run_id < newest);
+    assert!(matches!(
+        refused,
+        Err(
+            storyos_application::RefusableCommandError::RefusedBeforeAdmission(
+                storyos_core::CreateAgentRunRefusal::ConversationBusy
+            )
+        )
+    ));
+    assert_eq!(written, 0);
+}
