@@ -144,7 +144,7 @@ export function BlockProposalDisplay({
   const replacedIds = replacedProposals.map((proposal) => proposal.proposal_id);
   useEffect(() => () => {
     for (const [proposalId, hold] of versionHolds.current) {
-      if (hold !== "ended") releaseCandidateReferences(scope, proposalId, false, "version");
+      if (hold !== "ended") releaseCandidateReferences(scope, proposalId, false);
     }
   }, []);
   const [decisionMessages, setDecisionMessages] = useState<Record<string, string>>({});
@@ -225,18 +225,18 @@ export function BlockProposalDisplay({
   const [resolvedAtClick, setResolvedAtClick] = useState<readonly string[]>([]);
   const takeAway = (entry: TakenAway) => {
     takenAwayIds.current.add(entry.proposalId);
-    holdCandidateReferences(scope, entry.proposalId, entry.operationIds, "decision");
+    holdCandidateReferences(scope, entry.proposalId, entry.operationIds);
     setTakenAway((current) => [...current, entry]);
   };
   const endTakeAway = (proposalId: string, resolved: boolean) => {
     if (takenAwayIds.current.delete(proposalId) && resolved) {
       setResolvedAtClick((current) => current.includes(proposalId) ? current : [...current, proposalId]);
     }
-    releaseCandidateReferences(scope, proposalId, resolved, "decision");
+    releaseCandidateReferences(scope, proposalId, resolved);
     setTakenAway((current) => endTakenAway(current, proposalId));
   };
   useEffect(() => () => {
-    for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false, "decision");
+    for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false);
   }, []);
   // The Blocks of each Acceptance from the click until the install of the new state (ADR 0123). The entry of an
   // Acceptance that is not applied ends at its answer. The entry of an applied Acceptance ends only when the editor
@@ -300,8 +300,9 @@ export function BlockProposalDisplay({
   // starts an earlier read only before the list of its report answers (#2105).
   const [listAnsweredKey, setListAnsweredKey] = useState<number>();
   const listComplete = openList.kind === "listed" && openList.complete;
-  // The hold of a Proposal of a replaced answer ends only at an answer (#2417): (1) a read of the Proposal after the
-  // outcome, which gives its closure, or (2) a complete open list of its Chapter, started after the hold, without it.
+  // The hold of a Proposal of a replaced answer ends only at an answer (#2417): (1) a read of the Proposal, when it is
+  // not a replaced one, which gives its closure: after the outcome, or a closed Proposal also before it; or (2) a
+  // complete open list of its Chapter, started after the hold, without it.
   // A failed read, a read with no Proposal, a failed or truncated list, and a list of another Chapter keep the hold.
   // The list tells each missing Proposal by itself, also while the reads of other Proposals wait. A layout effect
   // precedes the editor.
@@ -310,7 +311,7 @@ export function BlockProposalDisplay({
     for (const proposal of replacedProposals) {
       if (holds.has(proposal.proposal_id)) continue;
       holds.set(proposal.proposal_id, { chapterId: proposal.chapter_id, listAfter: listReadStarts.current });
-      holdCandidateReferences(scope, proposal.proposal_id, "*", "version");
+      holdCandidateReferences(scope, proposal.proposal_id, "*");
     }
     const listed = listComplete && openList.kind === "listed" ? openList.locators.map((item) => item.proposalId)
       : undefined;
@@ -326,7 +327,7 @@ export function BlockProposalDisplay({
       if (read === undefined && !missing) continue;
       if (replacedNow) holds.set(proposalId, "ended");
       else holds.delete(proposalId);
-      releaseCandidateReferences(scope, proposalId, missing || read?.closure !== "open", "version");
+      releaseCandidateReferences(scope, proposalId, missing || read?.closure !== "open");
     }
   }, [replacedIds.join("|"), reads, listComplete, openList, listChapter, shownListStart]);
   const earlyLocators = listComplete ? locators.filter((locator) =>

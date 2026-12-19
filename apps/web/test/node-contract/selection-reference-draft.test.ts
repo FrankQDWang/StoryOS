@@ -311,7 +311,7 @@ for (const [name, text, kept] of [["the same text keeps it", "雨停了。", tru
   test(`a held candidate reference stays at an edit while its candidate is away, and ${name}`, () => {
     const project = scope();
     addDraftReferences(project, [candidateEntry(1, 3)]);
-    holdCandidateReferences(project, PROPOSAL!, [OPERATION!], "decision");
+    holdCandidateReferences(project, PROPOSAL!, [OPERATION!]);
     const shown = withCandidate("雨停了。");
     const away = shown.tr.delete(5, shown.doc.content.size);
     trackDraftReferences(project, CHAPTER, new Set(), away, tree);
@@ -321,7 +321,7 @@ for (const [name, text, kept] of [["the same text keeps it", "雨停了。", tru
     const back = withCandidate(text);
     const returned = EditorState.create({ doc: edited.doc }).tr.insert(edited.doc.content.size, back.doc.child(1));
     trackDraftReferences(project, CHAPTER, new Set(), returned, tree);
-    releaseCandidateReferences(project, PROPOSAL!, false, "decision");
+    releaseCandidateReferences(project, PROPOSAL!, false);
     assert.deepEqual({ during, after: draftEntries(project).map((item) => item.reference) },
       { during: [candidateEntry(1, 3).reference], after: kept ? [candidateEntry(1, 3).reference] : [] });
   });
@@ -334,52 +334,32 @@ for (const [name, accepted, kept] of [["ends the hold of an accepted Operation",
   test(`the end of an applied Acceptance ${name}`, () => {
     const project = scope();
     addDraftReferences(project, [candidateEntry(1, 3)]);
-    holdCandidateReferences(project, PROPOSAL!, [OPERATION!, "018f0000-0000-7001-8000-000000229601"], "decision");
+    holdCandidateReferences(project, PROPOSAL!, [OPERATION!, "018f0000-0000-7001-8000-000000229601"]);
     releaseAcceptedCandidates(project, PROPOSAL!, accepted);
     const shown = withCandidate("雨停了。");
     trackDraftReferences(project, CHAPTER, new Set(), shown.tr.delete(5, shown.doc.content.size), tree);
     assert.deepEqual(draftEntries(project).map((item) => item.reference),
       kept ? [candidateEntry(1, 3).reference] : []);
-    releaseCandidateReferences(project, PROPOSAL!, false, "decision");
+    releaseCandidateReferences(project, PROPOSAL!, false);
   });
 }
 
-// #2417: a click on Accept (D) and a 重新生成 (V) hold a candidate for two causes. A resolved answer remembers the
-// closure until the last hold ends, and the end of the last hold removes a reference to a closed candidate. No release
-// removes a reference that waits for the Chapter text (`split`). Each row gives the end state of a reference that D and
-// V hold (Chapter text, `split`, or a candidate reference) and of one that only V holds (another Operation).
-const ANOTHER_OPERATION = "018f0000-0000-7001-8000-000000241705";
-for (const [name, steps, end] of [
-  ["V resolved, then D refused", ["V closed", "D refused"], []],
-  ["V resolved, then D applied", ["V closed", "D applied"], ["chapter text", "split"]],
-  ["D refused, then V resolved", ["D refused", "V closed"], []],
-  ["D applied, then V resolved", ["D applied", "V closed"], ["chapter text", "split"]],
-  ["V not resolved, then D refused", ["V refused", "D refused"], ["candidate", "candidate", "another candidate"]],
-] as const) {
-  test(`the holds of an Accept and of a 重新生成 end in order: ${name}`, () => {
-    const project = scope();
-    const another = candidateEntry(1, 3);
-    const reference = another.reference.kind === "proposal_candidate_text"
-      ? { ...another.reference, operation_id: ANOTHER_OPERATION } : another.reference;
-    addDraftReferences(project, [candidateEntry(1, 2), candidateEntry(3, 7), { ...another, reference }]);
-    holdCandidateReferences(project, PROPOSAL!, [OPERATION!], "decision");
-    holdCandidateReferences(project, PROPOSAL!, "*", "version");
-    for (const step of steps) {
-      if (step === "D applied") {
-        acceptDraftCandidates(project, receiptOf(), new Map([[OPERATION!, SPLIT_CANDIDATE]]), NEXT);
-        releaseAcceptedCandidates(project, PROPOSAL!, [OPERATION!]);
-      } else {
-        releaseCandidateReferences(project, PROPOSAL!, step === "V closed", step.startsWith("V") ? "version"
-          : "decision");
-      }
-    }
-    assert.deepEqual(draftEntries(project).map(({ reference, split }) => reference.kind === "chapter_text"
-      ? "chapter text" : split !== undefined ? "split"
-        : reference.operation_id === OPERATION ? "candidate" : "another candidate"), end);
-    releaseCandidateReferences(project, PROPOSAL!, false, "decision");
-    releaseCandidateReferences(project, PROPOSAL!, false, "version");
-  });
-}
+// #2417: an applied Acceptance and a 重新生成 hold the candidates of one Proposal. The resolved end of the hold of the
+// 重新生成 removes a candidate reference of the closed Proposal, but not a reference that waits for the Chapter text.
+test("a resolved end of a hold keeps a reference that waits for the Chapter text", () => {
+  const project = scope();
+  const another = candidateEntry(1, 3);
+  const reference = another.reference.kind === "proposal_candidate_text"
+    ? { ...another.reference, operation_id: "018f0000-0000-7001-8000-000000241705" } : another.reference;
+  addDraftReferences(project, [candidateEntry(1, 2), candidateEntry(3, 7), { ...another, reference }]);
+  holdCandidateReferences(project, PROPOSAL!, [OPERATION!]);
+  holdCandidateReferences(project, PROPOSAL!, "*");
+  acceptDraftCandidates(project, receiptOf(), new Map([[OPERATION!, SPLIT_CANDIDATE]]), NEXT);
+  releaseAcceptedCandidates(project, PROPOSAL!, [OPERATION!]);
+  releaseCandidateReferences(project, PROPOSAL!, true);
+  assert.deepEqual(draftEntries(project).map(({ reference: item, split }) => item.kind === "chapter_text"
+    ? "chapter text" : split !== undefined ? "split" : "candidate"), ["chapter text", "split"]);
+});
 
 test("a paste of a copy adds its references and tracks them in the editor of the copy", () => {
   const project = scope();

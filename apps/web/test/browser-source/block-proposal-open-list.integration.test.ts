@@ -372,10 +372,16 @@ async function withHeldReference(locate: boolean, steps: (context: HeldReference
   const scope = test.workspace.partition.project_scope;
   const chapterId = test.workspace.session.base_snapshot.chapter_id;
   // The second Proposal is on the second Block: the Server has one unresolved Operation for each Block.
-  const others = second ? [{ ...open, proposal_id: SECOND_PROPOSAL, manuscript_block_id: SECOND_BLOCK,
-    source: { ...open.source, run_id: "018f0000-0000-7001-8000-000000241704" },
+  // Its own IDs in each field, also the fields of the top level (crates/storyos-server/src/get_proposal.rs).
+  const secondOperation = "018f0000-0000-7001-8000-000000241703";
+  const others = second ? [{ ...open, proposal_id: SECOND_PROPOSAL, revision_id: "018f0000-0000-7001-8000-000000241706",
+    operation_id: secondOperation, manuscript_block_id: SECOND_BLOCK,
+    validation_receipt: { kind: "present" as const, result: "valid" as const,
+      validation_receipt_id: "018f0000-0000-7001-8000-000000241707" },
+    source: { ...open.source, run_id: "018f0000-0000-7001-8000-000000241704",
+      decision_id: "018f0000-0000-7001-8000-000000241708" },
     operations: open.operations.map((operation) => ({ ...operation, manuscript_block_id: SECOND_BLOCK,
-      operation_id: "018f0000-0000-7001-8000-000000241703" })) }] : [];
+      operation_id: secondOperation })) }] : [];
   // Each answer of a read that the display reports: `list` or `proposals`, failed or not.
   const answers: string[] = [];
   const fake = decisionServer(test.workspace, open, [], others, [], { otherChapters: [OTHER_CHAPTER] });

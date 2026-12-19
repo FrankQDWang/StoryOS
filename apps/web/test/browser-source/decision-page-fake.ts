@@ -252,7 +252,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (method === "GET" && (url.pathname === listPath || url.pathname === proposalPath) && holds.holdReads) {
       await new Promise<void>((resolve) => { holds.reads.push(resolve); });
     }
-    if (method === "GET" && url.pathname.endsWith("/open-proposals") && holds.holdList) {
+    // The list of the Chapter of the test, or of a Chapter of `otherChapters`, of the Project of the test.
+    const anyList = url.pathname === listPath
+      || otherChapters.some((id) => url.pathname === `${project}/chapters/${id}/open-proposals`);
+    if (method === "GET" && anyList && holds.holdList) {
       await new Promise<void>((resolve) => { holds.list.push(resolve); });
     }
     if (method === "GET" && holds.holdRead && (url.pathname === proposalPath
@@ -261,7 +264,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
     const failed = jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." },
       503);
-    if (method === "GET" && url.pathname.endsWith("/open-proposals") && failing.list) return failed;
+    if (method === "GET" && anyList && failing.list) return failed;
     if (method === "GET" && url.pathname === listPath) return listed(request);
     // The list of another Chapter of `otherChapters` has no open Proposal.
     const chapter = otherChapters.find((id) => method === "GET"
