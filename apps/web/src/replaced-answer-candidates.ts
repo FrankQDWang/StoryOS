@@ -1,35 +1,28 @@
-import type { ReplacedAnswer } from "./assistant-request-record.ts";
+import { useMemo, useSyncExternalStore } from "react";
+import type { AssistantRequestRecord } from "./assistant-request-record.ts";
+import { replacedVersions, type ReplacedVersions } from "./assistant-versions.ts";
 
-/**
- * The candidates that one 重新生成 takes off the manuscript (ADR 0139). From the click, each Proposal of a version of
- * the turn (`sourceRunIds`) that is not a Reversal Proposal is away. After the admission, only the Proposals that the
- * answer closed (`closedProposalIds`) stay away, and the others show again.
- */
-export type ReplacedCandidates = { turnRunId: string; sourceRunIds: readonly string[];
-  closedProposalIds?: readonly string[] };
+/** The request record as the editor reads it: the one owner of the versions that a 重新生成 replaces. */
+export type ReplacedVersionsSource = Pick<AssistantRequestRecord, "subscribe" | "snapshot">;
 
-/** The entries after one change of a 重新生成. */
-export function replacedCandidates(entries: readonly ReplacedCandidates[], change: ReplacedAnswer)
-  : readonly ReplacedCandidates[] {
-  switch (change.kind) {
-    case "start":
-      return [...entries.filter((entry) => entry.turnRunId !== change.turnRunId),
-        { turnRunId: change.turnRunId, sourceRunIds: change.sourceRunIds }];
-    case "settled":
-      return entries.map((entry) => entry.turnRunId === change.turnRunId
-        ? { ...entry, closedProposalIds: change.closedProposalIds } : entry);
-    // The search found the Run, so the admission closed each open change of each version of the turn (ADR 0139).
-    case "found":
-      return entries;
-    case "ended":
-      return entries.filter((entry) => entry.turnRunId !== change.turnRunId || entry.closedProposalIds !== undefined);
-  }
+const ignoreChanges = () => () => {};
+const keyOf = (replaced: ReplacedVersions | undefined) => replaced === undefined ? ""
+  : `${replaced.pending ? "pending" : "settled"}:${replaced.runIds.join(",")}`;
+
+/** The versions whose candidates a 重新生成 takes away now; a render follows only a change of them (ADR 0139). */
+export function useReplacedVersions(source: ReplacedVersionsSource | undefined): ReplacedVersions | undefined {
+  const key = useSyncExternalStore(source?.subscribe ?? ignoreChanges,
+    () => keyOf(source === undefined ? undefined : replacedVersions(source.snapshot())));
+  return useMemo(() => {
+    if (key === "") return undefined;
+    const [state = "", runIds = ""] = key.split(":");
+    return { pending: state === "pending", runIds: runIds.split(",").filter((runId) => runId !== "") };
+  }, [key]);
 }
 
-/** True when an entry takes the candidates of `proposal` away. */
-export function replacedAway(entries: readonly ReplacedCandidates[],
-  proposal: { proposal_id: string; kind: string; source: { run_id: string } }): boolean {
-  return entries.some((entry) => entry.closedProposalIds !== undefined
-    ? entry.closedProposalIds.includes(proposal.proposal_id)
-    : proposal.kind !== "reversal" && entry.sourceRunIds.includes(proposal.source.run_id));
+/** True when a 重新生成 takes the candidates of `proposal` away: an open Block edit of a replaced version. */
+export function replacedAway(replaced: ReplacedVersions | undefined,
+  proposal: { kind: string; closure: string; source: { run_id: string } }): boolean {
+  return replaced !== undefined && proposal.kind === "block_edit" && proposal.closure === "open"
+    && replaced.runIds.includes(proposal.source.run_id);
 }

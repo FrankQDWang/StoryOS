@@ -4,7 +4,7 @@ import { ColumnDividers } from "./column-dividers.tsx";
 import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
-import type { ReplacedAnswer } from "./assistant-request-record.ts";
+import type { AssistantRequestRecord } from "./assistant-request-record.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { PanelSymbol } from "./ui-symbols.tsx";
 
@@ -24,10 +24,10 @@ export function WritingWorkspace({
   tree,
   editor,
   assistant,
-  onOpenedProposal, onNavigateProposal, holdAddressConversation = false, onConversationOpener, onReplacedAnswer,
+  onOpenedProposal, onNavigateProposal, holdAddressConversation = false, onConversationOpener, onRequestRecord,
 }: {
-  /** Each change of a 重新生成 of the panel, for the candidates of the versions of its turn. */
-  onReplacedAnswer?: (change: ReplacedAnswer) => void;
+  /** Gets the request record of the panel, and `undefined` when it goes. */
+  onRequestRecord?: (record: AssistantRequestRecord | undefined) => void;
   /**
    * Gets the function that opens the panel and a Conversation in it with no page load, and `undefined` when it goes. A
    * new function of this prop gets it again.
@@ -78,7 +78,7 @@ export function WritingWorkspace({
         context={assistant}
         requestedConversationId={holdAddressConversation ? undefined : requestedConversation}
         onOpenedProposal={onOpenedProposal}
-        onReplacedAnswer={onReplacedAnswer}
+        onRequestRecord={onRequestRecord}
         onNavigateProposal={onNavigateProposal}
         onOpener={takeOpener}
         onReveal={reveal}

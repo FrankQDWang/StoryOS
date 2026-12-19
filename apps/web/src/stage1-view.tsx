@@ -54,8 +54,7 @@ import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
 import type { ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
-import type { ReplacedAnswer } from "./assistant-request-record.ts";
-import { replacedCandidates, type ReplacedCandidates } from "./replaced-answer-candidates.ts";
+import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
 import { type SearchPlace, useManuscriptSearch } from "./manuscript-search.tsx";
@@ -147,8 +146,6 @@ interface ProjectEditorHandle {
   showPlace: (place: SearchPlace) => void;
   /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
   reportedProposal: (locator: ProposalLocator, state: string) => void;
-  /** A change of a 重新生成 of the assistant panel, for the candidates of the versions of its turn. */
-  replacedAnswer: (change: ReplacedAnswer) => void;
   showRecovery: (sentence: string) => void;
   /** Saves the input of the writing controller of this part. False when the part shows 需要处理. */
   saved: () => Promise<boolean>;
@@ -187,6 +184,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   placeStore: { current: SearchPlace | undefined };
   /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
   activityStore: { current: ActivityTabPosition | undefined };
+  /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
+  requestRecord: ReplacedVersionsSource | undefined;
 }
 
 /** A caret for the editor of one Chapter: a selection, or the caret of an accepted removal (ADR 0116). */
@@ -241,6 +240,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { state, baseUrl, fetchImpl, cryptoImpl, name } = props;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
+  const [requestRecord, setRequestRecord] = useState<ReplacedVersionsSource>();
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
@@ -353,7 +353,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       onConversationOpener={props.settingsControl.takeConversationOpener}
       onNavigateProposal={(destination) => editor.current?.navigateProposal(destination)}
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
-      onReplacedAnswer={(change) => editor.current?.replacedAnswer(change)}
+      onRequestRecord={setRequestRecord}
       assistant={{
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree: shownTree,
@@ -419,6 +419,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         waitingStore={waitingStore}
         placeStore={placeStore}
         activityStore={activityStore}
+        requestRecord={requestRecord}
         onStatus={setStatus} />}
     />
   );
@@ -429,7 +430,7 @@ function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
-  handOverStore, caretStore, waitingStore, placeStore, activityStore,
+  handOverStore, caretStore, waitingStore, placeStore, activityStore, requestRecord,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -572,8 +573,6 @@ function ProjectEditorView({
   const [proposalRefresh, setProposalRefresh] = useState(0);
   // The refresh of the last report of each Proposal: a refresh reads again only the Proposals that its reports name.
   const [proposalReports, setProposalReports] = useState<ReadonlyMap<string, number>>(() => new Map());
-  // The candidates that each 重新生成 of the panel took away. They stay through a switch of the Chapter.
-  const [replaced, setReplaced] = useState<readonly ReplacedCandidates[]>([]);
   const onEditorFailureRef = useRef<(error: unknown) => void>(() => {});
   const onEarlierBaseRef = useRef<() => void>(() => {});
   const editorState = state.editor;
@@ -1277,7 +1276,6 @@ function ProjectEditorView({
   const own: ProjectEditorHandle = {
     selectChapter, takesSelection, showPlace,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
-    replacedAnswer: (change) => setReplaced((current) => replacedCandidates(current, change)),
     showRecovery: setSwitchRecovery,
     saved: async () => {
       if (writing === undefined) return true;
@@ -1401,7 +1399,7 @@ function ProjectEditorView({
           focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
           onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
           locators={proposalLocators}
-          replaced={replaced}
+          requestRecord={requestRecord}
           refreshKey={proposalRefresh}
           reportedAt={proposalReports}
           onSuggestionReads={(part, failed) => {

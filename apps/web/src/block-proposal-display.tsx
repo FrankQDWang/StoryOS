@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -15,7 +15,7 @@ import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
-import { replacedAway, type ReplacedCandidates } from "./replaced-answer-candidates.ts";
+import { replacedAway, useReplacedVersions, type ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
@@ -55,10 +55,10 @@ export type SuggestionReadPart = "list" | "proposals";
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
   onAccepted, onDecisionEnd, shownWork, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
-  replaced = [], ...editorProps
+  requestRecord, ...editorProps
 }: ManuscriptEditorProps & {
-  /** The candidates that a 重新生成 of the assistant panel took off the manuscript. */
-  replaced?: readonly ReplacedCandidates[] | undefined;
+  /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
+  requestRecord?: ReplacedVersionsSource | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -118,6 +118,34 @@ export function BlockProposalDisplay({
     return shown?.revisions.includes(proposal.revision_id) === true ? shown.text : undefined;
   };
   const [settlementRefresh, setSettlementRefresh] = useState(0);
+  const replaced = useReplacedVersions(requestRecord);
+  // At each outcome of a 重新生成 the Proposals are read again, so a closed Proposal has no candidate, head, or lock.
+  const replacing = useRef(false);
+  useEffect(() => {
+    if (replacing.current && replaced?.pending !== true) setSettlementRefresh((value) => value + 1);
+    replacing.current = replaced?.pending === true;
+  }, [replaced]);
+  // A reference to a candidate that a 重新生成 hides stays until its Proposal closes; a layout effect precedes the editor.
+  const versionHolds = useRef(new Set<string>());
+  const replacedIds = reads.flatMap(({ proposal }) => proposal !== undefined && replacedAway(replaced, proposal)
+    ? [proposal.proposal_id] : []);
+  useLayoutEffect(() => {
+    const held = versionHolds.current;
+    for (const proposalId of replacedIds) {
+      if (held.has(proposalId)) continue;
+      held.add(proposalId);
+      holdCandidateReferences(scope, proposalId, "*");
+    }
+    for (const proposalId of [...held]) {
+      if (replacedIds.includes(proposalId)) continue;
+      held.delete(proposalId);
+      const proposal = reads.find((read) => read.proposal?.proposal_id === proposalId)?.proposal;
+      releaseCandidateReferences(scope, proposalId, proposal !== undefined && proposal.closure !== "open");
+    }
+  }, [replacedIds.join("|"), reads]);
+  useEffect(() => () => {
+    for (const proposalId of versionHolds.current) releaseCandidateReferences(scope, proposalId, false);
+  }, []);
   const [decisionMessages, setDecisionMessages] = useState<Record<string, string>>({});
   // The message of a settled decision. While it is the message of its Proposal, it shows only for a Proposal that the
   // complete list has, as each status of a settled decision (#2105).
@@ -590,8 +618,7 @@ export function BlockProposalDisplay({
       item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
   });
   // A closed Proposal has no candidate, also before the open list arrives: a superseded Operation stays pending (ADR 0139).
-  // A Proposal that a 重新生成 replaces has no candidate from the click. The Server still counts it as a head until
-  // the admission, so `openCandidates` keeps it.
+  // A replaced Proposal has no candidate from the click, and `openCandidates` keeps it until the read after the outcome.
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
     : proposal.closure !== "open" || replacedAway(replaced, proposal) ? []

@@ -10,11 +10,13 @@ import { MemoryLine } from "./memory-line.tsx";
 import { memoryResult } from "./memory-writes.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
-import { useComposerPort } from "./composer-port.ts";
+import { keepCardText, useComposerPort } from "./composer-port.ts";
 import {
-  NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type HeldSend,
-  type ReplacedAnswer, type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
+  NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type AssistantRequestRecord,
+  type GuidanceReferences, type HeldSend, type RequestReference, type RunControl, type SendInput, type SentReferences,
+  type SentSkills,
 } from "./assistant-request-record.ts";
+import { shownVersions, turnVersions } from "./assistant-versions.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
@@ -46,19 +48,6 @@ const RESULT_LOADING_SENTENCE = "正在读取结果…";
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
 type CurrentExchange = Pick<RequestReference, "message" | "chapterId" | "runId" | "conversationId" | "referenceLabels"
   | "skillNames" | "guidance" | "sentAt" | "versions" | "versionOf"> & { run?: GetAgentRunResponse };
-
-/**
- * The versions of a turn for its counter: its Run IDs in the order of admission, with `undefined` for a 重新生成 that
- * has no Run ID yet, and the shown one. `switching` is the version of a click on an arrow until its read answers.
- */
-function turnVersions({ runId, versions, versionOf }: Pick<CurrentExchange, "runId" | "versions" | "versionOf">,
-  switching: string | undefined): { all: readonly (string | undefined)[]; shown: number } | undefined {
-  const known = versions ?? (versionOf === undefined ? [] : [versionOf]);
-  const all = versionOf !== undefined && (runId === undefined || !known.includes(runId)) ? [...known, runId] : known;
-  if (all.length < 2) return undefined;
-  const shown = switching !== undefined && all.includes(switching) ? switching : runId;
-  return { all, shown: all.indexOf(shown) };
-}
 
 export type { SentReferences, SentSkills };
 
@@ -190,10 +179,10 @@ export type ConversationOpener = (conversationId: string) => OpenResult;
 
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener, onReveal,
-  onReplacedAnswer,
+  onRequestRecord,
 }: {
-  /** Each change of a 重新生成, for the candidates of the versions of its turn in the manuscript. */
-  onReplacedAnswer?: ((change: ReplacedAnswer) => void) | undefined;
+  /** Gets the request record of the panel, and `undefined` when it goes. */
+  onRequestRecord?: ((record: AssistantRequestRecord | undefined) => void) | undefined;
   /** Opens the collapsed panel. */
   onReveal?: (() => void) | undefined;
   /** Gets the function that opens a Conversation in this panel, and `undefined` when the panel goes. */
@@ -229,8 +218,6 @@ export function WritingAssistantPanel({
   const followNewest = useRef(true);
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
-  const replacedAnswer = useRef(onReplacedAnswer);
-  replacedAnswer.current = onReplacedAnswer;
   // The reads after a refused send, with the context of this render. `readAssistance` is below.
   const refusedSend = useRef<(error: unknown, cause: "skills" | "command") => Promise<void>>(async () => {});
   // The request record of the Project and each check of its answers (one instance for each open Project).
@@ -238,7 +225,7 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
-    onReplacedAnswer: (change) => replacedAnswer.current?.(change),
+    onMessageBack: (message) => keepCardText(context.scope, message),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       followNewest.current = true;
@@ -247,8 +234,12 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked }
+  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
+  useEffect(() => {
+    onRequestRecord?.(requests);
+    return () => onRequestRecord?.(undefined);
+  }, [requests, onRequestRecord]);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
   // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
   // bottom of the panel when the content after it is lower than the view.
@@ -482,7 +473,7 @@ export function WritingAssistantPanel({
   const current: CurrentExchange | undefined = shownOpening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
       runId: newestRow.run_id, conversationId: shownOpening.conversationId, sentAt: newestRow.created_at,
-      ...((newestRow.versions?.length ?? 0) < 2 ? {} : { versions: newestRow.versions! }) }
+      ...shownVersions(newestRow.versions) }
     : shownSend !== undefined ? shownSend
       : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
@@ -498,8 +489,7 @@ export function WritingAssistantPanel({
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
 
-  // The arrows of each turn are off while a send or a Run of the panel works (ADR 0137): a Run that works leaves the
-  // record unresolved. During the read of a click on an arrow they stay on, and the last click decides.
+  // The arrows are off while a send or a Run works (the record is unresolved); during a read the last click decides.
   const switchable = !sending && shownSend === undefined && shownOpening === undefined && !unresolved;
   const versionSwitch = (turn: Pick<CurrentExchange, "runId" | "versions" | "versionOf">): VersionSwitch | undefined => {
     const versions = turnVersions(turn, switching);
@@ -525,15 +515,10 @@ export function WritingAssistantPanel({
   // 用到故事里 sends by the composer, as the card of selected text does: it waits for a save as a message of the composer
   // does, and it is disabled while the composer cannot send.
   const composer = useComposerPort(context?.scope);
-  // 重新生成 of the last turn of the shown path: its Run is settled and is a Run of the shown Conversation.
-  // A Run that works leaves the record unresolved, so the control does not show then.
-  const againRun = opening === undefined && shownSend === undefined && !fresh && !sending && !unresolved
-    && currentRun?.run_id === reference?.runId && currentRun?.conversation_id === reference?.conversationId
-    ? reference?.runId : undefined;
-  const again = againRun === undefined ? undefined : () => {
-    if (availability === "unavailable") setRefused(true);
-    else composer?.regenerate(againRun);
-  };
+  // 重新生成 of the last turn of the shown path shows only when its press can start (the one rule of the composer).
+  const againRun = composer?.regenerable;
+  const again = againRun === undefined || againRun !== current?.runId ? undefined
+    : () => composer?.regenerate(againRun);
   const useResearch = <button type="button" data-assistant-use-research=""
     disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
     onClick={() => {
@@ -601,7 +586,7 @@ export function WritingAssistantPanel({
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
               {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
-                ? <AnswerActions sentAt={exchange.sentAt} now={now} newest={false}
+                ? <AnswerActions key={exchange.runId} sentAt={exchange.sentAt} now={now} newest={false}
                   copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)} />
                 : null}</>}
             </section>
@@ -651,7 +636,7 @@ export function WritingAssistantPanel({
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               {/* The row of the last turn of the shown path always shows. */}
               {currentTerminal || versionSwitch(current) !== undefined
-                ? <AnswerActions sentAt={current.sentAt} now={now} newest
+                ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
                   copyable={currentRun !== undefined && answered(currentRun)} again={again}
                   versions={versionSwitch(current)} /> : null}</>}
             </section>
@@ -668,7 +653,7 @@ export function WritingAssistantPanel({
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
-          starting={sending || started} current={reference} run={run}
+          starting={sending || started} current={reference} run={run} regenerable={regenerable}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;

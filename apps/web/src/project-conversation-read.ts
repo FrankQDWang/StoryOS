@@ -20,9 +20,8 @@ const sameScope = (left: ProjectScope, right: ProjectScope) =>
   left.owner_user_id === right.owner_user_id && left.project_id === right.project_id;
 
 /**
- * Reads one Project Conversation: the path through `throughRunId`, or through its newest Run (ADR 0137). A response of
- * another Project Scope, of another Conversation, with no Run, or with no row of `throughRunId` gives an error, and the
- * panel shows nothing of it.
+ * Reads the path of one Project Conversation through `throughRunId` or its newest Run (ADR 0137). A response of another
+ * Scope or Conversation, with no Run, or complete with no row of `throughRunId` gives an error.
  */
 export async function readConversationRows(options: ReadOptions & { throughRunId?: string }): Promise<ConversationRows> {
   const { scope, baseUrl, fetchImpl, conversationId, throughRunId } = options;
@@ -32,7 +31,8 @@ export async function readConversationRows(options: ReadOptions & { throughRunId
   });
   if (!sameScope(conversation.project_scope, scope) || conversation.conversation_id !== conversationId
     || conversation.runs.length === 0
-    || (throughRunId !== undefined && !conversation.runs.some((row) => row.run_id === throughRunId))) {
+    || (throughRunId !== undefined && conversation.completeness !== "truncated"
+      && !conversation.runs.some((row) => row.run_id === throughRunId))) {
     throw new Error("Project Conversation Scope mismatch");
   }
   return {

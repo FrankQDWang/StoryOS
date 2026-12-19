@@ -1,9 +1,15 @@
 import { act } from "react";
 import { expect, it } from "vitest";
+import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import type { RequestReference, RequestSnapshot } from "../../src/assistant-request-record.ts";
+import type { EditorReadyState } from "../../src/editor-types.ts";
+import type { ReplacedVersionsSource } from "../../src/replaced-answer-candidates.ts";
+import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
-import type { OpenProposalListAnswer } from "./scenario.ts";
+import { jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 
 it("shows the Proposal of the open Proposal list in a second tab that has no locator", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -162,54 +168,184 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
 });
 
 // A superseded Operation stays pending (ADR 0139), so the closure alone takes a candidate away, also before the open
-// Proposal list answers. A 重新生成 takes the candidates of the versions of its turn away from its click (#2407).
-it.each<[string, string, (runId: string, proposalId: string) => object, boolean]>([
-  ["an open Proposal", "open", () => ({}), true],
-  ["a superseded Proposal", "superseded", () => ({}), false],
-  ["an open Proposal of a version that a 重新生成 replaces", "open",
-    (runId) => ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId] }] }), false],
-  ["an open Proposal that the answer of that 重新生成 did not close", "open",
-    (runId) => ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId], closedProposalIds: [] }] }), true],
-  ["an open Proposal that the answer of that 重新生成 closed", "open", (runId, proposalId) =>
-    ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId], closedProposalIds: [proposalId] }] }), false],
+// Proposal list answers. A 重新生成 takes the candidates of the versions of its turn away from its click (#2407). The
+// request record of the panel is the one owner of the replaced versions; the test gives a fake record.
+const NEW_RUN = "018f0000-0000-7001-8000-000000240c01";
+type RecordState = Pick<RequestSnapshot, "reference" | "shownSend" | "exitsLocked">;
+function fakeRecord(state: RecordState) {
+  const listeners = new Set<() => void>();
+  let current = state;
+  const source: ReplacedVersionsSource = {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    snapshot: () => current as RequestSnapshot,
+  };
+  return { source, set: (next: RecordState) => act(() => { current = next; for (const listener of listeners) listener(); }) };
+}
+const turn = (fields: Partial<RequestReference>) => ({ scope: { owner_user_id: "", project_id: "" }, message: "Help.",
+  chapterId: "", correlationId: "", ...fields }) as RequestReference;
+const SHOWN = (runId: string): RecordState => ({ reference: turn({ runId }), shownSend: undefined, exitsLocked: false });
+const CLICKED = (runId: string): RecordState => ({ reference: turn({ runId }),
+  shownSend: turn({ versions: [runId], versionOf: runId }), exitsLocked: true });
+const ADMITTED = (runId: string): RecordState => ({ reference: turn({ runId: NEW_RUN, versions: [runId, NEW_RUN],
+  versionOf: runId }), shownSend: undefined, exitsLocked: false });
+
+/**
+ * A fake Server that answers only the exact requests of the test: the open Proposal list and the read of `proposal`,
+ * each with the value of `server` at the request, and the Command Challenge and Author Edit of the input, which it
+ * holds. It records each other request.
+ */
+function exactServer(workspace: EditorReadyState, server: { proposal: Proposal; list: Proposal[] },
+  listAnswer?: Promise<void>) {
+  const { project_id: project } = workspace.partition.project_scope;
+  const chapter = workspace.session.base_snapshot.chapter_id;
+  const unexpected: string[] = [];
+  const reads: string[] = [];
+  const held = new Set([`POST /api/v1/projects/${project}/anti-forgery-challenges`,
+    `POST /api/v1/projects/${project}/manuscript/author-edits`]);
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
+    if (name === `GET /api/v1/projects/${project}/chapters/${chapter}/open-proposals`) {
+      if (listAnswer !== undefined) await listAnswer;
+      return withOpenProposalList(async () => { throw new Error("not a list"); }, workspace,
+        { proposals: server.list, completeness: "complete" })(input, init);
+    }
+    if (name === `GET /api/v1/projects/${project}/proposals/${server.proposal.proposal_id}`) {
+      reads.push(server.proposal.closure);
+      return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
+        proposal: server.proposal });
+    }
+    if (held.has(name)) return new Promise<Response>(() => {});
+    unexpected.push(name);
+    throw new Error(`unexpected request ${name}`);
+  };
+  return { fetchImpl, unexpected, reads };
+}
+
+it.each<[string, string, RecordState | undefined, boolean]>([
+  ["an open Proposal", "open", undefined, true],
+  ["a superseded Proposal", "superseded", undefined, false],
+  ["an open Proposal of a version that a 重新生成 replaces", "open", { reference: undefined, exitsLocked: true,
+    shownSend: turn({ versionOf: "" }) }, false],
 ])("shows or hides the candidate of %s while the open Proposal list is still reading (closure %s)",
-  async (_, closure, props, shown) => {
+  async (_, closure, state, shown) => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = { ...candidateFor(test.workspace), closure };
-  const transport = proposalTransport(test.workspace, proposal, { proposals: [], completeness: "complete" });
+  const record = state === undefined ? undefined : fakeRecord({ ...state, shownSend: state.shownSend === undefined
+    ? undefined : { ...state.shownSend, versionOf: proposal.source.run_id } });
   let releaseList = (): void => undefined;
-  const listHeld = new Promise<Response>((resolve) => {
-    releaseList = () => resolve(new Response(null, { status: 503 }));
-  });
-  let answered = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    if (new URL(input instanceof Request ? input.url : input).pathname.endsWith("/open-proposals")) return listHeld;
-    const response = await transport.fetchImpl(input, init);
-    const text = response.text.bind(response);
-    return Object.assign(response, { text: async () => {
-      const body = await text();
-      answered += 1;
-      return body;
-    } });
-  };
+  const server = exactServer(test.workspace, { proposal, list: [] }, new Promise((resolve) => {
+    releaseList = () => { resolve(); };
+  }));
   const locator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
     decisionId: proposal.source.decision_id };
   await withActEnvironment(async () => {
-    const tab = await renderTab(test.workspace, [locator], fetchImpl, undefined,
-      props(proposal.source.run_id, proposal.proposal_id));
+    const tab = await renderTab(test.workspace, [locator], server.fetchImpl, undefined,
+      { requestRecord: record?.source, onSuggestionReads: () => {} });
     try {
-      await expect.poll(() => answered).toBe(1);
-      // The handler of the answer and the effects of its render run inside `act`.
-      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      await expect.poll(() => server.reads.length).toBe(1);
+      await expect.poll(() => tab.host.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable"))
+        .toBe("true");
       if (shown) {
         await expect.poll(() => tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`))
           .not.toBeNull();
       }
       expect({ shown: tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`) !== null,
-        failures: tab.failures }).toEqual({ shown, failures: [] });
+        failures: tab.failures, unexpected: server.unexpected }).toEqual({ shown, failures: [], unexpected: [] });
     } finally {
       releaseList();
       await tab.unmount(); await test.close();
     }
   });
 });
+
+it("reads the Proposals again at the admission of a 重新生成, so the paragraph of its closed Proposal takes input",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const open = candidateFor(test.workspace);
+    const run = open.source.run_id;
+    const state = { proposal: open, list: [open] };
+    const server = exactServer(test.workspace, state);
+    const record = fakeRecord(SHOWN(run));
+    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
+        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source });
+      const editor = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+      try {
+        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+        await record.set(CLICKED(run));
+        const atClick = { card: card(tab.host) !== null, reads: [...server.reads] };
+        // The admission closes the Proposal of the replaced version, and the new version has no Proposal.
+        state.proposal = { ...open, closure: "superseded" };
+        state.list = [];
+        await record.set(ADMITTED(run));
+        await expect.poll(() => server.reads).toEqual(["open", "superseded"]);
+        const paragraph = editor.querySelector<HTMLElement>(":scope > p")!;
+        const before = paragraph.textContent ?? "";
+        editor.focus();
+        getSelection()!.setBaseAndExtent(paragraph.firstChild!, before.length, paragraph.firstChild!, before.length);
+        document.dispatchEvent(new Event("selectionchange"));
+        await applyTrustedInput({ operation: "insert_text", text: "x" });
+        await expect.poll(() => paragraph.textContent).toBe(`${before}x`);
+
+        expect({ atClick, card: card(tab.host) !== null,
+          refused: tab.host.querySelector("[data-proposal-input-refused]") !== null, failures: tab.failures,
+          unexpected: server.unexpected }).toEqual({ atClick: { card: false, reads: ["open"] }, card: false,
+          refused: false, failures: [], unexpected: [] });
+      } finally {
+        await tab.unmount(); await test.close();
+      }
+    });
+  });
+
+// A reference to the text of a candidate that a 重新生成 hides stays from the click, as for a click that takes a
+// candidate away. It goes only when the read after the outcome shows its Proposal closed (#2407).
+it.each([["a refusal", false], ["the admission", true]] as const)(
+  "keeps a reference to a candidate that a 重新生成 hides, and removes it only when the outcome closes its Proposal: %s",
+  async (_, admitted) => {
+    const test = await openJournalAppendTestWorkspace();
+    const open = candidateFor(test.workspace);
+    const run = open.source.run_id;
+    const scope = test.workspace.partition.project_scope;
+    const state = { proposal: open, list: [open] };
+    const server = exactServer(test.workspace, state);
+    const record = fakeRecord(SHOWN(run));
+    addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章", part: { kind: "paragraphs", first: 1,
+      last: 1 }, candidate: true }, reference: { kind: "proposal_candidate_text",
+      chapter_id: test.workspace.session.base_snapshot.chapter_id, proposal_id: open.proposal_id,
+      operation_id: open.operations[0]!.operation_id, revision_id: open.revision_id,
+      coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 2 } }]);
+    const kept = () => draftEntries(scope).map(({ reference }) => reference.kind);
+    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
+        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source,
+        // As the app does (stage1-view.tsx), the editor tracks the references of the message draft.
+        referenceSource: { scope, chapterId: test.workspace.session.base_snapshot.chapter_id,
+          revisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id, saved: false } });
+      try {
+        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+        await record.set(CLICKED(run));
+        await expect.poll(() => card(tab.host)).toBeNull();
+        const atClick = kept();
+        if (admitted) {
+          state.proposal = { ...open, closure: "superseded" };
+          state.list = [];
+        }
+        await record.set(admitted ? ADMITTED(run) : SHOWN(run));
+        await expect.poll(() => server.reads).toEqual(["open", admitted ? "superseded" : "open"]);
+        if (!admitted) await expect.poll(() => card(tab.host)).not.toBeNull();
+        await expect.poll(kept).toEqual(admitted ? [] : ["proposal_candidate_text"]);
+
+        expect({ atClick, failures: tab.failures, unexpected: server.unexpected }).toEqual({
+          atClick: ["proposal_candidate_text"], failures: [], unexpected: [] });
+      } finally {
+        clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
+        await tab.unmount(); await test.close();
+      }
+    });
+  });

@@ -18,11 +18,9 @@ export type ComposerPort = {
   addSkill: (skill: SkillPackageReference) => void;
   /** Opens the panel. */
   reveal: () => void;
-  /**
-   * Sends 重新生成 of the Run `runId`, with the waits of a send: it waits for the save as a message does, and the
-   * effort is the one that the composer shows. Gives false when it did not start, also when `runId` is not the Run of
-   * the composer.
-   */
+  /** The Run that a press of 重新生成 can replace now, or `undefined` when a press cannot start. */
+  regenerable: string | undefined;
+  /** Sends 重新生成 of `runId` with the waits of a send; false when `runId` is not `regenerable`. */
   regenerate: (runId: string) => boolean;
 };
 

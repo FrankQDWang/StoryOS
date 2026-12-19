@@ -68,14 +68,7 @@ export function answerCopyText(parts: readonly Element[]): string {
 /** The version switch of a turn: the shown version `n` of `m`, and the step to the version before or after it. */
 export type VersionSwitch = { n: number; m: number; previous: (() => void) | undefined; next: (() => void) | undefined };
 
-/**
- * The row below a turn (docs/design/ui-standards.md, "Writing assistant"): 复制 when the turn has an answer, 重新生成
- * when `again` is given, the version switch of a turn with more than one version, and the time. 复制 copies each part
- * of the exchange with `data-answer-part`, as the page shows it. The check shows at the click for 1.5 s (ADR 0123). A
- * refused copy removes the check and shows one sentence in this row, which stays visible until the next press. Only the
- * last press decides. The time is relative to `now`, the clock of the panel, with the full time at hover. `newest` keeps
- * the row visible. An arrow with no step is off.
- */
+/** The row below a turn (docs/design/ui-standards.md, "Writing assistant"); 复制 copies each `data-answer-part`. */
 export function AnswerActions({ sentAt, now, newest, copyable = true, again, versions }: {
   sentAt: string | undefined;
   now: Date;
@@ -123,10 +116,12 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
       {copy === "copied" ? <CheckSymbol /> : <CopySymbol />}</SymbolButton> : null}
     {again === undefined ? null
       : <SymbolButton name="重新生成" data-regenerate-answer="" onClick={again}><AgainSymbol /></SymbolButton>}
-    {versions === undefined ? null : <span className="answer-versions" data-answer-versions={`${versions.n}/${versions.m}`}>
+    {/* A screen reader reads the name of the group, not the shown n/m. */}
+    {versions === undefined ? null : <span className="answer-versions" role="group"
+      aria-label={`第 ${versions.n} 版，共 ${versions.m} 版`} data-answer-versions={`${versions.n}/${versions.m}`}>
       <SymbolButton name="上一版" data-previous-version="" disabled={versions.previous === undefined}
         onClick={versions.previous}><PreviousSymbol /></SymbolButton>
-      <span>{versions.n}/{versions.m}</span>
+      <span aria-hidden="true" data-version-counter="">{versions.n}/{versions.m}</span>
       <SymbolButton name="下一版" data-next-version="" disabled={versions.next === undefined}
         onClick={versions.next}><NextSymbol /></SymbolButton>
     </span>}

@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
+import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -398,6 +399,35 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
     enabled: true,
   });
 });
+
+// #2407 (ADR 0137): a late 409 `run_has_following_turn` of a send of an ended panel. The panel that opened again does
+// what the panel of the send does: it reads the newest path of the Conversation, and the message goes back.
+it("reads the newest path and gives the message back when a late 409 comes after the panel of the Project opened again",
+  async () => {
+    const conversationId = createFixture.effect.conversation_id;
+    const later = "018f0000-0000-7001-8000-000000240e01";
+    const LATER_RUN = `GET ${P}/agent-runs/${later}`;
+    const decision = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000240e02", selected: true,
+      text: "Later answer.", continuation: { kind: "absent" } };
+    const panel = await openedAgain(() => problem("run_has_following_turn", 409), { answers: {
+      [`GET ${P}/conversations/${conversationId}`]: (_, url) => url.search !== "" ? undefined : jsonResponse({
+        ...conversationFixture, project_scope: scope, conversation_id: conversationId, completeness: "complete",
+        runs: [{ ...conversationFixture.runs[0], run_id: later, conversation_id: conversationId, chapter_id: CHAPTER,
+          author_message: "Later.", status: "completed", steering_inputs: [], results: [], decision }] }),
+      [LATER_RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: later,
+        conversation_id: conversationId, status: "completed", results: [], steering_inputs: [], decision }),
+      [`${LATER_RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: later,
+        snapshots: [], gaps: [], unknown_calls: [] }) } });
+    const asked = panel.requests.length;
+    await panel.release(CREATE);
+    await expect.poll(() => panel.view().text).toBe("Again.");
+    await expect.poll(lastMessage).toBe("Later.");
+
+    expect({ view: panel.view(), reads: panel.requests.slice(asked).sort() }).toEqual({
+      view: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
+        status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。" },
+      reads: [`GET ${P}/conversations/${conversationId}`, LATER_RUN, `${LATER_RUN}/research-sources`].sort() });
+  });
 
 // The first assistance read of the panel that opened again is held. The refusal reads the assistance again, and that
 // read is held too. The answer of a read shows only when no later read is open and no later read gave an answer. A
