@@ -176,7 +176,8 @@ it("shows no 重新生成 when its press could not start, because the composer c
   async () => {
     const panel = await openPanel(undefined, { canSubmit: false, waitsForSave: false });
 
-    expect(panel.row(panel.current())).toEqual({ controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) });
+    expect(panel.row(panel.current())).toEqual({ controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"],
+      ...counted(2, 2) });
   });
 
 it("sends 重新生成 with the shown effort, and shows the new version as a Run that works with the new count",
@@ -414,7 +415,8 @@ const branchState = (panel: Panel) => {
 };
 const field = (panel: Panel) => panel.host.querySelector<HTMLTextAreaElement>("textarea")!;
 const send = async (panel: Panel) => {
-  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("form[data-writing-assistant-composer] button.send-button")!);
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>(
+    "form[data-writing-assistant-composer] button.send-button")!);
 };
 
 it.each([

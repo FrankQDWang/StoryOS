@@ -270,7 +270,8 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
         || ![ref.opened.conversationId, ref.opened.firstRunId].every((value) => UUID.test(value))
         || typeof ref.opened.truncated !== "boolean"))
       || (ref.conversationId !== undefined && !UUID.test(ref.conversationId))
-      || (ref.conversationChoice !== undefined && ref.conversationChoice !== "new" && ref.conversationChoice !== "branch")
+      || (ref.conversationChoice !== undefined && ref.conversationChoice !== "new"
+        && ref.conversationChoice !== "branch")
       || (ref.branchedFrom === undefined ? ref.conversationChoice === "branch" : ref.branchedFrom === null
         || typeof ref.branchedFrom !== "object" || !UUID.test(ref.branchedFrom.conversationId)
         || !UUID.test(ref.branchedFrom.runId))
@@ -405,7 +406,8 @@ export function branchable(run: ShownRun): boolean {
  * The earlier turns of a Conversation read. The rows of a branch have the Runs of its path in each Conversation, so each
  * of them keeps the Conversation of its row; each row of another read is a Run of the read Conversation.
  */
-export function openedTurns(read: ConversationRows, conversationId: string): (TranscriptExchange & { chapterId: string })[] {
+export function openedTurns(read: ConversationRows, conversationId: string)
+  : (TranscriptExchange & { chapterId: string })[] {
   return read.rows.slice(0, -1).map((row) =>
     openedExchange(row, read.branchedFrom === undefined ? conversationId : row.conversation_id));
 }
@@ -1313,7 +1315,9 @@ export function createAssistantRequestRecord({
     },
     branch(runId) {
       const { reference } = state;
-      if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
+      if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) {
+        return;
+      }
       const view = branchView(reference, state.run, runId);
       if (view === undefined) return;
       // As at `新对话`: a held message goes back into the composer, and the earlier sentence goes.
