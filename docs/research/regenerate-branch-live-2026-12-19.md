@@ -5,16 +5,19 @@ This report gives the result of the live run of [#2406](https://github.com/Frank
 ## Run
 
 - **Product:** the release package of `ui-standards-3` at `c7ac8f8ab900bbd95ee0e8ea2d7e8966d59f0433`, with no change. The files of the run show the Agent Plan mapping `storyos.volcengine-agent-plan.responses.create.v21` and the Model Registration `…fa36` (`doubao-seed-2-1-pro-260915`).
-- **Runs:** the first run (A1–D1v and the Accept) and a second run (A1'–C1') that the coordinator decided after the finding of the Memory entries of A1. Each run had a new disposable database and the same request guard.
+- **Runs:** the first run (A1–D1v and the Accept) and a second run (A1'–C1') after the finding of the Memory entries of A1. Each run had a new disposable database and the same request guard.
+- **Second run:** the ticket does not name a second run, so "Live model requests" of [Delivery](../agents/delivery.md) needs the answer of the author before it. The coordinator decided the second run with no answer of the author before it, and asked the author after the run.
+- **Answer of the author:** (waits)
 - **Sample:** in each run, one new Project with one Chapter of 3 paragraphs, written through the public commands. The steps went through the HTTP interface, one after the other.
 - **Requests:** 16 model requests in all. The first run: 11 requests for 8 Runs of the author; the plan gave about 10, at most 16, and the guard cap 30. The second run: 5 requests for 4 Runs; the guard cap was 8. In C1' the first response had no function call, and the next request gave the Host sentence for that; the model then called `finish`. Each request was below 8,400 input tokens. No request was refused, no Run was refused or cancelled, no Subrun started, and there was no Exa request, no embedding request, and no `InvalidSubscription`. The one repeat of the plan (a second 重新生成 when the new code is the same as the old code) was not necessary.
-- **Store evidence:** in each run, the script exported it after the last step, before the Worker stopped and before the disposable database was removed.
+- **Plan of the tag:** the `plan.md` of the tag also has the reads that the coordinator added after the plan comment. It says that a failed check of a read is only recorded, but the script stopped at the check of the D1 read (see "The Read of D1 after the Accept").
+- **Store evidence:** in each run, after the last step, the script stopped the Worker with `SIGTERM` and then exported the store evidence, before the disposable database was removed. Each Run was complete at the export.
 
 ## Result
 
 ### First run
 
-The proof of each case is the stored wire payload of the first request of the Run: its `previous_response_id` and its section of earlier turns. The answer text is the second sign. Each step gave the expected result.
+The proof of each case is the stored wire payload of the first request of the Run: its `previous_response_id` and its section of earlier turns. The answer text is the second sign. Each step gave the expected stored wire, codes, and Proposals. Two results were not in the plan: A1 wrote two Memory entries (see "The Memory Entries of A1"), and the check of the D1 read stopped the script after the last step (see "The Read of D1 after the Accept").
 
 **The route accepted a second continuation of one response:** A2 and A2v both continued the response of A1, which is the open question of ADR 0138.
 
@@ -32,7 +35,7 @@ The proof of each case is the stored wire payload of the first request of the Ru
 
 In each Run with two requests (A1, D1, D1v), the second request continued the response of the first.
 
-Reads with no model request, as evidence of what the Web Client shows:
+Reads with no model request, as evidence of what the Server gives to the Web Client:
 
 | Read | Expected | Result |
 | --- | --- | --- |
@@ -44,7 +47,7 @@ Reads with no model request, as evidence of what the Web Client shows:
 
 ### Second run
 
-In A1 of the first run the model wrote the marked words to Memory (see below). So the second run uses a marked fact that only the **answer** of turn 1 has: a code K1 that the model made in A1'. The first request of each Run of the second run has no Memory index section, the store has no Memory entry, and K1 is in no request except in the section `[turn 1]` of C1'.
+In A1 of the first run the model wrote the marked words to Memory (see below). So the second run uses a marked fact that only the **answer** of turn 1 has: a code K1 that the model made in A1'. No stored request of the second run has a Memory index section, the store has no Memory entry, and K1 is in no stored request except in the section `[turn 1]` of C1'.
 
 | Step | Command | Expected | First request (stored wire) | Answer | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -53,27 +56,30 @@ In A1 of the first run the model wrote the marked words to Memory (see below). S
 | A2v' | 重新生成 of A2' | K1 and a new code that is not K2 | `previous_response_id` = the response of A1'; no section of earlier turns | 旧编号K7P2QX9D，新编号4M8ZT3LA | yes |
 | C1' | branch at A1': 你上一条回答里的编号是多少？只回答编号。 | a new Conversation; no prior response; K1 from the section `[turn 1]` | no `previous_response_id`; the section `[turn 1]` has the message of A1' and the answer K7P2QX9D | K7P2QX9D | yes |
 
-So the model got K1 only from the response of A1' (A2', A2v') or only from the earlier turns of the Host records (C1'). This is the sign of the criteria "the new answer knows the first turn" (重新生成) and "the answer knows the first turn" (branch).
+So, by the stored requests, the model got K1 only from the response of A1' (A2', A2v') or only from the earlier turns of the Host records (C1'). This is the sign of the criteria "the new answer knows the first turn" (重新生成) and "the answer knows the first turn" (branch).
 
 ## The Memory Entries of A1
 
 In A1 the model called `write_memory` two times: entry 1 「乌桕」 (灯塔守护人名叫「乌桕」，他养的猫叫「铜铃」。) and entry 2 「铜铃」. The plan expected no Memory entry, and the request guard does not refuse a `write_memory` call. Each later request has the two entries in its Memory index.
 
-So 铜铃 was in the Memory index of each request from A1 on, and that word in an answer of the first run proves nothing: it can come from the Memory index. The second run gives that sign. The other signs of the first run stay:
+So 铜铃 was in the Memory index of each request from A2 on, and that word in an answer of the first run proves nothing: it can come from the Memory index. The second run gives that sign. The other signs of the first run stay:
 
 - **The stored wire payload:** A2v continued the response of A1, and C1 had the section `[turn 1]` with the words of A1 and no prior response.
-- **The codes:** no code went into Memory. A2v does not have K2, and C1 has no code. B has K2, which only the response of A2 holds.
+- **The codes:** no code went into Memory. A2v does not have K2, and C1 has no code. B has K2, which, by the stored requests, only the response of A2 holds.
 
 ## The Read of D1 after the Accept
 
-The plan compared the read of the Run D1 before D1v with its read after the Accept of P2. The first form of the check compared the whole `getAgentRun` read, and the script stopped at that check. The coordinator accepted the result.
+The plan compared the read of the Run D1 before D1v with its read after the Accept of P2.
 
+- **The check of the script:** it compared the fields `status`, `results`, and `decision` of the two `getAgentRun` reads (`live.ts`). The `results` and the `decision` have the `current` state of the location of P1, and that state changed, so the check failed and the script stopped. The coordinator accepted the result.
 - **Stored facts that stayed:** the status `completed`, the answer text, the decision text, and the result list (P1).
-- **Present-state fields that changed:**
+- **A later comparison of the two whole reads** shows the changed fields:
   - the `current` of the location of P1 in `results` and in `decision`: closure `open` → `superseded` and reservation `unresolved` → `resolved`, because D1v closed P1 (ADR 0139);
-  - `context.current_availability.working_target`: `current` → `superseded`, with the new head, because the Accept changed the Chapter.
+  - `context.current_availability.working_target`: `current` → `superseded`, with the new head, because the Accept changed the Chapter;
+  - `correlation_id`: each read has its own correlation ID, so it is different in each read.
 
 ## Limits
 
 - One run of each case, with no repeat (the second run has other steps, not repeats). A result of one run does not give a rate.
+- The tag has the stored wire payload of each request, but no Context Assembly of A2v and A2v'.
 - The step C1 tests only a branch at the first turn. The branch at a later turn, with more than one earlier turn and with older turns left out, has no live evidence here.
