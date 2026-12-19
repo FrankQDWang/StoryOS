@@ -197,5 +197,5 @@ it("names the control back to the Chapter of the request `回到原来的章节`
     authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } } }]);
 
   await expect.poll(() => panel.shown().buttons)
-    .toEqual(["· 第1处修改保持叙述的语气。", "回到原来的章节", "复制", "重新生成", "从这里分出新对话"]);
+    .toEqual(["· 第1处修改保持叙述的语气。", "回到原来的章节", "复制", "重新生成"]);
 });

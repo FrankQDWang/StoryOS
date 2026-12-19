@@ -47,7 +47,7 @@ export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConv
   const rows: MenuRow[] = failed || list === undefined ? [] : list.conversations.map((entry) => ({
     key: entry.conversation_id, label: entry.label.trim() || "无标题对话",
     // A branch has the fork before its label (ADR 0140).
-    ...(entry.branched_from === undefined ? {} : { symbol: <ForkSymbol size={15} /> }),
+    ...(entry.branched_from === undefined ? {} : { symbol: <ForkSymbol size={15} name="分出的对话" /> }),
     checked: entry.conversation_id === currentConversationId,
     note: <time dateTime={entry.newest_run_created_at}>{relativeTime(new Date(entry.newest_run_created_at), now)}</time>,
     data: { "data-assistant-conversation-entry": entry.conversation_id },

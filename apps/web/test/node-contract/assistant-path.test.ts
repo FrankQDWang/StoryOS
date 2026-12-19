@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { branchable, branchView, pathTurns } from "../../src/assistant-path.ts";
+import type { RequestReference, TranscriptExchange } from "../../src/assistant-request-record.ts";
+
+// The rules of the shown path and of a branch (ADR 0140), with no module and no Server.
+const agentRun = JSON.parse(readFileSync(new URL(
+  "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json", import.meta.url), "utf8"),
+) as GetAgentRunResponse;
+const id = (suffix: string) => `018f0000-0000-7001-8000-000000216${suffix}`;
+const scope = { owner_user_id: id("001"), project_id: id("002") };
+const CHAPTER = id("003");
+const [ORIGIN_RUN, EARLIER_RUN, RUN] = [id("101"), id("102"), id("103")];
+const [ORIGIN, CONVERSATION] = [id("201"), id("202")];
+const ANSWER = id("111");
+/** A completed Run of `runId` in `conversationId` with the final answer "Done.", as the Server gives it. */
+const runOf = (runId: string, conversationId: string, fields: Partial<GetAgentRunResponse> = {})
+  : GetAgentRunResponse => ({ ...agentRun, project_scope: scope, run_id: runId, conversation_id: conversationId,
+  status: "completed", decision: { kind: "advisory", decision_id: ANSWER, selected: true, text: "Done.",
+    continuation: { kind: "absent" } }, results: [{ kind: "answer", decision_id: ANSWER, text: "Done." }], ...fields });
+const turnOf = (runId: string, conversationId: string, message: string): TranscriptExchange => ({
+  requestId: runId, chapterId: CHAPTER, conversationId, runId, message, status: "completed",
+  run: runOf(runId, conversationId), result: "Done.", sentAt: "2026-12-19T10:00:00.000Z" });
+const FROM_ORIGIN = turnOf(ORIGIN_RUN, ORIGIN, "Origin.");
+const EARLIER = turnOf(EARLIER_RUN, CONVERSATION, "Earlier.");
+const RECORD: RequestReference = { scope, message: "Last.", chapterId: CHAPTER, correlationId: id("401"),
+  idempotencyKey: id("402"), snapshotId: id("403"), runId: RUN, conversationId: CONVERSATION, history: [EARLIER],
+  sentAt: "2026-12-19T11:00:00.000Z", versions: [id("104"), RUN] };
+const STORED_BRANCH: RequestReference = { ...RECORD, history: [FROM_ORIGIN, EARLIER],
+  branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } };
+const VIEW = id("499");
+
+describe("the branch view", () => {
+  // The three places of the answer. The view is a record of its own: its current turn is the branch point, the turns
+  // before it are its history, and it has no key, no Snapshot, and no version of the record before it.
+  it.each<[string, RequestReference, string, RequestReference, boolean]>([
+    ["the last turn of the shown path", RECORD, RUN, { scope, correlationId: VIEW, message: "Last.", chapterId: CHAPTER,
+      runId: RUN, conversationId: CONVERSATION, conversationChoice: "branch",
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, history: [EARLIER],
+      sentAt: "2026-12-19T11:00:00.000Z" }, true],
+    ["an earlier turn", RECORD, EARLIER_RUN, { scope, correlationId: VIEW, message: "Earlier.", chapterId: CHAPTER,
+      runId: EARLIER_RUN, conversationId: CONVERSATION, conversationChoice: "branch",
+      branchedFrom: { conversationId: CONVERSATION, runId: EARLIER_RUN }, history: [],
+      sentAt: "2026-12-19T10:00:00.000Z" }, false],
+    ["a turn that a stored branch has from its original", STORED_BRANCH, ORIGIN_RUN, { scope, correlationId: VIEW,
+      message: "Origin.", chapterId: CHAPTER, runId: ORIGIN_RUN, conversationId: ORIGIN, conversationChoice: "branch",
+      branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN }, history: [],
+      sentAt: "2026-12-19T10:00:00.000Z" }, false],
+  ])("is the record of the branch point at %s", (_, reference, runId, view, withRun) => {
+    const run = runOf(RUN, CONVERSATION);
+    expect(branchView(reference, run, runId, VIEW)).toEqual({ reference: view, run: withRun ? run : undefined });
+  });
+
+  it("gives no view at a Run that no shown turn has", () => {
+    expect(branchView(RECORD, runOf(RUN, CONVERSATION), id("199"), VIEW)).toBeUndefined();
+  });
+
+  it("gives no view at the last turn before its Run read", () => {
+    expect(branchView(RECORD, undefined, RUN, VIEW)).toBeUndefined();
+  });
+});
+
+describe("a final answer for a branch", () => {
+  it.each<[string, Partial<GetAgentRunResponse>, boolean]>([
+    ["a completed Run with a selected answer", {}, true],
+    ["a Run that works", { status: "claimed" }, false],
+    ["a refused Run", { status: "refused" }, false],
+    ["a completed Run whose last answer was blank", { decision: { kind: "absent" }, results: [] }, false],
+    ["a completed Run with a proposed change and a blank last answer", { decision: { kind: "absent" },
+      results: [{ kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, false],
+    ["a completed Run with only a proposed change", { decision: { kind: "prose_change", decision_id: ANSWER,
+      selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
+      opened_proposal: { kind: "absent" }, locations: [] }, results: [{ kind: "proposal", decision_id: ANSWER,
+      proposal_id: id("302"), locations: [] }] }, false],
+    ["a completed Run with only research results", { decision: { kind: "research_synthesis", decision_id: ANSWER,
+      selected: true, research_artifact_id: id("301"), continuation: { kind: "absent" } },
+    results: [{ kind: "research_artifact", decision_id: ANSWER, research_artifact_id: id("301") }] }, false],
+  ])("is there for %s: %s", (_, fields, expected) => {
+    expect(branchable(runOf(RUN, CONVERSATION, fields))).toBe(expected);
+  });
+});
+
+describe("the earlier turns of a shown path", () => {
+  it.each<[string, RequestReference, string[]]>([
+    ["a record of one Conversation", RECORD, [EARLIER_RUN]],
+    ["a record that holds an exchange of an earlier Conversation", { ...RECORD, history: [FROM_ORIGIN, EARLIER] },
+      [EARLIER_RUN]],
+    ["a branch", STORED_BRANCH, [ORIGIN_RUN, EARLIER_RUN]],
+    ["the choice of a new Conversation", { ...RECORD, conversationChoice: "new" }, []],
+  ])("are the turns of the path of %s", (_, reference, turns) => {
+    expect(pathTurns(reference).map((exchange) => exchange.runId)).toEqual(turns);
+  });
+});

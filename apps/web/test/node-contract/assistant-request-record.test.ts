@@ -5,7 +5,7 @@ import type {
   GetAgentRunResponse, SelectionReference,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  branchView, createAssistantRequestRecord, pathTurns, resultText, type HeldSend, type RequestReference,
+  createAssistantRequestRecord, resultText, type HeldSend, type RequestReference,
   type RequestSnapshot, type SendInput, type TranscriptExchange,
 } from "../../src/assistant-request-record.ts";
 import { replacedVersions } from "../../src/assistant-versions.ts";
@@ -3339,19 +3339,18 @@ describe("the versions of a turn", () => {
   });
 });
 
-// A branch of a Conversation (ADR 0140): the view before its first message is a fact of the record only, and the
-// first message sends the selection of a branch.
+// A branch of a Conversation (ADR 0140): the view before its first message is a record of its own, whose Run is the
+// branch point, and the first message sends the selection of a branch.
 describe("a branch of a Conversation", () => {
   const ORIGIN = id("203");
   const BRANCH = id("204");
   const ORIGIN_RUN = id("105");
-  const ADVISORY: GetAgentRunResponse["decision"] = { kind: "advisory", decision_id: id("111"), selected: true,
-    text: "Done.", continuation: { kind: "absent" } };
-  /** A Run read of `runId` in `conversationId`: completed with an answer, unless the test gives other fields. */
-  const typedRun = (runId: string, conversationId: string, fields: Partial<GetAgentRunResponse> = {})
-    : GetAgentRunResponse => ({ ...agentRun, project_scope: scope, run_id: runId, conversation_id: conversationId,
-    status: "completed", decision: ADVISORY, ...fields });
-  const answer = (runId: string, conversationId: string) => typedRun(runId, conversationId);
+  const ANSWER_ID = id("111");
+  /** A completed Run read of `runId` in `conversationId` with its final answer, as the Server gives it. */
+  const answer = (runId: string, conversationId: string): GetAgentRunResponse => ({ ...agentRun, project_scope: scope,
+    run_id: runId, conversation_id: conversationId, status: "completed", decision: { kind: "advisory",
+      decision_id: ANSWER_ID, selected: true, text: "Done.", continuation: { kind: "absent" } },
+    results: [{ kind: "answer", decision_id: ANSWER_ID, text: "Done." }] });
   /** A settled turn with an answer of `conversationId`. */
   const turnOf = (runId: string, conversationId: string, message: string): TranscriptExchange => ({
     requestId: runId, chapterId: CHAPTER, conversationId, runId, message, status: "completed",
@@ -3359,11 +3358,22 @@ describe("a branch of a Conversation", () => {
   const EARLIER = turnOf(OTHER_RUN, CONVERSATION, "Earlier.");
   const FROM_ORIGIN = turnOf(ORIGIN_RUN, ORIGIN, "Origin.");
   const SHOWN: RequestReference = { ...STORED, history: [EARLIER] };
-  const shape = (reference: RequestReference | undefined) => reference === undefined ? undefined : {
-    choice: reference.conversationChoice, branchedFrom: reference.branchedFrom, conversationId: reference.conversationId,
+  const STORED_BRANCH: RequestReference = { ...SHOWN, history: [FROM_ORIGIN, EARLIER],
+    branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } };
+  const read = (runId: string) => `GET ${P}/agent-runs/${runId}`;
+  // A record with no key and no Snapshot, as a branch view has.
+  const { idempotencyKey: _key, snapshotId: _snapshot, ...KEYLESS } = { ...SHOWN, correlationId: id("402") };
+  /** The facts of a record that the panel shows: its identity, its Run, its point, and the Runs of its earlier turns. */
+  const shape = (reference: RequestReference | null | undefined) => reference == null ? undefined : {
+    newIdentity: reference.correlationId !== STORED.correlationId, key: reference.idempotencyKey,
+    snapshot: reference.snapshotId, runId: reference.runId, conversationId: reference.conversationId,
+    choice: reference.conversationChoice, branchedFrom: reference.branchedFrom,
     turns: (reference.history ?? []).map((exchange) => `${exchange.runId}@${exchange.conversationId}`) };
+  const viewAt = (runId: string, conversationId: string, turns: string[]) => ({ newIdentity: true, key: undefined,
+    snapshot: undefined, runId, conversationId, choice: "branch", branchedFrom: { conversationId, runId }, turns });
   const problem = (code: string) => ({ schema_id: "storyos.problem.v1", code, message: "No." });
-  const branchAdmitted = { ...admitted, conversation_id: BRANCH,
+  // The Server gives the new Conversation and the new Run of the branch, whose Run ID comes after the branch point.
+  const branchAdmitted = { ...admitted, conversation_id: BRANCH, operation_ref: { kind: "agent_run", run_id: NEW_RUN },
     effect: { ...admitted.effect, run_id: NEW_RUN, conversation_id: BRANCH } };
   /** Serves the steps of a command up to `reply`, and gives the body of the command. */
   function command(server: Server, reply: Answer) {
@@ -3378,86 +3388,97 @@ describe("a branch of a Conversation", () => {
     return sent;
   }
   async function settled(server: Server, record: RequestReference = SHOWN) {
-    server.serve(RUN_READ, DONE);
+    server.serve(RUN_READ, answer(RUN, CONVERSATION));
     const handle = begin(server, { record });
     await until(() => handle.view().run === "completed");
     return handle;
   }
 
-  // The three places of the answer: the last turn of the original, an earlier turn, and a turn that a stored branch has
-  // from its own original. The record gives the turns up to it, and no current turn.
-  it.each<[string, RequestReference, string, { conversationId: string; runId: string }, string[]]>([
-    ["the last turn of the shown path", SHOWN, RUN, { conversationId: CONVERSATION, runId: RUN },
-      [`${OTHER_RUN}@${CONVERSATION}`, `${RUN}@${CONVERSATION}`]],
-    ["an earlier turn", SHOWN, OTHER_RUN, { conversationId: CONVERSATION, runId: OTHER_RUN },
-      [`${OTHER_RUN}@${CONVERSATION}`]],
-    ["a turn that a stored branch has from its original",
-      { ...SHOWN, history: [FROM_ORIGIN, EARLIER], branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } },
-      ORIGIN_RUN, { conversationId: ORIGIN, runId: ORIGIN_RUN }, [`${ORIGIN_RUN}@${ORIGIN}`]],
-  ])("gives the branch view at %s", (_, reference, runId, branchedFrom, turns) => {
-    expect(shape(branchView(reference, answer(RUN, CONVERSATION), runId))).toEqual({ choice: "branch", branchedFrom,
-      conversationId: CONVERSATION, turns });
-  });
-
-  it.each<[string, GetAgentRunResponse]>([
-    ["a Run that works", typedRun(RUN, CONVERSATION, { status: "claimed", decision: { kind: "absent" } })],
-    ["a completed Run with no answer", typedRun(RUN, CONVERSATION, { decision: { kind: "absent" } })],
-    ["a refused Run", typedRun(RUN, CONVERSATION, { status: "refused" })],
-  ])("gives no branch view at the turn of %s", (_, run) => {
-    expect(branchView(SHOWN, run, RUN)).toBeUndefined();
-  });
-
-  it.each<[string, RequestReference, string[]]>([
-    ["a record of one Conversation", SHOWN, [OTHER_RUN]],
-    ["a record that holds an exchange of an earlier Conversation", { ...SHOWN, history: [FROM_ORIGIN, EARLIER] },
-      [OTHER_RUN]],
-    ["a branch", { ...SHOWN, history: [FROM_ORIGIN, EARLIER],
-      branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } }, [ORIGIN_RUN, OTHER_RUN]],
-    ["the choice of a new Conversation", { ...SHOWN, conversationChoice: "new" }, []],
-  ])("gives the earlier turns of the path of %s", (_, reference, turns) => {
-    expect(pathTurns(reference).map((exchange) => exchange.runId)).toEqual(turns);
-  });
-
-  it("shows the branch view at the click with no request, and sends the first message as a branch at that Run",
-    async () => {
-      const server = fakeServer();
-      const record = await settled(server);
-      const before = server.served.length;
-      record.module.branch(OTHER_RUN);
-      const atClick = { shown: shape(record.module.snapshot().reference), stored: shape(stored(record.storage)!),
-        exitsLocked: record.module.snapshot().exitsLocked, regenerable: record.module.snapshot().regenerable,
-        requests: server.served.length - before };
-      const sent = command(server, () => json(branchAdmitted, 202));
-      server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
-
-      const started = record.send();
-      await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
-
-      const branchView = { choice: "branch", branchedFrom: { conversationId: CONVERSATION, runId: OTHER_RUN },
-        conversationId: CONVERSATION, turns: [`${OTHER_RUN}@${CONVERSATION}`] };
-      expect({ atClick, started, conversation: sent.input?.conversation, message: sent.input?.author_message,
-        shown: shape(record.module.snapshot().reference), unexpected: server.unexpected }).toEqual({
-        atClick: { shown: branchView, stored: branchView, exitsLocked: false, regenerable: false, requests: 0 },
-        started: true, conversation: { kind: "branch", run_id: OTHER_RUN }, message: { text: "Next." },
-        shown: { choice: undefined, branchedFrom: { conversationId: CONVERSATION, runId: OTHER_RUN },
-          conversationId: BRANCH, turns: [`${OTHER_RUN}@${CONVERSATION}`] },
-        unexpected: [] });
-    });
-
-  it("shows the branch view again after a reload before the first message", async () => {
+  // The three places of the answer. The view follows only its own Run, the branch point: the last turn has its Run
+  // read in the module, and each other turn gets one Run read, also after a reload.
+  it.each<[string, RequestReference, string, string, string[], string[]]>([
+    ["the last turn of the shown path", SHOWN, RUN, CONVERSATION, [`${OTHER_RUN}@${CONVERSATION}`], []],
+    ["an earlier turn", SHOWN, OTHER_RUN, CONVERSATION, [], [read(OTHER_RUN)]],
+    ["a turn that a stored branch has from its original", STORED_BRANCH, ORIGIN_RUN, ORIGIN, [], [read(ORIGIN_RUN)]],
+  ])("shows the branch view at %s, and reads only the Run of the branch point", async (_, start, runId,
+    conversationId, turns, atClick) => {
     const server = fakeServer();
-    const record = await settled(server);
-    record.module.branch(RUN);
+    const record = await settled(server, start);
+    if (atClick.length > 0) server.serve(read(runId), answer(runId, conversationId));
+    const before = server.served.length;
+
+    record.module.branch(runId);
+    await until(() => record.view().run === "completed");
+    const click = { shown: shape(record.module.snapshot().reference), stored: shape(stored(record.storage)),
+      run: record.module.snapshot().run?.run_id, requests: server.served.slice(before) };
     record.close();
-    server.serve(RUN_READ, DONE);
+    server.serve(read(runId), answer(runId, conversationId));
+    const reload = server.served.length;
     const reloaded = begin(server, { storage: record.storage });
     await until(() => reloaded.view().run === "completed");
 
-    expect({ shown: shape(reloaded.module.snapshot().reference), exitsLocked: reloaded.module.snapshot().exitsLocked,
+    expect({ click, reload: { shown: shape(reloaded.module.snapshot().reference),
+      run: reloaded.module.snapshot().run?.run_id, requests: server.served.slice(reload),
+      exitsLocked: reloaded.module.snapshot().exitsLocked, branchOpen: reloaded.module.snapshot().branchOpen },
+    unexpected: server.unexpected }).toEqual({
+      click: { shown: viewAt(runId, conversationId, turns), stored: viewAt(runId, conversationId, turns), run: runId,
+        requests: atClick },
+      reload: { shown: viewAt(runId, conversationId, turns), run: runId, requests: [read(runId)], exitsLocked: false,
+        branchOpen: true },
+      unexpected: [] });
+  });
+
+  it("sends the first message as a branch at the branch point, and the branch has the turns of the view", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.module.branch(RUN);
+    const sent = command(server, () => json(branchAdmitted, 202));
+    server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
+
+    const started = record.send();
+    await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
+
+    expect({ started, conversation: sent.input?.conversation, message: sent.input?.author_message,
+      shown: shape(record.module.snapshot().reference), unexpected: server.unexpected }).toEqual({
+      started: true, conversation: { kind: "branch", run_id: RUN }, message: { text: "Next." },
+      shown: { newIdentity: true, key: expect.stringMatching(/^[0-9a-f-]{36}$/), snapshot: treeRead.snapshot.snapshot_id,
+        runId: NEW_RUN, conversationId: BRANCH, choice: undefined, branchedFrom: { conversationId: CONVERSATION,
+          runId: RUN }, turns: [`${OTHER_RUN}@${CONVERSATION}`, `${RUN}@${CONVERSATION}`] },
+      unexpected: [] });
+  });
+
+  it("sends a 重新生成 of the first own turn of a branch as a version in the branch", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.module.branch(RUN);
+    command(server, () => json(branchAdmitted, 202));
+    server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
+    record.send();
+    await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
+    const LATEST = id("106");
+    const again = command(server, () => json({ ...branchAdmitted, operation_ref: { kind: "agent_run", run_id: LATEST },
+      effect: { ...branchAdmitted.effect, run_id: LATEST } }, 202));
+    server.serve(read(LATEST), answer(LATEST, BRANCH));
+
+    record.send({ message: "", regenerate: true });
+    await until(() => record.view().runId === LATEST && record.view().run === "completed");
+
+    expect({ conversation: again.input?.conversation, versions: record.module.snapshot().reference?.versions,
       unexpected: server.unexpected }).toEqual({
-      shown: { choice: "branch", branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-        conversationId: CONVERSATION, turns: [`${OTHER_RUN}@${CONVERSATION}`, `${RUN}@${CONVERSATION}`] },
-      exitsLocked: false, unexpected: [] });
+      conversation: { kind: "version", conversation_id: BRANCH, run_id: NEW_RUN }, versions: [NEW_RUN, LATEST],
+      unexpected: [] });
+  });
+
+  it.each<[string, RequestReference]>([
+    ["whose Run is not its branch point", { ...KEYLESS, conversationChoice: "branch",
+      branchedFrom: { conversationId: CONVERSATION, runId: OTHER_RUN } }],
+    ["with no branch point", { ...KEYLESS, conversationChoice: "branch" }],
+  ])("shows no record of a stored branch view %s", (_, bad) => {
+    const server = fakeServer();
+    const record = begin(server, { record: bad });
+
+    expect({ shown: record.module.snapshot().reference, unexpected: server.unexpected })
+      .toEqual({ shown: undefined, unexpected: [] });
   });
 
   it.each(["run_not_in_conversation", "run_not_completed", "invalid_chapter_join", "conversation_busy"])(
@@ -3471,39 +3492,108 @@ describe("a branch of a Conversation", () => {
       record.send({ onReturned: () => { returned += 1; } });
       await until(() => !record.view().sending);
 
-      expect({ shown: shape(record.module.snapshot().reference), stored: shape(stored(record.storage)!),
-        status: record.view().status, returned, exitsLocked: record.module.snapshot().exitsLocked,
+      expect({ shown: shape(record.module.snapshot().reference), stored: shape(stored(record.storage)),
+        status: record.view().status, returned, branchOpen: record.module.snapshot().branchOpen,
         unexpected: server.unexpected }).toEqual({
-        shown: { choice: "branch", branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-          conversationId: CONVERSATION, turns: [`${OTHER_RUN}@${CONVERSATION}`, `${RUN}@${CONVERSATION}`] },
-        stored: { choice: "branch", branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-          conversationId: CONVERSATION, turns: [`${OTHER_RUN}@${CONVERSATION}`, `${RUN}@${CONVERSATION}`] },
-        status: REFUSED, returned: 1, exitsLocked: false, unexpected: [] });
+        shown: viewAt(RUN, CONVERSATION, [`${OTHER_RUN}@${CONVERSATION}`]),
+        stored: viewAt(RUN, CONVERSATION, [`${OTHER_RUN}@${CONVERSATION}`]),
+        status: REFUSED, returned: 1, branchOpen: true, unexpected: [] });
     });
 
-  it("keeps the sent message when the first message has no answer, and opens the exits when the search after a reload "
-    + "finds no Run", async () => {
+  it("gives the message back when a late refusal of the first message comes to the module that opened again",
+    async () => {
+      const server = fakeServer();
+      const first = await settled(server);
+      first.module.branch(RUN);
+      const held = server.hold(CREATE);
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      first.send();
+      await until(() => held.state.asked);
+      first.close();
+      server.serve(activityOf(treeRead.snapshot.snapshot_id), "");
+      const again = begin(server, { storage: first.storage });
+      await until(() => again.view().status === "请求结果仍待确认。你可以重新加载页面，或开始新对话。");
+
+      held.give(problem("run_not_completed"), 422);
+      await until(() => again.messagesBack.length === 1);
+
+      expect({ shown: shape(again.module.snapshot().reference), status: again.view().status,
+        messagesBack: again.messagesBack, unexpected: server.unexpected }).toEqual({
+        shown: viewAt(RUN, CONVERSATION, [`${OTHER_RUN}@${CONVERSATION}`]), status: REFUSED,
+        messagesBack: ["Next."], unexpected: [] });
+    });
+
+  it("follows the branch that the search finds after a reload, when the first message had no answer", async () => {
     const server = fakeServer();
     const record = await settled(server);
     record.module.branch(RUN);
     command(server, () => json({}, 503));
-
     record.send();
     await until(() => !record.view().sending);
-    const inPage = { status: record.view().status, exitsLocked: record.module.snapshot().exitsLocked };
+    const inPage = { status: record.view().status, exitsLocked: record.module.snapshot().exitsLocked,
+      branchOpen: record.module.snapshot().branchOpen };
     record.close();
-    server.serve(activityOf(tree.snapshot.snapshot_id), activity(id("199"), NEW_RUN));
+    server.serve(activityOf(treeRead.snapshot.snapshot_id), activity(stored(record.storage)!.correlationId, NEW_RUN));
+    server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
+    const reloaded = begin(server, { storage: record.storage });
+    await until(() => reloaded.view().run === "completed");
+
+    expect({ inPage, view: reloaded.view(), branchedFrom: reloaded.module.snapshot().reference?.branchedFrom,
+      unexpected: server.unexpected }).toEqual({
+      inPage: { status: "无法确认请求结果，请稍后检查。", exitsLocked: true, branchOpen: false },
+      view: { runId: NEW_RUN, conversationId: BRANCH, run: "completed", status: "", sending: false,
+        opening: undefined },
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, unexpected: [] });
+  });
+
+  it("starts no branch from a first message whose search after a reload found no Run", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.module.branch(RUN);
+    command(server, () => json({}, 503));
+    record.send();
+    await until(() => !record.view().sending);
+    record.close();
+    server.serve(activityOf(treeRead.snapshot.snapshot_id), activity(id("199"), NEW_RUN));
     const reloaded = begin(server, { storage: record.storage });
     await until(() => reloaded.view().status === "请求结果仍待确认。你可以重新加载页面，或开始新对话。");
+    const pending = reloaded.module.snapshot().reference;
 
-    const sent = { choice: undefined, branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-      conversationId: undefined, turns: [`${OTHER_RUN}@${CONVERSATION}`, `${RUN}@${CONVERSATION}`] };
-    expect({ inPage, shown: shape(reloaded.module.snapshot().reference),
-      message: reloaded.module.snapshot().reference?.message, exitsLocked: reloaded.module.snapshot().exitsLocked,
-      unexpected: server.unexpected }).toEqual({
-      inPage: { status: "无法确认请求结果，请稍后检查。", exitsLocked: true }, shown: sent, message: "Next.",
+    reloaded.module.branch(OTHER_RUN);
+
+    expect({ same: reloaded.module.snapshot().reference === pending, message: pending?.message,
+      branchOpen: reloaded.module.snapshot().branchOpen, exitsLocked: reloaded.module.snapshot().exitsLocked,
+      unexpected: server.unexpected }).toEqual({ same: true, message: "Next.", branchOpen: false,
       exitsLocked: false, unexpected: [] });
   });
+
+  it("starts no branch while a message waits for the save", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.hold();
+
+    record.module.branch(OTHER_RUN);
+
+    expect({ shown: shape(record.module.snapshot().reference), branchOpen: record.module.snapshot().branchOpen,
+      held: record.module.snapshot().shownSend?.message }).toEqual({
+      shown: { ...shape(SHOWN), newIdentity: false }, branchOpen: false, held: "Next." });
+  });
+
+  it("makes a run control of the record before the branch not selected, so its late answer sends nothing",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(read(OTHER_RUN), answer(OTHER_RUN, CONVERSATION));
+      const control = record.module.runControl();
+      const before = control.selected();
+
+      record.module.branch(OTHER_RUN);
+      await until(() => record.view().runId === OTHER_RUN && record.view().run === "completed");
+
+      expect({ before, after: control.selected(), unexpected: server.unexpected })
+        .toEqual({ before: true, after: false, unexpected: [] });
+    });
 
   it.each([
     ["新对话", (record: Handle) => record.module.newConversation(), { choice: "new", branchedFrom: undefined }],
@@ -3513,8 +3603,10 @@ describe("a branch of a Conversation", () => {
     const server = fakeServer();
     const record = await settled(server);
     record.module.branch(RUN);
-    server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-    server.serve(OTHER_RUN_READ, otherRun);
+    if (left.choice === undefined) {
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+      server.serve(OTHER_RUN_READ, otherRun);
+    }
 
     leave(record);
     await until(() => !record.module.snapshot().exitsLocked && record.module.snapshot().opening === undefined
@@ -3522,25 +3614,26 @@ describe("a branch of a Conversation", () => {
     const facts = (reference: RequestReference | null | undefined) => ({ choice: reference?.conversationChoice,
       branchedFrom: reference?.branchedFrom });
 
-    expect({ shown: facts(record.module.snapshot().reference), stored: facts(stored(record.storage)) })
-      .toEqual({ shown: left, stored: left });
+    expect({ shown: facts(record.module.snapshot().reference), stored: facts(stored(record.storage)),
+      unexpected: server.unexpected }).toEqual({ shown: left, stored: left, unexpected: [] });
   });
 
   it("takes the point of a branch from the Conversation read, and each turn keeps the Conversation of its row",
     async () => {
       const server = fakeServer();
       const record = await settled(server);
-      const read = conversationRead(BRANCH, NEW_RUN);
-      server.serve(OPEN(BRANCH), { ...read, branched_from: { conversation_id: CONVERSATION, run_id: RUN },
-        runs: [{ ...read.runs[0], run_id: RUN, conversation_id: CONVERSATION },
-          { ...read.runs[0], run_id: NEW_RUN, conversation_id: BRANCH, author_message: "Mine." }] });
+      const opened = conversationRead(BRANCH, NEW_RUN);
+      server.serve(OPEN(BRANCH), { ...opened, branched_from: { conversation_id: CONVERSATION, run_id: RUN },
+        runs: [{ ...opened.runs[0], run_id: RUN, conversation_id: CONVERSATION },
+          { ...opened.runs[0], run_id: NEW_RUN, conversation_id: BRANCH, author_message: "Mine." }] });
       server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
 
       record.module.select(BRANCH);
       await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
 
       expect({ shown: shape(record.module.snapshot().reference), unexpected: server.unexpected }).toEqual({
-        shown: { choice: undefined, branchedFrom: { conversationId: CONVERSATION, runId: RUN }, conversationId: BRANCH,
+        shown: { newIdentity: true, key: undefined, snapshot: undefined, runId: NEW_RUN, conversationId: BRANCH,
+          choice: undefined, branchedFrom: { conversationId: CONVERSATION, runId: RUN },
           turns: [`${RUN}@${CONVERSATION}`] }, unexpected: [] });
     });
 });

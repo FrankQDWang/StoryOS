@@ -64,10 +64,13 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  regenerable = false, onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained, onReveal }: {
+  regenerable = false, focusRequest = 0, onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained,
+  onReveal }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
+  /** A count of the requests for the focus of the message field: each change gives it the focus. */
+  focusRequest?: number;
   available: boolean;
   sending: boolean;
   /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
@@ -463,6 +466,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
       regenerable: regenerableRun, regenerate: (runId) => latestPort.current.regenerate(runId) });
     return () => publishComposerPort(scope, undefined);
   }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey, regenerableRun]);
+  // After 从这里分出新对话, the field takes the focus.
+  useLayoutEffect(() => {
+    if (focusRequest > 0) focusField.current = true;
+  }, [focusRequest]);
   // The field takes the focus after a Skill of the card, when the panel shows it.
   useLayoutEffect(() => {
     const field = composerBox.current?.querySelector("textarea");

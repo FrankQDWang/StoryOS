@@ -10,9 +10,10 @@ import { MemoryLine } from "./memory-line.tsx";
 import { memoryResult } from "./memory-writes.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
+import { branchable, pathTurns } from "./assistant-path.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
 import {
-  NO_REQUEST, branchable, createAssistantRequestRecord, openedTurns, pathTurns, resultText,
+  NO_REQUEST, createAssistantRequestRecord, openedTurns, resultText,
   type AssistantRequestRecord,
   type GuidanceReferences, type HeldSend, type RequestReference, type RunControl, type SendInput, type SentReferences,
   type SentSkills,
@@ -192,10 +193,10 @@ export function WritingAssistantPanel({
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [started, setStarted] = useState(false);
+  // The number of the clicks of 从这里分出新对话, after each of which the message field takes the focus.
+  const [branchFocus, setBranchFocus] = useState(0);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
-  // The body of the panel, whose message field takes the focus at 从这里分出新对话.
-  const body = useRef<HTMLDivElement>(null);
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
   // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
   const followNewest = useRef(true);
@@ -217,7 +218,8 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable }
+  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+    branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
     onRequestRecord?.(requests);
@@ -453,7 +455,8 @@ export function WritingAssistantPanel({
   // The Run that the shown branch starts after, and the Conversation whose turns are its own turns.
   const branchPoint = shownOpening !== undefined ? shownOpening.read?.branchedFrom : drawn?.branchedFrom;
   const ownConversation = branching ? undefined : shownOpening?.conversationId ?? drawn?.conversationId;
-  const lineAt = branchPoint === undefined ? undefined
+  // The branch view has the line below its current turn, the branch point.
+  const lineAt = branchPoint === undefined || branching ? undefined
     : shownHistory.findIndex((exchange) => exchange.runId === branchPoint.runId);
   const newestRow = shownOpening?.read?.rows.at(-1);
   // Until the Run read of the newest Run answers, its exchange shows only the author message and the status line. Each
@@ -463,7 +466,7 @@ export function WritingAssistantPanel({
       runId: newestRow.run_id, conversationId: shownOpening.conversationId, sentAt: newestRow.created_at,
       ...shownVersions(newestRow.versions) }
     : shownSend !== undefined ? shownSend
-      : reference === undefined || fresh || branching ? undefined
+      : reference === undefined || fresh ? undefined
         : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
@@ -511,13 +514,12 @@ export function WritingAssistantPanel({
   const againRun = composer?.regenerable;
   const again = againRun === undefined || againRun !== current?.runId ? undefined
     : () => composer?.regenerate(againRun);
-  // 从这里分出新对话 shows only where 新对话 can start now, on a turn whose Run completed with an answer (ADR 0140). The
+  // 从这里分出新对话 shows only when the record lets a branch start now, on a turn with a final answer (ADR 0140). The
   // message field takes the focus at the click.
-  const newOpen = reference !== undefined && !exitsLocked && !busy && reference.conversationChoice !== "new";
   const branchAt = (runId: string | undefined, turnRun: ShownRun | undefined) =>
-    !newOpen || runId === undefined || turnRun === undefined || !branchable(turnRun) ? undefined : () => {
+    !branchOpen || runId === undefined || turnRun === undefined || !branchable(turnRun) ? undefined : () => {
       requests?.branch(runId);
-      body.current?.querySelector("textarea")?.focus();
+      setBranchFocus((clicks) => clicks + 1);
     };
   // The line below the turns that a branch has from its original. 原对话 opens the original as 历史对话 does.
   const branchLine = branchPoint === undefined ? null : <p className="assistant-branch-line" data-assistant-branch-line="">
@@ -539,7 +541,7 @@ export function WritingAssistantPanel({
       data-assistant-run-id={opening === undefined ? reference?.runId ?? "" : ""}
       data-assistant-request-id={reference?.correlationId ?? ""}
       aria-label={collapsed ? "写作助手已收起" : "写作助手对话"}>
-      <div className="assistant-body" hidden={collapsed} ref={body}>
+      <div className="assistant-body" hidden={collapsed}>
         <header className="agent-header">
           <strong>写作助手</strong>
           <SymbolButton name="新对话" data-assistant-new-conversation=""
@@ -612,8 +614,8 @@ export function WritingAssistantPanel({
               {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
               {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
               {currentTerminal || (shownOpening === undefined && shownSend === undefined && !exitsLocked) ? null
-                : shownOpening !== undefined && currentRun === undefined
-                && (newestRow === undefined || !rowRunWorks(newestRow.status))
+                : currentRun === undefined && (branching || (shownOpening !== undefined
+                  && (newestRow === undefined || !rowRunWorks(newestRow.status))))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result
@@ -648,9 +650,10 @@ export function WritingAssistantPanel({
                 ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
                   copyable={currentRun !== undefined && answered(currentRun)} again={again}
                   versions={versionSwitch(current)}
-                  branch={shownSend === undefined ? branchAt(current.runId, currentRun) : undefined} /> : null}</>}
+                  branch={branchAt(current.runId, currentRun)} /> : null}</>}
             </section>
           )}
+          {branching ? branchLine : null}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
           {reference === undefined && openFailed && opening === undefined && shownSend === undefined
             ? <p className="assistant-status">下一条消息将开始新对话。</p> : null}
@@ -664,6 +667,7 @@ export function WritingAssistantPanel({
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
           starting={sending || started} current={reference} run={run} regenerable={regenerable}
+          focusRequest={branchFocus}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;
