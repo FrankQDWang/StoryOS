@@ -394,14 +394,14 @@ fn undo_input(
 async fn undo_of_an_acceptance_after_the_closure_takes_the_text_back_and_places_no_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x6380).await;
+    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x4f80).await;
     let chapter_before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
     let (proposal_revision_id, validation_receipt_id) =
         proposal_head(&admin, &proposal.proposal_id).await;
     let accept = issued(
         &store,
         &proposal.scope,
-        /*suffix*/ 0x638a,
+        /*suffix*/ 0x4f8a,
         &ACCEPT_PROPOSAL,
         AcceptProposalInput {
             editor_session_id: EditorSessionId::new(proposal.editor_session_id.clone()),
@@ -419,7 +419,7 @@ async fn undo_of_an_acceptance_after_the_closure_takes_the_text_back_and_places_
     let call = issued_undo(
         &store,
         &proposal.scope,
-        /*suffix*/ 0x638b,
+        /*suffix*/ 0x4f8b,
         undo_input(
             &proposal,
             latest_forward(&admin, &proposal.scope).await,
@@ -468,14 +468,14 @@ async fn undo_of_an_acceptance_after_the_closure_takes_the_text_back_and_places_
 async fn undo_of_a_candidate_edit_after_the_closure_keeps_the_proposal_closed() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x6400).await;
+    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x5180).await;
     edit_operation_candidate(
         &store,
         &admin,
         &proposal,
         CandidateEdit {
             operation: 0,
-            suffix: 0x6409,
+            suffix: 0x5189,
             local_intent_sequence: 3,
             text: "Edited ",
         },
@@ -486,7 +486,7 @@ async fn undo_of_a_candidate_edit_after_the_closure_keeps_the_proposal_closed() 
     let call = issued_undo(
         &store,
         &proposal.scope,
-        /*suffix*/ 0x640a,
+        /*suffix*/ 0x518a,
         undo_input(
             &proposal,
             latest_forward(&admin, &proposal.scope).await,

@@ -41,7 +41,7 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x868 + index);
+    let prefix = |index: u16| format!("{:03x}", 0xa48 + index);
     let (scope, chapter_id, c1) = queued_run(&store, &prefix(0), authorized()).await;
     settle(&store, &admin, &scope, &c1, &answer("resp_c1")).await;
     let run = async |index: u16, conversation: u16, place: RunPlace, adapter: ScriptedAgentPlan| {
