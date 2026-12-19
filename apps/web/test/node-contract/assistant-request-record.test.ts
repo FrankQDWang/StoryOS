@@ -3290,8 +3290,9 @@ describe("the versions of a turn", () => {
     });
 
   // The earlier version of a 重新生成 with no Run has the time of its own message, in the page and in the stored record.
+  // A record of the version with no such time (stored before #2417) gives the earlier version no time.
   const EARLIER_TIME = "2026-12-18T09:00:00.000Z";
-  it.each(["in the open page", "after a reload"] as const)(
+  it.each(["in the open page", "after a reload", "after a reload of a record with no earlier time"] as const)(
     "gives the earlier version of a 重新生成 with no Run the time of its own message, %s", async (where) => {
       const server = fakeServer();
       const failedPath = () => json({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
@@ -3311,13 +3312,15 @@ describe("the versions of a turn", () => {
         server.serve(THROUGH(RUN), failedPath);
         server.serve(RUN_READ, DONE);
         record = begin(server, { record: { ...SEARCH, conversationId: CONVERSATION, history: [], versions: [RUN],
-          versionOf: RUN, sentAt: new Date().toISOString(), earlierSentAt: EARLIER_TIME } });
+          versionOf: RUN, sentAt: new Date().toISOString(),
+          ...where === "after a reload" ? { earlierSentAt: EARLIER_TIME } : {} } });
         await until(() => record.view().run === "completed" && record.module.snapshot().opening === undefined);
       }
 
+      const time = where === "after a reload of a record with no earlier time" ? undefined : EARLIER_TIME;
       expect({ shown: record.module.snapshot().reference?.sentAt, stored: stored(record.storage)?.sentAt,
-        status: record.view().status, unexpected: server.unexpected }).toEqual({ shown: EARLIER_TIME,
-        stored: EARLIER_TIME, status: "没能重新生成，请稍后再试。", unexpected: [] });
+        status: record.view().status, unexpected: server.unexpected }).toEqual({ shown: time, stored: time,
+        status: "没能重新生成，请稍后再试。", unexpected: [] });
     });
 
   it("shows the path through another version with the turns after it, and follows the Run of its last turn",
