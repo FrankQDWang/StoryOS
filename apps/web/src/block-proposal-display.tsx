@@ -15,7 +15,7 @@ import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
-import { admittedVersion } from "./assistant-versions.ts";
+import { admittedOutcome } from "./assistant-versions.ts";
 import { authorEditHeads, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
   from "./replaced-answer-candidates.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
@@ -130,7 +130,7 @@ export function BlockProposalDisplay({
   if (shownReplacing !== replacing) {
     setShownReplacing(replacing);
     if (shownReplacing !== undefined && replacing === undefined) {
-      const admitted = requestRecord !== undefined && admittedVersion(requestRecord.snapshot());
+      const admitted = requestRecord !== undefined && admittedOutcome(requestRecord.snapshot(), shownReplacing);
       setOutcome(({ count }) => ({ count: count + 1, hidden: shownReplacing, admitted }));
       setSettlementRefresh((value) => value + 1);
     }
@@ -475,7 +475,8 @@ export function BlockProposalDisplay({
     const readStart = proposalReadStarts.current;
     // A failed list gives no heads. A truncated list gives the heads that it has.
     const outcomeCount = outcome.count;
-    void cache.readsFor({ full: [settlementRefresh, settlements, outcomeCount], refreshKey,
+    // The read of an outcome takes no read in flight, which can have started before the outcome.
+    void cache.readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
       heads: openList.kind === "reading" ? undefined : openList.kind === "listed" ? openList.heads : [],
     }).then((result) => {

@@ -5,7 +5,7 @@ import {
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { RequestReference, RequestSnapshot } from "../../src/assistant-request-record.ts";
 import {
-  admittedVersion, earlierVersion, messageRefusal, replacedVersions, turnVersions, versionExchange, versionRefusal,
+  admittedOutcome, earlierVersion, messageRefusal, replacedVersions, turnVersions, versionExchange, versionRefusal,
 } from "../../src/assistant-versions.ts";
 import { authorEditHeads, replacedAway } from "../../src/replaced-answer-candidates.ts";
 
@@ -39,12 +39,16 @@ it("hides only an open Block edit candidate of a hidden version", () => {
   expect(replacedAway(undefined, proposal("block_edit", "open", R1))).toBe(false);
 });
 
+// The order of the outcome: the record after the outcome, and the versions that the 重新生成 hid.
 it.each([
-  ["an admitted version", turn({ runId: R2, versions: [R1, R2], versionOf: R1 }), true],
-  ["a 重新生成 with no Run", turn({ versions: [R1], versionOf: R1 }), false],
-  ["a refusal, which shows the earlier record", turn({ runId: R1 }), false],
-] as const)("tells whether the record shows %s", (_, reference, admitted) => {
-  expect(admittedVersion({ reference })).toBe(admitted);
+  ["the admission of a first 重新生成", turn({ runId: R2, versions: [R1, R2], versionOf: R1 }), [R1], true],
+  ["a found Run", turn({ runId: R3, versions: [R1, R2, R3], versionOf: R2 }), [R1, R2], true],
+  ["a refused second 重新生成 after an admitted one", turn({ runId: R2, versions: [R1, R2], versionOf: R1 }), [R1, R2],
+    false],
+  ["the earlier version after no Run found", turn({ runId: R1 }), [R1], false],
+  ["a 重新生成 with no Run", turn({ versions: [R1], versionOf: R1 }), [R1], false],
+] as const)("tells whether the outcome is an admission: %s", (_, reference, hidden, admitted) => {
+  expect(admittedOutcome({ reference }, hidden)).toBe(admitted);
 });
 
 it.each([

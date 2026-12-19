@@ -25,6 +25,8 @@ export type ProposalReadRun = {
   locators: readonly ProposalLocator[];
   /** `undefined` while the list has no answer, and `[]` for a failed list. */
   heads: readonly string[] | undefined;
+  /** A change removes each read, also a read in flight, so each read of the run starts after it. */
+  restart?: number;
 };
 
 /**
@@ -87,6 +89,7 @@ export class ProposalReadCache {
   private readonly waits = new Map<string, ReturnType<typeof retryWaits>>();
   private heads = new Map<string, string>();
   private refreshed: { full: readonly unknown[]; refreshKey: number } | undefined;
+  private restarted: number | undefined;
 
   private readonly identity: readonly unknown[];
   private readonly request: (locator: ProposalLocator) => Promise<ProposalRead>;
@@ -111,6 +114,10 @@ export class ProposalReadCache {
    * new read.
    */
   readsFor(run: ProposalReadRun): Promise<ProposalRead[]> {
+    if (run.restart !== this.restarted) {
+      if (this.restarted !== undefined) this.entries.clear();
+      this.restarted = run.restart;
+    }
     this.refreshFor(run.full, run.refreshKey, run.reportedAt);
     this.retain(new Set(run.locators.map((locator) => locator.proposalId)));
     if (run.heads !== undefined) this.compareHeads(run.heads);

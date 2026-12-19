@@ -215,11 +215,12 @@ function exactServer(workspace: EditorReadyState,
         { proposals: server.list, completeness: "complete" })(input, init);
     }
     if (name === `GET /api/v1/projects/${project}/proposals/${server.proposal.proposal_id}`) {
+      // A read gives the Proposal at its start, also when the test holds its answer.
+      const proposal = server.proposal;
       asked.push(name);
       if (server.held !== undefined) await server.held;
-      reads.push(server.proposal.closure);
-      return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
-        proposal: server.proposal });
+      reads.push(proposal.closure);
+      return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal });
     }
     if (held.has(name)) return new Promise<Response>(() => {});
     unexpected.push(name);
@@ -418,6 +419,46 @@ it("shows no candidate of the replaced version between the admission of a 重新
         expect({ duringRead, shownAfterAdmission, card: card(tab.host) !== null, failures: tab.failures,
           unexpected: server.unexpected }).toEqual({ duringRead: false, shownAfterAdmission: false, card: false,
           failures: [], unexpected: [] });
+      } finally {
+        observer.disconnect();
+        await tab.unmount(); await test.close();
+      }
+    });
+  });
+
+// A read that started before the outcome does not end the hiding: the outcome reads each Proposal again (#2407).
+it("reads again a Proposal whose read started before the admission of a 重新生成, and shows no candidate of it",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const open = candidateFor(test.workspace);
+    const run = open.source.run_id;
+    let answer = (): void => undefined;
+    const state: { proposal: Proposal; list: Proposal[]; held?: Promise<void> } = { proposal: open, list: [open],
+      held: new Promise((resolve) => { answer = () => { resolve(); }; }) };
+    const server = exactServer(test.workspace, state);
+    const record = fakeRecord(CLICKED(run));
+    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
+        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source });
+      let shown = false;
+      const observer = new MutationObserver(() => { shown ||= card(tab.host) !== null; });
+      observer.observe(tab.host, { childList: true, subtree: true, attributes: true });
+      try {
+        await expect.poll(() => server.asked.length).toBe(1);
+        // The admission closes the Proposal while its first read waits.
+        state.proposal = { ...open, closure: "superseded" };
+        state.list = [];
+        await record.set(ADMITTED(run));
+        await expect.poll(() => server.asked.length).toBe(2);
+        answer();
+        await expect.poll(() => [...server.reads].sort()).toEqual(["open", "superseded"]);
+        await expect.poll(() => tab.host.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable"))
+          .toBe("true");
+        observer.disconnect();
+
+        expect({ shown, card: card(tab.host) !== null, failures: tab.failures, unexpected: server.unexpected })
+          .toEqual({ shown: false, card: false, failures: [], unexpected: [] });
       } finally {
         observer.disconnect();
         await tab.unmount(); await test.close();

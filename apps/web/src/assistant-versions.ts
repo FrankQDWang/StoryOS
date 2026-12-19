@@ -67,9 +67,12 @@ export function replacedVersions({ reference, shownSend, exitsLocked }:
   return reference.versions ?? [reference.versionOf];
 }
 
-/** True when the record shows the admitted version of a 重新生成, whose admission closed the other versions (ADR 0139). */
-export function admittedVersion({ reference }: Pick<RequestSnapshot, "reference">): boolean {
-  return reference?.versionOf !== undefined && reference.runId !== undefined;
+/**
+ * True when the outcome of a 重新生成 that hid `hidden` is an admission, whose admission closed them (ADR 0139): the
+ * record after the outcome shows a new Run. A refusal, a failure, and no Run found show a Run of `hidden`.
+ */
+export function admittedOutcome({ reference }: Pick<RequestSnapshot, "reference">, hidden: readonly string[]): boolean {
+  return reference?.runId !== undefined && !hidden.includes(reference.runId);
 }
 
 /** A refused command: its sentence, `moved` when the shown path is old, and the reads of `onRefused`. */

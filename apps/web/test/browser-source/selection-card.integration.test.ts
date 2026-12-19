@@ -3,7 +3,7 @@ import { page, userEvent } from "vitest/browser";
 import { act, createElement } from "react";
 import type { SkillCatalogEntry } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-import { publishComposerPort, takeKeptCardTexts, type ComposerPort } from "../../src/composer-port.ts";
+import { publishComposerPort, takeKeptTexts, type ComposerPort } from "../../src/composer-port.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences, draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
 import {
@@ -23,7 +23,7 @@ beforeAll(loadWorkspaceStyles);
 afterEach(async () => {
   await unmountEditor();
   publishComposerPort(SCOPE, undefined);
-  takeKeptCardTexts(SCOPE);
+  takeKeptTexts(SCOPE).texts;
   for (const entry of draftEntries(SCOPE)) removeDraftReference(SCOPE, entry.key);
   sessionStorage.clear();
   vi.restoreAllMocks();
@@ -209,7 +209,7 @@ it("keeps the card and its text when the window loses the focus", async () => {
   field().blur();
   await frames(3);
   expect({ fromEditor, card: card() !== null, text: card() === null ? undefined : field().value,
-    kept: takeKeptCardTexts(SCOPE) }).toEqual({ fromEditor: true, card: true, text: "改短", kept: [] });
+    kept: takeKeptTexts(SCOPE).texts }).toEqual({ fromEditor: true, card: true, text: "改短", kept: [] });
 });
 
 it("sends the text of the field by the composer at Enter, and Enter with no send keeps the text", async () => {
@@ -226,7 +226,7 @@ it("sends the text of the field by the composer at Enter, and Enter with no send
   field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
   const composed = [...sending];
   await userEvent.keyboard("{Enter}");
-  expect({ blocked, composed, sent: sending, card: card(), focus: document.activeElement === editor, kept: takeKeptCardTexts(SCOPE) })
+  expect({ blocked, composed, sent: sending, card: card(), focus: document.activeElement === editor, kept: takeKeptTexts(SCOPE).texts })
     .toEqual({ blocked: { calls: [], text: "改短", arrow: false }, composed: [], sent: [["send", "改短", 1]], card: null,
       focus: true,
       kept: [] });
@@ -241,7 +241,7 @@ it("puts the text of the field and its references into the composer when the car
   const marked = CSS.highlights.get("selection-card")?.size;
   // A click in the editor ends the card.
   await userEvent.click(editor.querySelector("p")!);
-  const clicked = { card: card(), kept: takeKeptCardTexts(SCOPE), references: draftEntries(SCOPE).length,
+  const clicked = { card: card(), kept: takeKeptTexts(SCOPE).texts, references: draftEntries(SCOPE).length,
     marked, after: CSS.highlights.has("selection-card") };
   for (const entry of draftEntries(SCOPE)) removeDraftReference(SCOPE, entry.key);
   // An end of the editor, as at a switch of the Chapter, ends the card too.
@@ -249,7 +249,7 @@ it("puts the text of the field and its references into the composer when the car
   await userEvent.click(field());
   await userEvent.keyboard("再看看");
   await unmountEditor();
-  expect({ clicked, unmounted: takeKeptCardTexts(SCOPE), references: draftEntries(SCOPE).length }).toEqual({
+  expect({ clicked, unmounted: takeKeptTexts(SCOPE).texts, references: draftEntries(SCOPE).length }).toEqual({
     clicked: { card: null, kept: ["改短"], references: 1, marked: 1, after: false }, unmounted: ["再看看"],
     references: 1 });
 });
@@ -378,7 +378,7 @@ it("hides the card while its selection is out of view, and keeps its text", asyn
   panel.scrollTop = panel.scrollHeight;
   panel.dispatchEvent(new Event("scroll"));
   await expect.poll(() => card()?.hidden).toBe(true);
-  const away = { kept: takeKeptCardTexts(SCOPE), references: draftEntries(SCOPE).length };
+  const away = { kept: takeKeptTexts(SCOPE).texts, references: draftEntries(SCOPE).length };
   panel.scrollTop = 0;
   panel.dispatchEvent(new Event("scroll"));
   await expect.poll(() => card()?.hidden).toBe(false);

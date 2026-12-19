@@ -69,11 +69,6 @@ export function takeKeptTexts(scope: ProjectScope): { texts: string[]; edit: boo
   return { texts: entries.map(({ text }) => text), edit: entries.some(({ edit }) => edit) };
 }
 
-/** Gives the kept texts of the Project and removes them. */
-export function takeKeptCardTexts(scope: ProjectScope): string[] {
-  return takeKeptTexts(scope).texts;
-}
-
 /** The port of the composer of the Project, outside a render. */
 export function composerPortOf(scope: ProjectScope): ComposerPort | undefined {
   return ports.get(keyOf(scope));
