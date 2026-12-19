@@ -29,7 +29,7 @@ import "./assistant-composer.css";
 
 
 /** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
-type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" };
+type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" | "branch" };
 
 /**
  * A message that waits for the automatic save. It keeps the message and its references, Skills, and Reasoning

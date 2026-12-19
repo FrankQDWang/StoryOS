@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { relativeTime } from "./relative-time.ts";
 import { SymbolButton, useHoverName } from "./symbol-button.tsx";
-import { AgainSymbol, CheckSymbol, CopySymbol, NextSymbol, PreviousSymbol } from "./ui-symbols.tsx";
+import { AgainSymbol, CheckSymbol, CopySymbol, ForkSymbol, NextSymbol, PreviousSymbol } from "./ui-symbols.tsx";
 
 /** The sentence of a copy that the browser refused. */
 export const COPY_REFUSED_SENTENCE = "没能复制，请选中文字后手动复制。";
@@ -69,13 +69,15 @@ export function answerCopyText(parts: readonly Element[]): string {
 export type VersionSwitch = { n: number; m: number; previous: (() => void) | undefined; next: (() => void) | undefined };
 
 /** The row below a turn (docs/design/ui-standards.md, "Writing assistant"); 复制 copies each `data-answer-part`. */
-export function AnswerActions({ sentAt, now, newest, copyable = true, again, versions }: {
+export function AnswerActions({ sentAt, now, newest, copyable = true, again, versions, branch }: {
   sentAt: string | undefined;
   now: Date;
   newest: boolean;
   copyable?: boolean;
   again?: (() => void) | undefined;
   versions?: VersionSwitch | undefined;
+  /** 从这里分出新对话, after 重新生成. */
+  branch?: (() => void) | undefined;
 }) {
   const [copy, setCopy] = useState<"rest" | "copied" | "refused">("rest");
   const actions = useRef<HTMLDivElement>(null);
@@ -116,6 +118,8 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
       {copy === "copied" ? <CheckSymbol /> : <CopySymbol />}</SymbolButton> : null}
     {again === undefined ? null
       : <SymbolButton name="重新生成" data-regenerate-answer="" onClick={again}><AgainSymbol /></SymbolButton>}
+    {branch === undefined ? null
+      : <SymbolButton name="从这里分出新对话" data-branch-answer="" onClick={branch}><ForkSymbol /></SymbolButton>}
     {/* A screen reader reads the name of the group, not the shown n/m. */}
     {versions === undefined ? null : <span className="answer-versions" role="group"
       aria-label={`第 ${versions.n} 版，共 ${versions.m} 版`} data-answer-versions={`${versions.n}/${versions.m}`}>

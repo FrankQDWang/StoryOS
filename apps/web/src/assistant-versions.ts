@@ -32,8 +32,9 @@ export function withRun<R extends Versioned>(ref: R, runId: string, conversation
 /** The record of a 重新生成 of the shown turn: its next version with no Run, and its references (ADR 0138). */
 export function versionExchange(previous: RequestReference & { runId: string }, sentAt: string)
   : Omit<RequestReference, "scope" | "correlationId"> {
-  const { message, chapterId, opened, conversationId, history, references, referenceLabels, skillNames } = previous;
-  return { message, chapterId, sentAt, history: history ?? [],
+  const { message, chapterId, opened, conversationId, history, references, referenceLabels, skillNames, branchedFrom }
+    = previous;
+  return { message, chapterId, sentAt, history: history ?? [], ...(branchedFrom === undefined ? {} : { branchedFrom }),
     ...(opened === undefined ? {} : { opened }), ...(conversationId === undefined ? {} : { conversationId }),
     ...(references === undefined ? {} : { references }),
     ...(referenceLabels === undefined ? {} : { referenceLabels }), ...(skillNames === undefined ? {} : { skillNames }),

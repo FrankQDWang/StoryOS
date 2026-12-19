@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
@@ -16,12 +17,14 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // The versions of a turn in the assistant panel (#2407, ADR 0137 to ADR 0139): the row of each turn, 重新生成, and
-// the change of the version. The panel shows one path and follows only its last Run.
+// the change of the version; and a branch of a Conversation (#2408, ADR 0140). The panel shows one path and follows
+// only its last Run.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const P = `/api/v1/projects/${PROJECT}`;
 const CONVERSATION = agentRunFixture.conversation_id;
 const id = (suffix: string) => `018f0000-0000-7001-8000-0000000240${suffix}`;
 const [EARLIER, FIRST, SECOND, LATER, NEW] = [id("01"), id("02"), id("03"), id("04"), createFixture.effect.run_id];
+const BRANCH = id("21");
 const KEPT = `reasoning_effort:${OWNER}:${PROJECT}`;
 const OTHER_CHAPTER = "这一轮是在另一章提问的，请回到那一章后再重新生成。";
 const REGENERATE_FAILED = "没能重新生成，请稍后再试。";
@@ -50,7 +53,8 @@ afterEach(async () => {
  * only the exact requests of the test: each request takes the next answer of its queue, and each other request fails.
  */
 async function openPanel(current: object = answered(SECOND, "Second answer."),
-  { canSubmit = true, waitsForSave = false } = {}) {
+  { canSubmit = true, waitsForSave = false, record = {} }: { canSubmit?: boolean; waitsForSave?: boolean;
+    record?: object } = {}) {
   const queues = new Map<string, Answer[]>();
   const unexpected: string[] = [];
   const bodies: Record<string, unknown>[] = [];
@@ -94,7 +98,7 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
     correlationId: id("11"), idempotencyKey: id("12"), snapshotId: id("13"), runId: SECOND, versions: [FIRST, SECOND],
     history: [{ requestId: id("14"), chapterId: CHAPTER, conversationId: CONVERSATION, runId: EARLIER,
       run: answered(EARLIER, "Earlier answer."), message: "Earlier question.", status: "completed",
-      result: "Earlier answer." }] });
+      result: "Earlier answer." }], ...record });
   const panelHost = openPanelHost();
   const { host } = panelHost;
   cleanup.push(async () => {
@@ -154,23 +158,26 @@ it("shows 重新生成 after 复制 only on the last turn, and the counter of a 
   const panel = await openPanel();
 
   expect({ history: panel.row(panel.history()), current: panel.row(panel.current()) }).toEqual({
-    history: { controls: ["复制"], counter: null },
-    current: { controls: ["复制", "重新生成", "上一版", "下一版 off"], ...counted(2, 2) } });
+    history: { controls: ["复制", "从这里分出新对话"], counter: null },
+    current: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
-it("shows the counter with the arrows off and no 重新生成 while the Run of the last turn works", async () => {
-  const panel = await openPanel(answered(SECOND, "", "claimed"));
-  panel.serve(`GET ${P}/agent-runs/${SECOND}/watch`, () => new Promise<Response>(() => {}));
+it("shows the counter with the arrows off, and no 重新生成 and no 从这里分出新对话, while the Run of the last turn works",
+  async () => {
+    const panel = await openPanel(answered(SECOND, "", "claimed"));
+    panel.serve(`GET ${P}/agent-runs/${SECOND}/watch`, () => new Promise<Response>(() => {}));
 
-  await expect.poll(() => panel.row(panel.current())).toEqual({ controls: ["上一版 off", "下一版 off"],
-    ...counted(2, 2) });
-});
+    await expect.poll(() => panel.row(panel.current())).toEqual({ controls: ["上一版 off", "下一版 off"],
+      ...counted(2, 2) });
+    expect(panel.row(panel.history())).toEqual({ controls: ["复制"], counter: null });
+  });
 
 it("shows no 重新生成 when its press could not start, because the composer can neither send nor wait for the save",
   async () => {
     const panel = await openPanel(undefined, { canSubmit: false, waitsForSave: false });
 
-    expect(panel.row(panel.current())).toEqual({ controls: ["复制", "上一版", "下一版 off"], ...counted(2, 2) });
+    expect(panel.row(panel.current())).toEqual({ controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"],
+      ...counted(2, 2) });
   });
 
 it("sends 重新生成 with the shown effort, and shows the new version as a Run that works with the new count",
@@ -194,7 +201,7 @@ it("sends 重新生成 with the shown effort, and shows the new version as a Run
       atClick: { answers: ["正在处理…"], row: { controls: ["上一版 off", "下一版 off"], ...counted(3, 3) } },
       conversation: { kind: "version", conversation_id: CONVERSATION, run_id: SECOND },
       effort: "low", message: undefined,
-      row: { controls: ["复制", "重新生成", "上一版", "下一版 off"], ...counted(3, 3) } });
+      row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(3, 3) } });
   });
 
 it.each([
@@ -214,7 +221,7 @@ it.each([
   await expect.poll(() => panel.left(`GET ${P}/assistance`)).toBe(0);
 
   expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) }).toEqual({
-    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "上一版", "下一版 off"], ...counted(2, 2) } });
+    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
 it("searches the Run of a 重新生成 after an answer 503, and shows the earlier version with its sentence when the "
@@ -234,7 +241,7 @@ it("searches the Run of a 重新生成 after an answer 503, and shows the earlie
   await expect.poll(() => panel.left(`GET ${P}/agent-runs/${SECOND}`)).toBe(0);
 
   expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) }).toEqual({
-    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "上一版", "下一版 off"], ...counted(2, 2) } });
+    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
 it("puts the message and its reference back into the input when the Server refuses it after a Run that has a "
@@ -283,7 +290,7 @@ it("shows 正在读取结果… from the click of 上一版 until the read, then
     followed: panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id") }).toEqual({
     atClick: { answers: ["正在读取结果…"], row: { controls: ["上一版 off", "下一版"], ...counted(1, 2) },
       history: ["Earlier answer."] },
-    row: { controls: ["复制", "重新生成", "上一版 off", "下一版"], ...counted(1, 2) },
+    row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版 off", "下一版"], ...counted(1, 2) },
     history: ["Earlier answer."], followed: FIRST });
 });
 
@@ -299,8 +306,8 @@ it("shows the turns after another version, and follows the Run of the last turn 
 
   expect({ version: panel.row(version), current: panel.row(panel.current()),
     followed: panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id") }).toEqual({
-    version: { controls: ["复制", "上一版 off", "下一版"], ...counted(1, 2) },
-    current: { controls: ["复制", "重新生成"], counter: null }, followed: LATER });
+    version: { controls: ["复制", "从这里分出新对话", "上一版 off", "下一版"], ...counted(1, 2) },
+    current: { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }, followed: LATER });
 });
 
 it("keeps the shown version with its sentence when the read of another version fails", async () => {
@@ -311,7 +318,7 @@ it("keeps the shown version with its sentence when the read of another version f
   await expect.poll(panel.status).toBe("无法切换到这个版本，请稍后再试。");
 
   expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) }).toEqual({
-    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "上一版", "下一版 off"], ...counted(2, 2) } });
+    answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
 it("gives each version its own state of 复制: a refused copy of the earlier version does not stay on the new one",
@@ -365,7 +372,7 @@ it("shows the earlier version with its sentence when the save that a held 重新
   await expect.poll(panel.status).toBe(REGENERATE_FAILED);
 
   expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()), bodies: panel.bodies.length })
-    .toEqual({ answers: ["Second answer."], row: { controls: ["复制", "上一版", "下一版 off"], ...counted(2, 2) },
+    .toEqual({ answers: ["Second answer."], row: { controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) },
       bodies: 0 });
 });
 
@@ -392,3 +399,131 @@ it("keeps the stored steering input that waits for its resend, and its text in t
       message: (panel.bodies.at(-1)?.create_agent_run_input as Record<string, unknown>).author_message }).toEqual({
       stored: true, text: "Waiting guidance.", message: undefined });
   });
+
+/** The shown turns of the panel, the line of a branch after the turn that it follows, and the focus. */
+const branchState = (panel: Panel) => {
+  const line = panel.host.querySelector("[data-assistant-branch-line]");
+  return {
+    turns: [...panel.host.querySelectorAll("[data-assistant-history-run]")]
+      .map((turn) => turn.getAttribute("data-assistant-history-run")),
+    current: panel.current() === null ? null : panel.answers(panel.current()),
+    line: line === null ? null : { text: line.textContent, after: line.previousElementSibling
+      ?.getAttribute("data-assistant-history-run") ?? null,
+      origin: line.querySelector<HTMLButtonElement>("[data-assistant-branch-origin]")?.disabled === false },
+    focused: document.activeElement === panel.host.querySelector("textarea"),
+  };
+};
+const field = (panel: Panel) => panel.host.querySelector<HTMLTextAreaElement>("textarea")!;
+const send = async (panel: Panel) => {
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>(
+    "form[data-writing-assistant-composer] button.send-button")!);
+};
+
+it.each([
+  ["the last turn", "current", [EARLIER, SECOND]],
+  ["an earlier turn", "history", [EARLIER]],
+] as const)("shows the branch view at the click of 从这里分出新对话 on %s with no request, and 新对话 leaves it",
+  async (_, place, turns) => {
+    const panel = await openPanel();
+
+    await panel.click(place === "current" ? panel.current() : panel.history(), "从这里分出新对话");
+    const atClick = branchState(panel);
+    await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
+
+    expect({ atClick, left: branchState(panel) }).toEqual({
+      atClick: { turns, current: null, line: { text: "分自原对话", after: turns.at(-1), origin: true }, focused: true },
+      left: { turns: [], current: null, line: null, focused: false } });
+  });
+
+it("sends the first message of the branch, shows the view again with the message back after a refusal, and shows "
+  + "the branch with its line after the admission", async () => {
+  const panel = await openPanel();
+  await panel.click(panel.current(), "从这里分出新对话");
+  commandSteps(panel);
+  const refusal = panel.hold(`POST ${P}/agent-runs`);
+  // After a refused command, the panel reads the assistance again.
+  panel.serve(`GET ${P}/assistance`, { ...assistanceFixture, project_scope: scope });
+  await userEvent.fill(field(panel), "Branch question.");
+
+  await send(panel);
+  await expect.poll(() => refusal.state.asked).toBe(true);
+  const waiting = { rows: [panel.history(), panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`)]
+    .map(panel.row), origin: branchState(panel).line?.origin };
+  refusal.give(problem("run_not_completed", 422));
+  await expect.poll(() => panel.status()).toBe("本次请求未被接收。请检查当前章节和写作助手状态。");
+  const refused = { ...branchState(panel), message: field(panel).value };
+  commandSteps(panel);
+  panel.serve(`POST ${P}/agent-runs`, () => jsonResponse({ ...createFixture, project_scope: scope,
+    conversation_id: BRANCH, effect: { ...createFixture.effect, conversation_id: BRANCH } }, 202));
+  panel.serve(`GET ${P}/agent-runs/${NEW}`, { ...answered(NEW, "Branch answer."), conversation_id: BRANCH });
+  await send(panel);
+  await expect.poll(() => panel.answers(panel.current())).toEqual(["Branch answer."]);
+  const sent = panel.bodies.filter((body) => "create_agent_run_input" in body)
+    .map((body) => (body.create_agent_run_input as { conversation: unknown }).conversation);
+
+  expect({ waiting, refused, sent, branch: { ...branchState(panel), focused: undefined },
+    rows: [panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`), panel.current()].map(panel.row) })
+    .toEqual({
+      // While the send waits, no turn has 从这里分出新对话, and 原对话 is off.
+      waiting: { rows: [{ controls: ["复制"], counter: null }, { controls: ["复制"], counter: null }], origin: false },
+      refused: { turns: [EARLIER, SECOND], current: null, line: { text: "分自原对话", after: SECOND, origin: true },
+        focused: true, message: "Branch question." },
+      sent: [{ kind: "branch", run_id: SECOND }, { kind: "branch", run_id: SECOND }],
+      branch: { turns: [EARLIER, SECOND], current: ["Branch answer."],
+        line: { text: "分自原对话", after: SECOND, origin: true }, focused: undefined },
+      // A turn from the original has no 重新生成 and no version switch.
+      rows: [{ controls: ["复制", "从这里分出新对话"], counter: null },
+        { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }] });
+  });
+
+it("opens a stored branch with its line, and 原对话 opens the newest path of the original", async () => {
+  const panel = await openPanel({ ...answered(SECOND, "Second answer."), conversation_id: BRANCH },
+    { record: { conversationId: BRANCH, versions: undefined,
+      branchedFrom: { conversationId: CONVERSATION, runId: EARLIER } } });
+  const stored = { ...branchState(panel), rows: [panel.history(), panel.current()].map(panel.row) };
+  panel.serve(`GET ${P}/conversations/${CONVERSATION}`, pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
+    row(LATER, "Later question.", "Later answer.")));
+  panel.serve(`GET ${P}/agent-runs/${LATER}`, answered(LATER, "Later answer."));
+
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-branch-origin]")!);
+  await expect.poll(() => panel.answers(panel.current())).toEqual(["Later answer."]);
+
+  expect({ stored, original: branchState(panel) }).toEqual({
+    stored: { turns: [EARLIER], current: ["Second answer."], line: { text: "分自原对话", after: EARLIER, origin: true },
+      focused: false, rows: [{ controls: ["复制", "从这里分出新对话"], counter: null },
+        { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }] },
+    original: { turns: [EARLIER], current: ["Later answer."], line: null, focused: false } });
+});
+
+it("shows the fork before the label of a branch in 历史对话, and the check of the current branch", async () => {
+  const panel = await openPanel({ ...answered(SECOND, "Second answer."), conversation_id: BRANCH },
+    { record: { conversationId: BRANCH, versions: undefined,
+      branchedFrom: { conversationId: CONVERSATION, runId: EARLIER } } });
+  const entry = listFixture.conversations[0]!;
+  panel.serve(`GET ${P}/conversations`, { ...listFixture, project_scope: scope, conversations: [
+    { ...entry, conversation_id: BRANCH, label: "Second question.",
+      branched_from: { conversation_id: CONVERSATION, run_id: EARLIER } },
+    { ...entry, conversation_id: CONVERSATION, label: "Earlier question." }] });
+
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
+  await expect.poll(() => document.querySelectorAll("[data-assistant-conversation-entry]").length).toBe(2);
+  const rows = [...document.querySelectorAll("[data-assistant-conversation-entry]")].map((entryRow) => ({
+    first: entryRow.firstElementChild?.tagName.toLowerCase(), label: entryRow.querySelector(".menu-label")?.textContent,
+    checked: entryRow.getAttribute("aria-checked") }));
+
+  expect(rows).toEqual([{ first: "svg", label: "Second question.", checked: "true" },
+    { first: "span", label: "Earlier question.", checked: "false" }]);
+});
+
+it("shows no check in 历史对话 in the branch view", async () => {
+  const panel = await openPanel();
+  await panel.click(panel.current(), "从这里分出新对话");
+  panel.serve(`GET ${P}/conversations`, { ...listFixture, project_scope: scope,
+    conversations: [{ ...listFixture.conversations[0]!, conversation_id: CONVERSATION, label: "Earlier question." }] });
+
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
+  await expect.poll(() => document.querySelectorAll("[data-assistant-conversation-entry]").length).toBe(1);
+
+  expect(document.querySelector(`[data-assistant-conversation-entry="${CONVERSATION}"]`)?.getAttribute("aria-checked"))
+    .toBe("false");
+});

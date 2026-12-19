@@ -12,7 +12,12 @@ export type OpenedConversation = {
 };
 
 /** The rows of a Project Conversation, the oldest first, and its facts. */
-export type ConversationRows = { rows: ProjectConversationRun[]; opened: OpenedConversation };
+export type ConversationRows = { rows: ProjectConversationRun[]; opened: OpenedConversation;
+  /** The Run of another Conversation that a branch started after (ADR 0140). */
+  branchedFrom?: BranchPoint };
+
+/** The Run that a branch starts after, and the Conversation of that Run (ADR 0140). */
+export type BranchPoint = { conversationId: string; runId: string };
 
 type ReadOptions = { scope: ProjectScope; baseUrl: string; fetchImpl: typeof fetch; conversationId: string };
 
@@ -42,6 +47,8 @@ export async function readConversationRows(options: ReadOptions & { throughRunId
       firstRunId: conversation.runs[0]!.run_id,
       truncated: conversation.completeness === "truncated",
     },
+    ...(conversation.branched_from === undefined ? {} : { branchedFrom: {
+      conversationId: conversation.branched_from.conversation_id, runId: conversation.branched_from.run_id } }),
   };
 }
 
