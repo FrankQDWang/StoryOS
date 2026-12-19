@@ -74,6 +74,14 @@ pub enum ProjectConversationCompleteness {
     Truncated,
 }
 
+/// The Run of another Conversation that the first Run of a branch comes after (ADR 0137).
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationBranchPoint {
+    pub conversation_id: String,
+    pub run_id: String,
+}
+
 /// One Project Conversation in the list. The times are the Receipt times of the `createAgentRun`
 /// commands of its first Run and of its newest Run.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -84,6 +92,9 @@ pub struct ProjectConversationEntry {
     pub first_run_created_at: String,
     pub newest_run_created_at: String,
     pub newest_run_status: AgentRunStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branched_from: Option<ConversationBranchPoint>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -112,6 +123,13 @@ pub struct ProjectConversationSteeringInput {
 #[serde(deny_unknown_fields)]
 pub struct ProjectConversationRun {
     pub run_id: String,
+    // The Conversation of the Run. A Run before the branch point is a Run of another one.
+    pub conversation_id: String,
+    // The versions of the turn of the Run in the order of admission, when the turn has more than
+    // one version (ADR 0137).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub versions: Option<Vec<String>>,
     pub author_message: String,
     pub chapter_id: String,
     pub status: AgentRunStatus,
@@ -134,7 +152,15 @@ pub struct ProjectConversationRun {
     pub unknown_create_successor: OptionalUnknownCreateSuccessorInspect,
 }
 
-/// The Runs of one Project Conversation.
+/// The query of the Conversation read: the Run that the read path goes through (ADR 0137).
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetProjectConversationRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through_run_id: Option<String>,
+}
+
+/// The Runs of one path of a Project Conversation, the oldest first.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct GetProjectConversationResponse {
@@ -145,4 +171,7 @@ pub struct GetProjectConversationResponse {
     pub conversation_id: String,
     pub completeness: ProjectConversationCompleteness,
     pub runs: Vec<ProjectConversationRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branched_from: Option<ConversationBranchPoint>,
 }

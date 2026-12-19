@@ -6,7 +6,7 @@ use storyos_core::{EarlierMessageKind, EarlierTurn, EarlierTurnMessage, EarlierT
 
 use super::agent_run_database_error;
 
-/// The messages of each earlier completed Run of the author in the Conversation of `run_id`,
+/// The messages of each earlier completed Run on the path that ends at `run_id` (ADR 0137),
 /// oldest first: the author message, each steering input that a RunStep read, and the final
 /// answer text. A Run that is refused, cancelled, or in progress gives no turn. After a compaction
 /// of the Run is installed, the summary is in the place of the earlier turns, so there is none.
@@ -20,10 +20,16 @@ pub(crate) async fn load(
             concat!(
                 "SELECT earlier.run_id::text, message.message_id, message.author, message.text
                FROM storyos.agent_runs AS run
+               JOIN ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    "$3::text::uuid"
+                ),
+                " AS path ON path.depth > 0
                JOIN storyos.agent_runs AS earlier
-                 ON (earlier.owner_user_id, earlier.project_id, earlier.conversation_id) =
-                    (run.owner_user_id, run.project_id, run.conversation_id)
-                AND earlier.run_id < run.run_id AND earlier.run_kind = 'author'
+                 ON (earlier.owner_user_id, earlier.project_id, earlier.run_id) =
+                    (run.owner_user_id, run.project_id, path.run_id)
                 AND earlier.status = 'completed'
               CROSS JOIN LATERAL (
                 SELECT earlier.run_id::text AS message_id, true AS author,
@@ -53,7 +59,7 @@ pub(crate) async fn load(
                    WHERE (compaction.owner_user_id, compaction.project_id, compaction.run_id) =
                          (run.owner_user_id, run.project_id, run.run_id)
                      AND compaction.install_state = 'installed')
-              ORDER BY earlier.run_id, message.position, message.message_id"
+              ORDER BY path.depth DESC, message.position, message.message_id"
             ),
             &[
                 &scope.owner_user_id.as_ref(),

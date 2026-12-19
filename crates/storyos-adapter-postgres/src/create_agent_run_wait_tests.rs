@@ -171,7 +171,7 @@ fn repeat_reads(parsed: &[String]) -> [(&'static str, bool); 4] {
         ),
         (
             "the earlier turns of the Conversation",
-            sent(|text| text.contains("earlier.run_id < run.run_id")),
+            sent(|text| text.contains("message.message_id, message.author, message.text")),
         ),
     ]
 }

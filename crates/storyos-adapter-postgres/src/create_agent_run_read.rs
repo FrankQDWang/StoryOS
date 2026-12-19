@@ -447,8 +447,9 @@ pub(super) async fn conversation_admission(
     })
 }
 
-/// The Skill requirements of each earlier Run of the Project Conversation, oldest Run first, from
-/// the Operation Requirement of its first RunStep (ADR 0089). Each Run of the table
+/// The Skill requirements of each Run on the path that ends at the Run that the new Run comes
+/// after (ADR 0137), oldest Run first, from the Operation Requirement of its first RunStep (ADR
+/// 0089). That Run is the newest author Run of the Project Conversation. Each Run of the table
 /// passed Admission. A message that `createAgentRun` refused before Admission has no Run.
 pub(super) async fn earlier_skill_requirements(
     client: &Client,
@@ -457,17 +458,26 @@ pub(super) async fn earlier_skill_requirements(
 ) -> Result<Vec<Vec<storyos_core::SkillRequirement>>, ProjectCommandError> {
     let rows = client
         .query(
-            "SELECT (manifest.payload #> '{operation_requirement,skill_requirements}')::text
-               FROM storyos.agent_runs AS run
+            concat!(
+                "SELECT (manifest.payload #> '{operation_requirement,skill_requirements}')::text
+               FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    crate::agent_run_path::newest_conversation_run!(
+                        "$1::text::uuid",
+                        "$2::text::uuid",
+                        "$3::text::uuid"
+                    )
+                ),
+                " AS path
                JOIN storyos.context_assembly_manifests AS manifest
                  ON (manifest.owner_user_id, manifest.project_id, manifest.run_id) =
-                    (run.owner_user_id, run.project_id, run.run_id)
+                    ($1::text::uuid, $2::text::uuid, path.run_id)
                 AND manifest.manifest_role = 'decision' AND manifest.decision_position = 0
-              WHERE run.owner_user_id = $1::text::uuid
-                AND run.project_id = $2::text::uuid
-                AND run.conversation_id = $3::text::uuid
-                AND manifest.payload #> '{operation_requirement,skill_requirements}' IS NOT NULL
-              ORDER BY run.run_id",
+              WHERE manifest.payload #> '{operation_requirement,skill_requirements}' IS NOT NULL
+              ORDER BY path.depth DESC"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),

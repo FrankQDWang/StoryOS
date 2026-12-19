@@ -97,10 +97,12 @@ impl PostgresProjectReader {
         &self,
         scope: &ProjectScope,
         conversation_id: &str,
+        through_run_id: Option<&str>,
         limit: usize,
     ) -> Result<Option<storyos_application::StoredConversationRuns>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let result = conversation_read::read(&client, scope, conversation_id, limit).await;
+        let result =
+            conversation_read::read(&client, scope, conversation_id, through_run_id, limit).await;
         end_agent_run_read(&client, result).await
     }
 

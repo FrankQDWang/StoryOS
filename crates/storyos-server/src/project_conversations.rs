@@ -1,3 +1,4 @@
+use axum::extract::Query;
 use storyos_application::{
     list_project_conversations as list_conversations,
     read_project_conversation as read_conversation, wire_agent_run_status,
@@ -37,6 +38,7 @@ pub(super) async fn list_project_conversations(
                 first_run_created_at: item.first_run_created_at,
                 newest_run_created_at: item.newest_run_created_at,
                 newest_run_status: wire_agent_run_status(item.newest_run_status),
+                branched_from: item.branched_from.map(branch_point),
             })
             .collect(),
     }))
@@ -45,6 +47,7 @@ pub(super) async fn list_project_conversations(
 pub(super) async fn get_project_conversation(
     State(state): State<Arc<ServerState>>,
     Path((project_id, conversation_id)): Path<(String, String)>,
+    Query(query): Query<contracts::GetProjectConversationRequest>,
     headers: HeaderMap,
 ) -> Result<Json<contracts::GetProjectConversationResponse>, ApiError> {
     let scope = authenticate_scope(
@@ -54,10 +57,18 @@ pub(super) async fn get_project_conversation(
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
     valid_uuid(&conversation_id)?;
+    if let Some(through_run_id) = query.through_run_id.as_deref() {
+        valid_uuid(through_run_id)?;
+    }
     let reader = project_reader(&state).await?;
-    let Some(read) = read_conversation(&reader, &scope, &conversation_id)
-        .await
-        .map_err(service_unavailable)?
+    let Some(read) = read_conversation(
+        &reader,
+        &scope,
+        &conversation_id,
+        query.through_run_id.as_deref(),
+    )
+    .await
+    .map_err(service_unavailable)?
     else {
         return Err(resource_unavailable());
     };
@@ -68,7 +79,17 @@ pub(super) async fn get_project_conversation(
         conversation_id,
         completeness: read.completeness,
         runs: read.runs.into_iter().map(conversation_run).collect(),
+        branched_from: read.branched_from.map(branch_point),
     }))
+}
+
+fn branch_point(
+    point: storyos_application::ConversationBranchPoint,
+) -> contracts::ConversationBranchPoint {
+    contracts::ConversationBranchPoint {
+        conversation_id: point.conversation_id,
+        run_id: point.run_id,
+    }
 }
 
 /// The wire form of one Run of the Conversation read: the shown data of the Run as the Run read
@@ -79,6 +100,8 @@ fn conversation_run(
     let shown = run.shown;
     contracts::ProjectConversationRun {
         run_id: run.run_id,
+        conversation_id: run.conversation_id,
+        versions: (!run.versions.is_empty()).then_some(run.versions),
         author_message: run.author_message,
         chapter_id: run.chapter_id,
         status: wire_agent_run_status(run.status),

@@ -103,10 +103,10 @@ async fn counted_read(
 ) -> (StoredConversationRuns, usize) {
     let (store, _messages) = super::super::wait_tests::counted_store();
     let first = store
-        .read_project_conversation(scope, conversation_id, 64)
+        .read_project_conversation(scope, conversation_id, None, 64)
         .await;
     let (second, waits) =
-        counted(store.read_project_conversation(scope, conversation_id, 64)).await;
+        counted(store.read_project_conversation(scope, conversation_id, None, 64)).await;
     let second = second.unwrap().unwrap();
     assert_eq!(Some(&second), first.unwrap().as_ref());
     (second, waits)
@@ -145,7 +145,7 @@ async fn the_read_of_a_conversation_with_2_runs_and_with_8_runs_waits_6_times() 
     // A read of fewer Runs than the Conversation has gives the newest Runs and an older Run.
     let (scope, conversation_id, runs) = &two;
     let newest = store
-        .read_conversation_runs(scope, conversation_id, 1)
+        .read_conversation_runs(scope, conversation_id, None, 1)
         .await;
     let newest = newest.unwrap().unwrap();
     let ids = (newest.newest_first.iter())
@@ -204,7 +204,7 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     }
 
     let read = store
-        .read_project_conversation(&scope, &conversation_id, 64)
+        .read_project_conversation(&scope, &conversation_id, None, 64)
         .await
         .unwrap()
         .unwrap();
@@ -256,7 +256,7 @@ async fn a_failed_read_of_the_data_of_one_run_gives_its_sqlstate_and_no_answer()
     );
     admin.batch_execute(&fault).await.unwrap();
     let read = store
-        .read_project_conversation(&scope, &conversation_id, 64)
+        .read_project_conversation(&scope, &conversation_id, None, 64)
         .await;
     admin
         .batch_execute("DROP POLICY conversation_read_fault ON storyos.tool_calls")

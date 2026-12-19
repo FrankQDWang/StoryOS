@@ -315,8 +315,9 @@ async fn run_has_decision_attempt(
     Ok(row.get(0))
 }
 
-/// The latest Attempt of an earlier Run of the Conversation: the last decision Attempt, or its
-/// successor when Core gives the successor the latest response (ADR 0088).
+/// The latest Attempt of an earlier Run on the path of the claimed Run, in its Conversation (ADR
+/// 0137): the last decision Attempt, or its successor when Core gives the successor the latest
+/// response (ADR 0088).
 async fn load_latest_attempt(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -324,15 +325,23 @@ async fn load_latest_attempt(
 ) -> Result<Option<LatestAttempt>, CompleteAgentRunError> {
     let rows = client
         .query(
-            "WITH latest AS (
+            concat!(
+                "WITH latest AS (
                SELECT attempt.run_id, attempt.decision_position
-                 FROM storyos.model_attempts AS attempt
-                WHERE attempt.owner_user_id = $1::text::uuid
-                  AND attempt.project_id = $2::text::uuid
+                 FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    "$4::text::uuid"
+                ),
+                " AS path
+                 JOIN storyos.model_attempts AS attempt
+                   ON (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
+                      ($1::text::uuid, $2::text::uuid, path.run_id)
+                WHERE path.depth > 0
                   AND attempt.conversation_id = $3::text::uuid
                   AND attempt.attempt_role = 'decision'
-                  AND attempt.run_id <> $4::text::uuid
-                ORDER BY attempt.run_id DESC, attempt.decision_position DESC
+                ORDER BY path.depth, attempt.decision_position DESC
                 LIMIT 1)
              SELECT attempt.attempt_role, attempt.continuation_binding_id IS NOT NULL,
                     false, run.status = 'completed',
@@ -350,7 +359,8 @@ async fn load_latest_attempt(
                  ON (run.owner_user_id, run.project_id, run.run_id) =
                     (attempt.owner_user_id, attempt.project_id, attempt.run_id)
               WHERE attempt.attempt_role IN ('decision', 'successor')
-              ORDER BY attempt.attempt_role = 'successor' DESC",
+              ORDER BY attempt.attempt_role = 'successor' DESC"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

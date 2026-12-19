@@ -1,8 +1,8 @@
 //! The reads of the Project Conversations of a Project (ADR 0094). Each read writes no row.
 
 use storyos_application::{
-    ProjectConversationListItem, ProjectConversationReader, ProjectReadError, ProjectScope,
-    StoredConversationRuns,
+    ConversationBranchPoint, ProjectConversationListItem, ProjectConversationReader,
+    ProjectReadError, ProjectScope, StoredConversationRuns,
 };
 use storyos_core::AgentRunStatus;
 
@@ -36,17 +36,23 @@ impl ProjectConversationReader for PostgresProjectReader {
             transaction.commit().await.map_err(read_error)?;
             return Ok(None);
         }
-        // The first Run and the newest Run are the first and the last Run in Run identity order.
+        // The first Run and the newest Run are the first and the last Run of the Conversation in
+        // Run identity order. The Run before the first Run of a branch is the branch point.
         let rows = transaction
             .query(
-                "SELECT conversation_id, first_author_message, status,
-                        to_char(first_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
-                          AS first_run_created_at,
-                        to_char(newest_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
-                          AS newest_run_created_at
+                "SELECT conversation.conversation_id, conversation.first_author_message,
+                        conversation.status,
+                        to_char(conversation.first_at AT TIME ZONE 'UTC',
+                                'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS first_run_created_at,
+                        to_char(conversation.newest_at AT TIME ZONE 'UTC',
+                                'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS newest_run_created_at,
+                        branch.conversation_id::text AS branch_conversation_id,
+                        branch.run_id::text AS branch_run_id
                    FROM (SELECT run.conversation_id::text AS conversation_id,
                                 (array_agg(run.author_message ORDER BY run.run_id))[1]
                                   AS first_author_message,
+                                (array_agg(run.predecessor_run_id ORDER BY run.run_id))[1]
+                                  AS first_predecessor,
                                 (array_agg(run.status::text ORDER BY run.run_id DESC))[1] AS status,
                                 (array_agg(receipt.created_at ORDER BY run.run_id))[1] AS first_at,
                                 (array_agg(receipt.created_at ORDER BY run.run_id DESC))[1] AS newest_at
@@ -57,7 +63,10 @@ impl ProjectConversationReader for PostgresProjectReader {
                           WHERE run.owner_user_id = $1::text::uuid
                             AND run.project_id = $2::text::uuid
                           GROUP BY run.conversation_id) AS conversation
-                  ORDER BY newest_at DESC, conversation_id DESC
+                   LEFT JOIN storyos.agent_runs AS branch
+                     ON (branch.owner_user_id, branch.project_id, branch.run_id) =
+                        ($1::text::uuid, $2::text::uuid, conversation.first_predecessor)
+                  ORDER BY conversation.newest_at DESC, conversation.conversation_id DESC
                   LIMIT $3",
                 &[
                     &scope.owner_user_id.as_ref(),
@@ -76,6 +85,13 @@ impl ProjectConversationReader for PostgresProjectReader {
                     first_run_created_at: row.get("first_run_created_at"),
                     newest_run_created_at: row.get("newest_run_created_at"),
                     newest_run_status: status(row.get("status"))?,
+                    branched_from: row
+                        .get::<_, Option<String>>("branch_conversation_id")
+                        .zip(row.get::<_, Option<String>>("branch_run_id"))
+                        .map(|(conversation_id, run_id)| ConversationBranchPoint {
+                            conversation_id,
+                            run_id,
+                        }),
                 })
             })
             .collect::<Result<_, _>>()
@@ -86,9 +102,10 @@ impl ProjectConversationReader for PostgresProjectReader {
         &self,
         scope: &ProjectScope,
         conversation_id: &str,
+        through_run_id: Option<&str>,
         limit: usize,
     ) -> Result<Option<StoredConversationRuns>, ProjectReadError> {
-        self.read_conversation_runs(scope, conversation_id, limit)
+        self.read_conversation_runs(scope, conversation_id, through_run_id, limit)
             .await
             .map_err(ProjectReadError::unavailable)
     }

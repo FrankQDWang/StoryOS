@@ -731,6 +731,11 @@
           "nullable": false,
           "type": "storyos.agent_run_status"
         },
+        "version_of_run_id": {
+          "default": null,
+          "nullable": true,
+          "type": "uuid"
+        },
         "wakeup_pending": {
           "default": "true",
           "nullable": false,
@@ -748,10 +753,13 @@
         "agent_runs_owner_user_id_project_id_grant_id_fkey": "FOREIGN KEY (owner_user_id, project_id, grant_id) REFERENCES storyos.project_destination_grants(owner_user_id, project_id, grant_id) MATCH FULL",
         "agent_runs_owner_user_id_project_id_project_model_use_bind_fkey": "FOREIGN KEY (owner_user_id, project_id, project_model_use_binding_revision) REFERENCES storyos.project_external_use_binding_revisions(owner_user_id, project_id, project_model_use_binding_revision) MATCH FULL",
         "agent_runs_owner_user_id_project_id_receipt_id_fkey": "FOREIGN KEY (owner_user_id, project_id, receipt_id) REFERENCES storyos.domain_receipts(owner_user_id, project_id, receipt_id)",
+        "agent_runs_path_kind_check": "CHECK (((run_kind = 'author'::text) OR ((predecessor_run_id IS NULL) AND (version_of_run_id IS NULL))))",
         "agent_runs_pkey": "PRIMARY KEY (owner_user_id, project_id, run_id)",
         "agent_runs_predecessor_fk": "FOREIGN KEY (owner_user_id, project_id, predecessor_run_id) REFERENCES storyos.agent_runs(owner_user_id, project_id, run_id)",
         "agent_runs_project_instruction_revision_fkey": "FOREIGN KEY (owner_user_id, project_id, project_instruction_revision_id) REFERENCES storyos.project_instruction_revisions(owner_user_id, project_id, instruction_revision_id)",
-        "agent_runs_run_kind_check": "CHECK ((run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text, 'subrun'::text])))"
+        "agent_runs_run_kind_check": "CHECK ((run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text, 'subrun'::text])))",
+        "agent_runs_version_of_check": "CHECK ((version_of_run_id <> run_id))",
+        "agent_runs_version_of_fk": "FOREIGN KEY (owner_user_id, project_id, version_of_run_id) REFERENCES storyos.agent_runs(owner_user_id, project_id, run_id)"
       },
       "indexes": {
         "agent_runs_binding_idx": "CREATE INDEX agent_runs_binding_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, project_model_use_binding_revision, model_registration_revision)",
