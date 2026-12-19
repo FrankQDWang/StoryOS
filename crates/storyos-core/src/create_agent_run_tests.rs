@@ -1,6 +1,6 @@
 use super::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
-    CreateAgentRunRefusal, create_agent_run, refuse_unread_turn,
+    CreateAgentRunRefusal, UnreadTurn, create_agent_run, refuse_unread_turn,
 };
 use crate::TransitionOutcome;
 
@@ -66,7 +66,8 @@ fn an_unread_turn_gets_the_refusal_of_its_facts() {
         AssistanceAdmission::Available,
         AssistanceAdmission::Unavailable,
     ] {
-        for missing in [true, false] {
+        for unread in [UnreadTurn::ConversationMissing, UnreadTurn::RunOutside] {
+            let missing = unread == UnreadTurn::ConversationMissing;
             let command = CreateAgentRun {
                 assistance,
                 conversation: ConversationAdmission {
@@ -78,7 +79,7 @@ fn an_unread_turn_gets_the_refusal_of_its_facts() {
             };
             assert_eq!(
                 create_agent_run(&command).err(),
-                Some(refuse_unread_turn(assistance, missing))
+                Some(refuse_unread_turn(assistance, unread))
             );
         }
     }

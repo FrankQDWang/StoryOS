@@ -110,7 +110,7 @@ pub(super) async fn version_input(
             scope,
             &version.conversation_id,
             &version.run_id,
-            destination.is_some(),
+            destination.as_ref(),
         )
         .await
         .map_err(agent_run_read_error)?;

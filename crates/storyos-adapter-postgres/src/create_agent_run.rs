@@ -8,7 +8,7 @@ use storyos_application::{
     ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
 };
 use storyos_core::{
-    AssistanceAdmission, AssistanceAvailability, ChapterAdmission, ConversationAdmission,
+    AssistanceAvailability, ChapterAdmission, ConversationAdmission,
     CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
 };
 
@@ -95,52 +95,7 @@ impl AgentRunReadStore for PostgresProjectReader {
 
 pub use place::TurnRequest;
 
-/// The assistance of the Project for a new Run: unavailable when the author turned it off, or
-/// when the deployment has no model destination (`destination`).
-fn assistance_admission(
-    record: Option<&ProjectAssistanceRecord>,
-    destination: bool,
-) -> AssistanceAdmission {
-    match record {
-        Some(record) if record.availability == AssistanceAvailability::Unavailable => {
-            AssistanceAdmission::Unavailable
-        }
-        _ if !destination => AssistanceAdmission::Unavailable,
-        _ => AssistanceAdmission::Available,
-    }
-}
-
 impl PostgresProjectReader {
-    /// The request of the first version of the turn of a Run in its Conversation, which a
-    /// version of the turn sends again (ADR 0138).
-    /// `destination`: the deployment has a model destination.
-    pub async fn read_turn_request(
-        &self,
-        scope: &ProjectScope,
-        conversation_id: &str,
-        run_id: &str,
-        destination: bool,
-    ) -> Result<TurnRequest, CreateAgentRunError> {
-        let client = self.begin_agent_run_read(scope).await?;
-        let result = async {
-            let request = place::turn_request(&client, scope, conversation_id, run_id).await?;
-            Ok(match request {
-                place::TurnRead::Payload(payload) => TurnRequest::Payload(payload),
-                place::TurnRead::Missing { conversation } => {
-                    let record = read_assistance_record(&*client, scope)
-                        .await
-                        .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
-                    TurnRequest::Refused(storyos_core::refuse_unread_turn(
-                        assistance_admission(record.as_ref(), destination),
-                        conversation,
-                    ))
-                }
-            })
-        }
-        .await;
-        end_agent_run_read(&client, result).await
-    }
-
     /// The Conversation read of ADR 0115 on one connection in one read-only transaction.
     pub(crate) async fn read_conversation_runs(
         &self,
@@ -283,7 +238,7 @@ impl ProjectCommand for CreateAgentRunInput {
         );
         let (assistance, conversation) = (assistance?, conversation?);
         let outcome = create_agent_run(&CoreCreateAgentRun {
-            assistance: assistance_admission(assistance.as_ref(), self.destination.is_some()),
+            assistance: place::assistance_admission(assistance.as_ref(), self.destination.as_ref()),
             conversation,
             chapter: if project.current_chapter_id.as_deref() == Some(self.chapter_id.as_str()) {
                 ChapterAdmission::Current
@@ -300,9 +255,12 @@ impl ProjectCommand for CreateAgentRunInput {
                     )
                 },
             )?;
+        let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
         // The Host refuses a Run whose Working Target has no text at the admission before a model
         // request, so a version of such a turn is refused before Admission (ADR 0138). A message
-        // keeps the answer of the Host.
+        // keeps the answer of the Host. The check sends statements, so it comes after the errors
+        // of the joined reads: an error is then the error of the read that failed, not a 25P02 of
+        // the check, and `contended()` sees a 40001 of that read.
         if matches!(self.place, storyos_application::RunPlace::VersionOf { .. })
             && place::working_target_unavailable(
                 client,
@@ -317,7 +275,6 @@ impl ProjectCommand for CreateAgentRunInput {
                 CreateAgentRunRefusal::WorkingTargetUnavailable,
             ));
         }
-        let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
         // `earlier` is empty when no Run comes before the new Run. A branch carries the Skills of
         // the path that ends at its branch point (ADR 0137).
         skill_requirements.extend(storyos_core::conversation_skill_requirements(

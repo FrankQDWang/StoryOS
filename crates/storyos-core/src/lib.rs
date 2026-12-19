@@ -178,7 +178,7 @@ pub use create_admission::{
 };
 pub use create_agent_run::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
-    CreateAgentRunOutcome, CreateAgentRunRefusal, create_agent_run, refuse_unread_turn,
+    CreateAgentRunOutcome, CreateAgentRunRefusal, UnreadTurn, create_agent_run, refuse_unread_turn,
 };
 pub use create_chapter::{
     CreateChapter, CreateChapterApplied, CreateChapterConflict, CreateChapterCurrent,

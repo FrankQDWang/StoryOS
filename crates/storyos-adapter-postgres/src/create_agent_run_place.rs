@@ -1,8 +1,14 @@
 //! The place of a new Run of the author in its Conversation (ADR 0137, ADR 0138): the admission
-//! of the place, and the request of the first version of a turn that a version sends again.
+//! of the place, the request of the first version of a turn that a version sends again
+//! (`read_turn_request`), and the Working Target of a version with no text at its admission
+//! (`working_target_unavailable`).
 
-use storyos_application::{CreateAgentRunError, ProjectCommandError, ProjectScope, RunPlace};
-use storyos_core::ConversationAdmission;
+use storyos_application::{
+    CreateAgentRunError, ProjectAssistanceRecord, ProjectCommandError, ProjectScope, RunPlace,
+};
+use storyos_core::{AssistanceAdmission, AssistanceAvailability, ConversationAdmission};
+
+use crate::update_project_assistance::read_assistance_record;
 
 use crate::statement_cache::Client;
 
@@ -96,19 +102,16 @@ pub enum TurnRequest {
 }
 
 /// The read of the request of the first version of a turn.
-pub(super) enum TurnRead {
-    /// No payload: the named Conversation is missing (`conversation`), or the named Run is not a
-    /// Run of the author in it.
-    Missing {
-        conversation: bool,
-    },
+enum TurnRead {
+    /// No payload, for this reason.
+    Unread(storyos_core::UnreadTurn),
     Payload(String),
 }
 
 /// Reads the request of the first version of the turn of `run_id` in `conversation_id`. The
 /// admission of a Run and its command payload do not change, so the read does not hold the lock
 /// of the Project. The admission of the version checks the place again under the lock.
-pub(super) async fn turn_request(
+async fn turn_request(
     client: &Client,
     scope: &ProjectScope,
     conversation_id: &str,
@@ -150,10 +153,8 @@ pub(super) async fn turn_request(
         .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
     Ok(
         match (row.get::<_, bool>(0), row.get::<_, Option<String>>(1)) {
-            (false, _) => TurnRead::Missing { conversation: true },
-            (true, None) => TurnRead::Missing {
-                conversation: false,
-            },
+            (false, _) => TurnRead::Unread(storyos_core::UnreadTurn::ConversationMissing),
+            (true, None) => TurnRead::Unread(storyos_core::UnreadTurn::RunOutside),
             (true, Some(payload)) => TurnRead::Payload(payload),
         },
     )
@@ -188,4 +189,52 @@ pub(super) async fn working_target_unavailable(
         }
     }
     Ok(false)
+}
+
+/// The assistance of the Project for a new Run: unavailable when the author turned it off, or
+/// when the deployment has no model destination.
+pub(super) fn assistance_admission(
+    record: Option<&ProjectAssistanceRecord>,
+    destination: Option<&storyos_core::DeploymentDestination>,
+) -> AssistanceAdmission {
+    match (record, destination) {
+        (Some(record), _) if record.availability == AssistanceAvailability::Unavailable => {
+            AssistanceAdmission::Unavailable
+        }
+        (_, None) => AssistanceAdmission::Unavailable,
+        (_, Some(_)) => AssistanceAdmission::Available,
+    }
+}
+
+impl crate::PostgresProjectReader {
+    /// The request of the first version of the turn of a Run in its Conversation, which a
+    /// version of the turn sends again (ADR 0138). `destination` is the model destination of the
+    /// deployment.
+    pub async fn read_turn_request(
+        &self,
+        scope: &ProjectScope,
+        conversation_id: &str,
+        run_id: &str,
+        destination: Option<&storyos_core::DeploymentDestination>,
+    ) -> Result<TurnRequest, CreateAgentRunError> {
+        let client = self.begin_agent_run_read(scope).await?;
+        let result = async {
+            Ok(
+                match turn_request(&client, scope, conversation_id, run_id).await? {
+                    TurnRead::Payload(payload) => TurnRequest::Payload(payload),
+                    TurnRead::Unread(unread) => {
+                        let record = read_assistance_record(&*client, scope)
+                            .await
+                            .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
+                        TurnRequest::Refused(storyos_core::refuse_unread_turn(
+                            assistance_admission(record.as_ref(), destination),
+                            unread,
+                        ))
+                    }
+                },
+            )
+        }
+        .await;
+        super::end_agent_run_read(&client, result).await
+    }
 }

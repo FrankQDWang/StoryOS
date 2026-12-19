@@ -87,14 +87,29 @@ pub fn create_agent_run(
     refusal.map_or(Ok(TransitionOutcome::Applied(())), Err)
 }
 
-/// The refusal of a version whose turn the Server cannot read (ADR 0138): the named Conversation
-/// is missing (`missing`), or the named Run is not a Run of the author in it. It is the first
-/// refusal of these facts in the order of `create_agent_run`.
-pub fn refuse_unread_turn(assistance: AssistanceAdmission, missing: bool) -> CreateAgentRunRefusal {
-    match (assistance, missing) {
+/// Why the Server cannot read the turn of a version (ADR 0138).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UnreadTurn {
+    /// The named Conversation does not exist.
+    ConversationMissing,
+    /// The named Run is not a Run of the author in the named Conversation.
+    RunOutside,
+}
+
+/// The refusal of a version whose turn the Server cannot read: the first refusal of these facts
+/// in the order of `create_agent_run`.
+pub fn refuse_unread_turn(
+    assistance: AssistanceAdmission,
+    unread: UnreadTurn,
+) -> CreateAgentRunRefusal {
+    match (assistance, unread) {
         (AssistanceAdmission::Unavailable, _) => CreateAgentRunRefusal::AssistanceUnavailable,
-        (AssistanceAdmission::Available, true) => CreateAgentRunRefusal::InaccessibleConversation,
-        (AssistanceAdmission::Available, false) => CreateAgentRunRefusal::RunNotInConversation,
+        (AssistanceAdmission::Available, UnreadTurn::ConversationMissing) => {
+            CreateAgentRunRefusal::InaccessibleConversation
+        }
+        (AssistanceAdmission::Available, UnreadTurn::RunOutside) => {
+            CreateAgentRunRefusal::RunNotInConversation
+        }
     }
 }
 
