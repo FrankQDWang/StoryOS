@@ -136,13 +136,16 @@ export function BlockProposalDisplay({
     }
   }
   const replaced = replacing ?? outcome.hidden;
-  // A reference to a candidate that a 重新生成 hides stays until its Proposal closes; a layout effect precedes the editor.
-  // A read that shows the Proposal closed, or a complete open list without it, tells the closure.
-  const versionHolds = useRef(new Set<string>());
-  const replacedIds = reads.flatMap(({ proposal }) => proposal !== undefined && replacedAway(replaced, proposal)
-    ? [proposal.proposal_id] : []);
+  // The holds of the references to the candidates that a 重新生成 hides: the Chapter of the Proposal and the count of
+  // the list starts at the hold, or `ended` while the Proposal of an ended hold is still a replaced one.
+  const versionHolds = useRef(new Map<string, { chapterId: string; listAfter: number } | "ended">());
+  const replacedProposals = reads.flatMap(({ proposal }) => proposal !== undefined && replacedAway(replaced, proposal)
+    ? [proposal] : []);
+  const replacedIds = replacedProposals.map((proposal) => proposal.proposal_id);
   useEffect(() => () => {
-    for (const proposalId of versionHolds.current) releaseCandidateReferences(scope, proposalId, false);
+    for (const [proposalId, hold] of versionHolds.current) {
+      if (hold !== "ended") releaseCandidateReferences(scope, proposalId, false, "version");
+    }
   }, []);
   const [decisionMessages, setDecisionMessages] = useState<Record<string, string>>({});
   // The message of a settled decision. While it is the message of its Proposal, it shows only for a Proposal that the
@@ -200,6 +203,8 @@ export function BlockProposalDisplay({
   const listReadStarts = useRef(0);
   const [shownReadStart, setShownReadStart] = useState(0);
   const [shownListStart, setShownListStart] = useState(0);
+  // The Chapter of the last complete open list.
+  const [listChapter, setListChapter] = useState<string>();
   type SettledOperations = { proposalId: string; revisionId: string | undefined; operationIds: readonly string[] | "*";
     readStart: number; listStart: number };
   const [settledOperations, setSettledOperations] = useState<SettledOperations[]>([]);
@@ -220,18 +225,18 @@ export function BlockProposalDisplay({
   const [resolvedAtClick, setResolvedAtClick] = useState<readonly string[]>([]);
   const takeAway = (entry: TakenAway) => {
     takenAwayIds.current.add(entry.proposalId);
-    holdCandidateReferences(scope, entry.proposalId, entry.operationIds);
+    holdCandidateReferences(scope, entry.proposalId, entry.operationIds, "decision");
     setTakenAway((current) => [...current, entry]);
   };
   const endTakeAway = (proposalId: string, resolved: boolean) => {
     if (takenAwayIds.current.delete(proposalId) && resolved) {
       setResolvedAtClick((current) => current.includes(proposalId) ? current : [...current, proposalId]);
     }
-    releaseCandidateReferences(scope, proposalId, resolved);
+    releaseCandidateReferences(scope, proposalId, resolved, "decision");
     setTakenAway((current) => endTakenAway(current, proposalId));
   };
   useEffect(() => () => {
-    for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false);
+    for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false, "decision");
   }, []);
   // The Blocks of each Acceptance from the click until the install of the new state (ADR 0123). The entry of an
   // Acceptance that is not applied ends at its answer. The entry of an applied Acceptance ends only when the editor
@@ -295,23 +300,35 @@ export function BlockProposalDisplay({
   // starts an earlier read only before the list of its report answers (#2105).
   const [listAnsweredKey, setListAnsweredKey] = useState<number>();
   const listComplete = openList.kind === "listed" && openList.complete;
-  // The hold of the references to the candidates that a 重新生成 hides (`versionHolds`).
+  // The hold of a Proposal of a replaced answer ends only at an answer (#2417): (1) a read of the Proposal after the
+  // outcome, which gives its closure, or (2) a complete open list of its Chapter, started after the hold, without it.
+  // A failed read, a read with no Proposal, a failed or truncated list, and a list of another Chapter keep the hold.
+  // The list tells each missing Proposal by itself, also while the reads of other Proposals wait. A layout effect
+  // precedes the editor.
   useLayoutEffect(() => {
-    const held = versionHolds.current;
-    for (const proposalId of replacedIds) {
-      if (held.has(proposalId)) continue;
-      held.add(proposalId);
-      holdCandidateReferences(scope, proposalId, "*");
+    const holds = versionHolds.current;
+    for (const proposal of replacedProposals) {
+      if (holds.has(proposal.proposal_id)) continue;
+      holds.set(proposal.proposal_id, { chapterId: proposal.chapter_id, listAfter: listReadStarts.current });
+      holdCandidateReferences(scope, proposal.proposal_id, "*", "version");
     }
-    for (const proposalId of [...held]) {
-      if (replacedIds.includes(proposalId)) continue;
-      held.delete(proposalId);
-      // A Proposal that no read keeps is not in the complete open list, so it is closed (#2417).
-      const read = reads.find((item) => item.locator.proposalId === proposalId);
-      releaseCandidateReferences(scope, proposalId, read === undefined ? listComplete
-        : read.proposal !== undefined && read.proposal.closure !== "open");
+    const listed = listComplete && openList.kind === "listed" ? openList.locators.map((item) => item.proposalId)
+      : undefined;
+    for (const [proposalId, hold] of [...holds]) {
+      const replacedNow = replacedIds.includes(proposalId);
+      if (hold === "ended") {
+        if (!replacedNow) holds.delete(proposalId);
+        continue;
+      }
+      const read = replacedNow ? undefined : reads.find((item) => item.locator.proposalId === proposalId)?.proposal;
+      const missing = listed !== undefined && !listed.includes(proposalId) && listChapter === hold.chapterId
+        && shownListStart > hold.listAfter;
+      if (read === undefined && !missing) continue;
+      if (replacedNow) holds.set(proposalId, "ended");
+      else holds.delete(proposalId);
+      releaseCandidateReferences(scope, proposalId, missing || read?.closure !== "open", "version");
     }
-  }, [replacedIds.join("|"), reads, listComplete]);
+  }, [replacedIds.join("|"), reads, listComplete, openList, listChapter, shownListStart]);
   const earlyLocators = listComplete ? locators.filter((locator) =>
     (reportedAt?.get(locator.proposalId) ?? -1) > (listAnsweredKey ?? -1)) : locators;
   const neededIds = [...new Set([...earlyLocators.map((item) => item.proposalId),
@@ -437,6 +454,7 @@ export function BlockProposalDisplay({
     listReadStarts.current += 1;
     const listStart = listReadStarts.current;
     const listKey = refreshKey;
+    const listChapterId = chapterId;
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       onSuggestionReadsRef.current?.("list", next.kind === "failed");
@@ -445,6 +463,7 @@ export function BlockProposalDisplay({
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
       if (next.kind === "listed" && next.complete) {
         setShownListStart(listStart);
+        setListChapter(listChapterId);
         setListAnsweredKey(listKey);
       }
     });

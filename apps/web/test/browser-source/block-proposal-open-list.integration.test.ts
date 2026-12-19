@@ -6,6 +6,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import type { ReplacedVersionsSource } from "../../src/replaced-answer-candidates.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { server as decisionServer } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
@@ -354,51 +355,127 @@ it.each([["a refusal", false], ["the admission", true]] as const)(
     });
   });
 
-// The complete open list after the admission can answer before the read of the Proposal: a Proposal that the complete
-// list does not have is closed, so the reference to its candidate goes too (#2417).
-it("removes a reference to a candidate that a 重新生成 hides when the complete list without its Proposal answers first",
-  async () => {
-    const test = await openJournalAppendTestWorkspace();
-    const open = candidateFor(test.workspace);
-    const run = open.source.run_id;
-    const scope = test.workspace.partition.project_scope;
-    const state: { proposal: Proposal; list: Proposal[]; held?: Promise<void> } = { proposal: open, list: [open] };
-    const server = exactServer(test.workspace, state);
-    const record = fakeRecord(SHOWN(run));
-    addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章", part: { kind: "paragraphs", first: 1,
-      last: 1 }, candidate: true }, reference: { kind: "proposal_candidate_text",
-      chapter_id: test.workspace.session.base_snapshot.chapter_id, proposal_id: open.proposal_id,
-      operation_id: open.operations[0]!.operation_id, revision_id: open.revision_id,
-      coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 2 } }]);
-    const kept = () => draftEntries(scope).map(({ reference }) => reference.kind);
-    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
-    let answerRead = () => {};
-    await withActEnvironment(async () => {
-      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
-        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source,
-        referenceSource: { scope, chapterId: test.workspace.session.base_snapshot.chapter_id,
-          revisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id, saved: false } });
-      try {
-        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
-        await record.set(CLICKED(run));
-        await expect.poll(() => card(tab.host)).toBeNull();
-        const atClick = kept();
-        // The admission closes the Proposal. Its read waits, and the complete list without it answers first.
-        state.proposal = { ...open, closure: "superseded" };
-        state.list = [];
-        state.held = new Promise<void>((resolve) => { answerRead = resolve; });
-        const before = server.asked.length;
-        await record.set(ADMITTED(run));
-        await expect.poll(() => server.asked.length).toBeGreaterThan(before);
-        await expect.poll(kept).toEqual([]);
+// #2417: the hold of a Proposal of a replaced answer ends only at an answer: a read of the Proposal, or a complete open
+// list of its Chapter without it. The tests use the fake of the decision page, with a held or failed read.
+const OTHER_CHAPTER = "018f0000-0000-7001-8000-000000241701";
+type HeldReference = { fake: ReturnType<typeof decisionServer>; record: ReturnType<typeof fakeRecord>; run: string;
+  chapterId: string; kept: () => string[]; card: () => Element | null; click: () => Promise<void>;
+  rerender: (next: { chapterId?: string; refreshKey?: number }) => Promise<void>;
+  reads: (path: "list" | "proposal") => number };
+async function withHeldReference(locate: boolean, steps: (context: HeldReference) => Promise<void>) {
+  const test = await openJournalAppendTestWorkspace();
+  const open = candidateFor(test.workspace);
+  const run = open.source.run_id;
+  const scope = test.workspace.partition.project_scope;
+  const chapterId = test.workspace.session.base_snapshot.chapter_id;
+  const fake = decisionServer(test.workspace, open, [], [], [], { otherChapters: [OTHER_CHAPTER] });
+  const record = fakeRecord(SHOWN(run));
+  addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章", part: { kind: "paragraphs", first: 1,
+    last: 1 }, candidate: true }, reference: { kind: "proposal_candidate_text", chapter_id: chapterId,
+    proposal_id: open.proposal_id, operation_id: open.operations[0]!.operation_id, revision_id: open.revision_id,
+    coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 2 } }]);
+  const view = { chapterId, refreshKey: 0 };
+  // As the app does (stage1-view.tsx), the editor tracks the references of the message draft in the shown Chapter.
+  const sources = [chapterId, OTHER_CHAPTER].map((id) => ({ scope, chapterId: id,
+    revisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id, saved: false }));
+  await withActEnvironment(async () => {
+    const tab = await renderTab(test.workspace, locate ? [{ proposalId: open.proposal_id, runId: run,
+      decisionId: open.source.decision_id }] : [], fake.fetchImpl, undefined, { requestRecord: record.source,
+      get chapterId() { return view.chapterId; }, get refreshKey() { return view.refreshKey; },
+      get referenceSource() { return sources[view.chapterId === chapterId ? 0 : 1]; } });
+    const card = () => tab.host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    try {
+      await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+      await steps({ fake, record, run, chapterId, card,
+        kept: () => draftEntries(scope).map(({ reference }) => reference.kind),
+        click: async () => {
+          await record.set(CLICKED(run));
+          await expect.poll(card).toBeNull();
+          expect(draftEntries(scope).map(({ reference }) => reference.kind)).toEqual(["proposal_candidate_text"]);
+        },
+        rerender: async (next) => { Object.assign(view, next); await tab.rerender(); },
+        reads: (path) => fake.requests.filter((request) => path === "list" ? request.endsWith("/open-proposals")
+          : request.endsWith(`/proposals/${open.proposal_id}`)).length });
+      expect({ failures: tab.failures, unexpected: fake.unexpected }).toEqual({ failures: [], unexpected: [] });
+    } finally {
+      fake.releaseList(); fake.releaseProposalRead();
+      clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
+      await tab.unmount(); await test.close();
+    }
+  });
+}
 
-        expect({ atClick, card: card(tab.host), failures: tab.failures, unexpected: server.unexpected }).toEqual({
-          atClick: ["proposal_candidate_text"], card: null, failures: [], unexpected: [] });
-      } finally {
-        answerRead();
-        clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
-        await tab.unmount(); await test.close();
-      }
+it.each([["the admission", true], ["a refusal", false]] as const)(
+  "ends the hold of a candidate that a 重新生成 hides when the complete list answers before the read: %s",
+  async (_, admitted) => {
+    await withHeldReference(true, async ({ fake, record, run, kept, card, click }) => {
+      await click();
+      if (admitted) fake.supersede();
+      fake.holdProposalRead();
+      await record.set(admitted ? ADMITTED(run) : SHOWN(run));
+      await expect.poll(() => fake.heldProposalReads()).toBeGreaterThan(0);
+      // The list without the Proposal removes its reference, also while the read waits. A list with it keeps it.
+      await expect.poll(kept).toEqual(admitted ? [] : ["proposal_candidate_text"]);
+      fake.releaseProposalRead();
+      if (!admitted) await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+      expect(kept()).toEqual(admitted ? [] : ["proposal_candidate_text"]);
+    });
+  });
+
+it("keeps the hold of a candidate of an open Proposal of another Chapter at the complete list of the shown Chapter",
+  async () => {
+    await withHeldReference(true, async ({ fake, record, run, chapterId, kept, card, click, rerender, reads }) => {
+      fake.holdList();
+      await rerender({ chapterId: OTHER_CHAPTER });
+      await expect.poll(() => fake.heldList()).toBeGreaterThan(0);
+      await click();
+      // The complete list of the other Chapter, which does not have the Proposal, answers before the refusal.
+      const before = reads("proposal");
+      fake.releaseList();
+      await expect.poll(() => fake.heldList()).toBe(0);
+      await record.set(SHOWN(run));
+      await rerender({ chapterId });
+      await expect.poll(() => reads("proposal")).toBeGreaterThan(before);
+      await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+      expect(kept()).toEqual(["proposal_candidate_text"]);
+    });
+  });
+
+it("keeps the hold of a candidate that a 重新生成 hides after a failed list, until a complete list without it",
+  async () => {
+    // The Proposal comes only from the list, so the failed list takes it out of the reads.
+    await withHeldReference(false, async ({ fake, record, run, kept, click, rerender, reads }) => {
+      await click();
+      fake.supersede();
+      fake.holdProposalRead();
+      fake.failList(true);
+      const lists = reads("list");
+      await record.set(ADMITTED(run));
+      await expect.poll(() => reads("list")).toBeGreaterThan(lists);
+      await expect.poll(() => fake.heldProposalReads()).toBeGreaterThan(0);
+      const atFailure = kept();
+      fake.failList(false);
+      await rerender({ refreshKey: 1 });
+      await expect.poll(kept).toEqual([]);
+      expect(atFailure).toEqual(["proposal_candidate_text"]);
+    });
+  });
+
+it("keeps the hold of a candidate that a 重新生成 hides after a read with no Proposal, until a complete list without it",
+  async () => {
+    await withHeldReference(true, async ({ fake, record, run, kept, click, reads }) => {
+      await click();
+      fake.supersede();
+      fake.failProposalRead(true);
+      fake.holdList();
+      const before = reads("proposal");
+      await record.set(ADMITTED(run));
+      await expect.poll(() => reads("proposal")).toBeGreaterThan(before);
+      await expect.poll(() => fake.heldList()).toBeGreaterThan(0);
+      const atFailure = kept();
+      fake.releaseList();
+      await expect.poll(kept).toEqual([]);
+      expect(atFailure).toEqual(["proposal_candidate_text"]);
     });
   });
 

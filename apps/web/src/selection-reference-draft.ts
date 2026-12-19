@@ -165,38 +165,45 @@ export function addFittingReferences(scope: ProjectScope, added: readonly Omit<D
   for (const entry of added) addDraftReferences(scope, [entry], tracked);
 }
 
-// The candidates that a click on Accept, Reject, or Withdraw took away while its answer waits (ADR 0123), for each
-// draft: `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate
-// stays in the draft, and `awayTexts` keeps its text, with its Operation, for the return of the candidate.
+// The candidates that a click on Accept, Reject, or Withdraw (`decision`), or a 重新生成 (`version`), took away while
+// its answer waits (ADR 0123), for each draft: `cause|proposalId:operationId`, or `cause|proposalId:*` for each
+// Operation. A candidate reference of such a candidate stays in the draft, and `awayTexts` keeps its text, with its
+// Operation, for the return of the candidate.
+export type HoldCause = "decision" | "version";
 const heldCandidates = new Map<string, Set<string>>();
 const awayTexts = new Map<string, { operation: string; text: string }>();
 
-function held(scope: ProjectScope, reference: CandidateTextReference): boolean {
+function held(scope: ProjectScope, reference: CandidateTextReference,
+  causes: readonly HoldCause[] = ["decision", "version"]): boolean {
   const set = heldCandidates.get(selectionReferencesKey(scope));
-  return set?.has(`${reference.proposal_id}:${reference.operation_id}`) === true
-    || set?.has(`${reference.proposal_id}:*`) === true;
+  return causes.some((cause) => set?.has(`${cause}|${reference.proposal_id}:${reference.operation_id}`) === true
+    || set?.has(`${cause}|${reference.proposal_id}:*`) === true);
 }
 
 /** Keeps the candidate references of these Operations while a click took their candidates away. */
 export function holdCandidateReferences(scope: ProjectScope, proposalId: string,
-  operationIds: readonly string[] | "*"): void {
+  operationIds: readonly string[] | "*", cause: HoldCause): void {
   const key = selectionReferencesKey(scope);
   const set = heldCandidates.get(key) ?? new Set<string>();
-  for (const id of operationIds === "*" ? ["*"] : operationIds) set.add(`${proposalId}:${id}`);
+  for (const id of operationIds === "*" ? ["*"] : operationIds) set.add(`${cause}|${proposalId}:${id}`);
   heldCandidates.set(key, set);
 }
 
 /**
- * Ends the hold of the candidates of one Proposal. A resolved decision removes their references, as the removal of the
- * candidate from the editor does. Else a reference waits for its candidate to come back.
+ * Ends the hold of one cause on the candidates of one Proposal. A resolved answer removes their references, as the
+ * removal of the candidate from the editor does, but not a reference that the other cause still holds. Else a
+ * reference waits for its candidate to come back.
  */
-export function releaseCandidateReferences(scope: ProjectScope, proposalId: string, resolved: boolean): void {
+export function releaseCandidateReferences(scope: ProjectScope, proposalId: string, resolved: boolean,
+  cause: HoldCause): void {
   const set = heldCandidates.get(selectionReferencesKey(scope));
   if (set === undefined) return;
   const draft = read(scope);
+  const other: HoldCause = cause === "decision" ? "version" : "decision";
   const gone = draft.entries.filter((entry) => resolved && entry.reference.kind === "proposal_candidate_text"
-    && entry.reference.proposal_id === proposalId && held(scope, entry.reference));
-  for (const item of [...set]) if (item.startsWith(`${proposalId}:`)) set.delete(item);
+    && entry.reference.proposal_id === proposalId && held(scope, entry.reference, [cause])
+    && !held(scope, entry.reference, [other]));
+  for (const item of [...set]) if (item.startsWith(`${cause}|${proposalId}:`)) set.delete(item);
   for (const entry of gone) awayTexts.delete(entry.key);
   if (gone.length > 0) write(scope, { ...draft, entries: draft.entries.filter((entry) => !gone.includes(entry)) });
 }
@@ -208,7 +215,7 @@ export function releaseCandidateReferences(scope: ProjectScope, proposalId: stri
 export function releaseAcceptedCandidates(scope: ProjectScope, proposalId: string,
   operationIds: readonly string[]): void {
   const set = heldCandidates.get(selectionReferencesKey(scope));
-  for (const id of operationIds) set?.delete(`${proposalId}:${id}`);
+  for (const id of operationIds) set?.delete(`decision|${proposalId}:${id}`);
   for (const [key, away] of awayTexts) {
     if (operationIds.some((id) => away.operation === `${proposalId}:${id}`)) awayTexts.delete(key);
   }

@@ -123,7 +123,8 @@ const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
  * Challenge waits until `release`. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
  * Proposal Revision that each Author Edit in a candidate makes, in order.
  */
-export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; revisions?: string[] };
+export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; revisions?: string[];
+  otherChapters?: string[] };
 /** A request that the fake does not serve. */
 class UnexpectedRequest extends Error {}
 /** The planned `lost` answer: the fetch rejects with a `TypeError`, as with no connection. */
@@ -150,8 +151,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     list.proposals = list.proposals.map((item) => item.proposal_id === next.proposal_id ? next : item);
   };
   const revisions = [...options.revisions ?? []];
+  const otherChapters = options.otherChapters ?? [];
   const holds = { decisions: [] as (() => void)[], edits: [] as (() => void)[], reads: [] as (() => void)[],
-    holdReads: false };
+    holdReads: false, list: [] as (() => void)[], read: [] as (() => void)[], holdList: false, holdRead: false };
+  // A list or a read of the Proposal that answers 503 project_store_unavailable.
+  const failing = { list: false, read: false };
   const editorSession = createBrowserScenario().session;
   const challenges = new Map<string, { nonce: string; route: Route | "author-edits"; digest: string }>();
   const unexpected: string[] = [];
@@ -172,7 +176,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
   // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
   const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true;
-    rejectedIds: string[] } = { challenges: 0, rejectedIds: [] };
+    rejectedIds: string[]; superseded?: true } = { challenges: 0, rejectedIds: [] };
   const resolve = (resolution: "applied" | "rejected" | "withdrawn") => {
     state.resolution = resolution;
     list.proposals = open;
@@ -191,7 +195,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   // A resolved Withdrawal closes the Proposal and keeps its Operations
   // (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:143-146).
   // A resolved Rejection of some pending Operations resolves only them, and the Proposal stays open.
-  const read = () => state.resolution === undefined ? { ...current, latest_acceptance_refusal: refusal(),
+  // The admission of a 重新生成 supersedes the Proposal: its Operations stay pending, with a resolved reservation
+  // (crates/storyos-adapter-postgres/src/create_agent_run_supersession.rs:100-110).
+  const read = () => state.superseded === true ? { ...current, closure: "superseded", reservation_state: "resolved",
+    operations: current.operations.map((operation) => ({ ...operation, reservation_state: "resolved" })) }
+    : state.resolution === undefined ? { ...current, latest_acceptance_refusal: refusal(),
     operations: current.operations.map((operation) => state.rejectedIds.includes(operation.operation_id)
       ? { ...operation, resolution: "rejected", reservation_state: "resolved" } : operation) }
     : state.resolution === "withdrawn" ? { ...current, closure: "withdrawn", latest_acceptance_refusal: refusal() }
@@ -244,7 +252,24 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (method === "GET" && (url.pathname === listPath || url.pathname === proposalPath) && holds.holdReads) {
       await new Promise<void>((resolve) => { holds.reads.push(resolve); });
     }
-    if (method === "GET" && url.pathname === listPath) return listed(request);
+    if (method === "GET" && url.pathname.endsWith("/open-proposals") && holds.holdList) {
+      await new Promise<void>((resolve) => { holds.list.push(resolve); });
+    }
+    if (method === "GET" && url.pathname === proposalPath && holds.holdRead) {
+      await new Promise<void>((resolve) => { holds.read.push(resolve); });
+    }
+    const failed = jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." },
+      503);
+    if (method === "GET" && url.pathname === listPath) return failing.list ? failed : listed(request);
+    // The list of another Chapter of `otherChapters` has no open Proposal.
+    const chapter = otherChapters.find((id) => method === "GET"
+      && url.pathname === `${project}/chapters/${id}/open-proposals`);
+    if (chapter !== undefined) {
+      return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000000c72", project_scope: workspace.partition.project_scope,
+        chapter_id: chapter, completeness: "complete", proposals: [] });
+    }
+    if (method === "GET" && url.pathname === proposalPath && failing.read) return failed;
     if (method === "GET" && url.pathname === proposalPath) {
       events.push(`read ${state.resolution ?? "pending"}`);
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
@@ -390,6 +415,18 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     holdReads: () => { holds.holdReads = true; },
     heldReads: () => holds.reads.length,
     releaseReads: () => { holds.holdReads = false; for (const resolve of holds.reads.splice(0)) resolve(); },
+    /** From now, each read of the list, or of the Proposal, waits until its release. */
+    holdList: () => { holds.holdList = true; },
+    holdProposalRead: () => { holds.holdRead = true; },
+    heldList: () => holds.list.length,
+    heldProposalReads: () => holds.read.length,
+    releaseList: () => { holds.holdList = false; for (const resolve of holds.list.splice(0)) resolve(); },
+    releaseProposalRead: () => { holds.holdRead = false; for (const resolve of holds.read.splice(0)) resolve(); },
+    /** From now, each read of the list, or of the Proposal, answers 503, or not. */
+    failList: (fail: boolean) => { failing.list = fail; },
+    failProposalRead: (fail: boolean) => { failing.read = fail; },
+    /** The admission of a 重新生成 supersedes the Proposal, and the open list no longer has it. */
+    supersede: () => { state.superseded = true; list.proposals = open; },
     /** Another source makes the next Proposal Revision with this candidate text of the first Operation. */
     revise: (revisionId: string, text: string) => setCurrent({ ...current, revision_id: revisionId,
       candidate_text: text, operations: current.operations.map((item, index) => index === 0
