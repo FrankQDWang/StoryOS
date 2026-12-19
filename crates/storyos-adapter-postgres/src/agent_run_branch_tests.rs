@@ -182,10 +182,11 @@ async fn counts(admin: &Client, scope: &ProjectScope) -> Value {
     .await
 }
 
-/// Each refusal of a branch, in the order of Core, and no refusal writes a Conversation or a Run.
-/// The named Run is missing, of another Project, not a Run of the author, or not completed (in
-/// work, refused, cancelled); then the Chapter, the order of `run_id`, the Skill selections, and
-/// the assistance. A Run that is not completed with another open Chapter gets its own refusal.
+/// Each refusal of a branch, and no refusal writes a Conversation or a Run. The named Run is
+/// missing, of another Project, not a Run of the author, or not completed (in work, refused,
+/// cancelled); then the Chapter, the order of `run_id`, the Skill selections, and the assistance.
+/// A Run that is not completed with another open Chapter gets its own refusal. The Core table
+/// gives the order of each other combination.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
