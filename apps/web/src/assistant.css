@@ -190,8 +190,9 @@
 /* The sentence of a used entry, at the left of the panel at hover and at keyboard focus (ADR 0131). */
 .memory-line-sentence { position: fixed; z-index: 70; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 10; overflow-wrap: anywhere; box-sizing: border-box; max-width: 300px; padding: 8px 12px; border-radius: var(--radius-12); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink-soft); font-size: var(--text-12); line-height: 20px; pointer-events: none; }
 
-/* The row of a turn: 复制, 重新生成, the version switch, and the time. The row of the last turn of the shown path
-   shows, and the row of an earlier turn shows at hover or focus. The sentence of a refused copy keeps it visible. */
+/* The row of a turn: 复制, 重新生成, 从这里分出新对话, the version switch, and the time. The row of the last turn of the
+   shown path shows, and the row of an earlier turn shows at hover or focus. The sentence of a refused copy keeps it
+   visible. */
 .answer-actions { display: flex; align-items: center; gap: 2px; min-height: 28px; margin: 6px 0 0 -7px; color: var(--muted); font-size: var(--text-12); opacity: 0; transition: opacity 120ms; }
 .answer-actions time { margin-left: 6px; white-space: nowrap; }
 .answer-actions [role="status"] { margin-left: 6px; }

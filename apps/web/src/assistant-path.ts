@@ -1,4 +1,3 @@
-import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { RecordRun, RequestReference, TranscriptExchange } from "./assistant-request-record.ts";
 import type { ShownRun } from "./assistant-run-outcome.ts";
 

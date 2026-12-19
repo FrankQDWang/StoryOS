@@ -2,12 +2,11 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyn
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  GetAgentRunResponse, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
+  GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
-import { memoryResult } from "./memory-writes.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
@@ -18,11 +17,11 @@ import {
   type GuidanceReferences, type HeldSend, type RequestReference, type RunControl, type SendInput, type SentReferences,
   type SentSkills,
 } from "./assistant-request-record.ts";
-import { shownVersions, turnVersions } from "./assistant-versions.ts";
+import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./assistant-versions.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
-  USE_RESEARCH_MESSAGE, answered, rowRunWorks, runResults, settledRun, stoppedWithoutResult, type ShownRun,
+  USE_RESEARCH_MESSAGE, answered, rowRunWorks, runResults, settledRun, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -559,7 +558,7 @@ export function WritingAssistantPanel({
         <div className="assistant-conversation soft-edge" aria-live="polite" ref={conversationView}>
           <QuestionPin />
           {availability === "unavailable" ? (
-            <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
+            <p className="assistant-status">{ASSISTANCE_UNAVAILABLE_SENTENCE}</p>
           ) : null}
           {lineAt === -1 ? branchLine : null}
           {shownHistory.map((exchange, index) => cut !== undefined && index > cut ? null : (

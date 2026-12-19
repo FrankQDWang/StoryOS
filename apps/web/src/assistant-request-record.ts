@@ -9,7 +9,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
-  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, runResults, settledRun,
+  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
   keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
@@ -106,6 +106,8 @@ export type RequestReference = {
   guidance?: GuidanceReferences[];
   /** The time of the message (`TranscriptExchange.sentAt`). */
   sentAt?: string;
+  /** The time of the message of the earlier version of a 重新生成, which shows again when the 重新生成 has no Run. */
+  earlierSentAt?: string;
   /** The Conversation that the panel opened from the Host, for its notice lines. */
   opened?: OpenedConversation;
   /** The Runs of the versions of the turn (`TranscriptExchange.versions`). */
@@ -191,10 +193,10 @@ export type HeldSend = ExchangeInput & { onReturned: () => void };
 /** The page of the panel: its browser storage, and the target of `pagehide` and `pageshow`. */
 export type RequestPage = PageEvents & { readonly sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> };
 
-/** A run control or a wait for the save in one Conversation selection. */
 /**
- * `shown`: the record of the press is still shown. `selected`: also, that record shows the Run of the control with no
- * choice, so an answer of the control can write to it.
+ * A run control or a wait for the save in one Conversation selection. `shown`: the record of the press is still
+ * shown. `selected`: also, that record shows the Run of the control with no choice, so an answer of the control can
+ * write to it.
  */
 export type RunControl = { refresh: () => Promise<void>; shown: () => boolean; selected: () => boolean };
 
@@ -227,8 +229,10 @@ export interface AssistantRequestRecord {
   branch(runId: string): void;
   /** Shows the path through the version `runId` of a shown turn, and follows its last Run (ADR 0137). */
   showVersion(runId: string): void;
-  /** Starts a run control or a wait for the save in the Conversation selection of now. */
-  /** The control of the Run `runId` (of a run control of the composer), or of the shown record with no Run given. */
+  /**
+   * Starts a run control or a wait for the save in the Conversation selection of now: the control of the Run
+   * `runId` (of a run control of the composer), or of the shown record with no Run given.
+   */
   runControl(runId?: string): RunControl;
   /** Tells the record whether a run control of the composer waits for its answer or holds a message. */
   holdControl(held: boolean): void;
@@ -259,13 +263,17 @@ const RUN_STATUSES: readonly unknown[] = [
   "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
 ] satisfies readonly GetAgentRunResponse["status"][];
 
-/** `value` with no `sentAt` when its `sentAt` is not a time: the message then shows no time, and the record stays. */
-function withTime<T extends { sentAt?: string }>(value: T): T {
-  if (value.sentAt === undefined || (typeof value.sentAt === "string" && !Number.isNaN(Date.parse(value.sentAt)))) {
-    return value;
-  }
-  const { sentAt: _wrong, ...kept } = value;
-  return kept as T;
+const isTime = (value: unknown) => value === undefined
+  || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+
+/**
+ * `value` with no `sentAt` and no `earlierSentAt` that is not a time: the message then shows no time, and the record
+ * stays.
+ */
+function withTime<T extends { sentAt?: string; earlierSentAt?: string }>(value: T): T {
+  const { sentAt, earlierSentAt, ...kept } = value;
+  if (isTime(sentAt) && isTime(earlierSentAt)) return value;
+  return { ...kept, ...(isTime(sentAt) ? { sentAt } : {}), ...(isTime(earlierSentAt) ? { earlierSentAt } : {}) } as T;
 }
 
 const validVersions = (versions: unknown) => versions === undefined
@@ -409,7 +417,7 @@ export function openedTurns(read: ConversationRows, conversationId: string)
  * One earlier exchange of a Conversation that the panel opened from the Host, from the shown data of its row of the
  * Conversation read (ADR 0115). It has no reference label.
  */
-export function openedExchange(row: ProjectConversationRun, conversationId: string)
+function openedExchange(row: ProjectConversationRun, conversationId: string)
   : TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {
     run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,
@@ -481,14 +489,16 @@ const unresolved = (state: State) => {
   const run = recordRun(state);
   return reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
 };
-/** True when the shown path ends at a settled Run of the shown Conversation and no step works. */
+/**
+ * True when the shown path ends at a Run of the shown Conversation that the Server counts as ended, and no step works.
+ */
 const regenerable = (state: State) => {
   const { reference } = state;
   const run = recordRun(state);
   return reference?.runId !== undefined && reference.conversationId !== undefined
     && reference.conversationChoice === undefined && run?.run_id === reference.runId
-    && run.conversation_id === reference.conversationId && !state.sending && state.opening === undefined
-    && !unresolved(state);
+    && run.conversation_id === reference.conversationId && endedRun(run) && !state.sending
+    && state.opening === undefined && !unresolved(state);
 };
 /**
  * True when a branch can start now (ADR 0140): the record has its result, no send and no open works, and no run control

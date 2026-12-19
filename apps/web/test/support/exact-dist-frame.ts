@@ -116,7 +116,10 @@ export async function makeCurrent(
   }, { timeout: 15_000 }).toBe(true);
 }
 
-/** Loads the Project page again and waits until the Project is ready and has an editor. */
+/**
+ * Loads the Project page again and waits until the Project is ready and has an editor and the tree. The workspace
+ * shows the tree after the answer of its first tree read, which can come after the editor (`stage1-view.tsx`).
+ */
 export async function reloadProject(frame: HTMLIFrameElement, projectId: string): Promise<Element> {
   const reopened = nextFrameLoad(frame);
   frame.src = `/projects/${projectId}`;
@@ -125,7 +128,8 @@ export async function reloadProject(frame: HTMLIFrameElement, projectId: string)
     const root = frame.contentDocument?.querySelector("#app");
     if (root === null || root === undefined) return false;
     return root.getAttribute("data-boot-state") === "project-ready"
-      && root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) !== null;
+      && root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) !== null
+      && root.querySelector('nav[aria-label="稿件目录"]') !== null;
   }, { timeout: 10_000 }).toBe(true);
   return appRoot(frame);
 }

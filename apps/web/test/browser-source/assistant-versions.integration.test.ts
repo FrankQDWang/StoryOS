@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -28,7 +29,13 @@ const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const P = `/api/v1/projects/${PROJECT}`;
 const CONVERSATION = agentRunFixture.conversation_id;
 const id = (suffix: string) => `018f0000-0000-7001-8000-0000000240${suffix}`;
-const [EARLIER, FIRST, SECOND, LATER, NEW] = [id("01"), id("02"), id("03"), id("04"), createFixture.effect.run_id];
+const [EARLIER, FIRST, SECOND, LATER] = [id("01"), id("02"), id("03"), id("04")];
+// The Run of a new version, which the Server creates after each Run of the original.
+const NEW = id("06");
+/** The admission of a 重新生成 of the Server: 202, and the new Run in the operation and in the effect. */
+const admittedVersion = (effect: object = {}) => jsonResponse({ ...createFixture, project_scope: scope,
+  conversation_id: CONVERSATION, operation_ref: { kind: "agent_run", run_id: NEW },
+  effect: { ...createFixture.effect, conversation_id: CONVERSATION, run_id: NEW, ...effect } }, 202);
 // A branch and its first Run, whose Run ID comes after each Run of the original.
 const [BRANCH, BRANCH_RUN] = [id("21"), id("22")];
 // A second branch, of a turn that the branch `BRANCH` has from its original.
@@ -205,6 +212,19 @@ it("shows no 重新生成 when its press could not start, because the composer c
       ...counted(2, 2) });
   });
 
+// A waiting Run with no result is settled for the follow, and the Server counts it as in work: no 重新生成 (#2417).
+it("shows the sentence of a waiting Run with no result, and no 重新生成 on its turn", async () => {
+  const watch = runWatchFake();
+  const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
+    first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
+  await expect.poll(() => watch.open).toBe(1);
+
+  await act(async () => { watch.last.send(answered(SECOND, "", "waiting")); });
+  await expect.poll(() => panel.answers(panel.current())).toEqual([NO_RESULT_SENTENCE]);
+
+  expect(panel.row(panel.current())?.controls.includes("重新生成")).toBe(false);
+});
+
 it("sends 重新生成 with the shown effort, and shows the new version as a Run that works with the new count",
   async () => {
     localStorage.setItem(KEPT, "low");
@@ -216,8 +236,7 @@ it("sends 重新生成 with the shown effort, and shows the new version as a Run
     await expect.poll(() => command.state.asked).toBe(true);
     const atClick = { answers: panel.answers(panel.current()), row: panel.row(panel.current()) };
     panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
-    command.give(jsonResponse({ ...createFixture, project_scope: scope, conversation_id: CONVERSATION,
-      effect: { ...createFixture.effect, conversation_id: CONVERSATION, closed_proposal_ids: [id("50")] } }, 202));
+    command.give(admittedVersion({ closed_proposal_ids: [id("50")] }));
     await expect.poll(() => panel.answers(panel.current())).toEqual(["Third answer."]);
     const input = panel.bodies.at(-1)?.create_agent_run_input as Record<string, unknown>;
 
@@ -362,8 +381,7 @@ it("gives each version its own state of 复制: a refused copy of the earlier ve
     await expect.poll(() => command.state.asked).toBe(true);
     const atClick = { refusal: refusal(), counter: panel.row(panel.current())?.counter };
     panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
-    command.give(jsonResponse({ ...createFixture, project_scope: scope, conversation_id: CONVERSATION,
-      effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202));
+    command.give(admittedVersion());
     await expect.poll(() => panel.answers(panel.current())).toEqual(["Third answer."]);
 
     expect({ atClick, refusal: refusal(), writes: write.mock.calls.length }).toEqual({
@@ -377,8 +395,7 @@ it("waits for the automatic save before it sends 重新生成, as a message does
   await expect.poll(() => panel.row(panel.current())?.counter).toBe("3/3");
   const waiting = { answers: panel.answers(panel.current()), bodies: panel.bodies.length };
   commandSteps(panel);
-  panel.serve(`POST ${P}/agent-runs`, () => jsonResponse({ ...createFixture, project_scope: scope,
-    conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202));
+  panel.serve(`POST ${P}/agent-runs`, () => admittedVersion());
   panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
   await panel.render({ canSubmit: true, waitsForSave: false });
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Third answer."]);
@@ -413,8 +430,7 @@ it("keeps the stored steering input that waits for its resend, and its text in t
     const field = panel.host.querySelector("textarea")!;
     await expect.poll(() => field.value).toBe("Waiting guidance.");
     commandSteps(panel);
-    panel.serve(`POST ${P}/agent-runs`, () => jsonResponse({ ...createFixture, project_scope: scope,
-      conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202));
+    panel.serve(`POST ${P}/agent-runs`, () => admittedVersion());
     panel.serve(`GET ${P}/agent-runs/${NEW}`, answered(NEW, "Third answer."));
 
     await panel.click(panel.current(), "重新生成");

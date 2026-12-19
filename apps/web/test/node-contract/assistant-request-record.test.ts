@@ -8,6 +8,7 @@ import {
   createAssistantRequestRecord, resultText, type HeldSend, type RecordRun, type RequestReference,
   type RequestSnapshot, type SendInput, type TranscriptExchange,
 } from "../../src/assistant-request-record.ts";
+import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { replacedVersions } from "../../src/assistant-versions.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
@@ -3265,6 +3266,68 @@ describe("the versions of a turn", () => {
           sending: false, opening: undefined },
         turn: { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined }, regenerable: true,
         unexpected: [] });
+    });
+
+  // The Server counts a Run that is queued, claimed, waiting, or paused as in work, and refuses a version of its turn
+  // (`conversation_busy`). The follow counts a waiting Run with no result and a paused Run with a successor as settled.
+  const SUCCESSOR = { kind: "present", recovery_id: id("120"), disposition: "dispatched",
+    predecessor_model_attempt_id: id("121"), model_invocation_id: id("122"), predecessor_fenced: true,
+    allowance_consumed: true, predecessor_usage_kind: "reported", predecessor_reservation_released: true,
+    successor_settles_predecessor: false, supplies_tool_call: false, advances_predecessor_continuation: false,
+    reuses_changed_context: false };
+  it.each([["queued", runRead("queued")], ["claimed", runRead("claimed")],
+    ["waiting with no result", runRead("waiting")],
+    ["paused with a successor", runRead("paused", { unknown_create_successor: SUCCESSOR })]] as const)(
+    "offers no 重新生成 for a Run that is %s", async (name, run) => {
+      const server = fakeServer();
+      server.serve(RUN_READ, run);
+      if (name === "queued" || name === "claimed") server.watched();
+      const record = begin(server, { record: STORED });
+      await until(() => server.served.includes(RUN_READ) && record.view().run === run.status);
+      await quiet();
+
+      // The panel shows `resultText` of the Run: the sentence of the stopped request for a Run that has no result.
+      const shown = record.module.snapshot().run;
+      expect({ regenerable: record.module.snapshot().regenerable,
+        result: shown === undefined ? undefined : resultText(shown), unexpected: server.unexpected }).toEqual({
+        regenerable: false, result: name === "queued" || name === "claimed" ? undefined : NO_RESULT_SENTENCE,
+        unexpected: [] });
+    });
+
+  // The earlier version of a 重新生成 with no Run has the time of its own message, in the page and in the stored record.
+  // A record of the version with no such time (stored before #2417) gives the earlier version no time.
+  const EARLIER_TIME = "2026-12-18T09:00:00.000Z";
+  it.each(["in the open page", "after a reload", "after a reload of a record with no earlier time",
+    "after a reload of a record whose earlier time is not a time"] as const)(
+    "gives the earlier version of a 重新生成 with no Run the time of its own message, %s", async (where) => {
+      const server = fakeServer();
+      const failedPath = () => json({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+        message: "No." }, 503);
+      let record: Handle;
+      if (where === "in the open page") {
+        record = await settled(server, { ...STORED, sentAt: EARLIER_TIME });
+        command(server, () => { throw new TypeError("Failed to fetch"); });
+        server.serve(activityOf(treeRead.snapshot.snapshot_id), "");
+        server.serve(THROUGH(RUN), failedPath);
+        server.serve(RUN_READ, DONE);
+        regenerate(record);
+        await until(() => !record.view().sending && record.module.snapshot().reference?.versionOf === undefined
+          && record.module.snapshot().opening === undefined && record.view().run === "completed");
+      } else {
+        server.serve(SEARCH_READ, "");
+        server.serve(THROUGH(RUN), failedPath);
+        server.serve(RUN_READ, DONE);
+        record = begin(server, { record: { ...SEARCH, conversationId: CONVERSATION, history: [], versions: [RUN],
+          versionOf: RUN, sentAt: new Date().toISOString(),
+          ...where === "after a reload" ? { earlierSentAt: EARLIER_TIME }
+            : where === "after a reload of a record with no earlier time" ? {} : { earlierSentAt: "not a time" } } });
+        await until(() => record.view().run === "completed" && record.module.snapshot().opening === undefined);
+      }
+
+      const time = where === "in the open page" || where === "after a reload" ? EARLIER_TIME : undefined;
+      expect({ shown: record.module.snapshot().reference?.sentAt, stored: stored(record.storage)?.sentAt,
+        status: record.view().status, unexpected: server.unexpected }).toEqual({ shown: time, stored: time,
+        status: "没能重新生成，请稍后再试。", unexpected: [] });
     });
 
   it("shows the path through another version with the turns after it, and follows the Run of its last turn",

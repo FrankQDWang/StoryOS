@@ -188,13 +188,15 @@ export function holdCandidateReferences(scope: ProjectScope, proposalId: string,
 
 /**
  * Ends the hold of the candidates of one Proposal. A resolved decision removes their references, as the removal of the
- * candidate from the editor does. Else a reference waits for its candidate to come back.
+ * candidate from the editor does, but not a reference that waits for the Chapter text (`split`, #2417). Else a
+ * reference waits for its candidate to come back.
  */
 export function releaseCandidateReferences(scope: ProjectScope, proposalId: string, resolved: boolean): void {
   const set = heldCandidates.get(selectionReferencesKey(scope));
   if (set === undefined) return;
   const draft = read(scope);
-  const gone = draft.entries.filter((entry) => resolved && entry.reference.kind === "proposal_candidate_text"
+  const gone = draft.entries.filter((entry) => resolved && entry.split === undefined
+    && entry.reference.kind === "proposal_candidate_text"
     && entry.reference.proposal_id === proposalId && held(scope, entry.reference));
   for (const item of [...set]) if (item.startsWith(`${proposalId}:`)) set.delete(item);
   for (const entry of gone) awayTexts.delete(entry.key);
