@@ -172,7 +172,8 @@ it.each<[string, string, (runId: string, proposalId: string) => object, boolean]
     (runId) => ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId], closedProposalIds: [] }] }), true],
   ["an open Proposal that the answer of that 重新生成 closed", "open", (runId, proposalId) =>
     ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId], closedProposalIds: [proposalId] }] }), false],
-])("shows the candidate of %s while the open Proposal list is still reading: %s", async (_, closure, props, shown) => {
+])("shows or hides the candidate of %s while the open Proposal list is still reading (closure %s)",
+  async (_, closure, props, shown) => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = { ...candidateFor(test.workspace), closure };
   const transport = proposalTransport(test.workspace, proposal, { proposals: [], completeness: "complete" });
