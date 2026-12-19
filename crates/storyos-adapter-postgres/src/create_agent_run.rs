@@ -35,6 +35,8 @@ pub(crate) mod earlier_turns;
 mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[path = "create_agent_run_supersession.rs"]
+pub(crate) mod supersession;
 #[cfg(test)]
 pub(crate) use read::run_read_items;
 #[path = "create_agent_run_read_groups.rs"]
@@ -154,11 +156,22 @@ impl ProjectCommand for CreateAgentRunInput {
         kind: CommandKind::CreateAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "agent_run_created",
+        // The Proposals that the admission closed (ADR 0139), each one time: an Undo of a
+        // candidate edit after the closure appends a Revision that keeps `superseding_run_id`.
         replay_effect: ReplayEffect::Query(
-            "SELECT jsonb_build_object('run_id', run_id::text)::text
-               FROM storyos.agent_runs
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND receipt_id = $3::text::uuid",
+            "SELECT jsonb_build_object(
+                      'run_id', run.run_id::text,
+                      'closed_proposal_ids', COALESCE((
+                        SELECT jsonb_agg(closed.proposal_id ORDER BY closed.proposal_id)
+                          FROM (SELECT DISTINCT revision.proposal_id::text AS proposal_id
+                                  FROM storyos.proposal_revisions AS revision
+                                 WHERE revision.owner_user_id = run.owner_user_id
+                                   AND revision.project_id = run.project_id
+                                   AND revision.superseding_run_id = run.run_id) AS closed),
+                        '[]'::jsonb))::text
+               FROM storyos.agent_runs AS run
+              WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
+                AND run.receipt_id = $3::text::uuid",
         ),
         response: CommandResponse::Project,
         contention_refusal: Some(|| {
@@ -363,6 +376,22 @@ impl ProjectCommand for CreateAgentRunInput {
         )
         .await
         .map_err(sequence_error)?;
+        // The closure comes before the context of the version, so that each freed Block is a
+        // target of the new Run (ADR 0139).
+        let applied = match &self.place {
+            storyos_application::RunPlace::VersionOf { run_id } => CreateAgentRunApplied {
+                closed_proposal_ids: supersession::close_replaced_changes(
+                    client,
+                    &envelope.project_scope,
+                    run_id,
+                    &applied.run_id,
+                )
+                .await
+                .map_err(sequence_error)?,
+                ..applied
+            },
+            _ => applied,
+        };
         let catalog = crate::skill_package_snapshot::pin_skill_catalog(
             client,
             envelope,
@@ -422,6 +451,7 @@ impl ProjectCommand for CreateAgentRunInput {
             conversation_id: replay.activity_uuid("conversation_id")?,
             memory_settings_revision: replay.activity_uuid("memory_settings_revision")?,
             run_id: replay.activity_uuid("run_id")?,
+            closed_proposal_ids: closed_proposal_ids(replay)?,
         };
         if replay.effect_text("run_id")?.as_deref() != Some(applied.run_id.as_str()) {
             return Err(ReplayFault::Unavailable(
@@ -430,6 +460,23 @@ impl ProjectCommand for CreateAgentRunInput {
         }
         Ok(applied)
     }
+}
+
+/// The identities of the Proposals that the replayed admission closed (ADR 0139).
+fn closed_proposal_ids(replay: &CommandReplay) -> Result<Vec<String>, ReplayFault> {
+    replay
+        .effect()
+        .fields()
+        .get("closed_proposal_ids")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|ids| {
+            ids.iter()
+                .map(|id| id.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+        })
+        .ok_or_else(|| {
+            ReplayFault::Unavailable("the closed Proposals of the admission are unreadable".into())
+        })
 }
 
 /// The assistance record whose grant and Model Use Binding revision the Run captures.

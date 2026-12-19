@@ -406,6 +406,8 @@ pub struct CreateAgentRunApplied {
     pub conversation_id: String,
     pub memory_settings_revision: String,
     pub run_id: String,
+    /// The Proposals of the replaced answer that the admission of a version closed (ADR 0139).
+    pub closed_proposal_ids: Vec<String>,
 }
 
 pub type CreateAgentRunSettlement = ProjectCommandSettlement<

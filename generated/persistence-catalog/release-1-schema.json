@@ -7143,6 +7143,11 @@
           "nullable": false,
           "type": "uuid"
         },
+        "superseding_run_id": {
+          "default": null,
+          "nullable": true,
+          "type": "uuid"
+        },
         "validation": {
           "default": null,
           "nullable": false,
@@ -7159,10 +7164,13 @@
         "proposal_revisions_owner_user_id_project_id_proposal_id_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id) REFERENCES storyos.proposals(owner_user_id, project_id, proposal_id) MATCH FULL",
         "proposal_revisions_parent_fk": "FOREIGN KEY (owner_user_id, project_id, proposal_id, parent_revision_id) REFERENCES storyos.proposal_revisions(owner_user_id, project_id, proposal_id, revision_id)",
         "proposal_revisions_pkey": "PRIMARY KEY (owner_user_id, project_id, proposal_id, revision_id)",
+        "proposal_revisions_superseding_run_check": "CHECK (((closure = 'superseded'::text) = (superseding_run_id IS NOT NULL)))",
+        "proposal_revisions_superseding_run_fk": "FOREIGN KEY (owner_user_id, project_id, superseding_run_id) REFERENCES storyos.agent_runs(owner_user_id, project_id, run_id)",
         "proposal_revisions_validation_check": "CHECK ((validation = ANY (ARRAY['pending'::text, 'valid'::text, 'invalid'::text, 'conflicted'::text])))"
       },
       "indexes": {
-        "proposal_revisions_pkey": "CREATE UNIQUE INDEX proposal_revisions_pkey ON storyos.proposal_revisions USING btree (owner_user_id, project_id, proposal_id, revision_id)"
+        "proposal_revisions_pkey": "CREATE UNIQUE INDEX proposal_revisions_pkey ON storyos.proposal_revisions USING btree (owner_user_id, project_id, proposal_id, revision_id)",
+        "proposal_revisions_superseding_run_idx": "CREATE INDEX proposal_revisions_superseding_run_idx ON storyos.proposal_revisions USING btree (owner_user_id, project_id, superseding_run_id) WHERE (superseding_run_id IS NOT NULL)"
       },
       "owner": "storyos_owner",
       "policies": {

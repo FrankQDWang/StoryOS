@@ -202,13 +202,24 @@ pub(crate) struct LoadedAcceptance {
     facts: Option<AcceptanceFacts>,
 }
 
+/// The head of the accepted Proposal against the accepted Revision.
+#[derive(Clone, Copy)]
+enum Lineage {
+    /// The head is the accepted Revision and it is open: the Undo opens it again.
+    Current,
+    /// The head moved or was withdrawn: the Undo places a derived Proposal.
+    Drifted,
+    /// The admission of a version closed the Proposal (ADR 0139): the Undo places no Proposal.
+    Superseded,
+}
+
 struct AcceptanceFacts {
     acceptance_receipt_id: String,
     proposal_id: String,
     proposal_revision_id: String,
     candidate_text: String,
     manuscript_block_id: String,
-    lineage_drifted: bool,
+    lineage: Lineage,
     selected_operation_ids: Vec<String>,
     block_ids: Vec<String>,
     /// The Blocks of the selected removal Operations (ADR 0116).
@@ -226,15 +237,18 @@ async fn link_after_compensation(
     let Some(facts) = loaded.facts.as_ref() else {
         return Err(ProjectCommandError::BindingConflict);
     };
-    let linked = if reservation_blocked(client, command, &facts.block_ids).await? {
-        None
-    } else {
-        let mode = if facts.lineage_drifted {
-            LinkMode::Derived
-        } else {
-            LinkMode::Reopen
-        };
-        Some(place_proposal(client, command, facts, base_revision_id, mode).await?)
+    // After the admission of a version closed the Proposal, no change of the replaced answer
+    // comes back: the Undo takes the text back and places no Proposal (ADR 0139).
+    let mode = match facts.lineage {
+        Lineage::Superseded => None,
+        Lineage::Drifted => Some(LinkMode::Derived),
+        Lineage::Current => Some(LinkMode::Reopen),
+    };
+    let linked = match mode {
+        Some(mode) if !reservation_blocked(client, command, &facts.block_ids).await? => {
+            Some(place_proposal(client, command, facts, base_revision_id, mode).await?)
+        }
+        _ => None,
     };
     insert_child(
         client,

@@ -15,7 +15,7 @@ use crate::shared_tests::memory_capture::park_queued_author_runs;
 use crate::shared_tests::model_gateway::{Admission, queued_run};
 use crate::shared_tests::runtime_qualification::{ScriptedAgentPlan, authorized, settle};
 
-fn answer(reference: &str) -> ScriptedAgentPlan {
+pub(super) fn answer(reference: &str) -> ScriptedAgentPlan {
     ScriptedAgentPlan::new(Observation::Terminal(ModelResponse {
         state: storyos_core::StreamItemState::Complete,
         items: vec![text_item(&format!("Answer {reference}."))],

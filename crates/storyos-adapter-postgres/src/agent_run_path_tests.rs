@@ -969,3 +969,5 @@ async fn an_admission_below_the_newest_run_of_its_conversation_is_busy_and_write
 
 #[path = "agent_run_place_tests.rs"]
 mod place_tests;
+#[path = "agent_run_supersession_tests.rs"]
+mod supersession_tests;

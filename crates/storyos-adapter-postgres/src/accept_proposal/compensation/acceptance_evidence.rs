@@ -2,7 +2,7 @@
 
 use storyos_application::ProjectCommandError;
 
-use super::{AcceptanceFacts, LoadedAcceptance, database_error, evidence_usable};
+use super::{AcceptanceFacts, Lineage, LoadedAcceptance, database_error, evidence_usable};
 use crate::undo_compensation::UndoRequest;
 
 pub(super) async fn enrich(
@@ -17,8 +17,10 @@ pub(super) async fn enrich(
                     acceptance.proposal_revision_id::text,
                     revision.candidate_text,
                     proposal.manuscript_block_id::text,
-                    (head.current_revision_id IS DISTINCT FROM acceptance.proposal_revision_id
-                      OR current_revision.closure IS DISTINCT FROM 'open'),
+                    CASE WHEN current_revision.closure = 'superseded' THEN 'superseded'
+                         WHEN head.current_revision_id IS DISTINCT FROM acceptance.proposal_revision_id
+                           OR current_revision.closure IS DISTINCT FROM 'open' THEN 'drifted'
+                         ELSE 'current' END,
                     COALESCE((SELECT array_agg(selected.id::text)
                                 FROM unnest(acceptance.selected_operation_ids) AS selected(id)),
                              ARRAY[]::text[]),
@@ -103,7 +105,11 @@ pub(super) async fn enrich(
         proposal_revision_id: row.get(/*idx*/ 2),
         candidate_text: row.get(/*idx*/ 3),
         manuscript_block_id: row.get(/*idx*/ 4),
-        lineage_drifted: row.get(/*idx*/ 5),
+        lineage: match row.get::<_, &str>(/*idx*/ 5) {
+            "superseded" => Lineage::Superseded,
+            "drifted" => Lineage::Drifted,
+            _ => Lineage::Current,
+        },
         selected_operation_ids: row.get(/*idx*/ 6),
         block_ids: row.get(/*idx*/ 7),
         removed_block_ids: row.get(/*idx*/ 8),
