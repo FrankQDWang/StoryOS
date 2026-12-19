@@ -34,7 +34,8 @@ export function versionExchange(previous: RequestReference & { runId: string }, 
   : Omit<RequestReference, "scope" | "correlationId"> {
   const { message, chapterId, opened, conversationId, history, references, referenceLabels, skillNames, branchedFrom }
     = previous;
-  return { message, chapterId, sentAt, history: history ?? [], ...(branchedFrom === undefined ? {} : { branchedFrom }),
+  return { message, chapterId, sentAt, ...(previous.sentAt === undefined ? {} : { earlierSentAt: previous.sentAt }),
+    history: history ?? [], ...(branchedFrom === undefined ? {} : { branchedFrom }),
     ...(opened === undefined ? {} : { opened }), ...(conversationId === undefined ? {} : { conversationId }),
     ...(references === undefined ? {} : { references }),
     ...(referenceLabels === undefined ? {} : { referenceLabels }), ...(skillNames === undefined ? {} : { skillNames }),
@@ -53,8 +54,11 @@ export function turnVersions({ runId, versions, versionOf }: Pick<Versioned, "ru
 
 /** The record of the earlier version of a 重新生成 that has no Run: the shown Run of its turn, with no new version. */
 export function earlierVersion(version: RequestReference, correlationId: string): RequestReference {
-  const { versionOf, versions, idempotencyKey: _key, snapshotId: _snapshot, ...rest } = version;
-  return { ...rest, correlationId, ...(versionOf === undefined ? {} : { runId: versionOf }), ...shownVersions(versions) };
+  const { versionOf, versions, idempotencyKey: _key, snapshotId: _snapshot, sentAt: _click, earlierSentAt, ...rest }
+    = version;
+  // The earlier version has the time of its own message, not the time of the click.
+  return { ...rest, correlationId, ...(earlierSentAt === undefined ? {} : { sentAt: earlierSentAt }),
+    ...(versionOf === undefined ? {} : { runId: versionOf }), ...shownVersions(versions) };
 }
 
 /**

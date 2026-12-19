@@ -9,7 +9,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
-  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, runResults, settledRun,
+  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
   keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
@@ -106,6 +106,8 @@ export type RequestReference = {
   guidance?: GuidanceReferences[];
   /** The time of the message (`TranscriptExchange.sentAt`). */
   sentAt?: string;
+  /** The time of the message of the earlier version of a 重新生成, which shows again when the 重新生成 has no Run. */
+  earlierSentAt?: string;
   /** The Conversation that the panel opened from the Host, for its notice lines. */
   opened?: OpenedConversation;
   /** The Runs of the versions of the turn (`TranscriptExchange.versions`). */
@@ -481,14 +483,14 @@ const unresolved = (state: State) => {
   const run = recordRun(state);
   return reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
 };
-/** True when the shown path ends at a settled Run of the shown Conversation and no step works. */
+/** True when the shown path ends at a Run of the shown Conversation that the Server counts as ended, and no step works. */
 const regenerable = (state: State) => {
   const { reference } = state;
   const run = recordRun(state);
   return reference?.runId !== undefined && reference.conversationId !== undefined
     && reference.conversationChoice === undefined && run?.run_id === reference.runId
-    && run.conversation_id === reference.conversationId && !state.sending && state.opening === undefined
-    && !unresolved(state);
+    && run.conversation_id === reference.conversationId && endedRun(run) && !state.sending
+    && state.opening === undefined && !unresolved(state);
 };
 /**
  * True when a branch can start now (ADR 0140): the record has its result, no send and no open works, and no run control

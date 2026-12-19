@@ -151,6 +151,14 @@ export function settledRun(run: ShownRun): boolean {
     || stoppedWithoutResult(run);
 }
 
+/**
+ * True when the Server counts the Run as ended, so a new version of its turn can start (#2417). The Server counts a
+ * `queued`, `claimed`, `waiting`, or `paused` Run as in work, also one that `settledRun` counts as settled.
+ */
+export function endedRun(run: Pick<ShownRun, "status">): boolean {
+  return run.status === "completed" || run.status === "refused" || run.status === "cancelled";
+}
+
 /** True when the row of a Conversation tells that its Run works. A waiting Run can be settled with no result. */
 export function rowRunWorks(status: AgentRunStatus): boolean {
   switch (status) {
