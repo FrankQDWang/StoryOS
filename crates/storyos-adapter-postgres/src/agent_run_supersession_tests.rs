@@ -30,14 +30,14 @@ use crate::shared_tests::model_gateway::{Admission, make_assistance_available, q
 use crate::shared_tests::runtime_qualification::{authorized, settle};
 use crate::statement_cache::Client;
 
-const PENDING: (&str, &str) = ("pending", "unresolved");
+pub(super) const PENDING: (&str, &str) = ("pending", "unresolved");
 const APPLIED: (&str, &str) = ("applied", "resolved");
 const REJECTED: (&str, &str) = ("rejected", "resolved");
 
 /// Writes one Proposal of `source` with its head Revision and its Operations, each on a new Block.
 /// Only SQL makes the states of the case table that a model Run makes, with the columns that the
 /// closure reads: the kind, the source Run, the closure of the head, and the Operations.
-async fn proposal(
+pub(super) async fn proposal(
     admin: &Client,
     scope: &ProjectScope,
     chapter_id: &str,
@@ -82,7 +82,7 @@ async fn proposal(
 
 /// The closure and the Run of the head of a Proposal, and the resolution and the reservation of
 /// each of its Operations.
-async fn stored(admin: &Client, proposal_id: &str) -> Value {
+pub(super) async fn stored(admin: &Client, proposal_id: &str) -> Value {
     json_of(
         admin,
         "SELECT jsonb_build_array(revision.closure, revision.superseding_run_id::text,
@@ -101,7 +101,7 @@ async fn stored(admin: &Client, proposal_id: &str) -> Value {
     .await
 }
 
-fn pairs(operations: &[(&str, &str)]) -> Value {
+pub(super) fn pairs(operations: &[(&str, &str)]) -> Value {
     json!(
         operations
             .iter()
@@ -477,7 +477,7 @@ async fn reservations_and_proposals(admin: &Client, scope: &ProjectScope) -> (i6
     (row.get(/*idx*/ 0), row.get(/*idx*/ 1))
 }
 
-const RESOLVED: (&str, &str) = ("pending", "resolved");
+pub(super) const RESOLVED: (&str, &str) = ("pending", "resolved");
 
 /// An Undo of an earlier Accept of an Operation of a closed Proposal takes the text back and
 /// places no Proposal: no change of the replaced answer comes back, and no Block is reserved.

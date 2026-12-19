@@ -60,6 +60,14 @@ pub(super) fn requested_run(
             Uuid::now_v7().to_string(),
             RunPlace::AfterNewest,
         ),
+        // A branch is a new Conversation whose first Run comes after the named Run (ADR 0140).
+        contracts::MessageConversation::Branch { run_id } => (
+            ConversationSelection::New,
+            Uuid::now_v7().to_string(),
+            RunPlace::After {
+                run_id: canonical_uuid(run_id)?,
+            },
+        ),
         contracts::MessageConversation::Existing {
             conversation_id,
             after_run_id,

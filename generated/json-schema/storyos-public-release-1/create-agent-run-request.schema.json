@@ -167,6 +167,25 @@
             "run_id"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The first message of a branch: a new Conversation whose first Run comes after `run_id`, a\ncompleted Run of the author in another Conversation (ADR 0140).",
+          "properties": {
+            "kind": {
+              "const": "branch",
+              "type": "string"
+            },
+            "run_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run_id"
+          ],
+          "type": "object"
         }
       ]
     },
