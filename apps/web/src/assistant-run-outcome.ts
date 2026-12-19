@@ -177,3 +177,23 @@ export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgent
   return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
     ...changes === undefined ? {} : { change_texts: changes } } };
 }
+
+/**
+ * True when a settled Run shows an answer: a result, or the text of its decision. A Run with only steps, a failure
+ * sentence, or the sentence of a Run with no result has no answer.
+ */
+export function answered(run: ShownRun): boolean {
+  if (!settledRun(run)) return false;
+  // The memory line of a Run with only Memory writes and uses is no answer (ADR 0130).
+  if (runResults(run)?.some((result) => !memoryResult(result)) === true) return true;
+  if (stoppedWithoutResult(run)) return false;
+  switch (run.decision.kind) {
+    case "advisory":
+      return run.decision.text.trim() !== "";
+    case "prose_change":
+    case "research_synthesis":
+      return true;
+    default:
+      return false;
+  }
+}

@@ -70,7 +70,7 @@ export function clearResendRunControl(scope: ProjectScope) {
   if (intent?.kind === "guidance" && intent.resend === true) globalThis.sessionStorage?.removeItem(runControlKey(scope));
 }
 
-export function freezeRunControl(context: AssistantContext, run: GetAgentRunResponse,
+export function freezeRunControl(context: AssistantContext, run: Pick<GetAgentRunResponse, "run_id" | "conversation_id">,
   action: { kind: "cancel" }
     | { kind: "guidance"; text: string; references: SelectionReference[]; labels: string[]; keys: string[];
       card?: boolean; read?: string[] },

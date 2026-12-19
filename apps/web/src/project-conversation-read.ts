@@ -12,7 +12,12 @@ export type OpenedConversation = {
 };
 
 /** The rows of a Project Conversation, the oldest first, and its facts. */
-export type ConversationRows = { rows: ProjectConversationRun[]; opened: OpenedConversation };
+export type ConversationRows = { rows: ProjectConversationRun[]; opened: OpenedConversation;
+  /** The Run of another Conversation that a branch started after (ADR 0140). */
+  branchedFrom?: BranchPoint };
+
+/** The Run that a branch starts after, and the Conversation of that Run (ADR 0140). */
+export type BranchPoint = { conversationId: string; runId: string };
 
 type ReadOptions = { scope: ProjectScope; baseUrl: string; fetchImpl: typeof fetch; conversationId: string };
 
@@ -20,16 +25,21 @@ const sameScope = (left: ProjectScope, right: ProjectScope) =>
   left.owner_user_id === right.owner_user_id && left.project_id === right.project_id;
 
 /**
- * Reads one Project Conversation. A response of another Project Scope, of another Conversation, or with no Run gives
- * an error, and the panel shows nothing of it.
+ * Reads the path of one Project Conversation through `throughRunId` or its newest Run (ADR 0137). A response of another
+ * Scope or Conversation, with no Run, or complete with no row of `throughRunId` gives an error.
  */
-export async function readConversationRows(options: ReadOptions): Promise<ConversationRows> {
-  const { scope, baseUrl, fetchImpl, conversationId } = options;
+export async function readConversationRows(options: ReadOptions & { throughRunId?: string }): Promise<ConversationRows> {
+  const { scope, baseUrl, fetchImpl, conversationId, throughRunId } = options;
   const conversation = await getProjectConversation({
     baseUrl, fetchImpl, projectId: scope.project_id, conversationId,
+    ...(throughRunId === undefined ? {} : { throughRunId }),
   });
   if (!sameScope(conversation.project_scope, scope) || conversation.conversation_id !== conversationId
-    || conversation.runs.length === 0) throw new Error("Project Conversation Scope mismatch");
+    || conversation.runs.length === 0
+    || (throughRunId !== undefined && conversation.completeness !== "truncated"
+      && !conversation.runs.some((row) => row.run_id === throughRunId))) {
+    throw new Error("Project Conversation Scope mismatch");
+  }
   return {
     rows: conversation.runs,
     opened: {
@@ -37,6 +47,8 @@ export async function readConversationRows(options: ReadOptions): Promise<Conver
       firstRunId: conversation.runs[0]!.run_id,
       truncated: conversation.completeness === "truncated",
     },
+    ...(conversation.branched_from === undefined ? {} : { branchedFrom: {
+      conversationId: conversation.branched_from.conversation_id, runId: conversation.branched_from.run_id } }),
   };
 }
 

@@ -94,6 +94,27 @@ export const CopySymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M10.5 5.5V4.3a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h1.2" {...line} />
 </svg>;
 
+/** A round arrow: 重新生成. */
+export const AgainSymbol = () => <svg {...symbol} width="16" height="16">
+  <path d="M13 8a5 5 0 1 1-1.5-3.6L13 5.9" {...line} />
+  <path d="M13 2.8v3.1H9.9" {...line} />
+</svg>;
+
+/** A fork: 从这里分出新对话, and a branch in 历史对话. With `name`, the fork is an image with that name. */
+export const ForkSymbol = ({ size = 16, name }: { size?: number; name?: string } = {}) => <svg {...symbol}
+  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width={size} height={size}>
+  <path d="M8 13.5V9.3M8 9.3L3.6 4.9M8 9.3l4.4-4.4M3.5 7.8V4.8h3M12.5 7.8V4.8h-3" {...line} />
+</svg>;
+
+/** The arrows of the version switch: 上一版 and 下一版. */
+export const PreviousSymbol = () => <svg {...symbol} width="12" height="12">
+  <path d="M10 4L6 8l4 4" {...line} />
+</svg>;
+
+export const NextSymbol = () => <svg {...symbol} width="12" height="12">
+  <path d="M6 4l4 4-4 4" {...line} />
+</svg>;
+
 /** The arrow of a fold. It turns down when the fold is open. */
 export const FoldSymbol = () => <svg {...symbol} width="11" height="11">
   <path d="M6 4l4 4-4 4" {...line} />

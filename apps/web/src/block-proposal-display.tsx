@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -15,6 +15,9 @@ import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
+import { admittedOutcome } from "./assistant-versions.ts";
+import { authorEditHeads, replacedAway, useReplacedVersions, type ReplacedVersionsSource }
+  from "./replaced-answer-candidates.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
@@ -54,8 +57,10 @@ export type SuggestionReadPart = "list" | "proposals";
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
   onAccepted, onDecisionEnd, shownWork, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
-  ...editorProps
+  requestRecord, ...editorProps
 }: ManuscriptEditorProps & {
+  /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
+  requestRecord?: ReplacedVersionsSource | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -115,6 +120,43 @@ export function BlockProposalDisplay({
     return shown?.revisions.includes(proposal.revision_id) === true ? shown.text : undefined;
   };
   const [settlementRefresh, setSettlementRefresh] = useState(0);
+  const replacing = useReplacedVersions(requestRecord);
+  // At the outcome of a 重新生成 its versions stay hidden until the Proposal read of the outcome answers (ADR 0139). Then
+  // only the closure of the Server decides. The change of the state in the render keeps a candidate out of each commit.
+  // After an admission the Server counts no hidden Proposal as a head of an Author Edit, also before that read.
+  const [outcome, setOutcome] = useState<{ count: number; hidden: readonly string[] | undefined; admitted: boolean }>(
+    { count: 0, hidden: undefined, admitted: false });
+  const [shownReplacing, setShownReplacing] = useState(replacing);
+  if (shownReplacing !== replacing) {
+    setShownReplacing(replacing);
+    if (shownReplacing !== undefined && replacing === undefined) {
+      const admitted = requestRecord !== undefined && admittedOutcome(requestRecord.snapshot(), shownReplacing);
+      setOutcome(({ count }) => ({ count: count + 1, hidden: shownReplacing, admitted }));
+      setSettlementRefresh((value) => value + 1);
+    }
+  }
+  const replaced = replacing ?? outcome.hidden;
+  // A reference to a candidate that a 重新生成 hides stays until its Proposal closes; a layout effect precedes the editor.
+  const versionHolds = useRef(new Set<string>());
+  const replacedIds = reads.flatMap(({ proposal }) => proposal !== undefined && replacedAway(replaced, proposal)
+    ? [proposal.proposal_id] : []);
+  useLayoutEffect(() => {
+    const held = versionHolds.current;
+    for (const proposalId of replacedIds) {
+      if (held.has(proposalId)) continue;
+      held.add(proposalId);
+      holdCandidateReferences(scope, proposalId, "*");
+    }
+    for (const proposalId of [...held]) {
+      if (replacedIds.includes(proposalId)) continue;
+      held.delete(proposalId);
+      const proposal = reads.find((read) => read.proposal?.proposal_id === proposalId)?.proposal;
+      releaseCandidateReferences(scope, proposalId, proposal !== undefined && proposal.closure !== "open");
+    }
+  }, [replacedIds.join("|"), reads]);
+  useEffect(() => () => {
+    for (const proposalId of versionHolds.current) releaseCandidateReferences(scope, proposalId, false);
+  }, []);
   const [decisionMessages, setDecisionMessages] = useState<Record<string, string>>({});
   // The message of a settled decision. While it is the message of its Proposal, it shows only for a Proposal that the
   // complete list has, as each status of a settled decision (#2105).
@@ -432,7 +474,9 @@ export function BlockProposalDisplay({
     proposalReadStarts.current += 1;
     const readStart = proposalReadStarts.current;
     // A failed list gives no heads. A truncated list gives the heads that it has.
-    void cache.readsFor({ full: [settlementRefresh, settlements], refreshKey,
+    const outcomeCount = outcome.count;
+    // The read of an outcome takes no read in flight, which can have started before the outcome.
+    void cache.readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
       heads: openList.kind === "reading" ? undefined : openList.kind === "listed" ? openList.heads : [],
     }).then((result) => {
@@ -443,10 +487,12 @@ export function BlockProposalDisplay({
       onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
       setReads((current) => unordered(current) === unordered(result) ? current : result);
       setShownReadStart(readStart);
+      setOutcome((current) => current.hidden !== undefined && outcomeCount >= current.count
+        ? { ...current, hidden: undefined } : current);
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, locatorKey, refreshKey,
-    settlementRefresh, settlements, listHeads, readAgainCount,
+    settlementRefresh, settlements, listHeads, readAgainCount, outcome.count,
     editorProps.baseUrl, editorProps.fetchImpl]);
 
   useEffect(() => {
@@ -567,9 +613,7 @@ export function BlockProposalDisplay({
     && acceptanceCheck.generation === decisionGeneration ? acceptanceCheck.proposalIds.split("|") : [];
   const journalChecked = (proposalId: string) => checkedIds.includes(proposalId)
     && recoveredProposalIds.every((id) => checkedIds.includes(id));
-  const expectedHeads = reads.flatMap(({ proposal }) => proposal?.chapter_id === chapterId && proposal.closure === "open"
-      && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
-    ? [proposal.revision_id] : []).sort();
+  const expectedHeads = authorEditHeads(reads.map(({ proposal }) => proposal), chapterId, outcome);
   // The candidates that the Server counts as Proposal heads of an Author Edit, also while the page draws no card. The
   // Server counts a Proposal that is not a Block edit, for example a Reversal Proposal, as a head of each Author Edit of
   // its Chapter, so it names each Block of the Chapter, with the card of its Operation (ADR 0135).
@@ -586,8 +630,11 @@ export function BlockProposalDisplay({
     return editorProps.blocks.map(({ manuscript_block_id: blockId }) => candidate(blockId, (pending.find((item) =>
       item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
   });
+  // A closed Proposal has no candidate, also before the open list arrives: a superseded Operation stays pending (ADR 0139).
+  // A hidden Proposal has no candidate from the click, and `openCandidates` keeps it until the read of the outcome.
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
+    : proposal.closure !== "open" || replacedAway(replaced, proposal) ? []
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id))
       .map((operation) => ({ locator, proposal, operation })));
