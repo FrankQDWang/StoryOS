@@ -189,23 +189,46 @@ export function holdCandidateReferences(scope: ProjectScope, proposalId: string,
   heldCandidates.set(key, set);
 }
 
+// The held candidates that a resolved answer closed, for each draft: `proposalId:operationId`, or `proposalId:*`. The
+// memory of the closures of a Proposal ends with its last hold (#2417).
+const closedCandidates = new Map<string, Set<string>>();
+
 /**
- * Ends the hold of one cause on the candidates of one Proposal. A resolved answer removes their references, as the
- * removal of the candidate from the editor does, but not a reference that the other cause still holds. Else a
- * reference waits for its candidate to come back.
+ * Removes each candidate reference of `proposalId` that no cause holds and whose candidate a resolved answer closed,
+ * as the removal of the candidate from the editor does. A reference that waits for the Chapter text (`split`) stays.
+ */
+function settleCandidates(scope: ProjectScope, proposalId: string): void {
+  const key = selectionReferencesKey(scope);
+  const closed = closedCandidates.get(key) ?? new Set<string>();
+  const draft = read(scope);
+  const gone = draft.entries.filter(({ reference, split }) => split === undefined
+    && reference.kind === "proposal_candidate_text" && reference.proposal_id === proposalId && !held(scope, reference)
+    && (closed.has(`${proposalId}:*`) || closed.has(`${proposalId}:${reference.operation_id}`)));
+  if (![...heldCandidates.get(key) ?? []].some((item) => item.includes(`|${proposalId}:`))) {
+    for (const item of [...closed]) if (item.startsWith(`${proposalId}:`)) closed.delete(item);
+  }
+  for (const entry of gone) awayTexts.delete(entry.key);
+  if (gone.length > 0) write(scope, { ...draft, entries: draft.entries.filter((entry) => !gone.includes(entry)) });
+}
+
+/**
+ * Ends the hold of one cause on the candidates of one Proposal. A resolved answer closes the candidates of the hold. A
+ * reference to a closed candidate leaves the draft when its last hold ends. Else a reference waits for its candidate
+ * to come back.
  */
 export function releaseCandidateReferences(scope: ProjectScope, proposalId: string, resolved: boolean,
   cause: HoldCause): void {
-  const set = heldCandidates.get(selectionReferencesKey(scope));
+  const key = selectionReferencesKey(scope);
+  const set = heldCandidates.get(key);
   if (set === undefined) return;
-  const draft = read(scope);
-  const other: HoldCause = cause === "decision" ? "version" : "decision";
-  const gone = draft.entries.filter((entry) => resolved && entry.reference.kind === "proposal_candidate_text"
-    && entry.reference.proposal_id === proposalId && held(scope, entry.reference, [cause])
-    && !held(scope, entry.reference, [other]));
-  for (const item of [...set]) if (item.startsWith(`${cause}|${proposalId}:`)) set.delete(item);
-  for (const entry of gone) awayTexts.delete(entry.key);
-  if (gone.length > 0) write(scope, { ...draft, entries: draft.entries.filter((entry) => !gone.includes(entry)) });
+  const ended = [...set].filter((item) => item.startsWith(`${cause}|${proposalId}:`));
+  if (resolved) {
+    const closed = closedCandidates.get(key) ?? new Set<string>();
+    for (const item of ended) closed.add(item.slice(cause.length + 1));
+    closedCandidates.set(key, closed);
+  }
+  for (const item of ended) set.delete(item);
+  settleCandidates(scope, proposalId);
 }
 
 /**
@@ -219,6 +242,7 @@ export function releaseAcceptedCandidates(scope: ProjectScope, proposalId: strin
   for (const [key, away] of awayTexts) {
     if (operationIds.some((id) => away.operation === `${proposalId}:${id}`)) awayTexts.delete(key);
   }
+  settleCandidates(scope, proposalId);
 }
 
 export function removeDraftReference(scope: ProjectScope, key: string): void {
