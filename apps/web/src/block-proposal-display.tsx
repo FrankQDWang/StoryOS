@@ -137,23 +137,10 @@ export function BlockProposalDisplay({
   }
   const replaced = replacing ?? outcome.hidden;
   // A reference to a candidate that a 重新生成 hides stays until its Proposal closes; a layout effect precedes the editor.
+  // A read that shows the Proposal closed, or a complete open list without it, tells the closure.
   const versionHolds = useRef(new Set<string>());
   const replacedIds = reads.flatMap(({ proposal }) => proposal !== undefined && replacedAway(replaced, proposal)
     ? [proposal.proposal_id] : []);
-  useLayoutEffect(() => {
-    const held = versionHolds.current;
-    for (const proposalId of replacedIds) {
-      if (held.has(proposalId)) continue;
-      held.add(proposalId);
-      holdCandidateReferences(scope, proposalId, "*");
-    }
-    for (const proposalId of [...held]) {
-      if (replacedIds.includes(proposalId)) continue;
-      held.delete(proposalId);
-      const proposal = reads.find((read) => read.proposal?.proposal_id === proposalId)?.proposal;
-      releaseCandidateReferences(scope, proposalId, proposal !== undefined && proposal.closure !== "open");
-    }
-  }, [replacedIds.join("|"), reads]);
   useEffect(() => () => {
     for (const proposalId of versionHolds.current) releaseCandidateReferences(scope, proposalId, false);
   }, []);
@@ -308,6 +295,23 @@ export function BlockProposalDisplay({
   // starts an earlier read only before the list of its report answers (#2105).
   const [listAnsweredKey, setListAnsweredKey] = useState<number>();
   const listComplete = openList.kind === "listed" && openList.complete;
+  // The hold of the references to the candidates that a 重新生成 hides (`versionHolds`).
+  useLayoutEffect(() => {
+    const held = versionHolds.current;
+    for (const proposalId of replacedIds) {
+      if (held.has(proposalId)) continue;
+      held.add(proposalId);
+      holdCandidateReferences(scope, proposalId, "*");
+    }
+    for (const proposalId of [...held]) {
+      if (replacedIds.includes(proposalId)) continue;
+      held.delete(proposalId);
+      // A Proposal that no read keeps is not in the complete open list, so it is closed (#2417).
+      const read = reads.find((item) => item.locator.proposalId === proposalId);
+      releaseCandidateReferences(scope, proposalId, read === undefined ? listComplete
+        : read.proposal !== undefined && read.proposal.closure !== "open");
+    }
+  }, [replacedIds.join("|"), reads, listComplete]);
   const earlyLocators = listComplete ? locators.filter((locator) =>
     (reportedAt?.get(locator.proposalId) ?? -1) > (listAnsweredKey ?? -1)) : locators;
   const neededIds = [...new Set([...earlyLocators.map((item) => item.proposalId),

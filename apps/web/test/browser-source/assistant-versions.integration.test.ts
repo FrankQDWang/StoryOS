@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -210,6 +211,19 @@ it("shows no 重新生成 when its press could not start, because the composer c
     expect(panel.row(panel.current())).toEqual({ controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"],
       ...counted(2, 2) });
   });
+
+// A waiting Run with no result is settled for the follow, and the Server counts it as in work: no 重新生成 (#2417).
+it("shows the sentence of a waiting Run with no result, and no 重新生成 on its turn", async () => {
+  const watch = runWatchFake();
+  const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
+    first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
+  await expect.poll(() => watch.open).toBe(1);
+
+  await act(async () => { watch.last.send(answered(SECOND, "", "waiting")); });
+  await expect.poll(() => panel.answers(panel.current())).toEqual([NO_RESULT_SENTENCE]);
+
+  expect(panel.row(panel.current())?.controls.includes("重新生成")).toBe(false);
+});
 
 it("sends 重新生成 with the shown effort, and shows the new version as a Run that works with the new count",
   async () => {

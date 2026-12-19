@@ -354,6 +354,54 @@ it.each([["a refusal", false], ["the admission", true]] as const)(
     });
   });
 
+// The complete open list after the admission can answer before the read of the Proposal: a Proposal that the complete
+// list does not have is closed, so the reference to its candidate goes too (#2417).
+it("removes a reference to a candidate that a 重新生成 hides when the complete list without its Proposal answers first",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const open = candidateFor(test.workspace);
+    const run = open.source.run_id;
+    const scope = test.workspace.partition.project_scope;
+    const state: { proposal: Proposal; list: Proposal[]; held?: Promise<void> } = { proposal: open, list: [open] };
+    const server = exactServer(test.workspace, state);
+    const record = fakeRecord(SHOWN(run));
+    addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章", part: { kind: "paragraphs", first: 1,
+      last: 1 }, candidate: true }, reference: { kind: "proposal_candidate_text",
+      chapter_id: test.workspace.session.base_snapshot.chapter_id, proposal_id: open.proposal_id,
+      operation_id: open.operations[0]!.operation_id, revision_id: open.revision_id,
+      coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 2 } }]);
+    const kept = () => draftEntries(scope).map(({ reference }) => reference.kind);
+    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    let answerRead = () => {};
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
+        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source,
+        referenceSource: { scope, chapterId: test.workspace.session.base_snapshot.chapter_id,
+          revisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id, saved: false } });
+      try {
+        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+        await record.set(CLICKED(run));
+        await expect.poll(() => card(tab.host)).toBeNull();
+        const atClick = kept();
+        // The admission closes the Proposal. Its read waits, and the complete list without it answers first.
+        state.proposal = { ...open, closure: "superseded" };
+        state.list = [];
+        state.held = new Promise<void>((resolve) => { answerRead = resolve; });
+        const before = server.asked.length;
+        await record.set(ADMITTED(run));
+        await expect.poll(() => server.asked.length).toBeGreaterThan(before);
+        await expect.poll(kept).toEqual([]);
+
+        expect({ atClick, card: card(tab.host), failures: tab.failures, unexpected: server.unexpected }).toEqual({
+          atClick: ["proposal_candidate_text"], card: null, failures: [], unexpected: [] });
+      } finally {
+        answerRead();
+        clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
+        await tab.unmount(); await test.close();
+      }
+    });
+  });
+
 // After the outcome only the closure that the Server gives decides (#2407): an open Proposal of an earlier version, for
 // example one that the author withdrew before the 重新生成 and then brought back with an Author Undo, shows its card.
 it.each([["in this page", true], ["after a reload", false]] as const)(
