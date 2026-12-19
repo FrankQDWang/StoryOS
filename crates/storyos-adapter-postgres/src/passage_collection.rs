@@ -10,33 +10,8 @@ pub(crate) async fn assemble(
 ) -> Result<CurrentPassageAssemblyRecord, CreateAgentRunError> {
     let mut passages = Vec::new();
     for target in targets {
-        let (revision, body) = super::create_agent_run::context::load_working_target(
-            client,
-            command.project_scope,
-            &target.chapter_id,
-        )
-        .await?;
-        let members = client
-            .query(
-                "SELECT manuscript_block_id::text FROM storyos.manuscript_revision_members
-              WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid
-                AND manuscript_object_id=$3::text::uuid AND revision_id=$4::text::uuid",
-                &[
-                    &command.project_scope.owner_user_id.as_ref(),
-                    &command.project_scope.project_id.as_ref(),
-                    &target.chapter_id,
-                    &revision,
-                ],
-            )
-            .await
-            .map_err(super::create_agent_run::agent_run_database_error)?;
-        let ids: std::collections::BTreeSet<String> =
-            members.iter().map(|row| row.get(0)).collect();
-        let available = revision.as_deref() == Some(&target.base_authoritative_revision_id)
-            && target
-                .manuscript_block_ids
-                .iter()
-                .all(|id| ids.contains(id));
+        let (revision, body, available) =
+            load_passage(client, command.project_scope, target).await?;
         passages.push(CurrentPassageAssembly {
             chapter_id: target.chapter_id.clone(),
             chapter_revision_id: revision.filter(|_| available),
@@ -50,6 +25,40 @@ pub(crate) async fn assemble(
         targets.to_vec(),
         &passages,
     ))
+}
+
+/// The head revision and the body of the Chapter of `target`, and whether the target is
+/// available: its base revision is that head, and the head has each of its blocks. The assembly of
+/// the Working Target and the admission of a version (ADR 0138) use this one rule.
+pub(crate) async fn load_passage(
+    client: &crate::statement_cache::Client,
+    scope: &storyos_application::ProjectScope,
+    target: &PassageContextTarget,
+) -> Result<(Option<String>, String, bool), CreateAgentRunError> {
+    let (revision, body) =
+        super::create_agent_run::context::load_working_target(client, scope, &target.chapter_id)
+            .await?;
+    let members = client
+        .query(
+            "SELECT manuscript_block_id::text FROM storyos.manuscript_revision_members
+              WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid
+                AND manuscript_object_id=$3::text::uuid AND revision_id=$4::text::uuid",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &target.chapter_id,
+                &revision,
+            ],
+        )
+        .await
+        .map_err(super::create_agent_run::agent_run_database_error)?;
+    let ids: std::collections::BTreeSet<String> = members.iter().map(|row| row.get(0)).collect();
+    let available = revision.as_deref() == Some(&target.base_authoritative_revision_id)
+        && target
+            .manuscript_block_ids
+            .iter()
+            .all(|id| ids.contains(id));
+    Ok((revision, body, available))
 }
 
 /// The provider-neutral passage collection input that the destination receives, if any.

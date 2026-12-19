@@ -178,7 +178,7 @@ pub use create_admission::{
 };
 pub use create_agent_run::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
-    CreateAgentRunOutcome, CreateAgentRunRefusal, create_agent_run,
+    CreateAgentRunOutcome, CreateAgentRunRefusal, UnreadTurn, create_agent_run, refuse_unread_turn,
 };
 pub use create_chapter::{
     CreateChapter, CreateChapterApplied, CreateChapterConflict, CreateChapterCurrent,
@@ -851,7 +851,7 @@ pub use selection_reference::{
     SELECTION_REFERENCE_LIMIT, SelectionReference, TextPoint, advance_candidate_references,
     assemble_selection_references, follow_chapter_head, follow_current_candidates,
     merge_steering_references, reference_joined_candidates, select_candidate_text,
-    select_chapter_text,
+    select_chapter_text, selection_references_unavailable,
 };
 
 mod assemble_candidate_context;

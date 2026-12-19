@@ -8,7 +8,7 @@ use storyos_application::{
     ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
 };
 use storyos_core::{
-    AssistanceAdmission, AssistanceAvailability, ChapterAdmission, ConversationAdmission,
+    AssistanceAvailability, ChapterAdmission, ConversationAdmission,
     CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
 };
 
@@ -31,6 +31,8 @@ pub(crate) mod context;
 mod conversation_read;
 #[path = "agent_run_earlier_turns.rs"]
 pub(crate) mod earlier_turns;
+#[path = "create_agent_run_place.rs"]
+mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
 #[cfg(test)]
@@ -90,6 +92,8 @@ impl AgentRunReadStore for PostgresProjectReader {
         end_agent_run_read(&client, result).await
     }
 }
+
+pub use place::TurnRequest;
 
 impl PostgresProjectReader {
     /// The Conversation read of ADR 0115 on one connection in one read-only transaction.
@@ -199,17 +203,11 @@ impl ProjectCommand for CreateAgentRunInput {
                 // A new Conversation after no named Run has no Run before it to read.
                 match (existing, &self.place) {
                     (None, storyos_application::RunPlace::AfterNewest) => {
-                        Ok(ConversationAdmission::New)
+                        Ok(ConversationAdmission::default())
                     }
                     _ => {
-                        read::conversation_admission(
-                            client,
-                            scope,
-                            existing,
-                            &self.run_id,
-                            crate::agent_run_path::place_columns(&self.place).1,
-                        )
-                        .await
+                        place::place_admission(client, scope, existing, &self.run_id, &self.place)
+                            .await
                     }
                 }
             },
@@ -240,13 +238,7 @@ impl ProjectCommand for CreateAgentRunInput {
         );
         let (assistance, conversation) = (assistance?, conversation?);
         let outcome = create_agent_run(&CoreCreateAgentRun {
-            assistance: match (&assistance, &self.destination) {
-                (Some(record), _) if record.availability == AssistanceAvailability::Unavailable => {
-                    AssistanceAdmission::Unavailable
-                }
-                (_, None) => AssistanceAdmission::Unavailable,
-                (_, Some(_)) => AssistanceAdmission::Available,
-            },
+            assistance: place::assistance_admission(assistance.as_ref(), self.destination.as_ref()),
             conversation,
             chapter: if project.current_chapter_id.as_deref() == Some(self.chapter_id.as_str()) {
                 ChapterAdmission::Current
@@ -264,6 +256,25 @@ impl ProjectCommand for CreateAgentRunInput {
                 },
             )?;
         let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
+        // The Host refuses a Run whose Working Target has no text at the admission before a model
+        // request, so a version of such a turn is refused before Admission (ADR 0138). A message
+        // keeps the answer of the Host. The check sends statements, so it comes after the errors
+        // of the joined reads: an error is then the error of the read that failed, not a 25P02 of
+        // the check, and `contended()` sees a 40001 of that read.
+        if matches!(self.place, storyos_application::RunPlace::VersionOf { .. })
+            && place::working_target_unavailable(
+                client,
+                scope,
+                self.selection_references.as_deref(),
+                self.passage_targets.as_deref(),
+            )
+            .await
+            .map_err(sequence_error)?
+        {
+            return Err(RefusableCommandError::RefusedBeforeAdmission(
+                CreateAgentRunRefusal::WorkingTargetUnavailable,
+            ));
+        }
         // `earlier` is empty when no Run comes before the new Run. A branch carries the Skills of
         // the path that ends at its branch point (ADR 0137).
         skill_requirements.extend(storyos_core::conversation_skill_requirements(

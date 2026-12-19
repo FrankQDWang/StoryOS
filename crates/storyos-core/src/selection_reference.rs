@@ -333,6 +333,17 @@ pub fn merge_steering_references(
     merged
 }
 
+/// A reference with no selected text blocks the assembly, unless it is a reference to a removal
+/// Operation (ADR 0116). The admission of a version refuses the same references (ADR 0138).
+pub fn selection_references_unavailable(
+    references: &[AdmittedSelection],
+    removals: &[SelectionReference],
+) -> bool {
+    references
+        .iter()
+        .any(|admitted| admitted.selected_text.is_none() && !removals.contains(&admitted.reference))
+}
+
 /// Complete a passage collection record with the referenced candidate texts and the admitted
 /// references. A reference to a removal Operation has no candidate, so the request skips it
 /// (ADR 0116). Another unavailable reference blocks the assembly.
@@ -345,10 +356,7 @@ pub fn assemble_selection_references(
 ) -> super::CurrentPassageAssemblyRecord {
     references.retain(|admitted| !removals.contains(&admitted.reference));
     crate::assemble_candidate_context::add_working_texts(&mut record, source, candidate_texts);
-    if references
-        .iter()
-        .any(|reference| reference.selected_text.is_none())
-    {
+    if selection_references_unavailable(&references, removals) {
         crate::assemble_candidate_context::block(
             &mut record,
             super::ContextBlockReason::WorkingTargetRevisionUnavailable,

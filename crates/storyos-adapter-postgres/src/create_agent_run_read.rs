@@ -3,7 +3,7 @@ use storyos_application::{
     AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectCommandError,
     ProjectScope,
 };
-use storyos_core::{AgentRunKind, AgentRunStatus, ConversationAdmission};
+use storyos_core::{AgentRunKind, AgentRunStatus};
 
 use crate::command_sequence::unavailable;
 use crate::model_attempt_items::{ItemText, StoredRole, StoredState};
@@ -414,67 +414,18 @@ fn required_string(value: &serde_json::Value, field: &str) -> Result<String, Cre
         })
 }
 
-/// The admission of the Conversation of a new Run. An existing Conversation with a live Run is
-/// busy. The order of `run_id` in a Conversation is the order of admission (ADR 0137): when a Run
-/// of the Conversation or the named Run before the new Run has a `run_id` that is not below the
-/// new `run_id`, the Conversation is busy too, and the author sends the message again with a new
-/// Run identity. The admission holds the lock of the Project, so no other admission comes between.
-pub(super) async fn conversation_admission(
-    client: &Client,
-    scope: &ProjectScope,
-    conversation_id: Option<&str>,
-    run_id: &str,
-    run_before: Option<&str>,
-) -> Result<ConversationAdmission, ProjectCommandError> {
-    let row = client
-        .query_one(
-            "SELECT EXISTS (
-                      SELECT 1 FROM storyos.project_conversations AS conversation
-                       WHERE conversation.owner_user_id = $1::text::uuid
-                         AND conversation.project_id = $2::text::uuid
-                         AND conversation.conversation_id = $3::text::uuid),
-                    EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS run
-                       WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
-                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                         AND run.status IN ('queued', 'claimed', 'waiting', 'paused')),
-                    NOT EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS later
-                       WHERE (later.owner_user_id, later.project_id, later.conversation_id) =
-                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                         AND later.run_id >= $4::text::uuid)
-                    AND ($5::text IS NULL OR $5::text::uuid < $4::text::uuid)",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &conversation_id,
-                &run_id,
-                &run_before,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    let (exists, live, ordered): (bool, bool, bool) = (row.get(0), row.get(1), row.get(2));
-    Ok(match (conversation_id, exists) {
-        (None, _) if ordered => ConversationAdmission::New,
-        (Some(_), false) => ConversationAdmission::ExistingMissing,
-        (Some(_), true) if ordered && !live => ConversationAdmission::ExistingIdle,
-        _ => ConversationAdmission::ExistingBusy,
-    })
-}
-
-/// The Skill requirements of each Run on the path that ends at the Run that the new Run comes
-/// after (ADR 0137), oldest Run first, from the Operation Requirement of its first RunStep (ADR
-/// 0089). That Run is the named Run of `place`, or the newest author Run of the Project
-/// Conversation. Each Run of the table passed Admission. A message that `createAgentRun` refused
-/// before Admission has no Run.
+/// The Skill requirements of each Run on the path that ends at the Run before the new Run (ADR
+/// 0137), oldest Run first, from the Operation Requirement of its first RunStep (ADR 0089). That
+/// Run is the Run of `placed_run_before`: the named Run of a message, the Run before the named Run
+/// of a version (ADR 0138), or the newest author Run of the Project Conversation. Each Run of the
+/// table passed Admission. A message that `createAgentRun` refused before Admission has no Run.
 pub(super) async fn earlier_skill_requirements(
     client: &Client,
     scope: &ProjectScope,
     conversation_id: Option<&str>,
     place: &storyos_application::RunPlace,
 ) -> Result<Vec<Vec<storyos_core::SkillRequirement>>, ProjectCommandError> {
-    let (named, run_before, _) = crate::agent_run_path::place_columns(place);
+    let (kind, named) = crate::agent_run_path::place_params(place);
     let rows = client
         .query(
             concat!(
@@ -487,7 +438,7 @@ pub(super) async fn earlier_skill_requirements(
                         "$1::text::uuid",
                         "$2::text::uuid",
                         "$3::text::uuid",
-                        "$4",
+                        "$4::text",
                         "$5::text::uuid"
                     )
                 ),
@@ -503,8 +454,8 @@ pub(super) async fn earlier_skill_requirements(
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &conversation_id,
+                &kind,
                 &named,
-                &run_before,
             ],
         )
         .await

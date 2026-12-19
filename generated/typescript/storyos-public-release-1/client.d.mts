@@ -367,7 +367,7 @@ export type UndoLatestAuthorActionEffect = { "kind": "compensated", source_seque
 
 export type UndoLatestAuthorActionResponse = { proposal_id?: string | null, proposal_revision_id?: string | null, schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UndoLatestAuthorActionEffect, };
 
-export type ConversationSelection = { "kind": "new" } | { "kind": "existing", conversation_id: string, };
+export type ConversationSelection = { "kind": "new", } | { "kind": "existing", conversation_id: string, after_run_id?: string, } | { "kind": "version", conversation_id: string, run_id: string, };
 
 export type AuthorMessage = { text: string, };
 
@@ -389,7 +389,7 @@ export type AssistanceCause = { "kind": "author_request" };
 
 export type SkillPackageReference = { name: string, package_digest: string, };
 
-export type CreateAgentRunInput = { conversation: ConversationSelection, author_message: AuthorMessage, working_target: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type CreateAgentRunInput = { conversation: ConversationSelection, author_message?: AuthorMessage, working_target?: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateAgentRunRequest = { command_schema: string, create_agent_run_input: CreateAgentRunInput, };
 

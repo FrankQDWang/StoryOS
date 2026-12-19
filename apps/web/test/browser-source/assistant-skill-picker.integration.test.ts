@@ -461,7 +461,7 @@ it("finds a Skill by a part of its description, with no case difference", async 
 
 /** The author message and the Skills of each createAgentRun request. */
 const creates = (posts: Post[]) => posts.filter((post) => post.route === "agent-runs")
-  .map((post) => [post.body.create_agent_run_input?.author_message.text,
+  .map((post) => [post.body.create_agent_run_input?.author_message?.text,
     post.body.create_agent_run_input?.skill_selections ?? null]);
 
 it("adds a line with Shift+Enter, sends with Enter as the send button does, and empties the field", async () => {

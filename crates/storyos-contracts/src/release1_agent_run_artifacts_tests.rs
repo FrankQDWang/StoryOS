@@ -124,3 +124,117 @@ fn run_reads_reject_a_malformed_memory_use_and_memory_read() {
         }
     }
 }
+
+/// A request of each form that the contract had before the form `version` keeps its bytes and
+/// its digest. The digests are those of the contract before the change (#2403).
+#[test]
+fn a_create_agent_run_request_of_the_earlier_forms_keeps_its_digest() {
+    let requests = [
+        r#"{"command_schema":"storyos.command.create-agent-run.request.v2","create_agent_run_input":{
+            "conversation":{"kind":"new"},"author_message":{"text":"Write the next scene."},
+            "working_target":{"kind":"current_chapter","chapter_id":"018f0000-0000-7001-8000-000000000301"},
+            "instruction":{"kind":"absent"},"cause":{"kind":"author_request"},
+            "client_contract_revision":"r1","security_policy_revision":"s1",
+            "correlation_id":"018f0000-0000-7001-8000-000000000a31"}}"#,
+        r#"{"command_schema":"storyos.command.create-agent-run.request.v2","create_agent_run_input":{
+            "conversation":{"kind":"existing","conversation_id":"018f0000-0000-7001-8000-000000000a36"},
+            "author_message":{"text":"Make it shorter."},
+            "working_target":{"kind":"current_chapter","chapter_id":"018f0000-0000-7001-8000-000000000301"},
+            "instruction":{"kind":"absent"},"cause":{"kind":"author_request"},
+            "skill_selections":[{"name":"style","package_digest":"sha256:00"}],
+            "reasoning_effort":"high","client_contract_revision":"r1","security_policy_revision":"s1",
+            "correlation_id":"018f0000-0000-7001-8000-000000000a31"}}"#,
+    ];
+    let digests = requests.map(|request| {
+        let body: crate::CreateAgentRunRequest =
+            serde_json::from_str(request).expect("a request of today parses");
+        let bytes = serde_json::to_vec(&serde_json::to_value(&body).unwrap()).unwrap();
+        crate::digest::sha256_prefixed(bytes)
+    });
+
+    assert_eq!(
+        digests,
+        [
+            "sha256:c6e331e3f7fcd22740556be1650be49e426d5c69ae44c8bb3b552f5f22f87eca",
+            "sha256:fe95d266dd13369b1407095194e543c30a25a8ed984311e13938baa32a1333d6",
+        ]
+    );
+}
+
+/// Each combination of the selection kind and the message fields has one form, or none (ADR
+/// 0138). A `null` value of an optional field is not an absent field.
+#[test]
+fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() {
+    let message = r#""author_message":{"text":"m"}"#;
+    let target = r#""working_target":{"kind":"current_chapter","chapter_id":"c"}"#;
+    let skills = r#""skill_selections":[{"name":"s","package_digest":"d"}]"#;
+    let form = |conversation: &str, fields: &[&str]| {
+        let mut parts = vec![
+            format!(r#""conversation":{conversation}"#),
+            r#""instruction":{"kind":"absent"},"cause":{"kind":"author_request"}"#.to_owned(),
+            r#""client_contract_revision":"r","security_policy_revision":"s","correlation_id":"x""#
+                .to_owned(),
+        ];
+        parts.extend(fields.iter().map(|field| (*field).to_owned()));
+        serde_json::from_str::<crate::release1_agent_run::CreateAgentRunInput>(&format!(
+            "{{{}}}",
+            parts.join(",")
+        ))
+        .ok()
+        .map(|input| match input.form() {
+            None => "invalid",
+            Some(crate::CreateAgentRunForm::Message { .. }) => "message",
+            Some(crate::CreateAgentRunForm::Version { .. }) => "version",
+        })
+    };
+    let version = r#"{"kind":"version","conversation_id":"v","run_id":"r"}"#;
+    let kinds = [
+        r#"{"kind":"new"}"#,
+        r#"{"kind":"existing","conversation_id":"v"}"#,
+        r#"{"kind":"existing","conversation_id":"v","after_run_id":"r"}"#,
+    ];
+    let fields = [message, target, skills];
+    // Each subset of the three fields, as the bits of `subset`.
+    let subsets = (0..8_usize).map(|subset| {
+        let chosen: Vec<_> = (0..3)
+            .filter(|bit| subset & (1 << bit) != 0)
+            .map(|bit| fields[bit])
+            .collect();
+        (subset & 0b011 == 0b011, subset == 0, chosen)
+    });
+
+    for (complete, empty, chosen) in subsets {
+        for kind in kinds {
+            let expected = if complete { "message" } else { "invalid" };
+            assert_eq!(form(kind, &chosen), Some(expected), "{kind} {chosen:?}");
+        }
+        let expected = if empty { "version" } else { "invalid" };
+        assert_eq!(form(version, &chosen), Some(expected), "{chosen:?}");
+    }
+    let nulls = [
+        r#""author_message":null"#,
+        r#""working_target":null"#,
+        r#""skill_selections":null"#,
+    ];
+    for (index, null) in nulls.into_iter().enumerate() {
+        let mut others = fields[..2].to_vec();
+        if index < 2 {
+            others.remove(index);
+        }
+        others.push(null);
+        for kind in kinds {
+            assert_eq!(form(kind, &others), None, "{kind} {null}");
+        }
+        assert_eq!(form(version, &[null]), None, "{null}");
+    }
+    // A field that the kind does not have refuses the request, also for the kind `new`.
+    for kind in [
+        r#"{"kind":"new","after_run_id":"r"}"#,
+        r#"{"kind":"new","conversation_id":"v"}"#,
+        r#"{"kind":"existing","conversation_id":"v","after_run_id":null}"#,
+        r#"{"kind":"existing","conversation_id":"v","run_id":"r"}"#,
+        r#"{"kind":"version","conversation_id":"v","run_id":"r","after_run_id":"r"}"#,
+    ] {
+        assert_eq!(form(kind, &[message, target]), None, "{kind}");
+    }
+}

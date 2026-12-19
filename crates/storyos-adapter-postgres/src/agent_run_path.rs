@@ -88,33 +88,25 @@ macro_rules! run_path_rows {
 }
 pub(crate) use run_path_rows;
 
-/// The last Run of the path through the Run `$run` of the Conversation `$conversation`: from
-/// `$run`, again and again the newest Run of the Conversation that has the last Run before it. That
-/// Run is the newest Run that names the last Run as its `predecessor_run_id`, or, when the last Run
-/// has the two columns null, the next Run of the Conversation with the two columns null. Each step
-/// reads an index, and each step goes to a greater `run_id`. It gives no row when `$run` is null.
-/// The arguments are as for `run_path_rows`.
-macro_rules! path_end_through {
+/// The newest Run of the Conversation `$conversation` that comes right after the Run `$run`:
+/// the newest Run of the Conversation that names `$run` as its `predecessor_run_id`, or, when
+/// `$run` has the two columns null, the next Run of the Conversation with the two columns null.
+/// It gives no row when no Run of the Conversation comes after `$run`. A Run of another
+/// Conversation that names `$run` (a branch) does not come after it here. Each read uses an
+/// index. The arguments are as for `run_path_rows`.
+macro_rules! next_conversation_run {
     ($owner:literal, $project:literal, $conversation:literal, $run:literal) => {
         concat!(
-            "(WITH RECURSIVE forward (run_id, depth) AS (
-                SELECT ",
-            $run,
-            ", 0 WHERE ",
-            $run,
-            " IS NOT NULL
-                UNION ALL
-                SELECT next.run_id, forward.depth + 1
-                  FROM forward
-                 CROSS JOIN LATERAL (
-                   SELECT candidate.run_id FROM (
+            "(SELECT candidate.run_id FROM (
                      (SELECT named.run_id FROM storyos.agent_runs AS named
                        WHERE (named.owner_user_id, named.project_id, named.predecessor_run_id) =
                              (",
             $owner,
             ", ",
             $project,
-            ", forward.run_id)
+            ", ",
+            $run,
+            ")
                          AND named.conversation_id = ",
             $conversation,
             "
@@ -129,19 +121,52 @@ macro_rules! path_end_through {
             $conversation,
             ")
                          AND old.predecessor_run_id IS NULL AND old.version_of_run_id IS NULL
-                         AND old.run_id > forward.run_id
+                         AND old.run_id > ",
+            $run,
+            "
                          AND EXISTS (
                            SELECT 1 FROM storyos.agent_runs AS this
                             WHERE (this.owner_user_id, this.project_id, this.run_id) = (",
             $owner,
             ", ",
             $project,
-            ", forward.run_id)
+            ", ",
+            $run,
+            ")
                               AND this.predecessor_run_id IS NULL
                               AND this.version_of_run_id IS NULL)
                        ORDER BY old.run_id LIMIT 1)
                    ) AS candidate
-                   ORDER BY candidate.run_id DESC LIMIT 1) AS next)
+                   ORDER BY candidate.run_id DESC LIMIT 1)"
+        )
+    };
+}
+pub(crate) use next_conversation_run;
+
+/// The last Run of the path through the Run `$run` of the Conversation `$conversation`: from
+/// `$run`, again and again the next Run of the Conversation (`next_conversation_run`). Each step
+/// goes to a greater `run_id`. It gives no row when `$run` is null. The arguments are as for
+/// `run_path_rows`.
+macro_rules! path_end_through {
+    ($owner:literal, $project:literal, $conversation:literal, $run:literal) => {
+        concat!(
+            "(WITH RECURSIVE forward (run_id, depth) AS (
+                SELECT ",
+            $run,
+            ", 0 WHERE ",
+            $run,
+            " IS NOT NULL
+                UNION ALL
+                SELECT next.run_id, forward.depth + 1
+                  FROM forward
+                 CROSS JOIN LATERAL ",
+            crate::agent_run_path::next_conversation_run!(
+                $owner,
+                $project,
+                $conversation,
+                "forward.run_id"
+            ),
+            " AS next)
               SELECT forward.run_id FROM forward ORDER BY forward.depth DESC LIMIT 1)"
         )
     };
@@ -195,17 +220,26 @@ macro_rules! newest_conversation_run {
 }
 pub(crate) use newest_conversation_run;
 
-/// The Run before a new Run of the author: the named Run `$run_before` when `$named` is true, else
-/// the newest Run of the Conversation `$conversation`. The arguments are SQL expressions: `$named`
-/// of a `boolean` value, and the others as for `run_path_rows`.
+/// The Run before a new Run of the author at the place `($kind, $named)` of `place_params`, in
+/// the Conversation `$conversation`: the named Run (`after`), the Run before the named Run
+/// (`version`), or the newest author Run of the Conversation.
 macro_rules! placed_run_before {
-    ($owner:literal, $project:literal, $conversation:literal, $named:literal, $run_before:literal) => {
+    ($owner:literal, $project:literal, $conversation:literal, $kind:literal, $named:literal) => {
         concat!(
-            "(CASE WHEN ",
+            "(CASE ",
+            $kind,
+            " WHEN 'after' THEN ",
             $named,
-            " THEN ",
-            $run_before,
-            " ELSE ",
+            " WHEN 'version' THEN (SELECT ",
+            crate::agent_run_path::run_before!("versioned"),
+            " FROM storyos.agent_runs AS versioned
+               WHERE (versioned.owner_user_id, versioned.project_id, versioned.run_id) = (",
+            $owner,
+            ", ",
+            $project,
+            ", ",
+            $named,
+            ")) ELSE ",
             crate::agent_run_path::newest_conversation_run!($owner, $project, $conversation),
             " END)"
         )
@@ -213,17 +247,33 @@ macro_rules! placed_run_before {
 }
 pub(crate) use placed_run_before;
 
-/// The two path columns of a new Run of the author for `place`: whether the Run before it is
-/// named, the named Run before it, and the first version of its turn.
-pub(crate) fn place_columns(
-    place: &storyos_application::RunPlace,
-) -> (bool, Option<&str>, Option<&str>) {
+/// The first version of the turn of a new Run of the author at the place `($kind, $named)`: the
+/// first version of the turn of the named Run (`version`), or none.
+macro_rules! placed_version_of {
+    ($owner:literal, $project:literal, $kind:literal, $named:literal) => {
+        concat!(
+            "(CASE WHEN ",
+            $kind,
+            " = 'version' THEN (SELECT COALESCE(versioned.version_of_run_id, versioned.run_id)
+                 FROM storyos.agent_runs AS versioned
+                WHERE (versioned.owner_user_id, versioned.project_id, versioned.run_id) = (",
+            $owner,
+            ", ",
+            $project,
+            ", ",
+            $named,
+            ")) END)"
+        )
+    };
+}
+pub(crate) use placed_version_of;
+
+/// The kind and the named Run of `place` for `placed_run_before` and `placed_version_of`.
+pub(crate) fn place_params(place: &storyos_application::RunPlace) -> (&'static str, Option<&str>) {
     match place {
-        storyos_application::RunPlace::AfterNewest => (false, None, None),
-        storyos_application::RunPlace::Named {
-            run_before,
-            version_of,
-        } => (true, run_before.as_deref(), version_of.as_deref()),
+        storyos_application::RunPlace::AfterNewest => ("newest", None),
+        storyos_application::RunPlace::After { run_id } => ("after", Some(run_id)),
+        storyos_application::RunPlace::VersionOf { run_id } => ("version", Some(run_id)),
     }
 }
 

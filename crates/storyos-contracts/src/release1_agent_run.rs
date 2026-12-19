@@ -97,8 +97,26 @@ pub const WATCH_AGENT_RUN_METHOD: &str = WATCH_AGENT_RUN.method.as_str();
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConversationSelection {
-    New,
-    Existing { conversation_id: String },
+    New {},
+    Existing {
+        conversation_id: String,
+        // The Run that the message comes after (ADR 0138). The field can be absent, but its value
+        // cannot be null.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::release1_agent_run_form::present"
+        )]
+        #[schemars(with = "String")]
+        #[ts(optional)]
+        after_run_id: Option<String>,
+    },
+    /// A second answer to the turn of `run_id` (ADR 0138). The request has no message, no
+    /// Working Target, and no Skill selections: they are those of the first version of the turn.
+    Version {
+        conversation_id: String,
+        run_id: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -158,8 +176,24 @@ pub enum AssistanceCause {
 #[serde(deny_unknown_fields)]
 pub struct CreateAgentRunInput {
     pub conversation: ConversationSelection,
-    pub author_message: AuthorMessage,
-    pub working_target: AssistanceWorkingTarget,
+    // A message has its text and its Working Target, and a version has neither (ADR 0138). The
+    // two fields can be absent, but their values cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::release1_agent_run_form::present"
+    )]
+    #[schemars(with = "AuthorMessage")]
+    #[ts(optional)]
+    pub author_message: Option<AuthorMessage>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::release1_agent_run_form::present"
+    )]
+    #[schemars(with = "AssistanceWorkingTarget")]
+    #[ts(optional)]
+    pub working_target: Option<AssistanceWorkingTarget>,
     pub instruction: InstructionBinding,
     pub cause: AssistanceCause,
     // The Skills that the author selected for this Run (ADR 0089). The field can be

@@ -1,67 +1,86 @@
 use super::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
-    CreateAgentRunRefusal, create_agent_run,
+    CreateAgentRunRefusal, UnreadTurn, create_agent_run, refuse_unread_turn,
 };
 use crate::TransitionOutcome;
 
-#[test]
-fn admits_a_new_conversation_when_assistance_and_target_are_current() {
-    assert_eq!(
-        create_agent_run(&CreateAgentRun {
-            assistance: AssistanceAdmission::Available,
-            conversation: ConversationAdmission::New,
-            chapter: ChapterAdmission::Current,
-        }),
-        Ok(TransitionOutcome::Applied(()))
-    );
-}
-
-#[test]
-fn refuses_an_inaccessible_existing_conversation() {
-    assert_eq!(
-        create_agent_run(&CreateAgentRun {
-            assistance: AssistanceAdmission::Available,
-            conversation: ConversationAdmission::ExistingMissing,
-            chapter: ChapterAdmission::Current,
-        }),
-        Err(CreateAgentRunRefusal::InaccessibleConversation)
-    );
-}
-
-fn admitted() -> CreateAgentRun {
+/// The six facts of one createAgentRun, as the bits of `facts`: assistance unavailable, the
+/// Conversation missing, the named Run outside, the named Run followed, the Chapter invalid, busy.
+fn command(facts: u8) -> CreateAgentRun {
+    let fact = |bit: u8| facts & (1 << bit) != 0;
     CreateAgentRun {
-        assistance: AssistanceAdmission::Available,
-        conversation: ConversationAdmission::New,
-        chapter: ChapterAdmission::Current,
+        assistance: if fact(0) {
+            AssistanceAdmission::Unavailable
+        } else {
+            AssistanceAdmission::Available
+        },
+        conversation: ConversationAdmission {
+            missing: fact(1),
+            named_run_outside: fact(2),
+            named_run_followed: fact(3),
+            busy: fact(5),
+        },
+        chapter: if fact(4) {
+            ChapterAdmission::Invalid
+        } else {
+            ChapterAdmission::Current
+        },
     }
 }
 
+/// Each combination of the facts gets the refusal of its first fact in the order of ADR 0138, so
+/// no fact hides a fact before it: a following turn with another open Chapter, or with a Run in
+/// work after it, gets 409 (`RunHasFollowingTurn`).
 #[test]
-fn refuses_unavailable_assistance() {
-    let mut command = admitted();
-    command.assistance = AssistanceAdmission::Unavailable;
+fn each_combination_of_the_facts_gets_the_refusal_of_its_first_fact() {
+    let order = [
+        CreateAgentRunRefusal::AssistanceUnavailable,
+        CreateAgentRunRefusal::InaccessibleConversation,
+        CreateAgentRunRefusal::RunNotInConversation,
+        CreateAgentRunRefusal::RunHasFollowingTurn,
+        CreateAgentRunRefusal::InvalidChapterJoin,
+        CreateAgentRunRefusal::ConversationBusy,
+    ];
+    for facts in 0..64_u8 {
+        let expected = match facts.trailing_zeros() as usize {
+            6.. => Ok(TransitionOutcome::Applied(())),
+            first => Err(order[first]),
+        };
+        assert_eq!(create_agent_run(&command(facts)), expected, "{facts:06b}");
+    }
     assert_eq!(
-        create_agent_run(&command),
-        Err(CreateAgentRunRefusal::AssistanceUnavailable)
+        create_agent_run(&command(0b11_1000)).err(),
+        Some(CreateAgentRunRefusal::RunHasFollowingTurn)
+    );
+    assert_eq!(
+        create_agent_run(&command(0b10_1000)).err(),
+        Some(CreateAgentRunRefusal::RunHasFollowingTurn)
     );
 }
 
+/// A version whose turn the Server cannot read gets the refusal that `create_agent_run` gives to
+/// the same facts.
 #[test]
-fn refuses_a_busy_existing_conversation() {
-    let mut command = admitted();
-    command.conversation = ConversationAdmission::ExistingBusy;
-    assert_eq!(
-        create_agent_run(&command),
-        Err(CreateAgentRunRefusal::ConversationBusy)
-    );
-}
-
-#[test]
-fn refuses_an_invalid_working_target_chapter() {
-    let mut command = admitted();
-    command.chapter = ChapterAdmission::Invalid;
-    assert_eq!(
-        create_agent_run(&command),
-        Err(CreateAgentRunRefusal::InvalidChapterJoin)
-    );
+fn an_unread_turn_gets_the_refusal_of_its_facts() {
+    for assistance in [
+        AssistanceAdmission::Available,
+        AssistanceAdmission::Unavailable,
+    ] {
+        for unread in [UnreadTurn::ConversationMissing, UnreadTurn::RunOutside] {
+            let missing = unread == UnreadTurn::ConversationMissing;
+            let command = CreateAgentRun {
+                assistance,
+                conversation: ConversationAdmission {
+                    missing,
+                    named_run_outside: !missing,
+                    ..ConversationAdmission::default()
+                },
+                chapter: ChapterAdmission::Current,
+            };
+            assert_eq!(
+                create_agent_run(&command).err(),
+                Some(refuse_unread_turn(assistance, unread))
+            );
+        }
+    }
 }

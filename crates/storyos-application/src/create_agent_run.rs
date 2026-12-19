@@ -49,12 +49,11 @@ pub struct CreateAgentRunInput {
 pub enum RunPlace {
     /// After the newest Run of an existing Conversation, or the first Run of a new Conversation.
     AfterNewest,
-    /// After `run_before` (`None`: a first turn), as a version of the turn of `version_of` when it
-    /// has a value. The command that names the two Runs checks them.
-    Named {
-        run_before: Option<String>,
-        version_of: Option<String>,
-    },
+    /// After the named Run.
+    After { run_id: String },
+    /// A version of the turn of the named Run: after the Run before that Run, with the first
+    /// version of that turn (ADR 0138).
+    VersionOf { run_id: String },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

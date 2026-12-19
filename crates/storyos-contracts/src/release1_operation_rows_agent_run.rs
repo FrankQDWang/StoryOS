@@ -313,7 +313,7 @@ pub(super) const AGENT_RUN_FIXTURE: &str = r#"{
       "usage": {"kind": "unknown"}
     }"#;
 
-const CREATE_AGENT_RUN_NOTES: &str = "Stage 3 planned v2: closed conversation selection new or existing with exact conversation_id; atomic new identity/settings and Run admission; accepted response and getAgentRun return conversation_id and captured memory_settings_revision; exact retries reuse all identities. See protocol section 13.9. Foreground admission serializes with settings changes.";
+const CREATE_AGENT_RUN_NOTES: &str = "Stage 3 planned v2: closed conversation selection new, existing with exact conversation_id and an optional after_run_id, or version with exact conversation_id and run_id (重新生成, ADR 0138); atomic new identity/settings and Run admission; accepted response and getAgentRun return conversation_id and captured memory_settings_revision; exact retries reuse all identities. See protocol section 13.9. Foreground admission serializes with settings changes.";
 
 const GET_AGENT_RUN_NOTES: &str = "Stage 3 planned v2 inspection: exact conversation/settings binding, bounded Attempt/continuation evidence, typed known/reported/opaque content and availability. Real Provider capability proof remains Stage 4/5. v3: only the read of one Model Attempt (model_attempt_id) gives the Attempt evidence (ADR 0113).";
 
@@ -324,7 +324,10 @@ const CREATE_AGENT_RUN_REQUEST: &[Patch] = &[
             "/$defs/AssistanceWorkingTarget/oneOf/0/properties/chapter_id",
             "/$defs/AssistanceWorkingTarget/oneOf/1/properties/source_chapter_id",
             "/$defs/AssistanceWorkingTarget/oneOf/2/properties/source_chapter_id",
+            "/$defs/ConversationSelection/oneOf/1/properties/after_run_id",
             "/$defs/ConversationSelection/oneOf/1/properties/conversation_id",
+            "/$defs/ConversationSelection/oneOf/2/properties/conversation_id",
+            "/$defs/ConversationSelection/oneOf/2/properties/run_id",
             "/$defs/CreateAgentRunInput/properties/correlation_id",
             "/$defs/PassageTarget/properties/base_authoritative_revision_id",
             "/$defs/PassageTarget/properties/chapter_id",

@@ -60,6 +60,9 @@ impl RefusalCode for CreateAgentRunRefusal {
             Self::ConversationBusy => "conversation_busy",
             Self::InvalidChapterJoin => "invalid_chapter_join",
             Self::SkillSelectionUnavailable => "skill_selection_unavailable",
+            Self::RunNotInConversation => "run_not_in_conversation",
+            Self::RunHasFollowingTurn => "run_has_following_turn",
+            Self::WorkingTargetUnavailable => "working_target_unavailable",
         }
     }
 }
