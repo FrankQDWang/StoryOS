@@ -97,7 +97,7 @@ pub const WATCH_AGENT_RUN_METHOD: &str = WATCH_AGENT_RUN.method.as_str();
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConversationSelection {
-    New,
+    New {},
     Existing {
         conversation_id: String,
         // The Run that the message comes after (ADR 0138). The field can be absent, but its value
@@ -105,7 +105,7 @@ pub enum ConversationSelection {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "present"
+            deserialize_with = "crate::release1_agent_run_form::present"
         )]
         #[schemars(with = "String")]
         #[ts(optional)]
@@ -181,7 +181,7 @@ pub struct CreateAgentRunInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "crate::release1_agent_run_form::present"
     )]
     #[schemars(with = "AuthorMessage")]
     #[ts(optional)]
@@ -189,7 +189,7 @@ pub struct CreateAgentRunInput {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "crate::release1_agent_run_form::present"
     )]
     #[schemars(with = "AssistanceWorkingTarget")]
     #[ts(optional)]
@@ -219,58 +219,6 @@ pub struct CreateAgentRunInput {
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
-}
-
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
-}
-
-/// The form of one createAgentRun request (ADR 0138).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CreateAgentRunForm<'a> {
-    Message {
-        author_message: &'a AuthorMessage,
-        working_target: &'a AssistanceWorkingTarget,
-    },
-    Version {
-        conversation_id: &'a str,
-        run_id: &'a str,
-    },
-}
-
-impl CreateAgentRunInput {
-    /// The form of the request. `None`: its fields do not fit the kind of its Conversation
-    /// selection, and the request has an invalid shape.
-    pub fn form(&self) -> Option<CreateAgentRunForm<'_>> {
-        match (
-            &self.conversation,
-            &self.author_message,
-            &self.working_target,
-            &self.skill_selections,
-        ) {
-            (
-                ConversationSelection::Version {
-                    conversation_id,
-                    run_id,
-                },
-                None,
-                None,
-                None,
-            ) => Some(CreateAgentRunForm::Version {
-                conversation_id,
-                run_id,
-            }),
-            (ConversationSelection::Version { .. }, ..) | (_, None, ..) | (_, _, None, _) => None,
-            (_, Some(author_message), Some(working_target), _) => {
-                Some(CreateAgentRunForm::Message {
-                    author_message,
-                    working_target,
-                })
-            }
-        }
-    }
 }
 
 fn skill_selections<'de, D: serde::Deserializer<'de>>(

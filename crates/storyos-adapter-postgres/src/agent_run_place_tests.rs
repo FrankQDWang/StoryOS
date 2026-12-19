@@ -6,7 +6,7 @@ use storyos_application::{
 };
 use storyos_core::CreateAgentRunRefusal;
 
-use super::{after, old_form, open_window, version_of};
+use super::{after, old_form, open_window, path, version_of};
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of, text_item};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -86,9 +86,9 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
     });
     let (c2, completed) = run(1, 0, RunPlace::AfterNewest, answer("resp_c2")).await;
     let (_, completed_version) = run(2, 0, version_of(&c2), answer("resp_c2v")).await;
-    run(3, 3, RunPlace::AfterNewest, answer("resp_d1")).await;
+    let (d1, _) = run(3, 3, RunPlace::AfterNewest, answer("resp_d1")).await;
     let (d2, refused) = run(4, 3, RunPlace::AfterNewest, refusal).await;
-    let (_, refused_version) = run(5, 3, version_of(&d2), answer("resp_d2v")).await;
+    let (d2v, refused_version) = run(5, 3, version_of(&d2), answer("resp_d2v")).await;
     let (e1, first) = run(6, 6, RunPlace::AfterNewest, answer("resp_e1")).await;
     let (_, first_version) = run(7, 6, version_of(&e1), answer("resp_e1v")).await;
     let (f1, branch) = run(8, 8, after(&c1), answer("resp_f1")).await;
@@ -123,6 +123,19 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
             .map(|sent| (&sent.1, &sent.2))
             .collect::<Vec<_>>(),
         [&completed, &refused, &first].map(|sent| (&sent.1, &sent.2))
+    );
+    // The prior response of a refused Run is that of the Run before it, so the place of its
+    // version shows only in its columns and its path.
+    let columns = json_of(
+        &admin,
+        "SELECT jsonb_build_array(predecessor_run_id, version_of_run_id)::text
+           FROM storyos.agent_runs WHERE run_id = $1::text::uuid",
+        &[&d2v],
+    )
+    .await;
+    assert_eq!(
+        (columns, path(&admin, &scope, &d2v).await),
+        (serde_json::json!([d1, d2]), vec![d2v.clone(), d1.clone()])
     );
     assert_eq!(
         (
@@ -213,6 +226,20 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
     let (_, old_columns) = admit(9, conversation_of(&prefix(2)), version_of(&d2), None)
         .await
         .unwrap();
+    // A branch at a Run is in another Conversation, so the Run has no following turn in its own
+    // Conversation: a version of it and a message after it are admitted there.
+    let g1 = settled(10, ConversationSelection::New, RunPlace::AfterNewest).await;
+    let g2 = settled(11, conversation_of(&prefix(10)), RunPlace::AfterNewest).await;
+    settled(12, ConversationSelection::New, after(&g2)).await;
+    let (g2v, g2v_columns) = admit(13, conversation_of(&prefix(10)), version_of(&g2), None)
+        .await
+        .unwrap();
+    complete(&store, &admin, &scope, &g2v).await;
+    let (_, g3_columns) = admit(14, conversation_of(&prefix(10)), after(&g2), None)
+        .await
+        .unwrap();
+    // A following turn in work gets 409, not `conversation_busy`.
+    let in_work = admit(15, conversation_of(&prefix(10)), version_of(&g2), None).await;
 
     assert_eq!(live, [refused(busy), refused(busy)]);
     assert_eq!(
@@ -225,6 +252,14 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
             refused(followed),
             refused(busy),
         ]
+    );
+    assert_eq!(
+        (g2v_columns, g3_columns, in_work),
+        (
+            serde_json::json!([g1, g2]),
+            serde_json::json!([g2, null]),
+            refused(followed)
+        )
     );
     let both = serde_json::json!([c2, c3]);
     assert_eq!(

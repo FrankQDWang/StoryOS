@@ -8,18 +8,21 @@ use crate::statement_cache::Client;
 
 use crate::command_sequence::unavailable;
 
-/// The admission of the Conversation of a new Run and of its place.
+/// The facts of the Conversation of a new Run and of its place. Each fact is read apart from the
+/// others, and Core gives the order of the refusals (ADR 0138).
 ///
-/// - The named Run of `place` is a Run of the author in the named Conversation.
-/// - An existing Conversation with a live Run is busy. The named Run is then live, or it is
-///   settled with a live Run after it.
-/// - In an existing Conversation, no Run comes after the named Run: no Run names it as the Run
-///   before it, and no row of before migration 0016 comes after a named row of before 0016.
-/// - The order of `run_id` in a Conversation is the order of admission (ADR 0137). When a Run of
-///   the Conversation or the named Run has a `run_id` that is not below the new `run_id`, the
-///   Conversation is busy too, and the author sends the message again with a new Run identity.
-///   The first version of a turn and the Run before it are Runs of the Conversation, or the named
-///   Run, so no insert gets to the checks of migration 0016.
+/// - `missing`: the named Conversation does not exist.
+/// - `named_run_outside`: the named Run of `place` is not a Run of the author in the named
+///   Conversation (in any Conversation for a new one).
+/// - `named_run_followed`: a Run of the named Conversation comes after the named Run
+///   (`next_conversation_run`). A branch at the named Run is in another Conversation, so it does
+///   not count.
+/// - `busy`: a Run of the Conversation is live, or the order of `run_id` refuses the new Run. The
+///   order of `run_id` in a Conversation is the order of admission (ADR 0137): when a Run of the
+///   Conversation or the named Run has a `run_id` that is not below the new `run_id`, the author
+///   sends the message again with a new Run identity. The first version of the turn of the named
+///   Run is the named Run or a Run before it in its Conversation, and the Run before the named
+///   Run has a smaller `run_id`, so no insert gets to the checks of migration 0016.
 ///
 /// The admission holds the lock of the Project, so no other admission comes between.
 pub(super) async fn place_admission(
@@ -32,44 +35,38 @@ pub(super) async fn place_admission(
     let (_, named) = crate::agent_run_path::place_params(place);
     let row = client
         .query_one(
-            "SELECT EXISTS (
+            concat!(
+                "SELECT $3::text IS NOT NULL AND NOT EXISTS (
                       SELECT 1 FROM storyos.project_conversations AS conversation
                        WHERE conversation.owner_user_id = $1::text::uuid
                          AND conversation.project_id = $2::text::uuid
                          AND conversation.conversation_id = $3::text::uuid),
-                    EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS run
-                       WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
-                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                         AND run.status IN ('queued', 'claimed', 'waiting', 'paused')),
-                    NOT EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS later
-                       WHERE (later.owner_user_id, later.project_id, later.conversation_id) =
-                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                         AND later.run_id >= $4::text::uuid)
-                    AND ($5::text IS NULL OR $5::text::uuid < $4::text::uuid),
-                    $5::text IS NULL OR EXISTS (
+                    $5::text IS NOT NULL AND NOT EXISTS (
                       SELECT 1 FROM storyos.agent_runs AS named
                        WHERE (named.owner_user_id, named.project_id, named.run_id) =
                              ($1::text::uuid, $2::text::uuid, $5::text::uuid)
                          AND named.run_kind = 'author'
                          AND ($3::text IS NULL OR named.conversation_id = $3::text::uuid)),
+                    $5::text IS NOT NULL AND EXISTS ",
+                crate::agent_run_path::next_conversation_run!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    "$3::text::uuid",
+                    "$5::text::uuid"
+                ),
+                ",
                     EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS later
-                       WHERE (later.owner_user_id, later.project_id, later.predecessor_run_id) =
-                             ($1::text::uuid, $2::text::uuid, $5::text::uuid))
+                      SELECT 1 FROM storyos.agent_runs AS run
+                       WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
+                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                         AND run.status IN ('queued', 'claimed', 'waiting', 'paused'))
                     OR EXISTS (
-                      SELECT 1 FROM storyos.agent_runs AS named
-                        JOIN storyos.agent_runs AS later
-                          ON (later.owner_user_id, later.project_id, later.conversation_id) =
-                             (named.owner_user_id, named.project_id, named.conversation_id)
-                         AND later.predecessor_run_id IS NULL
-                         AND later.version_of_run_id IS NULL
-                         AND later.run_id > named.run_id
-                       WHERE (named.owner_user_id, named.project_id, named.run_id) =
-                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
-                         AND named.predecessor_run_id IS NULL
-                         AND named.version_of_run_id IS NULL)",
+                      SELECT 1 FROM storyos.agent_runs AS later
+                       WHERE (later.owner_user_id, later.project_id, later.conversation_id) =
+                             ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                         AND later.run_id >= $4::text::uuid)
+                    OR $5::text::uuid >= $4::text::uuid"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -80,33 +77,31 @@ pub(super) async fn place_admission(
         )
         .await
         .map_err(unavailable)?;
-    let (exists, live, ordered, inside, followed): (bool, bool, bool, bool, bool) = (
-        row.get(/*idx*/ 0),
-        row.get(/*idx*/ 1),
-        row.get(/*idx*/ 2),
-        row.get(/*idx*/ 3),
-        row.get(/*idx*/ 4),
-    );
-    Ok(match (conversation_id, exists) {
-        (Some(_), false) => ConversationAdmission::ExistingMissing,
-        _ if !inside => ConversationAdmission::NamedRunOutside,
-        _ if live => ConversationAdmission::ExistingBusy,
-        (Some(_), _) if followed => ConversationAdmission::NamedRunFollowed,
-        (None, _) if ordered => ConversationAdmission::New,
-        (Some(_), true) if ordered => ConversationAdmission::ExistingIdle,
-        _ => ConversationAdmission::ExistingBusy,
+    Ok(ConversationAdmission {
+        missing: row.get(/*idx*/ 0),
+        named_run_outside: row.get(/*idx*/ 1),
+        named_run_followed: row.get(/*idx*/ 2),
+        busy: row.get::<_, Option<bool>>(/*idx*/ 3) == Some(true),
     })
 }
 
-/// The request of the first version of the turn of a Run, which a version of that turn sends
-/// again (ADR 0138).
+/// The answer to a version of the turn of a Run (ADR 0138).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TurnRequest {
-    /// The Project has no such Conversation.
-    ConversationMissing,
-    /// The Run is not a Run of the author in the Conversation.
-    RunOutside,
+    /// The first refusal of the facts (`refuse_unread_turn`): the named Conversation is missing,
+    /// or the named Run is not a Run of the author in it.
+    Refused(storyos_core::CreateAgentRunRefusal),
     /// The stored command payload of the admission of the first version of the turn.
+    Payload(String),
+}
+
+/// The read of the request of the first version of a turn.
+pub(super) enum TurnRead {
+    /// No payload: the named Conversation is missing (`conversation`), or the named Run is not a
+    /// Run of the author in it.
+    Missing {
+        conversation: bool,
+    },
     Payload(String),
 }
 
@@ -118,7 +113,7 @@ pub(super) async fn turn_request(
     scope: &ProjectScope,
     conversation_id: &str,
     run_id: &str,
-) -> Result<TurnRequest, CreateAgentRunError> {
+) -> Result<TurnRead, CreateAgentRunError> {
     let row = client
         .query_one(
             "SELECT EXISTS (
@@ -155,9 +150,42 @@ pub(super) async fn turn_request(
         .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
     Ok(
         match (row.get::<_, bool>(0), row.get::<_, Option<String>>(1)) {
-            (false, _) => TurnRequest::ConversationMissing,
-            (true, None) => TurnRequest::RunOutside,
-            (true, Some(payload)) => TurnRequest::Payload(payload),
+            (false, _) => TurnRead::Missing { conversation: true },
+            (true, None) => TurnRead::Missing {
+                conversation: false,
+            },
+            (true, Some(payload)) => TurnRead::Payload(payload),
         },
     )
+}
+
+/// Whether the Working Target of a new Run has a reference or a passage with no text at its
+/// admission: a reference with no selected text that is not a removal, or a passage whose base
+/// revision is not the head of its Chapter. It is the resolution of the assembly of the Working
+/// Target, which then blocks the context of the Run (`WorkingTargetRevisionUnavailable`).
+pub(super) async fn working_target_unavailable(
+    client: &Client,
+    scope: &ProjectScope,
+    references: Option<&[storyos_core::SelectionReference]>,
+    passages: Option<&[storyos_core::PassageContextTarget]>,
+) -> Result<bool, CreateAgentRunError> {
+    if let Some(references) = references {
+        let resolution =
+            crate::selection_references::resolve(client, scope, references, &mut Vec::new())
+                .await?;
+        if storyos_core::selection_references_unavailable(
+            &resolution.admitted,
+            &resolution.removals,
+        ) {
+            return Ok(true);
+        }
+    }
+    for target in passages.unwrap_or_default() {
+        let (_, _, available) =
+            crate::passage_collection::load_passage(client, scope, target).await?;
+        if !available {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

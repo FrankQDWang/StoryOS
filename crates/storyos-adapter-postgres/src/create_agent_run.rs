@@ -95,17 +95,49 @@ impl AgentRunReadStore for PostgresProjectReader {
 
 pub use place::TurnRequest;
 
+/// The assistance of the Project for a new Run: unavailable when the author turned it off, or
+/// when the deployment has no model destination (`destination`).
+fn assistance_admission(
+    record: Option<&ProjectAssistanceRecord>,
+    destination: bool,
+) -> AssistanceAdmission {
+    match record {
+        Some(record) if record.availability == AssistanceAvailability::Unavailable => {
+            AssistanceAdmission::Unavailable
+        }
+        _ if !destination => AssistanceAdmission::Unavailable,
+        _ => AssistanceAdmission::Available,
+    }
+}
+
 impl PostgresProjectReader {
     /// The request of the first version of the turn of a Run in its Conversation, which a
     /// version of the turn sends again (ADR 0138).
+    /// `destination`: the deployment has a model destination.
     pub async fn read_turn_request(
         &self,
         scope: &ProjectScope,
         conversation_id: &str,
         run_id: &str,
+        destination: bool,
     ) -> Result<TurnRequest, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let result = place::turn_request(&client, scope, conversation_id, run_id).await;
+        let result = async {
+            let request = place::turn_request(&client, scope, conversation_id, run_id).await?;
+            Ok(match request {
+                place::TurnRead::Payload(payload) => TurnRequest::Payload(payload),
+                place::TurnRead::Missing { conversation } => {
+                    let record = read_assistance_record(&*client, scope)
+                        .await
+                        .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
+                    TurnRequest::Refused(storyos_core::refuse_unread_turn(
+                        assistance_admission(record.as_ref(), destination),
+                        conversation,
+                    ))
+                }
+            })
+        }
+        .await;
         end_agent_run_read(&client, result).await
     }
 
@@ -216,7 +248,7 @@ impl ProjectCommand for CreateAgentRunInput {
                 // A new Conversation after no named Run has no Run before it to read.
                 match (existing, &self.place) {
                     (None, storyos_application::RunPlace::AfterNewest) => {
-                        Ok(ConversationAdmission::New)
+                        Ok(ConversationAdmission::default())
                     }
                     _ => {
                         place::place_admission(client, scope, existing, &self.run_id, &self.place)
@@ -251,13 +283,7 @@ impl ProjectCommand for CreateAgentRunInput {
         );
         let (assistance, conversation) = (assistance?, conversation?);
         let outcome = create_agent_run(&CoreCreateAgentRun {
-            assistance: match (&assistance, &self.destination) {
-                (Some(record), _) if record.availability == AssistanceAvailability::Unavailable => {
-                    AssistanceAdmission::Unavailable
-                }
-                (_, None) => AssistanceAdmission::Unavailable,
-                (_, Some(_)) => AssistanceAdmission::Available,
-            },
+            assistance: assistance_admission(assistance.as_ref(), self.destination.is_some()),
             conversation,
             chapter: if project.current_chapter_id.as_deref() == Some(self.chapter_id.as_str()) {
                 ChapterAdmission::Current
@@ -274,6 +300,23 @@ impl ProjectCommand for CreateAgentRunInput {
                     )
                 },
             )?;
+        // The Host refuses a Run whose Working Target has no text at the admission before a model
+        // request, so a version of such a turn is refused before Admission (ADR 0138). A message
+        // keeps the answer of the Host.
+        if matches!(self.place, storyos_application::RunPlace::VersionOf { .. })
+            && place::working_target_unavailable(
+                client,
+                scope,
+                self.selection_references.as_deref(),
+                self.passage_targets.as_deref(),
+            )
+            .await
+            .map_err(sequence_error)?
+        {
+            return Err(RefusableCommandError::RefusedBeforeAdmission(
+                CreateAgentRunRefusal::SelectionReferenceUnavailable,
+            ));
+        }
         let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
         // `earlier` is empty when no Run comes before the new Run. A branch carries the Skills of
         // the path that ends at its branch point (ADR 0137).

@@ -1,7 +1,6 @@
 use axum::extract::Query;
 use storyos_application::{
-    ConversationSelection, CreateAgentRunError, CreateAgentRunInput, ProjectCommandError,
-    RefusableCommandError, RunPlace, inspect_agent_run,
+    CreateAgentRunError, ProjectCommandError, RefusableCommandError, inspect_agent_run,
 };
 use storyos_core::{CreateAgentRunRefusal, TransitionOutcome};
 
@@ -9,6 +8,10 @@ use super::command_admission::{
     BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
 };
 use super::*;
+
+#[path = "create_agent_run_form.rs"]
+mod form;
+use form::{RequestedRun, requested_run};
 
 const CREATE_AGENT_RUN: ProjectCommandRoute = ProjectCommandRoute {
     display_name: "createAgentRun",
@@ -42,40 +45,16 @@ pub(super) async fn create_agent_run(
     .await?;
     let input = match &admitted.input {
         RequestedRun::Message(input) => (**input).clone(),
-        RequestedRun::Version {
-            conversation_id,
-            run_id,
-            reasoning_effort,
-        } => {
-            let scope = &admitted.envelope.project_scope;
-            let request = turn_request(&admitted.store, scope, conversation_id, run_id).await?;
-            let input = &request.create_agent_run_input;
-            let Some(contracts::CreateAgentRunForm::Message {
-                author_message,
-                working_target,
-            }) = input.form()
-            else {
-                return Err(turn_request_unreadable());
-            };
-            run_input(
-                RunMessage {
-                    conversation: ConversationSelection::Existing {
-                        conversation_id: conversation_id.clone(),
-                    },
-                    conversation_id: conversation_id.clone(),
-                    place: RunPlace::VersionOf {
-                        run_id: run_id.clone(),
-                    },
-                    author_message,
-                    working_target,
-                    skill_selections: input.skill_selections.as_deref(),
-                    reasoning_effort: *reasoning_effort,
-                },
+        RequestedRun::Version(version) => {
+            form::version_input(
+                &admitted.store,
+                &admitted.envelope.project_scope,
+                version,
                 destination,
                 embedding,
                 skills,
             )
-            .map_err(|_| turn_request_unreadable())?
+            .await?
         }
     };
     let message = &input.author_message;
@@ -123,207 +102,6 @@ pub(super) async fn create_agent_run(
             },
         }),
     ))
-}
-
-/// One createAgentRun request after the checks of its shape: a message with its input, or a
-/// version of the turn of a Run, whose input comes from the first version of the turn (ADR 0138).
-enum RequestedRun {
-    Message(Box<CreateAgentRunInput>),
-    Version {
-        conversation_id: String,
-        run_id: String,
-        reasoning_effort: Option<storyos_core::ReasoningEffort>,
-    },
-}
-
-/// Validates the form of the request and its identities, and allocates the new identities of a
-/// message.
-fn requested_run(
-    body: &contracts::CreateAgentRunRequest,
-    destination: Option<storyos_core::DeploymentDestination>,
-    embedding: Option<&'static storyos_core::EmbeddingRegistration>,
-    skills: Arc<storyos_core::SkillSet>,
-) -> Result<RequestedRun, ApiError> {
-    let input = &body.create_agent_run_input;
-    let form = input.form().ok_or_else(invalid_request_shape)?;
-    let reasoning_effort = admit_reasoning_effort(&destination, input.reasoning_effort.as_deref())?;
-    let (author_message, working_target) = match form {
-        contracts::CreateAgentRunForm::Version {
-            conversation_id,
-            run_id,
-        } => {
-            valid_uuid(conversation_id)?;
-            valid_uuid(run_id)?;
-            return Ok(RequestedRun::Version {
-                conversation_id: conversation_id.to_owned(),
-                run_id: run_id.to_owned(),
-                reasoning_effort,
-            });
-        }
-        contracts::CreateAgentRunForm::Message {
-            author_message,
-            working_target,
-        } => (author_message, working_target),
-    };
-    let (conversation, conversation_id, place) = match &input.conversation {
-        contracts::ConversationSelection::Existing {
-            conversation_id,
-            after_run_id,
-        } => {
-            valid_uuid(conversation_id)?;
-            let place = match after_run_id {
-                Some(run_id) => {
-                    valid_uuid(run_id)?;
-                    RunPlace::After {
-                        run_id: run_id.clone(),
-                    }
-                }
-                None => RunPlace::AfterNewest,
-            };
-            let conversation = ConversationSelection::Existing {
-                conversation_id: conversation_id.clone(),
-            };
-            (conversation, conversation_id.clone(), place)
-        }
-        contracts::ConversationSelection::New
-        | contracts::ConversationSelection::Version { .. } => {
-            let conversation_id = Uuid::now_v7().to_string();
-            (
-                ConversationSelection::New,
-                conversation_id,
-                RunPlace::AfterNewest,
-            )
-        }
-    };
-    run_input(
-        RunMessage {
-            conversation,
-            conversation_id,
-            place,
-            author_message,
-            working_target,
-            skill_selections: input.skill_selections.as_deref(),
-            reasoning_effort,
-        },
-        destination,
-        embedding,
-        skills,
-    )
-    .map(|input| RequestedRun::Message(Box::new(input)))
-}
-
-/// The message of a new Run and its place.
-struct RunMessage<'a> {
-    conversation: ConversationSelection,
-    conversation_id: String,
-    place: RunPlace,
-    author_message: &'a contracts::AuthorMessage,
-    working_target: &'a contracts::AssistanceWorkingTarget,
-    skill_selections: Option<&'a [contracts::SkillPackageReference]>,
-    reasoning_effort: Option<storyos_core::ReasoningEffort>,
-}
-
-/// The value of the Reasoning Effort of the request. The profile of the destination lists the
-/// values. An unlisted value refuses the request before admission, so no AgentRun exists (ADR
-/// 0110).
-fn admit_reasoning_effort(
-    destination: &Option<storyos_core::DeploymentDestination>,
-    reasoning_effort: Option<&str>,
-) -> Result<Option<storyos_core::ReasoningEffort>, ApiError> {
-    destination
-        .as_ref()
-        .map(|destination| {
-            destination
-                .registration()
-                .capability_profile
-                .reasoning_efforts
-                .admit(reasoning_effort)
-        })
-        .transpose()
-        .map_err(|storyos_core::UnlistedReasoningEffort| invalid_request_shape())
-}
-
-/// Validates the Working Target identities of a message and allocates the new identities.
-fn run_input(
-    message: RunMessage<'_>,
-    destination: Option<storyos_core::DeploymentDestination>,
-    embedding: Option<&'static storyos_core::EmbeddingRegistration>,
-    skills: Arc<storyos_core::SkillSet>,
-) -> Result<CreateAgentRunInput, ApiError> {
-    let mut selection_references = None;
-    let (chapter_id, passage_targets) = match message.working_target {
-        contracts::AssistanceWorkingTarget::CurrentChapter { chapter_id } => (chapter_id, None),
-        contracts::AssistanceWorkingTarget::PassageCollection {
-            source_chapter_id,
-            targets,
-        } => (
-            source_chapter_id,
-            Some(super::passage_targets::resolve(targets)?),
-        ),
-        contracts::AssistanceWorkingTarget::SelectionReferences {
-            source_chapter_id,
-            references,
-        } => {
-            selection_references = Some(super::selection_references::resolve(references)?);
-            (source_chapter_id, None)
-        }
-    };
-    valid_uuid(chapter_id)?;
-    let skill_selections = super::skill_selections::resolve(message.skill_selections)?;
-    Ok(CreateAgentRunInput {
-        conversation: message.conversation,
-        author_message: message.author_message.text.clone(),
-        chapter_id: chapter_id.clone(),
-        passage_targets,
-        selection_references,
-        run_id: Uuid::now_v7().to_string(),
-        conversation_id: message.conversation_id,
-        project_agent_id: Uuid::now_v7().to_string(),
-        // Each deployment with a model destination offers web research (ADR 0083, ADR 0090).
-        // The Server never reads its key.
-        research: destination
-            .as_ref()
-            .map(|_| &storyos_core::RESEARCH_TOOL_OFFER),
-        destination,
-        embedding,
-        skills,
-        skill_selections,
-        reasoning_effort: message.reasoning_effort,
-        place: message.place,
-    })
-}
-
-/// The stored request of the first version of the turn of `run_id` (ADR 0138).
-async fn turn_request(
-    store: &storyos_adapter_postgres::PostgresProjectReader,
-    scope: &storyos_application::ProjectScope,
-    conversation_id: &str,
-    run_id: &str,
-) -> Result<contracts::CreateAgentRunRequest, ApiError> {
-    match store
-        .read_turn_request(scope, conversation_id, run_id)
-        .await
-        .map_err(agent_run_read_error)?
-    {
-        storyos_adapter_postgres::TurnRequest::ConversationMissing => Err(resource_unavailable()),
-        storyos_adapter_postgres::TurnRequest::RunOutside => {
-            Err(refusal_problem(CreateAgentRunRefusal::RunNotInConversation))
-        }
-        // Each stored payload is the request of its admission, which the contract of its time
-        // read. The contract since then removed no field and refuses no value that it wrote, so
-        // this answer is for a damaged row only.
-        storyos_adapter_postgres::TurnRequest::Payload(payload) => {
-            serde_json::from_str(&payload).map_err(|_| turn_request_unreadable())
-        }
-    }
-}
-
-fn turn_request_unreadable() -> ApiError {
-    problem(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "turn_request_unreadable",
-        "The request of the first version of the turn cannot be read.",
-    )
 }
 
 pub(super) async fn get_agent_run(
@@ -1187,6 +965,11 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
             StatusCode::CONFLICT,
             "run_has_following_turn",
             "The Run has a following turn. Read the Conversation again.",
+        ),
+        CreateAgentRunRefusal::SelectionReferenceUnavailable => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "selection_reference_unavailable",
+            "The text that the turn referenced changed. Send a new message.",
         ),
     }
 }

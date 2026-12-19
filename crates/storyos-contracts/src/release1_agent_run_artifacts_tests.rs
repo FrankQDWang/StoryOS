@@ -193,44 +193,48 @@ fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() 
         r#"{"kind":"existing","conversation_id":"v"}"#,
         r#"{"kind":"existing","conversation_id":"v","after_run_id":"r"}"#,
     ];
+    let fields = [message, target, skills];
+    // Each subset of the three fields, as the bits of `subset`.
+    let subsets = (0..8_usize).map(|subset| {
+        let chosen: Vec<_> = (0..3)
+            .filter(|bit| subset & (1 << bit) != 0)
+            .map(|bit| fields[bit])
+            .collect();
+        (subset & 0b011 == 0b011, subset == 0, chosen)
+    });
 
-    for kind in kinds {
-        assert_eq!(form(kind, &[message, target]), Some("message"), "{kind}");
-        assert_eq!(form(kind, &[message, target, skills]), Some("message"));
-        for fields in [
-            &[message][..],
-            &[target],
-            &[],
-            &[message, skills],
-            &[target, skills],
-        ] {
-            assert_eq!(form(kind, fields), Some("invalid"), "{kind} {fields:?}");
+    for (complete, empty, chosen) in subsets {
+        for kind in kinds {
+            let expected = if complete { "message" } else { "invalid" };
+            assert_eq!(form(kind, &chosen), Some(expected), "{kind} {chosen:?}");
         }
+        let expected = if empty { "version" } else { "invalid" };
+        assert_eq!(form(version, &chosen), Some(expected), "{chosen:?}");
     }
-    assert_eq!(form(version, &[]), Some("version"));
-    for fields in [
-        &[message][..],
-        &[target],
-        &[skills],
-        &[message, target],
-        &[message, skills],
-        &[target, skills],
-        &[message, target, skills],
+    let nulls = [
+        r#""author_message":null"#,
+        r#""working_target":null"#,
+        r#""skill_selections":null"#,
+    ];
+    for (index, null) in nulls.into_iter().enumerate() {
+        let mut others = fields[..2].to_vec();
+        if index < 2 {
+            others.remove(index);
+        }
+        others.push(null);
+        for kind in kinds {
+            assert_eq!(form(kind, &others), None, "{kind} {null}");
+        }
+        assert_eq!(form(version, &[null]), None, "{null}");
+    }
+    // A field that the kind does not have refuses the request, also for the kind `new`.
+    for kind in [
+        r#"{"kind":"new","after_run_id":"r"}"#,
+        r#"{"kind":"new","conversation_id":"v"}"#,
+        r#"{"kind":"existing","conversation_id":"v","after_run_id":null}"#,
+        r#"{"kind":"existing","conversation_id":"v","run_id":"r"}"#,
+        r#"{"kind":"version","conversation_id":"v","run_id":"r","after_run_id":"r"}"#,
     ] {
-        assert_eq!(form(version, fields), Some("invalid"), "{fields:?}");
+        assert_eq!(form(kind, &[message, target]), None, "{kind}");
     }
-    for field in [r#""author_message":null"#, r#""working_target":null"#] {
-        assert_eq!(
-            form(kinds[0], &[field, message, target][1..]),
-            Some("message")
-        );
-        assert_eq!(form(version, &[field]), None, "{field}");
-    }
-    assert_eq!(
-        form(
-            r#"{"kind":"existing","conversation_id":"v","after_run_id":null}"#,
-            &[message, target]
-        ),
-        None
-    );
 }

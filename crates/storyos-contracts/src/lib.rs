@@ -7,6 +7,7 @@ mod release1;
 mod release1_accept_proposal;
 mod release1_agent_run;
 mod release1_agent_run_control;
+mod release1_agent_run_form;
 mod release1_artifacts;
 mod release1_author_edit;
 mod release1_author_edit_outcome;
@@ -91,18 +92,18 @@ pub use release1_agent_run::{
     CapturedMemorySettingsInspect, ContextBlockReason, ContextProjectionInspect, ContextPurpose,
     ContextRejectionInspect, ContextRejectionReason, ContextSourceClass, ContextSourceInspect,
     ContextSufficiency, ContinuationAdmissionInspect, ContinuationInputMappingInspect,
-    ConversationSelection, CreateAgentRunEffect, CreateAgentRunForm, CreateAgentRunRequest,
-    CreateAgentRunResponse, CurrentAvailabilityInspect, DestinationIo, EvidenceAvailability,
-    GET_AGENT_RUN_METHOD, GET_AGENT_RUN_PATH, GET_AGENT_RUN_RESPONSE_SCHEMA_ID, GetAgentRunRequest,
-    GetAgentRunResponse, HostControlInspect, MemoryWriteActionInspect,
-    OptionalActiveCompactionInspect, OptionalCompactionInstallInspect, OptionalContinuationInspect,
-    OptionalDecisionInspect, OptionalManifestRef, OptionalModelAttemptInspect,
-    OptionalOpenedProposalInspect, OptionalOriginalResultRetrievalInspect,
-    OptionalReferenceRecoveryInspect, OptionalUnknownCreateSuccessorInspect,
-    OriginalResultRetrievalDisposition, PassageTarget, ProjectionMode, ProposalCandidateTarget,
-    ProseChangeLocationCurrent, ProseChangeLocationInspect, ProseChangeLocationOutcome,
-    ReferenceRecoveryDisposition, RunPreviewInspect, SelectionCoordinateProfile, SelectionPoint,
-    SelectionReference, SelectionReferenceInspect, SkillPackageReference, SourceAvailability,
+    ConversationSelection, CreateAgentRunEffect, CreateAgentRunRequest, CreateAgentRunResponse,
+    CurrentAvailabilityInspect, DestinationIo, EvidenceAvailability, GET_AGENT_RUN_METHOD,
+    GET_AGENT_RUN_PATH, GET_AGENT_RUN_RESPONSE_SCHEMA_ID, GetAgentRunRequest, GetAgentRunResponse,
+    HostControlInspect, MemoryWriteActionInspect, OptionalActiveCompactionInspect,
+    OptionalCompactionInstallInspect, OptionalContinuationInspect, OptionalDecisionInspect,
+    OptionalManifestRef, OptionalModelAttemptInspect, OptionalOpenedProposalInspect,
+    OptionalOriginalResultRetrievalInspect, OptionalReferenceRecoveryInspect,
+    OptionalUnknownCreateSuccessorInspect, OriginalResultRetrievalDisposition, PassageTarget,
+    ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
+    ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
+    RunPreviewInspect, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
+    SelectionReferenceInspect, SkillPackageReference, SourceAvailability,
     TokenCountingProfileInspect, ToolCallInspect, ToolCallOutcomeInspect,
     UnknownCreateSuccessorDisposition, WATCH_AGENT_RUN_METHOD, WATCH_AGENT_RUN_PATH,
 };
@@ -118,6 +119,7 @@ pub use release1_agent_run_control::{
     STEER_AGENT_RUN_REQUEST_SCHEMA_ID, STEER_AGENT_RUN_RESPONSE_SCHEMA_ID, SteerAgentRunEffect,
     SteerAgentRunRequest, SteerAgentRunResponse,
 };
+pub use release1_agent_run_form::{CreateAgentRunForm, MessageConversation};
 pub use release1_artifacts::{
     check_release1_artifacts, release1_protocol_profile, write_release1_artifacts,
 };

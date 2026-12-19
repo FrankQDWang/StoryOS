@@ -24,6 +24,38 @@ pub(crate) async fn assemble(
         base_authoritative_revision_id: source_revision,
         manuscript_block_ids: source.proposal_target_block_ids.clone().unwrap_or_default(),
     }];
+    let Resolution {
+        admitted,
+        candidate_texts,
+        removals,
+    } = resolve(client, command.project_scope, references, &mut targets).await?;
+    let record = crate::passage_collection::assemble(client, command, source, &targets).await?;
+    Ok(storyos_core::assemble_selection_references(
+        record,
+        source,
+        &candidate_texts,
+        admitted,
+        &removals,
+    ))
+}
+
+/// The resolution of each reference at the admission of its Run: its selected text, or none
+/// when its base revision is not the head of its Chapter or its candidate is gone.
+pub(crate) struct Resolution {
+    pub(crate) admitted: Vec<AdmittedSelection>,
+    candidate_texts: Vec<(String, String)>,
+    pub(crate) removals: Vec<SelectionReference>,
+}
+
+/// Resolves each reference, and adds the open blocks that a Chapter reference covers to
+/// `targets`. The assembly of the Working Target and the admission of a version (ADR 0138) use
+/// this one resolution.
+pub(crate) async fn resolve(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    references: &[SelectionReference],
+    targets: &mut Vec<PassageContextTarget>,
+) -> Result<Resolution, CreateAgentRunError> {
     let mut candidate_texts: Vec<(String, String)> = Vec::new();
     let mut admitted = Vec::with_capacity(references.len());
     let mut removals = Vec::new();
@@ -35,7 +67,7 @@ pub(crate) async fn assemble(
                 start,
                 end,
             } => {
-                let selection = head_blocks(client, command.project_scope, chapter_id)
+                let selection = head_blocks(client, scope, chapter_id)
                     .await?
                     .filter(|(revision_id, _)| revision_id == base_authoritative_revision_id)
                     .and_then(|(_, blocks)| {
@@ -52,12 +84,7 @@ pub(crate) async fn assemble(
                         Some((text, covered.clone(), open.collect::<Vec<_>>()))
                     });
                 if let Some((_, _, open)) = &selection {
-                    add_blocks(
-                        &mut targets,
-                        chapter_id,
-                        base_authoritative_revision_id,
-                        open,
-                    );
+                    add_blocks(targets, chapter_id, base_authoritative_revision_id, open);
                 }
                 selection.map(|(text, covered, _)| (text, covered, None))
             }
@@ -68,36 +95,26 @@ pub(crate) async fn assemble(
                 ..
             } => {
                 let target = reference.candidate_target().expect("candidate reference");
-                if crate::candidate_revision_target::is_removal(
-                    client,
-                    command.project_scope,
-                    chapter_id,
-                    &target,
-                )
-                .await?
+                if crate::candidate_revision_target::is_removal(client, scope, chapter_id, &target)
+                    .await?
                 {
                     removals.push(reference.clone());
                 }
-                crate::candidate_revision_target::load(
-                    client,
-                    command.project_scope,
-                    chapter_id,
-                    &target,
-                )
-                .await?
-                .and_then(|loaded| {
-                    let text = storyos_core::select_candidate_text(
-                        &loaded.text,
-                        *start_offset,
-                        *end_offset,
-                    )?;
-                    if !admitted.iter().any(|known: &AdmittedSelection| {
-                        known.candidate().is_some_and(|(known, _)| known == target)
-                    }) {
-                        candidate_texts.push((target.revision_id.clone(), loaded.text.clone()));
-                    }
-                    Some((text, vec![loaded.block_id], Some(loaded.text)))
-                })
+                crate::candidate_revision_target::load(client, scope, chapter_id, &target)
+                    .await?
+                    .and_then(|loaded| {
+                        let text = storyos_core::select_candidate_text(
+                            &loaded.text,
+                            *start_offset,
+                            *end_offset,
+                        )?;
+                        if !admitted.iter().any(|known: &AdmittedSelection| {
+                            known.candidate().is_some_and(|(known, _)| known == target)
+                        }) {
+                            candidate_texts.push((target.revision_id.clone(), loaded.text.clone()));
+                        }
+                        Some((text, vec![loaded.block_id], Some(loaded.text)))
+                    })
             }
         };
         admitted.push(match selection {
@@ -115,14 +132,11 @@ pub(crate) async fn assemble(
             },
         });
     }
-    let record = crate::passage_collection::assemble(client, command, source, &targets).await?;
-    Ok(storyos_core::assemble_selection_references(
-        record,
-        source,
-        &candidate_texts,
+    Ok(Resolution {
         admitted,
-        &removals,
-    ))
+        candidate_texts,
+        removals,
+    })
 }
 
 /// The current availability of each reference: its Chapter head or its candidate revision. The

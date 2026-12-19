@@ -414,11 +414,11 @@ fn required_string(value: &serde_json::Value, field: &str) -> Result<String, Cre
         })
 }
 
-/// The Skill requirements of each Run on the path that ends at the Run that the new Run comes
-/// after (ADR 0137), oldest Run first, from the Operation Requirement of its first RunStep (ADR
-/// 0089). That Run is the named Run of `place`, or the newest author Run of the Project
-/// Conversation. Each Run of the table passed Admission. A message that `createAgentRun` refused
-/// before Admission has no Run.
+/// The Skill requirements of each Run on the path that ends at the Run before the new Run (ADR
+/// 0137), oldest Run first, from the Operation Requirement of its first RunStep (ADR 0089). That
+/// Run is the Run of `placed_run_before`: the named Run of a message, the Run before the named Run
+/// of a version (ADR 0138), or the newest author Run of the Project Conversation. Each Run of the
+/// table passed Admission. A message that `createAgentRun` refused before Admission has no Run.
 pub(super) async fn earlier_skill_requirements(
     client: &Client,
     scope: &ProjectScope,
