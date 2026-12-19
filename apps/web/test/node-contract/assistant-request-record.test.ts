@@ -3056,12 +3056,12 @@ describe("the versions of a turn", () => {
       unexpected: server.unexpected }).toEqual({
       started: true,
       atClick: { turn: { message: "Help.", runId: undefined, versions: [RUN], versionOf: RUN },
-        replaced: { runIds: [RUN], pending: true } },
+        replaced: [RUN] },
       conversation: { kind: "version", conversation_id: CONVERSATION, run_id: RUN },
       left: [],
       shown: { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN },
       stored: { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN },
-      references: [REFERENCE], replaced: { runIds: [RUN], pending: false }, unexpected: [] });
+      references: [REFERENCE], replaced: undefined, unexpected: [] });
   });
 
   it.each([
@@ -3181,7 +3181,7 @@ describe("the versions of a turn", () => {
         status: found ? "" : "没能重新生成，请稍后再试。", sending: false, opening: undefined },
       turn: found ? { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN }
         : { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined },
-      replaced: found ? { runIds: [RUN], pending: false } : undefined, unexpected: [] });
+      replaced: undefined, unexpected: [] });
   });
 
   it.each([["finds", true], ["does not find", false]])(
@@ -3203,12 +3203,67 @@ describe("the versions of a turn", () => {
 
       expect({ atStart, view: record.view(), turn: turnOf(record.module.snapshot().reference),
         replaced: replacedOf(record), unexpected: server.unexpected }).toEqual({
-        atStart: { runIds: [RUN], pending: true },
+        atStart: [RUN],
         view: { runId: found ? NEW_RUN : RUN, conversationId: CONVERSATION, run: "completed",
           status: found ? "" : "没能重新生成，请稍后再试。", sending: false, opening: undefined },
         turn: found ? { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN }
           : { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined },
-        replaced: found ? { runIds: [RUN], pending: false } : undefined, unexpected: [] });
+        replaced: undefined, unexpected: [] });
+    });
+
+  it.each([
+    ["finds no Run", () => response("")],
+    ["stopped on 404", () => json({ schema_id: "storyos.problem.v1", code: "refused", message: "No." }, 404)],
+  ] as const)("shows the earlier version with its exits at once when the search of a 重新生成 %s, and keeps it with "
+    + "the sentence when the read of its path fails", async (_, search) => {
+    const server = fakeServer();
+    const lost: RequestReference = { ...SEARCH, conversationId: CONVERSATION, history: [], versions: [RUN],
+      versionOf: RUN };
+    server.serve(SEARCH_READ, search);
+    const path = server.hold(THROUGH(RUN));
+    server.serve(RUN_READ, DONE);
+
+    const record = begin(server, { record: lost });
+    await until(() => path.state.asked);
+    const { exitsLocked, regenerable } = record.module.snapshot();
+    const duringRead = { turn: turnOf(record.module.snapshot().reference), exitsLocked, regenerable,
+      replaced: replacedOf(record) };
+    path.give({ schema_id: "storyos.problem.v1", code: "unavailable", message: "No." }, 503);
+    await until(() => record.view().run === "completed");
+    const after = record.module.snapshot();
+
+    expect({ duringRead, view: record.view(), turn: turnOf(after.reference), exitsLocked: after.exitsLocked,
+      regenerable: after.regenerable, stored: turnOf(stored(record.storage) ?? undefined),
+      unexpected: server.unexpected }).toEqual({
+      duringRead: { turn: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined },
+        exitsLocked: false, regenerable: false, replaced: undefined },
+      view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "没能重新生成，请稍后再试。",
+        sending: false, opening: undefined },
+      turn: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined }, exitsLocked: false,
+      regenerable: true, stored: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined },
+      unexpected: [] });
+  });
+
+  it("shows the earlier version in the open page when the search after the lost command of a 重新生成 stops on 404",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      command(server, () => { throw new TypeError("Failed to fetch"); });
+      server.serve(activityOf(treeRead.snapshot.snapshot_id),
+        () => json({ schema_id: "storyos.problem.v1", code: "refused", message: "No." }, 404));
+      server.serve(THROUGH(RUN), pathRead([{ runId: RUN }]));
+      server.serve(RUN_READ, DONE);
+
+      regenerate(record);
+      await until(() => !record.view().sending && record.module.snapshot().opening === undefined
+        && record.view().run === "completed" && record.module.snapshot().reference?.versionOf === undefined);
+
+      expect({ view: record.view(), turn: turnOf(record.module.snapshot().reference),
+        regenerable: record.module.snapshot().regenerable, unexpected: server.unexpected }).toEqual({
+        view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "没能重新生成，请稍后再试。",
+          sending: false, opening: undefined },
+        turn: { message: "Earlier.", runId: RUN, versions: undefined, versionOf: undefined }, regenerable: true,
+        unexpected: [] });
     });
 
   it("shows the path through another version with the turns after it, and follows the Run of its last turn",

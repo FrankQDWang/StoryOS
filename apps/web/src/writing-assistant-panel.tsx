@@ -225,7 +225,7 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
-    onMessageBack: (message) => keepCardText(context.scope, message),
+    onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       followNewest.current = true;

@@ -30,10 +30,10 @@ export function withRun<R extends Versioned>(ref: R, runId: string, conversation
 }
 
 /** The record of a 重新生成 of the shown turn: its next version with no Run, and its references (ADR 0138). */
-export function versionExchange(previous: RequestReference & { runId: string })
+export function versionExchange(previous: RequestReference & { runId: string }, sentAt: string)
   : Omit<RequestReference, "scope" | "correlationId"> {
   const { message, chapterId, opened, conversationId, history, references, referenceLabels, skillNames } = previous;
-  return { message, chapterId, sentAt: new Date().toISOString(), history: history ?? [],
+  return { message, chapterId, sentAt, history: history ?? [],
     ...(opened === undefined ? {} : { opened }), ...(conversationId === undefined ? {} : { conversationId }),
     ...(references === undefined ? {} : { references }),
     ...(referenceLabels === undefined ? {} : { referenceLabels }), ...(skillNames === undefined ? {} : { skillNames }),
@@ -50,19 +50,26 @@ export function turnVersions({ runId, versions, versionOf }: Pick<Versioned, "ru
   return { all, shown: all.indexOf(shown) };
 }
 
-/** The versions whose candidates a 重新生成 takes away, and `pending` until its outcome. */
-export type ReplacedVersions = { runIds: readonly string[]; pending: boolean };
+/** The record of the earlier version of a 重新生成 that has no Run: the shown Run of its turn, with no new version. */
+export function earlierVersion(version: RequestReference, correlationId: string): RequestReference {
+  const { versionOf, versions, idempotencyKey: _key, snapshotId: _snapshot, ...rest } = version;
+  return { ...rest, correlationId, ...(versionOf === undefined ? {} : { runId: versionOf }), ...shownVersions(versions) };
+}
 
-/** The versions whose candidates leave the manuscript (ADR 0139): all until the outcome, then each other version. */
+/**
+ * The versions whose candidates a 重新生成 hides from the click to its outcome (ADR 0139). After the outcome only the
+ * editor hides them, until its Proposal read of the outcome answers; a record with an outcome hides nothing.
+ */
 export function replacedVersions({ reference, shownSend, exitsLocked }:
-  Pick<RequestSnapshot, "reference" | "shownSend" | "exitsLocked">): ReplacedVersions | undefined {
-  if (shownSend?.versionOf !== undefined) {
-    return { runIds: shownSend.versions ?? [shownSend.versionOf], pending: true };
-  }
-  if (reference?.versionOf === undefined) return undefined;
-  const all = reference.versions ?? [reference.versionOf];
-  if (reference.runId === undefined) return exitsLocked ? { runIds: all, pending: true } : undefined;
-  return { runIds: all.filter((runId) => runId !== reference.runId), pending: false };
+  Pick<RequestSnapshot, "reference" | "shownSend" | "exitsLocked">): readonly string[] | undefined {
+  if (shownSend?.versionOf !== undefined) return shownSend.versions ?? [shownSend.versionOf];
+  if (reference?.versionOf === undefined || reference.runId !== undefined || !exitsLocked) return undefined;
+  return reference.versions ?? [reference.versionOf];
+}
+
+/** True when the record shows the admitted version of a 重新生成, whose admission closed the other versions (ADR 0139). */
+export function admittedVersion({ reference }: Pick<RequestSnapshot, "reference">): boolean {
+  return reference?.versionOf !== undefined && reference.runId !== undefined;
 }
 
 /** A refused command: its sentence, `moved` when the shown path is old, and the reads of `onRefused`. */

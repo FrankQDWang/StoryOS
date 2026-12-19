@@ -15,7 +15,7 @@ import {
   draftEntries, removeDraftReference, sentDraftEntries, useReferenceDraft, type DraftReference,
 } from "./selection-reference-draft.ts";
 import {
-  keepCardText, publishComposerPort, takeKeptCardTexts, useKeptCardTexts, type ComposerPort,
+  keepCardText, publishComposerPort, takeKeptTexts, useKeptCardTexts, type ComposerPort,
 } from "./composer-port.ts";
 import { SKILL_SELECTION_LIMIT } from "./skill-selection.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -475,9 +475,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const texts = takeKeptCardTexts(context.scope);
+    const { texts, edit } = takeKeptTexts(context.scope);
     setMessage((now) => [now, ...texts].filter((text) => text.length > 0).join("\n"));
-    authorEdit();
+    if (edit) authorEdit();
     onReveal?.();
   }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
 

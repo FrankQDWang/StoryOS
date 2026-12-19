@@ -54,6 +54,7 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
   const queues = new Map<string, Answer[]>();
   const unexpected: string[] = [];
   const bodies: Record<string, unknown>[] = [];
+  const sourceReads: string[] = [];
   const serve = (name: string, ...answers: (Answer | object)[]) => queues.set(name, [...queues.get(name) ?? [],
     ...answers.map((answer) => typeof answer === "function" ? answer as Answer : () => jsonResponse(answer))]);
   /** Holds the next answer of `name` until the test gives it. */
@@ -70,10 +71,11 @@ async function openPanel(current: object = answered(SECOND, "Second answer."),
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
-    // The current turn of a settled Run reads its research sources; these Runs have none.
+    // The current turn of a settled Run reads its research sources one time; these Runs have none.
     const sources = [EARLIER, FIRST, SECOND, LATER, NEW].find((runId) =>
       name === `GET ${P}/agent-runs/${runId}/research-sources`);
-    if (sources !== undefined) {
+    if (sources !== undefined && !sourceReads.includes(sources)) {
+      sourceReads.push(sources);
       return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources, snapshots: [], gaps: [],
         unknown_calls: [] });
     }

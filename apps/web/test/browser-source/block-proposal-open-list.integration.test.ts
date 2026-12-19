@@ -197,12 +197,13 @@ const ADMITTED = (runId: string): RecordState => ({ reference: turn({ runId: NEW
  * each with the value of `server` at the request, and the Command Challenge and Author Edit of the input, which it
  * holds. It records each other request.
  */
-function exactServer(workspace: EditorReadyState, server: { proposal: Proposal; list: Proposal[] },
-  listAnswer?: Promise<void>) {
+function exactServer(workspace: EditorReadyState,
+  server: { proposal: Proposal; list: Proposal[]; held?: Promise<void> }, listAnswer?: Promise<void>) {
   const { project_id: project } = workspace.partition.project_scope;
   const chapter = workspace.session.base_snapshot.chapter_id;
   const unexpected: string[] = [];
   const reads: string[] = [];
+  const asked: string[] = [];
   const held = new Set([`POST /api/v1/projects/${project}/anti-forgery-challenges`,
     `POST /api/v1/projects/${project}/manuscript/author-edits`]);
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -214,6 +215,8 @@ function exactServer(workspace: EditorReadyState, server: { proposal: Proposal; 
         { proposals: server.list, completeness: "complete" })(input, init);
     }
     if (name === `GET /api/v1/projects/${project}/proposals/${server.proposal.proposal_id}`) {
+      asked.push(name);
+      if (server.held !== undefined) await server.held;
       reads.push(server.proposal.closure);
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
         proposal: server.proposal });
@@ -222,7 +225,7 @@ function exactServer(workspace: EditorReadyState, server: { proposal: Proposal; 
     unexpected.push(name);
     throw new Error(`unexpected request ${name}`);
   };
-  return { fetchImpl, unexpected, reads };
+  return { fetchImpl, unexpected, reads, asked };
 }
 
 it.each<[string, string, RecordState | undefined, boolean]>([
@@ -345,6 +348,78 @@ it.each([["a refusal", false], ["the admission", true]] as const)(
           atClick: ["proposal_candidate_text"], failures: [], unexpected: [] });
       } finally {
         clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
+        await tab.unmount(); await test.close();
+      }
+    });
+  });
+
+// After the outcome only the closure that the Server gives decides (#2407): an open Proposal of an earlier version, for
+// example one that the author withdrew before the 重新生成 and then brought back with an Author Undo, shows its card.
+it.each([["in this page", true], ["after a reload", false]] as const)(
+  "shows the card of a Proposal of an earlier version that is open after the admission of a 重新生成, %s",
+  async (_, inPage) => {
+    const test = await openJournalAppendTestWorkspace();
+    const open = candidateFor(test.workspace);
+    const run = open.source.run_id;
+    const server = exactServer(test.workspace, { proposal: open, list: [open] });
+    const record = fakeRecord(inPage ? SHOWN(run) : ADMITTED(run));
+    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
+        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source });
+      try {
+        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+        if (inPage) {
+          await record.set(CLICKED(run));
+          await expect.poll(() => card(tab.host)).toBeNull();
+          await record.set(ADMITTED(run));
+          await expect.poll(() => server.reads).toEqual(["open", "open"]);
+        }
+        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+
+        expect({ reads: server.reads, failures: tab.failures, unexpected: server.unexpected }).toEqual({
+          reads: inPage ? ["open", "open"] : ["open"], failures: [], unexpected: [] });
+      } finally {
+        await tab.unmount(); await test.close();
+      }
+    });
+  });
+
+it("shows no candidate of the replaced version between the admission of a 重新生成 and the answer of the next read",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const open = candidateFor(test.workspace);
+    const run = open.source.run_id;
+    const state: { proposal: Proposal; list: Proposal[]; held?: Promise<void> } = { proposal: open, list: [open] };
+    const server = exactServer(test.workspace, state);
+    const record = fakeRecord(SHOWN(run));
+    const card = (host: HTMLElement) => host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, [{ proposalId: open.proposal_id, runId: run,
+        decisionId: open.source.decision_id }], server.fetchImpl, undefined, { requestRecord: record.source });
+      let shownAfterAdmission = false;
+      const observer = new MutationObserver(() => { shownAfterAdmission ||= card(tab.host) !== null; });
+      try {
+        await expect.poll(() => card(tab.host)?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+        await record.set(CLICKED(run));
+        await expect.poll(() => card(tab.host)).toBeNull();
+        let answer = (): void => undefined;
+        state.held = new Promise((resolve) => { answer = () => { resolve(); }; });
+        state.proposal = { ...open, closure: "superseded" };
+        state.list = [];
+        observer.observe(tab.host, { childList: true, subtree: true, attributes: true });
+        await record.set(ADMITTED(run));
+        await expect.poll(() => server.asked.length).toBe(2);
+        const duringRead = card(tab.host) !== null;
+        answer();
+        await expect.poll(() => server.reads).toEqual(["open", "superseded"]);
+        observer.disconnect();
+
+        expect({ duringRead, shownAfterAdmission, card: card(tab.host) !== null, failures: tab.failures,
+          unexpected: server.unexpected }).toEqual({ duringRead: false, shownAfterAdmission: false, card: false,
+          failures: [], unexpected: [] });
+      } finally {
+        observer.disconnect();
         await tab.unmount(); await test.close();
       }
     });

@@ -418,15 +418,26 @@ it("reads the newest path and gives the message back when a late 409 comes after
         conversation_id: conversationId, status: "completed", results: [], steering_inputs: [], decision }),
       [`${LATER_RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: later,
         snapshots: [], gaps: [], unknown_calls: [] }) } });
+    // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays.
+    const resend = JSON.stringify({ kind: "guidance", resend: true, scope, runId: later, conversationId,
+      idempotencyKey: "018f0000-0000-7001-8000-000000240e03", request: { steer_agent_run_input: {
+        conversation_id: conversationId, author_message: { text: "Waiting guidance." } } } });
+    sessionStorage.setItem(`run_control:${OWNER}:${PROJECT}`, resend);
     const asked = panel.requests.length;
-    await panel.release(CREATE);
-    await expect.poll(() => panel.view().text).toBe("Again.");
-    await expect.poll(lastMessage).toBe("Later.");
+    try {
+      await panel.release(CREATE);
+      await expect.poll(() => panel.view().text).toBe("Again.");
+      await expect.poll(lastMessage).toBe("Later.");
 
-    expect({ view: panel.view(), reads: panel.requests.slice(asked).sort() }).toEqual({
-      view: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
-        status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。" },
-      reads: [`GET ${P}/conversations/${conversationId}`, LATER_RUN, `${LATER_RUN}/research-sources`].sort() });
+      expect({ view: panel.view(), reads: panel.requests.slice(asked).sort(),
+        resend: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) }).toEqual({
+        view: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
+          status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。" },
+        reads: [`GET ${P}/conversations/${conversationId}`, LATER_RUN, `${LATER_RUN}/research-sources`].sort(),
+        resend });
+    } finally {
+      sessionStorage.removeItem(`run_control:${OWNER}:${PROJECT}`);
+    }
   });
 
 // The first assistance read of the panel that opened again is held. The refusal reads the assistance again, and that

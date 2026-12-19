@@ -1,6 +1,6 @@
 import {
   activityStream, createAgentRun, createProjectCommandChallenge, digestCreateAgentRun, getAgentRun, getManuscriptTree,
-  getProposal, RELEASE_1_OPERATIONS, StoryOSProtocolError, watchAgentRun,
+  getProposal, RELEASE_1_OPERATIONS, watchAgentRun,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AgentRunResultInspect, CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, ProjectAssistanceModel,
@@ -24,7 +24,7 @@ import {
 import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
 import {
   REGENERATE_FAILED_SENTENCE, VERSION_READ_FAILED_SENTENCE, messageRefusal, shownVersions, versionExchange,
-  versionRefusal, withRun,
+  earlierVersion, versionRefusal, withRun,
 } from "./assistant-versions.ts";
 import {
   ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, failureOf, followRequest, hearing,
@@ -396,7 +396,8 @@ type State = {
   openFailed: boolean;
   /**
    * True after the last search of the Activity for the record finished with no Run, or stopped, while no send waits
-   * (#2177). A search that starts, a Run ID, and each other record make it false (`set`).
+   * (#2177), also for the earlier version of a 重新生成 with no Run. A search that starts, a found Run ID, and each other
+   * record make it false (`set`).
    */
   notFound: boolean;
 };
@@ -534,10 +535,11 @@ export function createAssistantRequestRecord({
   const set = (changes: Partial<State>) => {
     if (closed) return;
     changed = true;
-    // Another record has no outcome of a search yet, and a record with a Run ID is not "not found".
+    // Another record has no outcome of a search yet, and a found Run ID ends "not found".
     const reference = "reference" in changes ? changes.reference : state.reference;
     const next: Partial<State> = reference?.correlationId !== state.reference?.correlationId
-      || reference?.runId !== undefined ? { ...leaveNotFound(), ...changes } : changes;
+      || (reference?.runId !== undefined && state.reference?.runId === undefined) ? { ...leaveNotFound(), ...changes }
+      : changes;
     if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
       follow?.follow.close();
       follow = undefined;
@@ -663,6 +665,21 @@ export function createAssistantRequestRecord({
   };
 
   /**
+   * A 重新生成 with no Run: the record is its earlier version at once, with its exits, and the path through it is read.
+   * A failed read leaves the earlier version with the sentence. Gives false for another record or while a send waits.
+   */
+  const toEarlierVersion = (current: RequestReference): boolean => {
+    const { versionOf, conversationId } = current;
+    if (versionOf === undefined || conversationId === undefined || current.runId !== undefined || state.sending) {
+      return false;
+    }
+    // The search found no Run of the version, so the exits of the earlier version stay open before its Run read.
+    record(earlierVersion(current, uuidV7(cryptoImpl)), { failure: undefined, run: undefined, notFound: true });
+    void open(conversationId, REGENERATE_FAILED_SENTENCE, { through: versionOf, after: REGENERATE_FAILED_SENTENCE });
+    return true;
+  };
+
+  /**
    * The Run read of a step of the follow of the record of `from`. When the record has no Run ID, the read first
    * searches the Activity for it. A found Run ID goes into the record, and the same step reads the Run. Gives
    * `undefined` when no Run was found, also for a record with no Snapshot ID, which has nothing to search with.
@@ -675,13 +692,7 @@ export function createAssistantRequestRecord({
       // The outcome of the follow is no Run, so its sentence replaces a failure sentence. While a send waits, its
       // command can still arrive, so the record is not "not found" (#2177).
       const none = (): undefined => {
-        const { versionOf, conversationId } = current ?? {};
-        if (versionOf !== undefined && conversationId !== undefined && !state.sending) {
-          // No version of the 重新生成 exists, so the path through the earlier version shows again.
-          set({ failure: undefined, notFound: true });
-          void open(conversationId, REGENERATE_FAILED_SENTENCE, { through: versionOf, after: REGENERATE_FAILED_SENTENCE });
-          return undefined;
-        }
+        if (current !== undefined && toEarlierVersion(current)) return undefined;
         change(state.sending ? { failure: undefined }
           : { failure: undefined, status: RESULT_PENDING_SENTENCE, notFound: true });
         return undefined;
@@ -834,6 +845,8 @@ export function createAssistantRequestRecord({
         newOutcome(from);
         const { sentence, again } = failureOf(error);
         if (!again && follow?.from === from) follow.stopped = true;
+        const request = recordOf(from);
+        if (!again && request !== undefined && toEarlierVersion(request)) return;
         // A stopped search reads no more (#2081), so the exits of a record with no Run ID open (#2177). While a send
         // waits, the end of the send decides.
         change({ failure: { correlationId: current.correlationId, sentence },
@@ -912,6 +925,11 @@ export function createAssistantRequestRecord({
         if (kept !== undefined && kept.correlationId === state.reference?.correlationId) kept.from.selection = selection;
         change({ opening: undefined, ...(!pageHidden ? { status: failure }
           : state.status === "" ? { status: statusBeforeOpen } : {}) });
+        // The earlier version of a 重新生成 with no Run has no Run read yet: its follow reads it, so its exits open.
+        const shown = state.reference;
+        if (shown?.runId !== undefined && state.run === undefined && follow?.correlationId !== shown.correlationId) {
+          void startFollow(shown, "idle").read("fresh");
+        }
         return;
       }
       // The record of the earlier Conversation goes, so that no message goes into a Conversation off the screen.
@@ -923,7 +941,7 @@ export function createAssistantRequestRecord({
   const nextExchange = ({ message, chapterId, references: sent, selected, regenerate }: ExchangeInput)
     : Omit<RequestReference, "scope" | "correlationId"> => {
     const { reference: previous, run: previousRun } = state;
-    if (regenerate === true && previous?.runId !== undefined) return versionExchange({ ...previous, runId: previous.runId });
+    if (regenerate === true && previous?.runId !== undefined) return versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString());
     return {
       message, chapterId, sentAt: new Date().toISOString(),
       ...(previous?.opened === undefined ? {} : { opened: previous.opened }),

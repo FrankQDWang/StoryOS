@@ -26,7 +26,7 @@ export type ComposerPort = {
 
 const ports = new Map<string, ComposerPort>();
 // The texts of the cards that closed with text in their field, for the composer of their Project.
-const kept = new Map<string, string[]>();
+const kept = new Map<string, { text: string; edit: boolean }[]>();
 const listeners = new Set<() => void>();
 
 const keyOf = (scope: ProjectScope) => `${scope.owner_user_id}:${scope.project_id}`;
@@ -47,9 +47,12 @@ export function useComposerPort(scope: ProjectScope | undefined): ComposerPort |
   return useSyncExternalStore(subscribe, () => scope === undefined ? undefined : ports.get(keyOf(scope)));
 }
 
-/** Keeps the text of a card that closed, until the composer of its Project takes it. */
-export function keepCardText(scope: ProjectScope, text: string): void {
-  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], text]);
+/**
+ * Keeps the text of a card that closed, until the composer of its Project takes it. `edit: false` is a message that the
+ * Server gave back: as the give-back of the sending module, it is not an edit of the author.
+ */
+export function keepCardText(scope: ProjectScope, text: string, { edit = true }: { edit?: boolean } = {}): void {
+  kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit }]);
   changed();
 }
 
@@ -58,12 +61,17 @@ export function useKeptCardTexts(scope: ProjectScope | undefined): number {
   return useSyncExternalStore(subscribe, () => scope === undefined ? 0 : kept.get(keyOf(scope))?.length ?? 0);
 }
 
+/** Gives the kept texts of the Project, and `edit` when one is an edit of the author, and removes them. */
+export function takeKeptTexts(scope: ProjectScope): { texts: string[]; edit: boolean } {
+  const entries = kept.get(keyOf(scope)) ?? [];
+  kept.delete(keyOf(scope));
+  if (entries.length > 0) changed();
+  return { texts: entries.map(({ text }) => text), edit: entries.some(({ edit }) => edit) };
+}
+
 /** Gives the kept texts of the Project and removes them. */
 export function takeKeptCardTexts(scope: ProjectScope): string[] {
-  const texts = kept.get(keyOf(scope)) ?? [];
-  kept.delete(keyOf(scope));
-  if (texts.length > 0) changed();
-  return texts;
+  return takeKeptTexts(scope).texts;
 }
 
 /** The port of the composer of the Project, outside a render. */
