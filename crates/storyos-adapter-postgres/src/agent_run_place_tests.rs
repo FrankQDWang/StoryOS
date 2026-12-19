@@ -155,7 +155,7 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x880 + index);
+    let prefix = |index: u16| format!("{:03x}", 0xe00 + index);
     let (scope, chapter_id, c1) =
         crate::shared_tests::agent_run_steering::queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &c1).await;
