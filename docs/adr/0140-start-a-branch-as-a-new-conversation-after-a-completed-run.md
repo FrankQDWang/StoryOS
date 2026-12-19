@@ -1,6 +1,6 @@
 # Start a Branch as a New Conversation After a Completed Run
 
-The author can continue the talk from a Run **X** that is not the newest Run, or that has a later answer that the author does not want to keep. ADR 0137 gives the tree of the Runs: each Run of the author has the Run before it, and that Run can be a Run of another Conversation. This ADR gives the first message of a branch (#2405). It replaces the sentence of ADR 0138 "the first Run of a branch sends no earlier turns today": the first request of a branch sends the turns of its path.
+The author can continue the talk from a Run **X** that is not the newest Run, or that has a later answer that the author does not want to keep. ADR 0137 gives the tree of the Runs: each Run of the author has the Run before it, and that Run can be a Run of another Conversation. This ADR gives the first message of a branch (#2405). The first request of a branch sends the turns of its path ("The First Request").
 
 ## The Form
 

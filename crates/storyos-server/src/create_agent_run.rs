@@ -944,7 +944,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::ConversationBusy => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "conversation_busy",
-            "The Project Conversation already has a non-terminal Run.",
+            "The Project Conversation already has a non-terminal Run, or the new Run identity is not above an earlier Run. Send the message again.",
         ),
         CreateAgentRunRefusal::InvalidChapterJoin => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
