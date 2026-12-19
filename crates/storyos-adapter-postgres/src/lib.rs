@@ -273,6 +273,7 @@ use storyos_application::{
     ProjectId, ProjectReadError, ProjectReader, ProjectScope, RevisionId,
 };
 
+pub use create_agent_run::TurnRequest;
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
 pub use listener_connection::{
     ListenFailure, ListenerChannel, Liveness, RUN_CHANNEL, WORK_CHANNEL, WakeChannel, WakeSignal,

@@ -31,6 +31,8 @@ pub(crate) mod context;
 mod conversation_read;
 #[path = "agent_run_earlier_turns.rs"]
 pub(crate) mod earlier_turns;
+#[path = "create_agent_run_place.rs"]
+mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
 #[cfg(test)]
@@ -91,7 +93,22 @@ impl AgentRunReadStore for PostgresProjectReader {
     }
 }
 
+pub use place::TurnRequest;
+
 impl PostgresProjectReader {
+    /// The request of the first version of the turn of a Run in its Conversation, which a
+    /// version of the turn sends again (ADR 0138).
+    pub async fn read_turn_request(
+        &self,
+        scope: &ProjectScope,
+        conversation_id: &str,
+        run_id: &str,
+    ) -> Result<TurnRequest, CreateAgentRunError> {
+        let client = self.begin_agent_run_read(scope).await?;
+        let result = place::turn_request(&client, scope, conversation_id, run_id).await;
+        end_agent_run_read(&client, result).await
+    }
+
     /// The Conversation read of ADR 0115 on one connection in one read-only transaction.
     pub(crate) async fn read_conversation_runs(
         &self,
@@ -202,14 +219,8 @@ impl ProjectCommand for CreateAgentRunInput {
                         Ok(ConversationAdmission::New)
                     }
                     _ => {
-                        read::conversation_admission(
-                            client,
-                            scope,
-                            existing,
-                            &self.run_id,
-                            crate::agent_run_path::place_columns(&self.place).1,
-                        )
-                        .await
+                        place::place_admission(client, scope, existing, &self.run_id, &self.place)
+                            .await
                     }
                 }
             },

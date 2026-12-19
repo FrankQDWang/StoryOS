@@ -175,9 +175,10 @@ async fn insert_queued_run(
     instruction_revision_id: Option<&str>,
 ) -> Result<(), CreateAgentRunError> {
     // The Run before a message is the named Run, or the newest author Run of each status of its
-    // Conversation. The admission holds the lock of the Project, so two admissions cannot take one
-    // Run, and its order check admitted only a `run_id` above the two (ADR 0137).
-    let (named, run_before, version_of) = crate::agent_run_path::place_columns(&command.place);
+    // Conversation. A version has the Run before the named Run and its first version (ADR 0138).
+    // The admission holds the lock of the Project, so two admissions cannot take one Run, and its
+    // checks admitted only a `run_id` above each Run of the Conversation and above the named Run.
+    let (kind, named) = crate::agent_run_path::place_params(&command.place);
     client
         .execute(
             concat!(
@@ -200,10 +201,17 @@ async fn insert_queued_run(
                     "$1::text::uuid",
                     "$2::text::uuid",
                     "$5::text::uuid",
-                    "$15",
+                    "$15::text",
                     "$16::text::uuid"
                 ),
-                ", $17::text::uuid)"
+                ", ",
+                crate::agent_run_path::placed_version_of!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    "$15::text",
+                    "$16::text::uuid"
+                ),
+                ")"
             ),
             &[
                 &envelope.project_scope.owner_user_id.as_ref(),
@@ -222,9 +230,8 @@ async fn insert_queued_run(
                 &command
                     .reasoning_effort
                     .map(storyos_core::ReasoningEffort::as_str),
+                &kind,
                 &named,
-                &run_before,
-                &version_of,
             ],
         )
         .await

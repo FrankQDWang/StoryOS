@@ -21,7 +21,7 @@ Each step of a walk reads the primary key or one index of migration `0016`: the 
 | The first message of a branch at a Run R of another Conversation (#2405) | R | null |
 | A Run that is not an author Run | null | null |
 
-A new Run in a Conversation that has a Run never has the two columns null. The command sequence holds the lock of the Project during the admission, so no Run of the Conversation is admitted between the read of the newest Run and the insert. The store writer gets the place of the Run as an input (`RunPlace`): after the newest Run, or after a named Run as a version of a named first version. The command of #2402 gives only the first place, and the commands of #2403 and #2405 give the second.
+A new Run in a Conversation that has a Run never has the two columns null. The command sequence holds the lock of the Project during the admission, so no Run of the Conversation is admitted between the read of the newest Run and the insert. The store writer gets the place of the Run as an input (`RunPlace`): after the newest Run, after a named Run, or a version of the turn of a named Run (ADR 0138). A message gives the first two places, 重新生成 gives the third, and the branch of #2405 gives the second in a new Conversation.
 
 ## Readers
 

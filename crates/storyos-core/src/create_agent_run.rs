@@ -16,6 +16,10 @@ pub enum ConversationAdmission {
     ExistingIdle,
     ExistingBusy,
     ExistingMissing,
+    /// The named Run is not a Run of the author in the named Conversation (ADR 0138).
+    NamedRunOutside,
+    /// A Run of the Conversation comes after the named Run (ADR 0138).
+    NamedRunFollowed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,6 +43,10 @@ pub enum CreateAgentRunRefusal {
     InvalidChapterJoin,
     /// A Skill selection names a reference that the Server does not offer (ADR 0089).
     SkillSelectionUnavailable,
+    /// The named Run is not a Run of the author in the named Conversation (ADR 0138).
+    RunNotInConversation,
+    /// A Run of the Conversation comes after the named Run (ADR 0138).
+    RunHasFollowingTurn,
 }
 
 /// The Core Transition Outcome of a createAgentRun. It has no zero-authority outcome.
@@ -64,6 +72,8 @@ pub fn create_agent_run(
             Err(CreateAgentRunRefusal::InaccessibleConversation)
         }
         ConversationAdmission::ExistingBusy => Err(CreateAgentRunRefusal::ConversationBusy),
+        ConversationAdmission::NamedRunOutside => Err(CreateAgentRunRefusal::RunNotInConversation),
+        ConversationAdmission::NamedRunFollowed => Err(CreateAgentRunRefusal::RunHasFollowingTurn),
     }
 }
 

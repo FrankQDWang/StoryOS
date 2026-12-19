@@ -98,7 +98,25 @@ pub const WATCH_AGENT_RUN_METHOD: &str = WATCH_AGENT_RUN.method.as_str();
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConversationSelection {
     New,
-    Existing { conversation_id: String },
+    Existing {
+        conversation_id: String,
+        // The Run that the message comes after (ADR 0138). The field can be absent, but its value
+        // cannot be null.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "String")]
+        #[ts(optional)]
+        after_run_id: Option<String>,
+    },
+    /// A second answer to the turn of `run_id` (ADR 0138). The request has no message, no
+    /// Working Target, and no Skill selections: they are those of the first version of the turn.
+    Version {
+        conversation_id: String,
+        run_id: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -158,8 +176,24 @@ pub enum AssistanceCause {
 #[serde(deny_unknown_fields)]
 pub struct CreateAgentRunInput {
     pub conversation: ConversationSelection,
-    pub author_message: AuthorMessage,
-    pub working_target: AssistanceWorkingTarget,
+    // A message has its text and its Working Target, and a version has neither (ADR 0138). The
+    // two fields can be absent, but their values cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "AuthorMessage")]
+    #[ts(optional)]
+    pub author_message: Option<AuthorMessage>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "AssistanceWorkingTarget")]
+    #[ts(optional)]
+    pub working_target: Option<AssistanceWorkingTarget>,
     pub instruction: InstructionBinding,
     pub cause: AssistanceCause,
     // The Skills that the author selected for this Run (ADR 0089). The field can be
@@ -185,6 +219,58 @@ pub struct CreateAgentRunInput {
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
+}
+
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+/// The form of one createAgentRun request (ADR 0138).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CreateAgentRunForm<'a> {
+    Message {
+        author_message: &'a AuthorMessage,
+        working_target: &'a AssistanceWorkingTarget,
+    },
+    Version {
+        conversation_id: &'a str,
+        run_id: &'a str,
+    },
+}
+
+impl CreateAgentRunInput {
+    /// The form of the request. `None`: its fields do not fit the kind of its Conversation
+    /// selection, and the request has an invalid shape.
+    pub fn form(&self) -> Option<CreateAgentRunForm<'_>> {
+        match (
+            &self.conversation,
+            &self.author_message,
+            &self.working_target,
+            &self.skill_selections,
+        ) {
+            (
+                ConversationSelection::Version {
+                    conversation_id,
+                    run_id,
+                },
+                None,
+                None,
+                None,
+            ) => Some(CreateAgentRunForm::Version {
+                conversation_id,
+                run_id,
+            }),
+            (ConversationSelection::Version { .. }, ..) | (_, None, ..) | (_, _, None, _) => None,
+            (_, Some(author_message), Some(working_target), _) => {
+                Some(CreateAgentRunForm::Message {
+                    author_message,
+                    working_target,
+                })
+            }
+        }
+    }
 }
 
 fn skill_selections<'de, D: serde::Deserializer<'de>>(

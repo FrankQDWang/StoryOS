@@ -121,7 +121,7 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
       creates.push(request);
       const conversation = request.create_agent_run_input.conversation;
       const conversationId = conversation.kind === "existing" ? conversation.conversation_id : C;
-      known.push({ runId: NEW_RUN, conversationId, message: request.create_agent_run_input.author_message.text });
+      known.push({ runId: NEW_RUN, conversationId, message: request.create_agent_run_input.author_message?.text ?? "" });
       return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: conversationId,
         effect: { ...createFixture.effect, run_id: NEW_RUN, conversation_id: conversationId } }, 202);
     }

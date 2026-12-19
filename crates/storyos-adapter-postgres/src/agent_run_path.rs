@@ -195,17 +195,26 @@ macro_rules! newest_conversation_run {
 }
 pub(crate) use newest_conversation_run;
 
-/// The Run before a new Run of the author: the named Run `$run_before` when `$named` is true, else
-/// the newest Run of the Conversation `$conversation`. The arguments are SQL expressions: `$named`
-/// of a `boolean` value, and the others as for `run_path_rows`.
+/// The Run before a new Run of the author at the place `($kind, $named)` of `place_params`, in
+/// the Conversation `$conversation`: the named Run (`after`), the Run before the named Run
+/// (`version`), or the newest author Run of the Conversation.
 macro_rules! placed_run_before {
-    ($owner:literal, $project:literal, $conversation:literal, $named:literal, $run_before:literal) => {
+    ($owner:literal, $project:literal, $conversation:literal, $kind:literal, $named:literal) => {
         concat!(
-            "(CASE WHEN ",
+            "(CASE ",
+            $kind,
+            " WHEN 'after' THEN ",
             $named,
-            " THEN ",
-            $run_before,
-            " ELSE ",
+            " WHEN 'version' THEN (SELECT ",
+            crate::agent_run_path::run_before!("versioned"),
+            " FROM storyos.agent_runs AS versioned
+               WHERE (versioned.owner_user_id, versioned.project_id, versioned.run_id) = (",
+            $owner,
+            ", ",
+            $project,
+            ", ",
+            $named,
+            ")) ELSE ",
             crate::agent_run_path::newest_conversation_run!($owner, $project, $conversation),
             " END)"
         )
@@ -213,17 +222,33 @@ macro_rules! placed_run_before {
 }
 pub(crate) use placed_run_before;
 
-/// The two path columns of a new Run of the author for `place`: whether the Run before it is
-/// named, the named Run before it, and the first version of its turn.
-pub(crate) fn place_columns(
-    place: &storyos_application::RunPlace,
-) -> (bool, Option<&str>, Option<&str>) {
+/// The first version of the turn of a new Run of the author at the place `($kind, $named)`: the
+/// first version of the turn of the named Run (`version`), or none.
+macro_rules! placed_version_of {
+    ($owner:literal, $project:literal, $kind:literal, $named:literal) => {
+        concat!(
+            "(CASE WHEN ",
+            $kind,
+            " = 'version' THEN (SELECT COALESCE(versioned.version_of_run_id, versioned.run_id)
+                 FROM storyos.agent_runs AS versioned
+                WHERE (versioned.owner_user_id, versioned.project_id, versioned.run_id) = (",
+            $owner,
+            ", ",
+            $project,
+            ", ",
+            $named,
+            ")) END)"
+        )
+    };
+}
+pub(crate) use placed_version_of;
+
+/// The kind and the named Run of `place` for `placed_run_before` and `placed_version_of`.
+pub(crate) fn place_params(place: &storyos_application::RunPlace) -> (&'static str, Option<&str>) {
     match place {
-        storyos_application::RunPlace::AfterNewest => (false, None, None),
-        storyos_application::RunPlace::Named {
-            run_before,
-            version_of,
-        } => (true, run_before.as_deref(), version_of.as_deref()),
+        storyos_application::RunPlace::AfterNewest => ("newest", None),
+        storyos_application::RunPlace::After { run_id } => ("after", Some(run_id)),
+        storyos_application::RunPlace::VersionOf { run_id } => ("version", Some(run_id)),
     }
 }
 

@@ -173,7 +173,7 @@ async function openPanel(setup: Setup) {
     creates.push(request);
     await setup.createHeld;
     const conversation = request.create_agent_run_input.conversation;
-    const created: StoredRun = { runId: id(`f2${creates.length}`), message: request.create_agent_run_input.author_message.text,
+    const created: StoredRun = { runId: id(`f2${creates.length}`), message: request.create_agent_run_input.author_message?.text ?? "",
       conversationId: conversation.kind === "existing" ? conversation.conversation_id : C, status: "completed" };
     runs.push(created);
     return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: created.conversationId,

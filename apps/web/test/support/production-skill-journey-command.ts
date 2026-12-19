@@ -147,7 +147,7 @@ export async function verifyProductionSkillJourney(context: BrowserContext): Pro
     await selectThenType(page, COMMS.name, READ);
     const selected = await send(page);
     // The author message is exactly the typed text, one time.
-    assert.equal(selected.request.create_agent_run_input.author_message.text, READ);
+    assert.equal(selected.request.create_agent_run_input.author_message?.text, READ);
     assert.deepEqual(selected.request.create_agent_run_input.skill_selections, [COMMS]);
     const readRun = admitted(selected);
     await expect(page.locator("[data-sent-skill-label]")).toHaveText([COMMS.name]);

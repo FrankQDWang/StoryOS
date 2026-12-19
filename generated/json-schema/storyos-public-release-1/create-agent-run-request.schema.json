@@ -125,6 +125,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "after_run_id": {
+              "format": "uuid",
+              "type": "string"
+            },
             "conversation_id": {
               "format": "uuid",
               "type": "string"
@@ -137,6 +141,30 @@
           "required": [
             "kind",
             "conversation_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A second answer to the turn of `run_id` (ADR 0138). The request has no message, no\nWorking Target, and no Skill selections: they are those of the first version of the turn.",
+          "properties": {
+            "conversation_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "version",
+              "type": "string"
+            },
+            "run_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "conversation_id",
+            "run_id"
           ],
           "type": "object"
         }
@@ -186,8 +214,6 @@
       },
       "required": [
         "conversation",
-        "author_message",
-        "working_target",
         "instruction",
         "cause",
         "client_contract_revision",

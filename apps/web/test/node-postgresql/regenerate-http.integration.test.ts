@@ -1,0 +1,206 @@
+// Verification: {"phase":"http-main","after":[]}
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { test } from "vitest";
+
+import {
+  getChapter,
+  getProjectConversation,
+  type CreateAgentRunRequest,
+} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
+import {
+  type TestStory, createStory, drainLeftoverWork, id, inspectRun, problemOf, serverForFile, settleRun,
+} from "../support/http-harness.ts";
+
+// 重新生成 is a form of createAgentRun, and a message can name the Run that it comes after (ADR 0138).
+const FIXTURES = fileURLToPath(new URL("../../../../fixtures/skill-packages", import.meta.url));
+const DIALOGUE = { name: "dialogue-style-guide",
+  package_digest: "sha256:e03399e0385ea904f5c37265661480113ef0125e3c7f837cf04875d5cbe8178b" };
+const server = serverForFile({ STORYOS_SKILLS_DIR: FIXTURES });
+
+type Input = CreateAgentRunRequest["create_agent_run_input"];
+type Conversation = Input["conversation"];
+
+function request(story: TestStory, input: Partial<Input>): CreateAgentRunRequest {
+  return { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
+    conversation: { kind: "new" }, instruction: { kind: "absent" }, cause: { kind: "author_request" },
+    ...story.binding(), ...input } };
+}
+
+function message(story: TestStory, text: string, conversation: Conversation = { kind: "new" }): Partial<Input> {
+  return { conversation, author_message: { text },
+    working_target: { kind: "current_chapter", chapter_id: story.chapterIds[0] ?? "" } };
+}
+
+/** Admits one Run, settles it unless `settle` is false, and gives its identities and its status. */
+async function run(story: TestStory, input: Partial<Input>, settle = true) {
+  const sent = await story.send("createAgentRun", { request: request(story, input) });
+  const { effect } = sent.response;
+  if (effect.kind !== "admitted") throw new Error("expected admitted");
+  const status = settle ? (await settleRun(story.baseUrl, story, effect.run_id)).status : "queued";
+  return { ...sent, runId: effect.run_id, conversationId: effect.conversation_id, status };
+}
+
+const version = (conversationId: string, runId: string): Partial<Input> =>
+  ({ conversation: { kind: "version", conversation_id: conversationId, run_id: runId } });
+
+async function refusal(story: TestStory, input: Partial<Input>) {
+  const problem = await problemOf(story.send("createAgentRun", { request: request(story, input) }));
+  return `${problem.status} ${problem.code ?? ""}`;
+}
+
+/** Inserts `text` at `offset` of the first paragraph and gives the new revision of the Chapter. */
+async function edit(story: TestStory, session: Awaited<ReturnType<TestStory["openEditorSession"]>>,
+  expected: string, offset: number, text: string, sequence: number) {
+  const snapshot = session.base_snapshot;
+  const edited = await story.send("applyAuthorEdit", { request: {
+    command_schema: "storyos.command.apply-author-edit.request.v2", ...story.binding(),
+    editor_session_id: session.editor_session.editor_session_id, chapter_id: snapshot.chapter_id,
+    expected_authoritative_revision_id: expected, expected_proposal_head_revision_ids: [],
+    target_refs: snapshot.target_refs, observed_ownership_partition: "authoritative",
+    editor_contract_revision: "storyos.editor-contract.release-1.v3", undo_group_id: story.key(),
+    completed_intent_record_id: story.key(), local_intent_sequence: String(sequence),
+    author_edit_units: [{ normalized_primitives: [{ kind: "replace_block_selection",
+      manuscript_block_id: snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: offset, to: offset, text }],
+    selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: offset, to: offset } }],
+  } });
+  if (edited.response.effect.kind !== "authoritative_applied") throw new Error("expected an applied edit");
+  return edited.response.effect.authoritative_revision.revision_id;
+}
+
+test("each other combination of the selection kind and the message fields gets the present invalid shape answer", async () => {
+  await drainLeftoverWork();
+  const story = await createStory(server, { title: "Shape Novel", assistance: true });
+  const { author_message, working_target } = message(story, "Help.");
+  const fields = { author_message, working_target, skill_selections: [DIALOGUE] };
+  const pick = (names: (keyof typeof fields)[]) =>
+    Object.fromEntries(names.map((name) => [name, fields[name]])) as Partial<Input>;
+  const conversations: Conversation[] = [{ kind: "new" }, { kind: "existing", conversation_id: id("e1") },
+    { kind: "existing", conversation_id: id("e1"), after_run_id: id("e2") }];
+  const cases = [
+    ...[["author_message"], ["working_target"], ["skill_selections"], ["author_message", "working_target"],
+      ["author_message", "skill_selections"], ["working_target", "skill_selections"],
+      ["author_message", "working_target", "skill_selections"]].map((names) =>
+      ({ ...version(id("e1"), id("e2")), ...pick(names as (keyof typeof fields)[]) })),
+    ...conversations.flatMap((conversation) => [[], ["author_message"], ["working_target"],
+      ["author_message", "skill_selections"], ["working_target", "skill_selections"]].map((names) =>
+      ({ conversation, ...pick(names as (keyof typeof fields)[]) }))),
+  ];
+
+  const answers = [];
+  for (const input of cases) answers.push(await refusal(story, input));
+
+  assert.deepEqual(answers, cases.map(() => "422 invalid_request_shape"));
+});
+
+test("重新生成 admits a version with the message, the Working Target, and the Skills of the first version of the turn", async () => {
+  await drainLeftoverWork();
+  const story = await createStory(server, { title: "Version Novel", assistance: true });
+  const chapterId = story.chapterIds[0] ?? "";
+  const session = await story.openEditorSession();
+  const first = await edit(story, session, session.base_snapshot.authoritative_head_revision_id, 0, "Rain fell.", 1);
+  const reference = { kind: "chapter_text" as const, chapter_id: chapterId, base_authoritative_revision_id: first,
+    coordinate_profile: "storyos.editor.utf16-code-unit.v1" as const,
+    start: { manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, offset: 0 },
+    end: { manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, offset: 4 } };
+  const text = "What does this line need?";
+  const turn = await run(story, { conversation: { kind: "new" }, author_message: { text },
+    working_target: { kind: "selection_references", source_chapter_id: chapterId, references: [reference] },
+    skill_selections: [DIALOGUE] }, false);
+  const steered = await story.send("steerAgentRun", { request: {
+    command_schema: "storyos.command.steer-agent-run.request.v1", steer_agent_run_input: {
+      conversation_id: turn.conversationId, author_message: { text: "Steering of the first version." },
+      ...story.binding() } }, path: { runId: turn.runId } });
+  assert.equal(steered.response.effect.kind, "retained");
+  assert.equal((await settleRun(story.baseUrl, story, turn.runId)).status, "completed");
+  const counts = () => queryPostgres(`
+    SELECT (SELECT count(*) FROM storyos.authoritative_revisions WHERE project_id = '${story.projectId}')::text || ' '
+        || (SELECT count(*) FROM storyos.memory_entry_versions WHERE project_id = '${story.projectId}')::text;`);
+  const before = await counts();
+  const second = await run(story, version(turn.conversationId, turn.runId), false);
+  const after = await counts();
+  const retried = await second.command.send();
+  assert.equal((await settleRun(story.baseUrl, story, second.runId)).status, "completed");
+  const third = await run(story, version(turn.conversationId, turn.runId));
+  const fourth = await run(story, version(turn.conversationId, third.runId));
+  const read = async (runId: string) => {
+    const inspected = await inspectRun(story.baseUrl, story, runId);
+    return [inspected.steering_inputs.length, (inspected.context.selection_references ?? []).map((item) => item.availability.kind),
+      inspected.context.selected.filter((item) => item.source_class === "skill_instruction").map((item) => item.source_version)];
+  };
+  const reads = await Promise.all([turn.runId, second.runId, third.runId, fourth.runId].map(read));
+  // After a change of the paragraph, the version gets the answer that a message with the same reference gets.
+  await edit(story, session, first, 10, " Again.", 2);
+  const fifth = await run(story, version(turn.conversationId, fourth.runId));
+  const message = await run(story, { conversation: { kind: "new" }, author_message: { text },
+    working_target: { kind: "selection_references", source_chapter_id: chapterId, references: [reference] },
+    skill_selections: [DIALOGUE] });
+  const runs = [turn.runId, second.runId, third.runId, fourth.runId, fifth.runId];
+  const stored = JSON.parse(await queryPostgres(`
+    SELECT jsonb_agg(jsonb_build_array(author_message, predecessor_run_id, version_of_run_id) ORDER BY run_id)::text
+      FROM storyos.agent_runs WHERE run_id::text IN ('${runs.join("','")}');`)) as unknown;
+  const conversation = await getProjectConversation({ baseUrl: story.baseUrl, projectId: story.projectId,
+    conversationId: turn.conversationId, fetchImpl: story.fetchImpl });
+  // The panel finds a lost answer by the Activity event of the admission, and Author Undo has no Author Action of it.
+  const activity = JSON.parse(await queryPostgres(`
+    SELECT jsonb_build_array(event.event_kind, admission.correlation_id, event.payload ->> 'run_id',
+             (SELECT count(*) FROM storyos.author_action_entries AS entry WHERE entry.receipt_id = event.receipt_id))::text
+      FROM storyos.project_activity_event_payloads AS event
+      JOIN storyos.domain_receipts AS receipt USING (owner_user_id, project_id, receipt_id)
+      JOIN storyos.author_command_admissions AS admission USING (owner_user_id, project_id, author_command_admission_id)
+     WHERE event.payload ->> 'run_id' = '${second.runId}';`)) as unknown;
+
+  assert.deepEqual(stored, [[text, null, null], ...runs.slice(1).map(() => [text, null, turn.runId])]);
+  assert.deepEqual([third.status, fourth.status], ["completed", "completed"]);
+  assert.deepEqual(retried.response, second.response);
+  assert.equal(after, before);
+  assert.deepEqual(reads, [[1, ["current"], [DIALOGUE.package_digest]],
+    ...runs.slice(1, 4).map(() => [0, ["current"], [DIALOGUE.package_digest]])]);
+  assert.deepEqual([[fifth.status, ...await read(fifth.runId)], [message.status, ...await read(message.runId)]],
+    [1, 2].map(() => ["refused", 0, ["unavailable"], [DIALOGUE.package_digest]]));
+  assert.deepEqual(conversation.runs.map((row) => [row.run_id, row.versions]), [[fifth.runId, runs]]);
+  assert.deepEqual(activity, ["agent_run_created", second.response.correlation_id, second.runId, 0]);
+});
+
+test("a version and a message that name a Run get each refusal of the named Run", async () => {
+  await drainLeftoverWork();
+  const story = await createStory(server, { title: "Refusal Novel", assistance: true, chapters: ["One", "Two"] });
+  const a1 = await run(story, message(story, "First."));
+  const inA: Conversation = { kind: "existing", conversation_id: a1.conversationId };
+  const a2 = await run(story, message(story, "Second.", inA));
+  const b1 = await run(story, { ...message(story, "Other."), skill_selections: [DIALOGUE] });
+  const after = (runId: string): Conversation => ({ ...inA, after_run_id: runId });
+  const named = [
+    await refusal(story, version(a1.conversationId, b1.runId)),
+    await refusal(story, message(story, "After the other.", after(b1.runId))),
+    await refusal(story, version(a1.conversationId, a1.runId)),
+    await refusal(story, message(story, "After the first.", after(a1.runId))),
+    await refusal(story, version(id("e3"), a2.runId)),
+  ];
+  const a3 = await run(story, message(story, "Third.", after(a2.runId)), false);
+  const live = await refusal(story, version(a1.conversationId, a2.runId));
+  assert.equal((await settleRun(story.baseUrl, story, a3.runId)).status, "completed");
+  // The deployment no longer has the Skill that the turn of `b1` selected.
+  await queryPostgres(`
+    UPDATE storyos.author_command_admissions
+       SET command_payload = jsonb_set(command_payload, '{create_agent_run_input,skill_selections,0,package_digest}',
+                                       '"sha256:${"0".repeat(64)}"')
+     WHERE correlation_id = '${b1.response.correlation_id}';`);
+  const skill = await refusal(story, version(b1.conversationId, b1.runId));
+  const session = await story.openEditorSession();
+  const moved = await story.send("setCurrentChapter", { request: {
+    command_schema: "storyos.command.set-current-chapter.request.v1", set_current_chapter_input: {
+      chapter_id: story.chapterIds[1] ?? "", expected_current_chapter_id: story.chapterIds[0] ?? "",
+      expected_target_revision_id: (await getChapter({ baseUrl: story.baseUrl, projectId: story.projectId,
+        chapterId: story.chapterIds[1] ?? "", fetchImpl: story.fetchImpl })).chapter.current_revision.revision_id,
+      editor_session_id: session.editor_session.editor_session_id, ...story.binding() } } });
+  assert.equal(moved.response.effect.kind, "authoritative_applied");
+  const chapter = await refusal(story, version(a1.conversationId, a3.runId));
+  const runs = await queryPostgres(`SELECT count(*)::text FROM storyos.agent_runs WHERE project_id = '${story.projectId}';`);
+
+  assert.deepEqual([...named, live, skill, chapter], ["422 run_not_in_conversation", "422 run_not_in_conversation",
+    "409 run_has_following_turn", "409 run_has_following_turn", "404 resource_unavailable", "422 conversation_busy",
+    "422 skill_selection_unavailable", "422 invalid_chapter_join"]);
+  assert.equal(runs, "4");
+});

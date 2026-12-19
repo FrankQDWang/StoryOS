@@ -65,3 +65,23 @@ fn refuses_an_invalid_working_target_chapter() {
         Err(CreateAgentRunRefusal::InvalidChapterJoin)
     );
 }
+
+#[test]
+fn refuses_a_named_run_outside_the_conversation_or_with_a_following_turn() {
+    let refusal = |conversation| {
+        let mut command = admitted();
+        command.conversation = conversation;
+        create_agent_run(&command)
+    };
+
+    assert_eq!(
+        [
+            refusal(ConversationAdmission::NamedRunOutside),
+            refusal(ConversationAdmission::NamedRunFollowed),
+        ],
+        [
+            Err(CreateAgentRunRefusal::RunNotInConversation),
+            Err(CreateAgentRunRefusal::RunHasFollowingTurn),
+        ]
+    );
+}

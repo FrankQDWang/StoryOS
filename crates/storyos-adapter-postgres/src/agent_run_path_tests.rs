@@ -1,6 +1,5 @@
-//! The path of a Run on a tree with a version and a branch (ADR 0137). The later tickets give the
-//! commands of a version and of a branch; until then, the tests give the place of the Run to the
-//! store writer.
+//! The path of a Run on a tree with a version and a branch (ADR 0137). The tests give the place
+//! of the Run to the store writer.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -42,10 +41,15 @@ fn compacting(message: &str) -> String {
     )
 }
 
-fn after(run_before: &str, version_of: Option<&str>) -> RunPlace {
-    RunPlace::Named {
-        run_before: Some(run_before.to_owned()),
-        version_of: version_of.map(str::to_owned),
+fn after(run_id: &str) -> RunPlace {
+    RunPlace::After {
+        run_id: run_id.to_owned(),
+    }
+}
+
+fn version_of(run_id: &str) -> RunPlace {
+    RunPlace::VersionOf {
+        run_id: run_id.to_owned(),
     }
 }
 
@@ -102,7 +106,7 @@ async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree 
                     .unwrap_or_default(),
             ),
             place: match index {
-                3 => after(&a[1], Some(&a[2])),
+                3 => version_of(&a[2]),
                 _ => RunPlace::AfterNewest,
             },
             ..Default::default()
@@ -128,7 +132,7 @@ async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree 
     let b1 = Admission {
         message: "Branch turn. SCRIPT:reference-expires",
         conversation: ConversationSelection::New,
-        place: after(&a1, None),
+        place: after(&a1),
         ..Default::default()
     }
     .admit(store, &scope, &chapter_id, &prefix(5))
@@ -709,7 +713,7 @@ async fn a_version_continues_the_run_before_it_and_a_branch_carries_the_skills_o
             "Version of the second.",
             conversation_of(&prefix(0)),
             false,
-            after(&c1, None),
+            after(&c1),
         ),
         (
             3,
@@ -720,8 +724,8 @@ async fn a_version_continues_the_run_before_it_and_a_branch_carries_the_skills_o
         ),
     ] {
         let place = match (index, place) {
-            (2, _) => after(&c1, Some(&runs[1])),
-            (3, _) => after(&runs[1], None),
+            (2, _) => version_of(&runs[1]),
+            (3, _) => after(&runs[1]),
             (_, place) => place,
         };
         open_window(&admin, &scope).await;
@@ -855,7 +859,11 @@ async fn the_memory_work_reads_the_newest_path_after_the_last_read_run() {
         Admission {
             message,
             conversation: conversation_of(&prefix(0)),
-            place: after(&m[before], version.then(|| m[index as usize - 1].as_str())),
+            place: if version {
+                version_of(&m[index as usize - 1])
+            } else {
+                after(&m[before])
+            },
             ..Default::default()
         }
         .admit(&store, &scope, &chapter_id, &prefix(index))
@@ -958,3 +966,6 @@ async fn an_admission_below_the_newest_run_of_its_conversation_is_busy_and_write
     ));
     assert_eq!(written, 0);
 }
+
+#[path = "agent_run_place_tests.rs"]
+mod place_tests;
