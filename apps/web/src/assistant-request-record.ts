@@ -1299,8 +1299,7 @@ export function createAssistantRequestRecord({
       if (closed || reference === undefined || !branchOpen(state)) return;
       const view = branchView(reference, state.run, runId, uuidV7(cryptoImpl));
       if (view === undefined) return;
-      // As an open: the answers and the controls of the earlier record change nothing from now.
-      selection += 1;
+      // The new identity is in each mark from now, so the answers and the controls of the earlier record change nothing.
       keep(view.reference, { run: view.run, status: "", failure: undefined });
       // The Run of an earlier turn has no Run read in the module, so the follow reads it.
       const follow = startFollow(view.reference, view.run === undefined ? "idle" : "end");

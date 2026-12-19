@@ -77,7 +77,7 @@ describe("a final answer for a branch", () => {
     ["a completed Run with only research results", { decision: { kind: "research_synthesis", decision_id: ANSWER,
       selected: true, research_artifact_id: id("301"), continuation: { kind: "absent" } },
     results: [{ kind: "research_artifact", decision_id: ANSWER, research_artifact_id: id("301") }] }, false],
-  ])("is there for %s: %s", (_, fields, expected) => {
+  ])("is there for %s", (_, fields, expected) => {
     expect(branchable(runOf(RUN, CONVERSATION, fields))).toBe(expected);
   });
 });

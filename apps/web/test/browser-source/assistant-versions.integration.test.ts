@@ -442,10 +442,15 @@ it.each([
 ] as const)("shows the branch view at the click of 从这里分出新对话 on %s: that turn is the last turn, with the line "
   + "below it, and 新对话 leaves it", async (_, place, turns, answer) => {
   const panel = await openPanel(final(SECOND, "Second answer."), { record: FINAL_PATH });
-  // The turn of an earlier Run gets one Run read: the Run of the view.
-  if (place === "history") panel.serve(`GET ${P}/agent-runs/${EARLIER}`, final(EARLIER, "Earlier answer."));
+  // The turn of an earlier Run gets one Run read: the Run of the view. Until it answers, its turn says so.
+  const runRead = place === "history" ? panel.hold(`GET ${P}/agent-runs/${EARLIER}`) : undefined;
 
   await panel.click(place === "current" ? panel.current() : panel.history(), "从这里分出新对话");
+  if (runRead !== undefined) {
+    await expect.poll(() => runRead.state.asked).toBe(true);
+    await expect.poll(() => panel.answers(panel.current())).toEqual(["正在读取结果…"]);
+    runRead.give(jsonResponse(final(EARLIER, "Earlier answer.")));
+  }
   await expect.poll(() => panel.answers(panel.current())).toEqual([answer]);
   const atClick = { ...branchState(panel), row: panel.row(panel.current()) };
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
@@ -498,8 +503,10 @@ it("sends the first message of the branch, shows the view again with the message
 });
 
 it("opens a stored branch with its line, and 原对话 opens the newest path of the original", async () => {
+  // The turn from the original has two versions, and no version switch in the branch.
   const panel = await openPanel(final(SECOND, "Second answer.", BRANCH),
-    { record: { ...FINAL_PATH, conversationId: BRANCH, versions: undefined,
+    { record: { history: [{ ...FINAL_PATH.history[0]!, versions: [id("05"), EARLIER] }], conversationId: BRANCH,
+      versions: undefined,
       branchedFrom: { conversationId: CONVERSATION, runId: EARLIER } } });
   const stored = { ...branchState(panel), rows: [panel.history(), panel.current()].map(panel.row) };
   panel.serve(`GET ${P}/conversations/${CONVERSATION}`, pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),

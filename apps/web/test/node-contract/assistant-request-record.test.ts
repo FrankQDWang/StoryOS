@@ -3469,6 +3469,22 @@ describe("a branch of a Conversation", () => {
       unexpected: [] });
   });
 
+  it("shows no other version of a turn that a branch has from its original", async () => {
+    const server = fakeServer();
+    const ORIGIN_VERSION = id("107");
+    server.serve(RUN_READ, answer(RUN, BRANCH));
+    const record = begin(server, { record: { ...STORED_BRANCH, conversationId: BRANCH,
+      history: [{ ...FROM_ORIGIN, versions: [ORIGIN_RUN, ORIGIN_VERSION] }, { ...EARLIER, conversationId: BRANCH }] } });
+    await until(() => record.view().run === "completed");
+    const before = server.served.length;
+
+    record.module.showVersion(ORIGIN_VERSION);
+    await quiet();
+
+    expect({ opening: record.module.snapshot().opening, requests: server.served.slice(before),
+      unexpected: server.unexpected }).toEqual({ opening: undefined, requests: [], unexpected: [] });
+  });
+
   it.each<[string, RequestReference]>([
     ["whose Run is not its branch point", { ...KEYLESS, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: OTHER_RUN } }],
