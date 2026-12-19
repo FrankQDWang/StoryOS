@@ -90,8 +90,11 @@ export type RequestReference = {
   conversationChoice?: "new" | "branch";
   /** The Run that the shown branch starts after: the page gives it until a Conversation read gives `branched_from`. */
   branchedFrom?: BranchPoint;
-  /** The shown data of the Run of a branch view from the page, which the panel shows until a Run read of the module. */
-  shownRun?: ShownRun;
+  /**
+   * The Run of a branch view: the data of the page at the click, and each Run read of the module after it. A reload
+   * shows it until its read.
+   */
+  shownRun?: RecordRun;
   history?: TranscriptExchange[];
   /** The references of the message, and their labels for the history. */
   references?: SelectionReference[];
@@ -121,12 +124,15 @@ export type SentSkills = { references: SkillPackageReference[]; unavailable: () 
 export type ShownSend = Pick<RequestReference, "message" | "chapterId" | "conversationId" | "history" | "opened"
   | "referenceLabels" | "skillNames" | "sentAt" | "versions" | "versionOf" | "branchedFrom">;
 
+/** The Run of the current turn of a record: what the panel shows of it, and its Conversation. */
+export type RecordRun = ShownRun & Pick<GetAgentRunResponse, "conversation_id" | "run_preview">;
+
 /** What the panel shows of the request record. */
 export type RequestSnapshot = {
   readonly reference: RequestReference | undefined;
   readonly shownSend: ShownSend | undefined;
-  /** The Run of the record, after `keptRun` (ADR 0109). */
-  readonly run: GetAgentRunResponse | undefined;
+  /** The Run of the current turn of the record (`recordRun`). */
+  readonly run: RecordRun | undefined;
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
@@ -287,7 +293,8 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
         || ref.idempotencyKey !== undefined || ref.snapshotId !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
       || (ref.shownRun !== undefined && (ref.conversationChoice !== "branch" || ref.shownRun === null
-        || typeof ref.shownRun !== "object" || ref.shownRun.run_id !== ref.runId))
+        || typeof ref.shownRun !== "object" || ref.shownRun.run_id !== ref.runId
+        || ref.shownRun.conversation_id !== ref.conversationId))
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -455,12 +462,20 @@ type State = {
   notFound: boolean;
 };
 
-/** A branch view has its result from the click: the page has its completed Run (ADR 0140). */
-const unresolved = ({ reference, run }: State) => reference !== undefined && reference.conversationChoice !== "branch"
-  && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
+/**
+ * The one reader path of the Run of the current turn: the Run read of the module after `keptRun` (ADR 0109), or else
+ * the Run of a branch view from the page (ADR 0140).
+ */
+const recordRun = (state: State): RecordRun | undefined => state.run ?? state.reference?.shownRun;
+const unresolved = (state: State) => {
+  const { reference } = state;
+  const run = recordRun(state);
+  return reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
+};
 /** True when the shown path ends at a settled Run of the shown Conversation and no step works. */
 const regenerable = (state: State) => {
-  const { reference, run } = state;
+  const { reference } = state;
+  const run = recordRun(state);
   return reference?.runId !== undefined && reference.conversationId !== undefined
     && reference.conversationChoice === undefined && run?.run_id === reference.runId
     && run.conversation_id === reference.conversationId && !state.sending && state.opening === undefined
@@ -476,8 +491,8 @@ const branchOpen = (state: State) => state.reference !== undefined && state.refe
 const exitsLocked = (state: State) => unresolved(state) && !state.notFound;
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
 const snapshotOf = (state: State): RequestSnapshot => {
-  const { reference, shownSend, run, status, failure, sending, opening, openFailed } = state;
-  return { reference, shownSend, run, sending, opening, openFailed, unresolved: unresolved(state),
+  const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
+  return { reference, shownSend, run: recordRun(state), sending, opening, openFailed, unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state),
     status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
@@ -857,13 +872,16 @@ export function createAssistantRequestRecord({
    * them.
    */
   const applyAnswer = (result: GetAgentRunResponse, from: Mark): void => {
-    const current = { ...state.reference!, conversationId: result.conversation_id };
-    const last = newOutcome(from);
-    answeredRecord = current.correlationId;
     // Between two steps of a Run, a read has no decision and no text of the next step yet. A send and the open of a
     // Conversation clear the shown Run, so the kept decision and text are always of this Run. A sentence of the
     // follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
-    record(current, { failure: undefined, run: keptRun(state.run, result),
+    const run = keptRun(state.run, result);
+    // The read replaces the Run of a branch view, so no older copy stays.
+    const current = { ...state.reference!, conversationId: result.conversation_id,
+      ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
+    const last = newOutcome(from);
+    answeredRecord = current.correlationId;
+    record(current, { failure: undefined, run,
       status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
@@ -1000,10 +1018,9 @@ export function createAssistantRequestRecord({
   /** The record of the next send after the record of now, with no identity yet. */
   const nextExchange = ({ message, chapterId, references: sent, selected, regenerate }: ExchangeInput)
     : Omit<RequestReference, "scope" | "correlationId"> => {
-    const { reference: previous, run: previousRead } = state;
-    // The branch view shows the data of its Run from the page until a Run read.
-    const previousRun = previousRead ?? previous?.shownRun;
-    const conversationOf = previousRead?.conversation_id ?? previous?.conversationId;
+    const previous = state.reference;
+    const previousRun = recordRun(state);
+    const conversationOf = previousRun?.conversation_id;
     if (regenerate === true && previous?.runId !== undefined) return versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString());
     const choice = previous?.conversationChoice;
     return {
@@ -1310,12 +1327,12 @@ export function createAssistantRequestRecord({
     branch(runId) {
       const { reference } = state;
       if (closed || reference === undefined || !branchOpen(state)) return;
-      const view = branchView(reference, state.run, runId, uuidV7(cryptoImpl));
+      const view = branchView(reference, recordRun(state), runId, uuidV7(cryptoImpl));
       if (view === undefined) return;
       // The new identity is in each mark from now, so the answers and the controls of the earlier record change nothing.
       // The view shows its turn from the data of the page, with no request. A reload reads its Run.
-      keep(view.reference, { run: view.run, status: "", failure: undefined });
-      startFollow(view.reference, "end");
+      keep(view, { run: undefined, status: "", failure: undefined });
+      startFollow(view, "end");
     },
     runControl(runId) {
       const from = mark();

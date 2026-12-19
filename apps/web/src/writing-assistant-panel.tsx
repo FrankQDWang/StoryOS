@@ -363,9 +363,7 @@ export function WritingAssistantPanel({
     return () => requests?.close();
   }, [requests]);
 
-  // The shown Run of the record: its Run read, or the data of the page in a branch view.
-  const recordRun = run ?? reference?.shownRun;
-  const terminal = recordRun !== undefined && settledRun(recordRun);
+  const terminal = run !== undefined && settledRun(run);
 
   // The add control counts the references of the active AgentRun toward its limit.
   useEffect(() => {
@@ -469,7 +467,7 @@ export function WritingAssistantPanel({
       ...shownVersions(newestRow.versions) }
     : shownSend !== undefined ? shownSend
       : reference === undefined || fresh ? undefined
-        : { ...reference, ...(recordRun === undefined ? {} : { run: recordRun }) };
+        : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).

@@ -3435,6 +3435,24 @@ describe("a branch of a Conversation", () => {
       waiting: OPEN_EXITS, failed: { ...OPEN_EXITS, shown: viewAt(runId, conversationId, turns) }, unexpected: [] });
   });
 
+  // The record gives one Run of the current turn: the Run of the page, then each Run read of the module, which also
+  // replaces the stored one.
+  it("shows the Run of the page in the view, and the read of a reload replaces it", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.module.branch(PRIOR);
+    const atClick = record.module.snapshot().run;
+    record.close();
+    const again = { ...answer(PRIOR, CONVERSATION), results: [{ kind: "answer" as const, decision_id: ANSWER_ID,
+      text: "Read." }] };
+    server.serve(read(PRIOR), again);
+    const reloaded = begin(server, { storage: record.storage });
+    await until(() => JSON.stringify(reloaded.module.snapshot().run?.results) === JSON.stringify(again.results));
+
+    expect({ atClick, shown: reloaded.module.snapshot().run, stored: stored(reloaded.storage)?.shownRun,
+      unexpected: server.unexpected }).toEqual({ atClick: EARLIER.run, shown: again, stored: again, unexpected: [] });
+  });
+
   it("sends the first message of a view at an earlier turn as a branch at it, with no read of its Run", async () => {
     const server = fakeServer();
     const record = await settled(server);
@@ -3455,6 +3473,22 @@ describe("a branch of a Conversation", () => {
         runId: NEW_RUN, conversationId: BRANCH, choice: undefined, shownRun: undefined,
         branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, turns: [`${PRIOR}@${CONVERSATION}`] },
       unexpected: [] });
+  });
+
+  // The Run of the view is the Run of the page, so a second press on its turn starts the view again.
+  it("starts the branch view again at a second press on the turn of a view at an earlier turn", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.module.branch(PRIOR);
+    const first = record.module.snapshot().reference!;
+    const before = server.served.length;
+
+    record.module.branch(PRIOR);
+
+    expect({ newIdentity: record.module.snapshot().reference?.correlationId !== first.correlationId,
+      shown: shape(record.module.snapshot().reference), requests: server.served.slice(before),
+      unexpected: server.unexpected }).toEqual({ newIdentity: true, shown: viewAt(PRIOR, CONVERSATION, []),
+      requests: [], unexpected: [] });
   });
 
   it("sends a 重新生成 of the first own turn of a branch as a version in the branch", async () => {
@@ -3505,6 +3539,8 @@ describe("a branch of a Conversation", () => {
       history: [EARLIER, turnOf(RUN, CONVERSATION, "Again.")] }],
     ["whose shown Run is another Run", { ...KEYLESS, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(PRIOR, CONVERSATION) }],
+    ["whose shown Run is of another Conversation", { ...KEYLESS, conversationChoice: "branch",
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(RUN, OTHER) }],
   ])("shows no record of a stored branch view %s", (_, bad) => {
     const server = fakeServer();
     const record = begin(server, { record: bad });

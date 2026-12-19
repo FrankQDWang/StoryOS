@@ -18,6 +18,7 @@ import {
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
+import { authorCanSend } from "./send-control.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // The versions of a turn in the assistant panel (#2407, ADR 0137 to ADR 0139): the row of each turn, 重新生成, and
@@ -450,11 +451,19 @@ const branchState = (panel: Panel) => {
     focused: document.activeElement === panel.host.querySelector("textarea"),
   };
 };
-/** The exits of the panel and its send: 新对话, 历史对话, and the send button with a message. */
-const exitsOf = (panel: Panel) => ({
-  newConversation: panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")?.disabled === false,
-  history: panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")?.disabled === false,
-});
+/** The exits of the panel and its send: 新对话, 历史对话, 原对话, and the send button with a message. */
+const exitsOf = async (panel: Panel) => {
+  const draft = field(panel).value;
+  await userEvent.fill(field(panel), "Can I send?");
+  const exits = {
+    newConversation: panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")?.disabled === false,
+    history: panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")?.disabled === false,
+    origin: panel.host.querySelector<HTMLButtonElement>("[data-assistant-branch-origin]")?.disabled === false,
+    send: authorCanSend(panel.host),
+  };
+  await userEvent.fill(field(panel), draft);
+  return exits;
+};
 const field = (panel: Panel) => panel.host.querySelector<HTMLTextAreaElement>("textarea")!;
 const send = async (panel: Panel) => {
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>(
@@ -476,7 +485,7 @@ it.each([
 
   await panel.click(place === "current" ? panel.current() : panel.history(), "从这里分出新对话");
   await userEvent.unhover(panel.host);
-  const atClick = { ...branchState(panel), row: panel.row(panel.current()), exits: exitsOf(panel),
+  const atClick = { ...branchState(panel), row: panel.row(panel.current()), exits: await exitsOf(panel),
     requests: panel.requests().slice(asked.length) };
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
 
@@ -484,8 +493,53 @@ it.each([
     // The branch point has no 重新生成 and no version switch in the view.
     atClick: { turns, current: [answer], line: { text: "分自原对话", after: "current", origin: true }, rowShows: true,
       focused: true, row: { controls: ["复制", "从这里分出新对话"], counter: null },
-      exits: { newConversation: true, history: true }, requests: [] },
+      exits: { newConversation: true, history: true, origin: true, send: true }, requests: [] },
     left: { turns: [], current: null, line: null, rowShows: null, focused: false } });
+});
+
+// The view of a turn that is not the current turn has no Run read: its Run is the data of the page. The author can
+// press 从这里分出新对话 on it again and send, also after a reload whose read of that Run waits or fails.
+it.each([
+  ["an earlier turn", "page"],
+  ["a turn that a stored branch has from its original", "page"],
+  ["an earlier turn, after a reload whose read of its Run waits", "held"],
+  ["an earlier turn, after a reload whose read of its Run fails", "failed"],
+] as const)("sends the first message of the branch view at %s as a branch at that turn", async (place, reload) => {
+  const original = place.startsWith("a turn that");
+  const panel = await openPanel(final(SECOND, "Second answer.", original ? BRANCH : CONVERSATION), { record: original
+    ? { ...PATH, conversationId: BRANCH, versions: undefined, branchedFrom: { conversationId: CONVERSATION,
+      runId: EARLIER } } : PATH });
+  await panel.click(panel.history(), "从这里分出新对话");
+  const read = reload === "held" ? panel.hold(`GET ${P}/agent-runs/${EARLIER}`) : undefined;
+  if (reload === "failed") panel.serve(`GET ${P}/agent-runs/${EARLIER}`, () => jsonResponse(problem("not_found", 404)));
+  if (reload !== "page") {
+    await panel.reload();
+    await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
+  }
+  if (read !== undefined) await expect.poll(() => read.state.asked).toBe(true);
+  const asked = panel.requests().length;
+  const identity = () => panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-request-id");
+  const first = identity();
+  // The second press starts the same view again, as a record with a new identity.
+  await panel.click(panel.current(), "从这里分出新对话");
+  const view = { ...branchState(panel), again: identity() !== first, rowShows: undefined, focused: undefined,
+    row: panel.row(panel.current()),
+    exits: await exitsOf(panel), requests: panel.requests().slice(asked) };
+  commandSteps(panel);
+  panel.serve(`POST ${P}/agent-runs`, branchAdmission);
+  panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", BRANCH));
+  await userEvent.fill(field(panel), "Branch question.");
+
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => panel.answers(panel.current())).toEqual(["Branch answer."]);
+  const sent = panel.bodies.filter((body) => "create_agent_run_input" in body)
+    .map((body) => (body.create_agent_run_input as { conversation: unknown }).conversation);
+
+  expect({ view, sent, turns: branchState(panel).turns }).toEqual({
+    view: { turns: [], current: ["Earlier answer."], line: { text: "分自原对话", after: "current", origin: true },
+      again: true, rowShows: undefined, focused: undefined, row: { controls: ["复制", "从这里分出新对话"], counter: null },
+      exits: { newConversation: true, history: true, origin: true, send: true }, requests: [] },
+    sent: [{ kind: "branch", run_id: EARLIER }], turns: [EARLIER] });
 });
 
 it("counts no reference of the guidance of the turn of the branch view toward the next message", async () => {

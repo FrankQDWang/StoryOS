@@ -1,5 +1,5 @@
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { RequestReference, TranscriptExchange } from "./assistant-request-record.ts";
+import type { RecordRun, RequestReference, TranscriptExchange } from "./assistant-request-record.ts";
 import type { ShownRun } from "./assistant-run-outcome.ts";
 
 /**
@@ -31,15 +31,15 @@ export function branchable(run: ShownRun): boolean {
 
 /**
  * The record of the branch view at the shown turn of `runId` (ADR 0140), with the identity `correlationId` and no key
- * and no Snapshot: that turn is its current turn and the branch point, and the turns before it are its history. The
- * shown data of its Run come from the page (`shownRun`), and `run` is the Run read of the module when that turn is the
- * current turn of `reference`. Gives `undefined` when no shown turn has that Run, or when no branch can start after it.
+ * and no Snapshot: that turn is its current turn and the branch point, and the turns before it are its history. Its Run
+ * is `shownRun`, the data of the page: `current`, the Run of the record, when that turn is its current turn, else the
+ * shown Run of that turn. Gives `undefined` when no shown turn has that Run, or when no branch can start after it.
  */
-export function branchView(reference: RequestReference, run: GetAgentRunResponse | undefined, runId: string,
-  correlationId: string): { reference: RequestReference; run: GetAgentRunResponse | undefined } | undefined {
+export function branchView(reference: RequestReference, current: RecordRun | undefined, runId: string,
+  correlationId: string): RequestReference | undefined {
   const { scope, opened } = reference;
   const view = (turn: Omit<RequestReference, "scope" | "correlationId" | "conversationChoice" | "branchedFrom"
-    | "runId" | "history"> & { conversationId: string }, history: TranscriptExchange[], shownRun: ShownRun)
+    | "runId" | "history"> & { conversationId: string }, history: TranscriptExchange[], shownRun: RecordRun)
     : RequestReference => ({
     scope, correlationId, message: turn.message, chapterId: turn.chapterId, runId,
     conversationId: turn.conversationId, conversationChoice: "branch",
@@ -52,12 +52,12 @@ export function branchView(reference: RequestReference, run: GetAgentRunResponse
   });
   const earlier = pathTurns(reference);
   if (reference.conversationChoice !== "new" && reference.runId === runId) {
-    if (run?.run_id !== runId || !branchable(run)) return undefined;
-    return { reference: view({ ...reference, conversationId: run.conversation_id }, earlier, run), run };
+    if (current?.run_id !== runId || !branchable(current)) return undefined;
+    return view({ ...reference, conversationId: current.conversation_id }, earlier, current);
   }
   const at = earlier.findIndex((turn) => turn.runId === runId);
   const turn = earlier[at];
   if (turn?.run === undefined || !branchable(turn.run)) return undefined;
-  return { reference: view({ ...turn, chapterId: turn.chapterId ?? reference.chapterId }, earlier.slice(0, at),
-    turn.run), run: undefined };
+  return view({ ...turn, chapterId: turn.chapterId ?? reference.chapterId }, earlier.slice(0, at),
+    { ...turn.run, conversation_id: turn.conversationId });
 }

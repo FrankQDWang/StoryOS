@@ -38,32 +38,37 @@ const VIEW = id("499");
 describe("the branch view", () => {
   // The three places of the answer. The view is a record of its own: its current turn is the branch point, the turns
   // before it are its history, and it has no key, no Snapshot, and no version of the record before it.
-  it.each<[string, RequestReference, string, RequestReference, boolean]>([
+  it.each<[string, RequestReference, string, RequestReference]>([
     ["the last turn of the shown path", RECORD, RUN, { scope, correlationId: VIEW, message: "Last.", chapterId: CHAPTER,
       runId: RUN, conversationId: CONVERSATION, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: RUN }, history: [EARLIER],
-      sentAt: "2026-12-19T11:00:00.000Z" }, true],
+      sentAt: "2026-12-19T11:00:00.000Z" }],
     ["an earlier turn", RECORD, EARLIER_RUN, { scope, correlationId: VIEW, message: "Earlier.", chapterId: CHAPTER,
       runId: EARLIER_RUN, conversationId: CONVERSATION, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: EARLIER_RUN }, history: [],
-      sentAt: "2026-12-19T10:00:00.000Z" }, false],
+      sentAt: "2026-12-19T10:00:00.000Z" }],
     ["a turn that a stored branch has from its original", STORED_BRANCH, ORIGIN_RUN, { scope, correlationId: VIEW,
       message: "Origin.", chapterId: CHAPTER, runId: ORIGIN_RUN, conversationId: ORIGIN, conversationChoice: "branch",
       branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN }, history: [],
-      sentAt: "2026-12-19T10:00:00.000Z" }, false],
-  ])("is the record of the branch point at %s, with the shown data of its Run from the page", (_, reference, runId,
-    view, withRun) => {
-    const run = runOf(RUN, CONVERSATION);
-    const shownRun = withRun ? run : [...reference.history ?? []].find((turn) => turn.runId === runId)!.run;
-    expect(branchView(reference, run, runId, VIEW)).toEqual({ reference: { ...view, shownRun },
-      run: withRun ? run : undefined });
+      sentAt: "2026-12-19T10:00:00.000Z" }],
+  ])("is the record of the branch point at %s, with its Run from the page", (_, reference, runId, view) => {
+    expect(branchView(reference, runOf(RUN, CONVERSATION), runId, VIEW))
+      .toEqual({ ...view, shownRun: runOf(runId, view.conversationId!) });
+  });
+
+  // A second press of 从这里分出新对话 on the turn of a view, whose Run is the Run of the page.
+  it("is the record of the branch point at the turn of a branch view", () => {
+    const shown = branchView(RECORD, runOf(RUN, CONVERSATION), EARLIER_RUN, VIEW)!;
+    const again = id("498");
+
+    expect(branchView(shown, shown.shownRun, EARLIER_RUN, again)).toEqual({ ...shown, correlationId: again });
   });
 
   it("gives no view at a Run that no shown turn has", () => {
     expect(branchView(RECORD, runOf(RUN, CONVERSATION), id("199"), VIEW)).toBeUndefined();
   });
 
-  it("gives no view at the last turn before its Run read", () => {
+  it("gives no view at the last turn while the record has no Run", () => {
     expect(branchView(RECORD, undefined, RUN, VIEW)).toBeUndefined();
   });
 });

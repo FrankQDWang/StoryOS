@@ -3,7 +3,7 @@ import { StoryOSProtocolError } from "../../../generated/typescript/storyos-publ
 import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, PanelSend, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
-import type { HeldSend } from "./assistant-request-record.ts";
+import type { HeldSend, RecordRun } from "./assistant-request-record.ts";
 import { REGENERATE_FAILED_SENTENCE } from "./assistant-versions.ts";
 import { settledRun } from "./assistant-run-outcome.ts";
 import { clearResendRunControl, clearRunControl, freezeRunControl, readRunControl, saveRunControl,
@@ -76,7 +76,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
   starting?: boolean;
   current?: ConversationSelection | undefined;
-  run?: GetAgentRunResponse | undefined;
+  /** The Run of the current turn of the record. */
+  run?: RecordRun | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
   skills?: readonly SkillCatalogEntry[] | undefined;
   /** The model of the Project for the choice button, or `undefined` when the composer shows no choice button. */
