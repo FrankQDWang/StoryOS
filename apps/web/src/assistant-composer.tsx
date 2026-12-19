@@ -125,6 +125,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const recovered = useRef(false);
   // True from the first render while the storage has a run control that the page load did not take yet.
   const [unloaded, setUnloaded] = useState(() => context !== undefined && readRunControl(context.scope) !== undefined);
+  /** Ends the hold of `unloaded` when a step before the page load removed the stored control. */
+  const released = () => {
+    if (!recovered.current && context !== undefined && readRunControl(context.scope) === undefined) setUnloaded(false);
+  };
   // While a run control of the page waits or holds a message, no branch starts, so no control goes into a view (#2408).
   const controlHeld = unloaded || pending !== undefined || busy || resend !== undefined;
   useLayoutEffect(() => onControlHeld?.(controlHeld), [controlHeld]);
@@ -153,6 +157,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     edited.current = true;
     // While a send has the message, its resend record stays until the store of its request record (`recorded`).
     if (context !== undefined && taken.current === undefined) clearResendRunControl(context.scope);
+    released();
   };
   const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: takesSkill && !choice.open,
     onMessage: (text) => {
@@ -271,7 +276,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
     }
   };
 
-  const recorded = () => { if (context !== undefined) clearResendRunControl(context.scope); };
+  const recorded = () => {
+    if (context !== undefined) clearResendRunControl(context.scope);
+    released();
+  };
   /** True when an edit of the author took over the message of a guidance. The message of a card is not in the field. */
   const overtaken = (intent: RunControlIntent) => intent.kind === "guidance" && intent.card !== true && edited.current;
   /**

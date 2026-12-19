@@ -589,8 +589,8 @@ export function createAssistantRequestRecord({
   let storedReadDone = state.reference === undefined;
   let addressed: string | undefined;
   // The address opens one time: at `openAddressed` or after the first Run read, whichever comes first (#2155). A record
-  // that the author chose before then (an open, a version, 新对话, a branch) takes its place, and the address opens no
-  // more (#2408).
+  // that the author chose before then (an open, a version, 新对话, a branch, a send, a message that waits for the save)
+  // takes its place, and the address opens no more (#2408).
   let addressTaken = false;
   const openAddress = () => {
     if (addressed === undefined || addressTaken) return;
@@ -1065,6 +1065,7 @@ export function createAssistantRequestRecord({
     if (closed || chapterId === undefined || !input.canSubmit || !input.available || state.sending
       || state.opening !== undefined || unresolved(state)
       || (regenerate === true ? !regenerable(state) : message.length === 0)) return false;
+    addressTaken = true;
     const admissionWait = createChallengeAdmissionWait(challengeTimers ?? timers);
     admission = admissionWait;
     const from = mark();
@@ -1320,6 +1321,7 @@ export function createAssistantRequestRecord({
         || (input.regenerate === true ? !regenerable(state) : input.message.length === 0)) {
         return undefined;
       }
+      addressTaken = true;
       const exchange = nextExchange(input);
       held = { exchange, onReturned: input.onReturned };
       // As at the click of a send, the sentence of an earlier step goes.

@@ -671,12 +671,13 @@ const forks = (panel: Panel) => [panel.history(), panel.current()]
 // stored message that waits for its resend holds it too, from the first render until the page load takes it.
 it.each([["while the answer waits", "waits"], ["after a failed answer", "failure"],
   ["after a reload that sends it again", "reload"], ["until a retained answer", "retained"],
-  ["after a reload, until the page load takes a stored message", "resend"]] as const)(
+  ["after a reload, until the page load takes a stored message", "resend"],
+  ["after a reload, until an edit removes a stored message", "edit"]] as const)(
   "shows no 从这里分出新对话 while a steering message of the Run waits for its answer, %s", async (_, order) => {
     const { panel, steering } = await steered();
     let again = steering;
     if (order === "failure") {
-      steering.give(jsonResponse({ code: "internal_error" }, 500));
+      steering.give(jsonResponse({ code: "project_store_unavailable" }, 503));
       await expect.poll(() => panel.status()).toBe("操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。");
     } else if (order === "reload") {
       panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
@@ -684,7 +685,7 @@ it.each([["while the answer waits", "waits"], ["after a failed answer", "failure
       again = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       await panel.reload();
       await expect.poll(() => again.state.asked).toBe(true);
-    } else if (order === "resend") {
+    } else if (order === "resend" || order === "edit") {
       // The page ended after a conflicted answer and before the resend: its message waits in the storage.
       sessionStorage.setItem(`run_control:${OWNER}:${PROJECT}`,
         JSON.stringify({ ...JSON.parse(storedControl()!) as object, resend: true }));
@@ -695,6 +696,14 @@ it.each([["while the answer waits", "waits"], ["after a failed answer", "failure
       await expect.poll(() => panel.answers(panel.current())).toEqual(["Second answer."]);
       await expect.poll(() => assistance.state.asked).toBe(true);
       const waiting = forks(panel);
+      if (order === "edit") {
+        // The edit removes the stored message, as before #2408, so nothing holds the branch before the page load.
+        await userEvent.type(field(panel), "!");
+        await expect.poll(() => storedControl()).toBe(null);
+        expect({ waiting, after: forks(panel) }).toEqual({ waiting: [false, false], after: [true, true] });
+        assistance.give(jsonResponse({ ...assistanceFixture, project_scope: scope }));
+        return;
+      }
       assistance.give(jsonResponse({ ...assistanceFixture, project_scope: scope }));
       await expect.poll(() => panel.status()).toBe("上次的消息未发送，已放回输入框。请检查后重新发送。");
 

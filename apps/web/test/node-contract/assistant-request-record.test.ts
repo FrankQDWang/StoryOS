@@ -3706,6 +3706,57 @@ describe("a branch of a Conversation", () => {
         .toEqual({ shown: chosen, unexpected: [] });
     });
 
+  // A send of the author, also a message that waits for the save, is a choice of the author too: the read of the branch
+  // point ends during its wait or after it, and the address does not open.
+  it.each(["a send that the Server admits", "a send whose Challenge fails", "a message that waits for the save"] as const)(
+    "opens no address after %s of the first message of a stored view before its Run read ended", async (order) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      record.module.branch(PRIOR);
+      record.close();
+      const reading = server.hold(read(PRIOR));
+      const reloaded = begin(server, { storage: record.storage });
+      reloaded.module.openAddressed(ADDRESSED);
+      await until(() => reading.state.asked);
+      server.serve(TREE, treeRead);
+      const waiting = server.hold(CHALLENGE);
+      if (order === "a send that the Server admits") {
+        server.serve(CREATE, () => json(branchAdmitted, 202));
+        server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
+      }
+      const view = shape(reloaded.module.snapshot().reference);
+
+      if (order === "a message that waits for the save") reloaded.hold();
+      else reloaded.send();
+      if (order !== "a send whose Challenge fails") {
+        if (order === "a send that the Server admits") await until(() => waiting.state.asked);
+        reading.give(answer(PRIOR, CONVERSATION));
+        await until(() => server.served.includes(read(PRIOR)));
+        await quiet();
+        if (order === "a send that the Server admits") {
+          waiting.give(challenge);
+          await until(() => reloaded.view().runId === NEW_RUN && reloaded.view().run === "completed");
+        }
+      } else {
+        await until(() => waiting.state.asked);
+        waiting.give(problem("project_store_unavailable"), 503);
+        await until(() => !reloaded.view().sending);
+        reading.give(answer(PRIOR, CONVERSATION));
+        await until(() => server.served.includes(read(PRIOR)));
+        await quiet();
+      }
+
+      const now = reloaded.module.snapshot();
+      expect({ runId: now.reference?.runId, view: shape(now.reference) === undefined ? undefined
+        : JSON.stringify(shape(now.reference)) === JSON.stringify(view), held: now.shownSend !== undefined,
+      status: reloaded.view().status, unexpected: server.unexpected }).toEqual(
+        order === "a send that the Server admits"
+          ? { runId: NEW_RUN, view: false, held: false, status: "", unexpected: [] }
+          : order === "a send whose Challenge fails"
+            ? { runId: PRIOR, view: true, held: false, status: SEND_FAILED, unexpected: [] }
+            : { runId: PRIOR, view: true, held: true, status: "", unexpected: [] });
+    });
+
   // The read of the branch point after a reload answers while the first message waits for its Challenge.
   it.each([["refused", 422], ["admitted", 202]])(
     "keeps the newest Run of the branch point that the page read when the first message is %s", async (_, code) => {
