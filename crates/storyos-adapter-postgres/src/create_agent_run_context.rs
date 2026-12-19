@@ -33,12 +33,13 @@ pub(crate) struct PassageContextInput<'a> {
 pub(crate) enum RunFacts<'a> {
     /// A RunStep of the Worker reads them from the records of the Run.
     Stored,
-    /// The Run start gives the values that its transaction wrote. Only an existing Conversation
-    /// can have earlier turns, so only its start reads them.
+    /// The Run start gives the values that its transaction wrote. Only a Run with a Run before
+    /// it has earlier turns: each place but the first Run of a new Conversation after no named
+    /// Run, so a branch reads the turns of its path (ADR 0140).
     Start {
         instruction: Option<&'a storyos_core::BoundInstruction>,
         catalog: &'a [storyos_core::SkillCatalogEntry],
-        conversation: &'a ConversationSelection,
+        place: (&'a ConversationSelection, &'a storyos_application::RunPlace),
     },
 }
 
@@ -205,15 +206,13 @@ pub(crate) async fn persist_current_passage_assembly(
     };
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
     let earlier = match &command.run_facts {
-        RunFacts::Stored
-        | RunFacts::Start {
-            conversation: ConversationSelection::Existing { .. },
-            ..
-        } => super::earlier_turns::load(client, scope, command.run_id).await?,
         RunFacts::Start {
-            conversation: ConversationSelection::New,
+            place: (ConversationSelection::New, storyos_application::RunPlace::AfterNewest),
             ..
         } => Vec::new(),
+        RunFacts::Stored | RunFacts::Start { .. } => {
+            super::earlier_turns::load(client, scope, command.run_id).await?
+        }
     };
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
     if let Some(candidates) = command.tool_results {

@@ -192,6 +192,7 @@ fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() 
         r#"{"kind":"new"}"#,
         r#"{"kind":"existing","conversation_id":"v"}"#,
         r#"{"kind":"existing","conversation_id":"v","after_run_id":"r"}"#,
+        r#"{"kind":"branch","run_id":"r"}"#,
     ];
     let fields = [message, target, skills];
     // Each subset of the three fields, as the bits of `subset`.
@@ -234,6 +235,10 @@ fn each_combination_of_the_selection_kind_and_the_message_fields_has_its_form() 
         r#"{"kind":"existing","conversation_id":"v","after_run_id":null}"#,
         r#"{"kind":"existing","conversation_id":"v","run_id":"r"}"#,
         r#"{"kind":"version","conversation_id":"v","run_id":"r","after_run_id":"r"}"#,
+        r#"{"kind":"branch"}"#,
+        r#"{"kind":"branch","run_id":null}"#,
+        r#"{"kind":"branch","run_id":"r","conversation_id":"v"}"#,
+        r#"{"kind":"branch","run_id":"r","after_run_id":"r"}"#,
     ] {
         assert_eq!(form(kind, &[message, target]), None, "{kind}");
     }

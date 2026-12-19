@@ -117,6 +117,11 @@ pub enum ConversationSelection {
         conversation_id: String,
         run_id: String,
     },
+    /// The first message of a branch: a new Conversation whose first Run comes after `run_id`, a
+    /// completed Run of the author in another Conversation (ADR 0140).
+    Branch {
+        run_id: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

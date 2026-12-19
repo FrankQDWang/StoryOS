@@ -20,6 +20,8 @@ use crate::command_sequence::unavailable;
 /// - `missing`: the named Conversation does not exist.
 /// - `named_run_outside`: the named Run of `place` is not a Run of the author in the named
 ///   Conversation (in any Conversation for a new one).
+/// - `named_run_unfinished`: the named Run of a branch (a new Conversation) is a Run of the author
+///   that is not completed (ADR 0140).
 /// - `named_run_followed`: a Run of the named Conversation comes after the named Run
 ///   (`next_conversation_run`). A branch at the named Run is in another Conversation, so it does
 ///   not count.
@@ -53,6 +55,11 @@ pub(super) async fn place_admission(
                              ($1::text::uuid, $2::text::uuid, $5::text::uuid)
                          AND named.run_kind = 'author'
                          AND ($3::text IS NULL OR named.conversation_id = $3::text::uuid)),
+                    $3::text IS NULL AND EXISTS (
+                      SELECT 1 FROM storyos.agent_runs AS named
+                       WHERE (named.owner_user_id, named.project_id, named.run_id) =
+                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
+                         AND named.run_kind = 'author' AND named.status <> 'completed'),
                     $5::text IS NOT NULL AND EXISTS ",
                 crate::agent_run_path::next_conversation_run!(
                     "$1::text::uuid",
@@ -86,8 +93,9 @@ pub(super) async fn place_admission(
     Ok(ConversationAdmission {
         missing: row.get(/*idx*/ 0),
         named_run_outside: row.get(/*idx*/ 1),
-        named_run_followed: row.get(/*idx*/ 2),
-        busy: row.get::<_, Option<bool>>(/*idx*/ 3) == Some(true),
+        named_run_unfinished: row.get(/*idx*/ 2),
+        named_run_followed: row.get(/*idx*/ 3),
+        busy: row.get::<_, Option<bool>>(/*idx*/ 4) == Some(true),
     })
 }
 
