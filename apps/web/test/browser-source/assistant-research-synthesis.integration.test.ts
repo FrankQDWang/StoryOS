@@ -166,7 +166,7 @@ it.each([
       showsIdentifier: false,
     },
     sent: 1,
-    conversation: { kind: "existing", conversation_id: CONVERSATION },
+    conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN },
     message: { text: USE_RESEARCH_MESSAGE },
     target: { kind: "current_chapter", chapter_id: CHAPTER },
   });

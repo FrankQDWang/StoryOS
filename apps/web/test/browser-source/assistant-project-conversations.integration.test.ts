@@ -557,7 +557,7 @@ it("continues the opened Conversation, and `新对话` then starts a new Convers
 
   expect({ conversations: panel.creates.map((request) => request.create_agent_run_input.conversation),
     continued, last: panel.exchanges().at(-1) }).toEqual({
-    conversations: [{ kind: "existing", conversation_id: A }, { kind: "new" }],
+    conversations: [{ kind: "existing", conversation_id: A, after_run_id: id("f12") }, { kind: "new" }],
     continued: [["dialogue-style-guide", "A first", "Answer to A first"], ["A second", "Answer to A second"],
       ["A third", "Answer to A third"]],
     last: ["C first", "Answer to C first"],

@@ -89,9 +89,10 @@ export async function verifyProductionProjectConversations(context: BrowserConte
     await page.locator(`[data-assistant-run-id="${a.runId}"][data-assistant-dispatch="completed"]`).waitFor();
     assert.deepEqual(await exchanges(page), [[MESSAGE_A, resultA]]);
 
-    // 4. The next message continues A, and its exchange follows the first exchange of A.
+    // 4. The next message continues A after its last shown Run, and its exchange follows the first exchange of A.
     const a2 = await send(page, MESSAGE_A2);
-    assert.deepEqual(a2.request.create_agent_run_input.conversation, { kind: "existing", conversation_id: a.conversationId });
+    assert.deepEqual(a2.request.create_agent_run_input.conversation,
+      { kind: "existing", conversation_id: a.conversationId, after_run_id: a.runId });
     assert.equal(a2.conversationId, a.conversationId);
     await settled(a2.runId);
     const continued = await exchanges(page);

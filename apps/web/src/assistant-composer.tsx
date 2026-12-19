@@ -4,6 +4,7 @@ import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, Sk
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, PanelSend, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
 import type { HeldSend } from "./assistant-request-record.ts";
+import { REGENERATE_FAILED_SENTENCE } from "./assistant-versions.ts";
 import { settledRun } from "./assistant-run-outcome.ts";
 import { clearResendRunControl, clearRunControl, freezeRunControl, readRunControl, saveRunControl,
   submitRunControl, type RunControlIntent } from "./run-control-intent.ts";
@@ -14,7 +15,7 @@ import {
   draftEntries, removeDraftReference, sentDraftEntries, useReferenceDraft, type DraftReference,
 } from "./selection-reference-draft.ts";
 import {
-  keepCardText, publishComposerPort, takeKeptCardTexts, useKeptCardTexts, type ComposerPort,
+  keepCardText, publishComposerPort, takeKeptTexts, useKeptCardTexts, type ComposerPort,
 } from "./composer-port.ts";
 import { SKILL_SELECTION_LIMIT } from "./skill-selection.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -38,10 +39,13 @@ type ConversationSelection = { runId?: string; conversationId?: string; conversa
 /** `read`: the keys of the draft references that the message sends. The send reads them at its start (ADR 0106). */
 type WaitingSend = { text: string; references: SentReferences; read: readonly string[]; skills: SentSkills | undefined;
   chosen: string | undefined; selection: ConversationSelection | undefined; selected: () => boolean;
-  release: () => void };
+  release: () => void; regenerate?: true };
 
-/** What a send took from the composer at its start: the draft and its Skills. */
-type TakenSend = { draft: string; skills: readonly SkillPackageReference[] };
+/** What a send took from the composer at its start: the draft and its Skills. A 重新生成 took nothing. */
+type TakenSend = { draft: string; skills: readonly SkillPackageReference[] } | { regenerate: true };
+
+/** The references of a send with no reference: a 重新生成. */
+const NO_REFERENCES: SentReferences = { references: [], labels: [], keys: [] };
 
 /** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
 const sameSelection = (left: ConversationSelection | undefined, right: ConversationSelection | undefined) =>
@@ -60,8 +64,10 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained, onReveal }: {
+  regenerable = false, onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
+  /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
+  regenerable?: boolean;
   available: boolean;
   sending: boolean;
   /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
@@ -292,12 +298,15 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const back = taken.current;
     if (back === undefined) return;
     taken.current = undefined;
+    if ("regenerate" in back) return;
     setMessage((now) => now.length === 0 ? back.draft : `${back.draft}\n${now}`);
     setHiddenKeys([]);
     if (back.skills.length > 0) picker.restore(back.skills);
   };
   // The Server refused the Skills, so they do not go back.
-  const skillsRefused = () => { if (taken.current !== undefined) taken.current = { ...taken.current, skills: [] }; };
+  const skillsRefused = () => {
+    if (taken.current !== undefined && !("regenerate" in taken.current)) taken.current = { ...taken.current, skills: [] };
+  };
   const skillsOf = (selected: readonly SkillPackageReference[]): SentSkills | undefined => selected.length === 0
     ? undefined : { references: [...selected], unavailable: skillsRefused };
 
@@ -396,6 +405,31 @@ export function AssistantComposer({ context, available, sending, starting = fals
     return true;
   };
 
+  // The one rule of the control and of the press of 重新生成: the rules of the record and a send now or after the save.
+  const regenerableRun = regenerable && context !== undefined && !active && free && waiting === undefined
+    && context.chapterId !== undefined && known && (context.canSubmit || canWait) ? current?.runId : undefined;
+  /** 重新生成 of the shown Run: it takes the waits of a send, and it takes nothing from the composer. */
+  const regenerate = (runId: string): boolean => {
+    if (context === undefined || regenerableRun !== runId) return false;
+    if (!context.canSubmit) {
+      const release = onHold({ message: "", references: NO_REFERENCES, selected: undefined, regenerate: true,
+        onReturned: () => {
+          setWaiting(undefined);
+          giveBack();
+        } });
+      if (release === undefined) return false;
+      setWaiting({ text: "", references: NO_REFERENCES, read: [], skills: undefined, chosen, selection: current,
+        selected: onRunControl().selected, release, regenerate: true });
+      taken.current = { regenerate: true };
+      return true;
+    }
+    // A 重新生成 takes no message, so the resend record of a steering input stays.
+    if (!onSend({ message: "", regenerate: true, onAdmitted: admitted, references: NO_REFERENCES, onRecorded: undefined,
+      selected: undefined, onReturned: giveBack })) return false;
+    taken.current = { regenerate: true };
+    return true;
+  };
+
   // The card of selected text (docs/design/ui-standards.md, "Manuscript") sends and adds Skills by this composer.
   const cardSend: ComposerPort["send"] = (text, entries, tracked) => {
     if (context === undefined) return false;
@@ -408,8 +442,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     else clearDraftReferences(context.scope, added.own);
     return started;
   };
-  const latestPort = useRef({ cardSend, add: picker.add, onReveal });
-  latestPort.current = { cardSend, add: picker.add, onReveal };
+  const latestPort = useRef({ cardSend, add: picker.add, onReveal, regenerate });
+  latestPort.current = { cardSend, add: picker.add, onReveal, regenerate };
   const focusField = useRef(false);
   const offered = !takesSkill || skills === undefined || picker.selected.length >= SKILL_SELECTION_LIMIT ? []
     : skills.filter((skill) => !picker.selected.some((selected) => selected.name === skill.reference.name));
@@ -425,9 +459,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
         focusField.current = true;
         latestPort.current.onReveal?.();
       },
-      reveal: () => latestPort.current.onReveal?.() });
+      reveal: () => latestPort.current.onReveal?.(),
+      regenerable: regenerableRun, regenerate: (runId) => latestPort.current.regenerate(runId) });
     return () => publishComposerPort(scope, undefined);
-  }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey]);
+  }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey, regenerableRun]);
   // The field takes the focus after a Skill of the card, when the panel shows it.
   useLayoutEffect(() => {
     const field = composerBox.current?.querySelector("textarea");
@@ -440,9 +475,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const texts = takeKeptCardTexts(context.scope);
+    const { texts, edit } = takeKeptTexts(context.scope);
     setMessage((now) => [now, ...texts].filter((text) => text.length > 0).join("\n"));
-    authorEdit();
+    if (edit) authorEdit();
     onReveal?.();
   }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
 
@@ -467,11 +502,15 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const selected = waiting.selected() && sameSelection(waiting.selection, current);
     if (context?.canSubmit !== true && canWait && selected) return;
     setWaiting(undefined);
+    const again = waiting.regenerate === true;
     if (context?.canSubmit === true && !active && selected && onSend({ message: waiting.text, onAdmitted: admitted,
-      references: referencesAtSend(waiting), onRecorded: recorded, selected: waiting.skills, onReturned: giveBack,
-      held: { chosen: waiting.chosen } })) return;
+      references: again ? NO_REFERENCES : referencesAtSend(waiting), onRecorded: again ? undefined : recorded,
+      selected: waiting.skills, onReturned: giveBack, held: { chosen: waiting.chosen },
+      ...(again ? { regenerate: true } : {}) })) return;
     waiting.release();
     giveBack();
+    // A message goes back into the input with no sentence. A 重新生成 has nothing to give back, so it says so.
+    if (again && selected) onStatus(REGENERATE_FAILED_SENTENCE);
   }, [waiting, context?.canSubmit, canWait, active, current]);
 
   const shownEntries = draft.entries.filter((entry) => !hiddenKeys.includes(entry.key));

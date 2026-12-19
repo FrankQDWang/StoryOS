@@ -11,13 +11,23 @@ export function refusedWith(error: unknown,
   code: "instruction_over_item_limit" | "challenge_invalid" | "assistance_unavailable" | "export_selection_changed"
     | UpdateMemoryEntryRefusalCode,
 ): boolean {
-  if (!(error instanceof StoryOSProtocolError) || error.status !== 422 || typeof error.responseBody !== "string") {
-    return false;
-  }
+  return error instanceof StoryOSProtocolError && error.status === 422 && problemCode(error.responseBody) === code;
+}
+
+/** The problem code of a refused command (a 4xx answer), "" when its body has none, or `undefined` for another error. */
+export function commandRefusalCode(error: unknown): string | undefined {
+  if (!(error instanceof StoryOSProtocolError) || error.code !== "command_http_error" || error.status === undefined
+    || error.status < 400 || error.status >= 500) return undefined;
+  return problemCode(error.responseBody) ?? "";
+}
+
+function problemCode(body: string | undefined): string | undefined {
+  if (typeof body !== "string") return undefined;
   try {
-    return (JSON.parse(error.responseBody) as { code?: unknown }).code === code;
+    const code = (JSON.parse(body) as { code?: unknown }).code;
+    return typeof code === "string" ? code : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
