@@ -9,7 +9,7 @@ import type {
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
-  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, runResults, settledRun,
+  RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, answered, proposalSentence, runResults, settledRun,
   keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -19,7 +19,7 @@ import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
-  readConversationRows, readNewestRun, type ConversationRows, type OpenedConversation,
+  readConversationRows, readNewestRun, type BranchPoint, type ConversationRows, type OpenedConversation,
 } from "./project-conversation-read.ts";
 import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
 import {
@@ -82,7 +82,13 @@ export type RequestReference = {
   snapshotId?: string;
   runId?: string;
   conversationId?: string;
-  conversationChoice?: "new";
+  /** "new": the next message starts a new Conversation. "branch": it starts a branch at `branchedFrom` (ADR 0140). */
+  conversationChoice?: "new" | "branch";
+  /**
+   * The Run that the shown branch starts after. Before the first message only the page has it, after the admission it
+   * is the Run that the page sent, and each Conversation read replaces it with `branched_from`.
+   */
+  branchedFrom?: BranchPoint;
   history?: TranscriptExchange[];
   /** The references of the message, and their labels for the history. */
   references?: SelectionReference[];
@@ -110,7 +116,7 @@ export type SentSkills = { references: SkillPackageReference[]; unavailable: () 
 
 /** The exchange of a send that the panel shows from the click to the store of its request record (ADR 0123). */
 export type ShownSend = Pick<RequestReference, "message" | "chapterId" | "conversationId" | "history" | "opened"
-  | "referenceLabels" | "skillNames" | "sentAt" | "versions" | "versionOf">;
+  | "referenceLabels" | "skillNames" | "sentAt" | "versions" | "versionOf" | "branchedFrom">;
 
 /** What the panel shows of the request record. */
 export type RequestSnapshot = {
@@ -198,6 +204,11 @@ export interface AssistantRequestRecord {
   hold(input: HeldSend): (() => void) | undefined;
   /** `新对话`: the next message starts a new Conversation. */
   newConversation(): void;
+  /**
+   * 从这里分出新对话 at the shown turn of `runId`: the branch view, whose next message starts a branch after that Run
+   * (ADR 0140). Nothing goes to the Server before that message.
+   */
+  branch(runId: string): void;
   /** Shows the path through the version `runId` of a shown turn, and follows its last Run (ADR 0137). */
   showVersion(runId: string): void;
   /** Starts a run control or a wait for the save in the Conversation selection of now. */
@@ -259,7 +270,10 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
         || ![ref.opened.conversationId, ref.opened.firstRunId].every((value) => UUID.test(value))
         || typeof ref.opened.truncated !== "boolean"))
       || (ref.conversationId !== undefined && !UUID.test(ref.conversationId))
-      || (ref.conversationChoice !== undefined && ref.conversationChoice !== "new")
+      || (ref.conversationChoice !== undefined && ref.conversationChoice !== "new" && ref.conversationChoice !== "branch")
+      || (ref.branchedFrom === undefined ? ref.conversationChoice === "branch" : ref.branchedFrom === null
+        || typeof ref.branchedFrom !== "object" || !UUID.test(ref.branchedFrom.conversationId)
+        || !UUID.test(ref.branchedFrom.runId))
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -336,6 +350,64 @@ export function resultText(run: ShownRun): string | undefined {
 function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
   const names = (run.skill_uses ?? []).flatMap((use) => use.provenance === "author_selected" ? [use.name] : []);
   return names.length === 0 ? {} : { skillNames: names };
+}
+
+/**
+ * The earlier turns of the path that `reference` shows. A branch shows the turns of its path in each Conversation. Each
+ * other record shows only the turns of its own Conversation, because a browser session of an earlier version can hold
+ * exchanges of an earlier Conversation. After `新对话` there is none.
+ */
+export function pathTurns(reference: Pick<RequestReference, "history" | "conversationId" | "conversationChoice"
+  | "branchedFrom">): TranscriptExchange[] {
+  if (reference.conversationChoice === "new") return [];
+  const history = reference.history ?? [];
+  return reference.branchedFrom !== undefined ? history
+    : history.filter((exchange) => exchange.conversationId === reference.conversationId);
+}
+
+/** The exchange of the current turn of `reference`, with its Run, as an earlier turn of the next record. */
+function exchangeOf(reference: RequestReference, run: GetAgentRunResponse): TranscriptExchange {
+  const result = resultText(run);
+  return {
+    requestId: reference.correlationId, chapterId: reference.chapterId, conversationId: run.conversation_id,
+    runId: run.run_id, run, message: reference.message, status: run.status,
+    ...(reference.referenceLabels === undefined ? {} : { referenceLabels: reference.referenceLabels }),
+    ...(reference.skillNames === undefined ? {} : { skillNames: reference.skillNames }),
+    ...(reference.guidance === undefined ? {} : { guidance: reference.guidance }),
+    ...(reference.sentAt === undefined ? {} : { sentAt: reference.sentAt }),
+    ...(result === undefined ? {} : { result }),
+    ...(reference.versions === undefined ? {} : { versions: reference.versions }),
+  };
+}
+
+/**
+ * The record of the branch view at the shown turn of `runId` (ADR 0140): the turns of the shown path up to it, and no
+ * current turn. Gives `undefined` when no shown turn has that Run, or when its Run is not completed with an answer.
+ */
+export function branchView(reference: RequestReference, run: GetAgentRunResponse | undefined, runId: string)
+  : RequestReference | undefined {
+  const turns = [...pathTurns(reference),
+    ...reference.conversationChoice === undefined && run?.run_id === reference.runId && run !== undefined
+      ? [exchangeOf(reference, run)] : []];
+  const at = turns.findIndex((turn) => turn.runId === runId);
+  const turn = turns[at];
+  if (turn?.run === undefined || !branchable(turn.run)) return undefined;
+  return { ...reference, conversationChoice: "branch", branchedFrom: { conversationId: turn.conversationId, runId },
+    history: turns.slice(0, at + 1) };
+}
+
+/** True when a branch can start after `run`: it completed with an answer (ADR 0140). */
+export function branchable(run: ShownRun): boolean {
+  return run.status === "completed" && answered(run);
+}
+
+/**
+ * The earlier turns of a Conversation read. The rows of a branch have the Runs of its path in each Conversation, so each
+ * of them keeps the Conversation of its row; each row of another read is a Run of the read Conversation.
+ */
+export function openedTurns(read: ConversationRows, conversationId: string): (TranscriptExchange & { chapterId: string })[] {
+  return read.rows.slice(0, -1).map((row) =>
+    openedExchange(row, read.branchedFrom === undefined ? conversationId : row.conversation_id));
 }
 
 /**
@@ -907,8 +979,9 @@ export function createAssistantRequestRecord({
       if (!shows(from)) return;
       const next: RequestReference = {
         scope, message: row.author_message, chapterId: row.chapter_id, correlationId: uuidV7(cryptoImpl),
-        runId: row.run_id, conversationId, history: rows.slice(0, -1).map((earlier) => openedExchange(earlier, conversationId)),
+        runId: row.run_id, conversationId, history: openedTurns(read, conversationId),
         opened, ...selectedSkillNames(run), sentAt: row.created_at, ...shownVersions(row.versions),
+        ...(read.branchedFrom === undefined ? {} : { branchedFrom: read.branchedFrom }),
       };
       record(next, { opening: undefined, run, ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
@@ -942,25 +1015,17 @@ export function createAssistantRequestRecord({
     : Omit<RequestReference, "scope" | "correlationId"> => {
     const { reference: previous, run: previousRun } = state;
     if (regenerate === true && previous?.runId !== undefined) return versionExchange({ ...previous, runId: previous.runId }, new Date().toISOString());
+    const choice = previous?.conversationChoice;
     return {
       message, chapterId, sentAt: new Date().toISOString(),
-      ...(previous?.opened === undefined ? {} : { opened: previous.opened }),
-      ...(previous?.conversationId === undefined || previous.conversationChoice === "new"
+      ...(previous?.opened === undefined || choice === "new" ? {} : { opened: previous.opened }),
+      ...(previous?.conversationId === undefined || choice !== undefined
         ? {} : { conversationId: previous.conversationId }),
-      // A new Conversation has no exchange of the earlier Conversation.
-      history: previous === undefined || previousRun === undefined || previous.conversationChoice === "new" ? [] : [
-        ...(previous.history ?? []), {
-          requestId: previous.correlationId, chapterId: previous.chapterId, conversationId: previousRun.conversation_id,
-          runId: previousRun.run_id, run: previousRun,
-          message: previous.message, status: previousRun.status,
-          ...(previous.referenceLabels === undefined ? {} : { referenceLabels: previous.referenceLabels }),
-          ...(previous.skillNames === undefined ? {} : { skillNames: previous.skillNames }),
-          ...(previous.guidance === undefined ? {} : { guidance: previous.guidance }),
-          ...(previous.sentAt === undefined ? {} : { sentAt: previous.sentAt }),
-          ...(resultText(previousRun) === undefined ? {} : { result: resultText(previousRun)! }),
-          ...(previous.versions === undefined ? {} : { versions: previous.versions }),
-        },
-      ],
+      ...(previous?.branchedFrom === undefined || choice === "new" ? {} : { branchedFrom: previous.branchedFrom }),
+      // A new Conversation has no exchange of the earlier Conversation. A branch has the turns of the branch view.
+      history: choice === "branch" ? previous!.history ?? []
+        : previous === undefined || previousRun === undefined || choice === "new" ? []
+        : [...(previous.history ?? []), exchangeOf(previous, previousRun)],
       ...(sent.references.length === 0 ? {}
         : { references: sent.references, referenceLabels: sent.labels, referenceKeys: sent.keys }),
       ...(selected === undefined ? {} : { skillNames: selected.references.map((skill) => skill.name) }),
@@ -1015,7 +1080,9 @@ export function createAssistantRequestRecord({
         create_agent_run_input: {
           conversation: current.versionOf !== undefined && current.conversationId !== undefined
             ? { kind: "version", conversation_id: current.conversationId, run_id: current.versionOf }
-            : current.conversationId === undefined ? { kind: "new" }
+            // The first message of a branch names the Run that the branch starts after (ADR 0140).
+            : current.conversationId === undefined ? current.branchedFrom === undefined ? { kind: "new" }
+              : { kind: "branch", run_id: current.branchedFrom.runId }
             : { kind: "existing", conversation_id: current.conversationId,
               ...(afterRunId === undefined ? {} : { after_run_id: afterRunId }) },
           ...(current.versionOf !== undefined ? {} : {
@@ -1227,7 +1294,7 @@ export function createAssistantRequestRecord({
     },
     showVersion(runId) {
       const conversationId = state.reference?.conversationId;
-      if (closed || conversationId === undefined || state.reference?.conversationChoice === "new") return;
+      if (closed || conversationId === undefined || state.reference?.conversationChoice !== undefined) return;
       void open(conversationId, VERSION_READ_FAILED_SENTENCE, { through: runId });
     },
     newConversation() {
@@ -1238,7 +1305,20 @@ export function createAssistantRequestRecord({
       // from the memory and the storage, and the state is the state of a reload with no record (#2177).
       if (unresolved(state)) {
         keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false, shownSend: undefined });
-      } else keep({ ...reference, conversationChoice: "new" }, { status: "", shownSend: undefined });
+      } else {
+        const { branchedFrom: _branch, ...kept } = reference;
+        keep({ ...kept, conversationChoice: "new" }, { status: "", shownSend: undefined });
+      }
+      returned();
+    },
+    branch(runId) {
+      const { reference } = state;
+      if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
+      const view = branchView(reference, state.run, runId);
+      if (view === undefined) return;
+      // As at `新对话`: a held message goes back into the composer, and the earlier sentence goes.
+      const returned = takeHeld();
+      keep(view, { status: "", shownSend: undefined });
       returned();
     },
     runControl() {

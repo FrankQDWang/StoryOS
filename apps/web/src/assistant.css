@@ -195,6 +195,12 @@
 .answer-actions { display: flex; align-items: center; gap: 2px; min-height: 28px; margin: 6px 0 0 -7px; color: var(--muted); font-size: var(--text-12); opacity: 0; transition: opacity 120ms; }
 .answer-actions time { margin-left: 6px; white-space: nowrap; }
 .answer-actions [role="status"] { margin-left: 6px; }
+/* The line below the turns that a branch has from its original, with a hairline at each side (ADR 0140). */
+.assistant-branch-line { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--faint); font-size: var(--text-12); line-height: 18px; white-space: nowrap; }
+.assistant-branch-line::before, .assistant-branch-line::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.assistant-branch-line button { padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.assistant-branch-line button:hover:not(:disabled) { color: var(--ink); }
+.assistant-branch-line button:disabled { color: var(--faint); cursor: default; }
 /* The counter of the versions, with tabular figures, between its arrows of 20 px. */
 .answer-versions { display: flex; align-items: center; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .answer-versions .symbol-button { width: 20px; }
