@@ -756,19 +756,24 @@
         "agent_runs_path_kind_check": "CHECK (((run_kind = 'author'::text) OR ((predecessor_run_id IS NULL) AND (version_of_run_id IS NULL))))",
         "agent_runs_pkey": "PRIMARY KEY (owner_user_id, project_id, run_id)",
         "agent_runs_predecessor_fk": "FOREIGN KEY (owner_user_id, project_id, predecessor_run_id) REFERENCES storyos.agent_runs(owner_user_id, project_id, run_id)",
+        "agent_runs_predecessor_order_check": "CHECK ((predecessor_run_id < run_id))",
         "agent_runs_project_instruction_revision_fkey": "FOREIGN KEY (owner_user_id, project_id, project_instruction_revision_id) REFERENCES storyos.project_instruction_revisions(owner_user_id, project_id, instruction_revision_id)",
         "agent_runs_run_kind_check": "CHECK ((run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text, 'subrun'::text])))",
-        "agent_runs_version_of_check": "CHECK ((version_of_run_id <> run_id))",
-        "agent_runs_version_of_fk": "FOREIGN KEY (owner_user_id, project_id, version_of_run_id) REFERENCES storyos.agent_runs(owner_user_id, project_id, run_id)"
+        "agent_runs_version_of_fk": "FOREIGN KEY (owner_user_id, project_id, version_of_run_id) REFERENCES storyos.agent_runs(owner_user_id, project_id, run_id)",
+        "agent_runs_version_of_order_check": "CHECK ((version_of_run_id < run_id))"
       },
       "indexes": {
         "agent_runs_binding_idx": "CREATE INDEX agent_runs_binding_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, project_model_use_binding_revision, model_registration_revision)",
+        "agent_runs_conversation_order_idx": "CREATE INDEX agent_runs_conversation_order_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, conversation_id, run_id)",
         "agent_runs_grant_idx": "CREATE INDEX agent_runs_grant_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, grant_id)",
+        "agent_runs_old_form_order_idx": "CREATE INDEX agent_runs_old_form_order_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, conversation_id, run_id) WHERE ((predecessor_run_id IS NULL) AND (version_of_run_id IS NULL))",
         "agent_runs_one_live_conversation": "CREATE UNIQUE INDEX agent_runs_one_live_conversation ON storyos.agent_runs USING btree (owner_user_id, project_id, conversation_id) WHERE ((status)::text = ANY (ARRAY['queued'::text, 'claimed'::text, 'waiting'::text, 'paused'::text]))",
         "agent_runs_pkey": "CREATE UNIQUE INDEX agent_runs_pkey ON storyos.agent_runs USING btree (owner_user_id, project_id, run_id)",
+        "agent_runs_predecessor_idx": "CREATE INDEX agent_runs_predecessor_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, predecessor_run_id) WHERE (predecessor_run_id IS NOT NULL)",
         "agent_runs_receipt_idx": "CREATE INDEX agent_runs_receipt_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, receipt_id)",
         "agent_runs_registration_idx": "CREATE INDEX agent_runs_registration_idx ON storyos.agent_runs USING btree (model_registration_revision)",
-        "agent_runs_settings_idx": "CREATE INDEX agent_runs_settings_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, conversation_id, memory_settings_revision)"
+        "agent_runs_settings_idx": "CREATE INDEX agent_runs_settings_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, conversation_id, memory_settings_revision)",
+        "agent_runs_version_of_idx": "CREATE INDEX agent_runs_version_of_idx ON storyos.agent_runs USING btree (owner_user_id, project_id, version_of_run_id) WHERE (version_of_run_id IS NOT NULL)"
       },
       "owner": "storyos_owner",
       "policies": {

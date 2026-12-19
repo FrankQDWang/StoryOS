@@ -174,8 +174,10 @@ async fn insert_queued_run(
     project_model_use_binding_revision: &str,
     instruction_revision_id: Option<&str>,
 ) -> Result<(), CreateAgentRunError> {
-    // The Run before a message in an existing Conversation is its newest author Run of each
-    // status. The admission holds the lock of the Project, so two admissions cannot take one Run.
+    // The Run before a message is the named Run, or the newest author Run of each status of its
+    // Conversation. The admission holds the lock of the Project, so two admissions cannot take one
+    // Run, and its order check admitted only a `run_id` above the two (ADR 0137).
+    let (named, run_before, version_of) = crate::agent_run_path::place_columns(&command.place);
     client
         .execute(
             concat!(
@@ -183,7 +185,8 @@ async fn insert_queued_run(
                (owner_user_id, project_id, run_id, project_agent_id, conversation_id,
                 memory_settings_revision, grant_id, project_model_use_binding_revision,
                 chapter_id, author_message, status, receipt_id, model_registration_revision,
-                project_instruction_revision_id, run_kind, reasoning_effort, predecessor_run_id)
+                project_instruction_revision_id, run_kind, reasoning_effort, predecessor_run_id,
+                version_of_run_id)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                      $5::text::uuid, $6::text::uuid, $7::text::uuid, $8::text::uuid,
                      $9::text::uuid, $10, 'queued', $11::text::uuid,
@@ -193,12 +196,14 @@ async fn insert_queued_run(
                          AND binding.project_id = $2::text::uuid
                          AND binding.project_model_use_binding_revision = $8::text::uuid),
                      $12::text::uuid, $13, $14, ",
-                crate::agent_run_path::newest_conversation_run!(
+                crate::agent_run_path::placed_run_before!(
                     "$1::text::uuid",
                     "$2::text::uuid",
-                    "$5::text::uuid"
+                    "$5::text::uuid",
+                    "$15",
+                    "$16::text::uuid"
                 ),
-                ")"
+                ", $17::text::uuid)"
             ),
             &[
                 &envelope.project_scope.owner_user_id.as_ref(),
@@ -217,6 +222,9 @@ async fn insert_queued_run(
                 &command
                     .reasoning_effort
                     .map(storyos_core::ReasoningEffort::as_str),
+                &named,
+                &run_before,
+                &version_of,
             ],
         )
         .await

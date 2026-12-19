@@ -40,19 +40,18 @@ impl ProjectConversationReader for PostgresProjectReader {
         // Run identity order. The Run before the first Run of a branch is the branch point.
         let rows = transaction
             .query(
-                "SELECT conversation.conversation_id, conversation.first_author_message,
+                concat!(
+                    "SELECT conversation.conversation_id, conversation.first_author_message,
                         conversation.status,
                         to_char(conversation.first_at AT TIME ZONE 'UTC',
                                 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS first_run_created_at,
                         to_char(conversation.newest_at AT TIME ZONE 'UTC',
                                 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS newest_run_created_at,
-                        branch.conversation_id::text AS branch_conversation_id,
-                        branch.run_id::text AS branch_run_id
+                        start.branch_conversation_id::text AS branch_conversation_id,
+                        start.branch_run_id::text AS branch_run_id
                    FROM (SELECT run.conversation_id::text AS conversation_id,
                                 (array_agg(run.author_message ORDER BY run.run_id))[1]
                                   AS first_author_message,
-                                (array_agg(run.predecessor_run_id ORDER BY run.run_id))[1]
-                                  AS first_predecessor,
                                 (array_agg(run.status::text ORDER BY run.run_id DESC))[1] AS status,
                                 (array_agg(receipt.created_at ORDER BY run.run_id))[1] AS first_at,
                                 (array_agg(receipt.created_at ORDER BY run.run_id DESC))[1] AS newest_at
@@ -63,11 +62,16 @@ impl ProjectConversationReader for PostgresProjectReader {
                           WHERE run.owner_user_id = $1::text::uuid
                             AND run.project_id = $2::text::uuid
                           GROUP BY run.conversation_id) AS conversation
-                   LEFT JOIN storyos.agent_runs AS branch
-                     ON (branch.owner_user_id, branch.project_id, branch.run_id) =
-                        ($1::text::uuid, $2::text::uuid, conversation.first_predecessor)
+                   LEFT JOIN LATERAL ",
+                    crate::agent_run_path::conversation_start!(
+                        "$1::text::uuid",
+                        "$2::text::uuid",
+                        "conversation.conversation_id::uuid"
+                    ),
+                    " AS start ON true
                   ORDER BY conversation.newest_at DESC, conversation.conversation_id DESC
-                  LIMIT $3",
+                  LIMIT $3"
+                ),
                 &[
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),

@@ -196,18 +196,28 @@ impl ProjectCommand for CreateAgentRunInput {
                     .map_err(unavailable)
             },
             async {
-                match existing {
-                    None => Ok(ConversationAdmission::New),
-                    Some(conversation_id) => {
-                        read::conversation_admission(client, scope, conversation_id).await
+                // A new Conversation after no named Run has no Run before it to read.
+                match (existing, &self.place) {
+                    (None, storyos_application::RunPlace::AfterNewest) => {
+                        Ok(ConversationAdmission::New)
+                    }
+                    _ => {
+                        read::conversation_admission(
+                            client,
+                            scope,
+                            existing,
+                            &self.run_id,
+                            crate::agent_run_path::place_columns(&self.place).1,
+                        )
+                        .await
                     }
                 }
             },
             async {
-                match existing {
-                    None => Ok(Vec::new()),
-                    Some(conversation_id) => {
-                        read::earlier_skill_requirements(client, scope, conversation_id).await
+                match (existing, &self.place) {
+                    (None, storyos_application::RunPlace::AfterNewest) => Ok(Vec::new()),
+                    _ => {
+                        read::earlier_skill_requirements(client, scope, existing, &self.place).await
                     }
                 }
             },
@@ -254,12 +264,12 @@ impl ProjectCommand for CreateAgentRunInput {
                 },
             )?;
         let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
-        if existing.is_some() {
-            skill_requirements.extend(storyos_core::conversation_skill_requirements(
-                &earlier,
-                &skill_requirements,
-            ));
-        }
+        // `earlier` is empty when no Run comes before the new Run. A branch carries the Skills of
+        // the path that ends at its branch point (ADR 0137).
+        skill_requirements.extend(storyos_core::conversation_skill_requirements(
+            &earlier,
+            &skill_requirements,
+        ));
         let destination =
             self.destination
                 .clone()

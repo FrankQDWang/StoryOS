@@ -161,6 +161,7 @@ fn create_agent_run_input(
         skills,
         skill_selections,
         reasoning_effort,
+        place: storyos_application::RunPlace::AfterNewest,
     })
 }
 

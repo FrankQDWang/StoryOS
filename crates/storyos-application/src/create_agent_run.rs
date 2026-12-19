@@ -40,6 +40,21 @@ pub struct CreateAgentRunInput {
     /// The Reasoning Effort of the Run: the requested value or the default of the Registration of
     /// the destination (ADR 0110). `None` only with no destination.
     pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
+    /// The place of the Run in the tree of the Runs of its Project (ADR 0137).
+    pub place: RunPlace,
+}
+
+/// The place of a new Run of the author in the tree of the Runs of its Project (ADR 0137).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RunPlace {
+    /// After the newest Run of an existing Conversation, or the first Run of a new Conversation.
+    AfterNewest,
+    /// After `run_before` (`None`: a first turn), as a version of the turn of `version_of` when it
+    /// has a value. The command that names the two Runs checks them.
+    Named {
+        run_before: Option<String>,
+        version_of: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
