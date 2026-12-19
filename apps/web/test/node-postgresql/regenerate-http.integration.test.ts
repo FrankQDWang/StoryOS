@@ -81,7 +81,7 @@ test("each other combination of the selection kind and the message fields gets t
   const pick = (names: (keyof typeof fields)[]) =>
     Object.fromEntries(names.map((name) => [name, fields[name]])) as Partial<Input>;
   const conversations: Conversation[] = [{ kind: "new" }, { kind: "existing", conversation_id: id("e1") },
-    { kind: "existing", conversation_id: id("e1"), after_run_id: id("e2") }];
+    { kind: "existing", conversation_id: id("e1"), after_run_id: id("e2") }, { kind: "branch", run_id: id("e2") }];
   const cases = [
     ...[["author_message"], ["working_target"], ["skill_selections"], ["author_message", "working_target"],
       ["author_message", "skill_selections"], ["working_target", "skill_selections"],
