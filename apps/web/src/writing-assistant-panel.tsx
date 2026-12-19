@@ -526,13 +526,14 @@ export function WritingAssistantPanel({
   // does, and it is disabled while the composer cannot send.
   const composer = useComposerPort(context?.scope);
   // 重新生成 of the last turn of the shown path: its Run is settled and is a Run of the shown Conversation.
-  const again = opening === undefined && shownSend === undefined && !fresh
-    && reference?.runId !== undefined && currentRun?.run_id === reference.runId
-    && currentRun.conversation_id === reference.conversationId && currentTerminal && !sending && !unresolved
-    && !exitsLocked ? () => {
-      if (availability === "unavailable") setRefused(true);
-      else composer?.regenerate();
-    } : undefined;
+  // A Run that works leaves the record unresolved, so the control does not show then.
+  const againRun = opening === undefined && shownSend === undefined && !fresh && !sending && !unresolved
+    && currentRun?.run_id === reference?.runId && currentRun?.conversation_id === reference?.conversationId
+    ? reference?.runId : undefined;
+  const again = againRun === undefined ? undefined : () => {
+    if (availability === "unavailable") setRefused(true);
+    else composer?.regenerate(againRun);
+  };
   const useResearch = <button type="button" data-assistant-use-research=""
     disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
     onClick={() => {

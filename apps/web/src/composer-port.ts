@@ -19,10 +19,11 @@ export type ComposerPort = {
   /** Opens the panel. */
   reveal: () => void;
   /**
-   * Sends 重新生成 of the shown Run, with the waits of a send: a message that waits for the save waits, and the
-   * effort is the one that the composer shows. Gives false when it did not start.
+   * Sends 重新生成 of the Run `runId`, with the waits of a send: it waits for the save as a message does, and the
+   * effort is the one that the composer shows. Gives false when it did not start, also when `runId` is not the Run of
+   * the composer.
    */
-  regenerate: () => boolean;
+  regenerate: (runId: string) => boolean;
 };
 
 const ports = new Map<string, ComposerPort>();

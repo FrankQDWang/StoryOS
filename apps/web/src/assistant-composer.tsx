@@ -403,9 +403,9 @@ export function AssistantComposer({ context, available, sending, starting = fals
   };
 
   /** 重新生成 of the shown Run: it takes the waits of a send, and it takes nothing from the composer. */
-  const regenerate = (): boolean => {
+  const regenerate = (runId: string): boolean => {
     if (context === undefined || active || !free || waiting !== undefined || context.chapterId === undefined
-      || (current !== undefined && !known)) return false;
+      || !known || current?.runId !== runId) return false;
     if (!context.canSubmit) {
       if (!canWait) return false;
       const release = onHold({ message: "", references: NO_REFERENCES, selected: undefined, regenerate: true,
@@ -455,7 +455,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         latestPort.current.onReveal?.();
       },
       reveal: () => latestPort.current.onReveal?.(),
-      regenerate: () => latestPort.current.regenerate() });
+      regenerate: (runId) => latestPort.current.regenerate(runId) });
     return () => publishComposerPort(scope, undefined);
   }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey]);
   // The field takes the focus after a Skill of the card, when the panel shows it.
