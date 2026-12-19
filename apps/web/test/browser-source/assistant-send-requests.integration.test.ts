@@ -379,8 +379,8 @@ const lastMessage = () => [...document.querySelectorAll(".assistant-author-messa
 // The send button shows only when the author can send.
 const sendEnabled = () => authorCanSend();
 
-it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
-  + "again, and the author can send", async () => {
+it("shows the earlier exchange and the refusal sentence, and gives the message back, when a refusal comes after the "
+  + "panel of the Project opened again, and the author can send", async () => {
   const panel = await openedAgain(() => problem("conversation_busy", 422));
   const reopened = { ...panel.view(), message: lastMessage() };
   const asked = panel.requests.length;
@@ -391,11 +391,12 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`, ADR 0123).
+  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`, ADR 0123), and the
+  // refused message goes back into the input, as in the panel of the send (#2408).
   expect({ reopened, refused, enabled: sendEnabled(), stored: stored() }).toEqual({ stored: panel.first,
     reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
       status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: "Again." },
-    refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
+    refused: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
       status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
     enabled: true,
   });
