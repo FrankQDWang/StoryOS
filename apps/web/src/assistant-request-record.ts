@@ -598,6 +598,8 @@ export function createAssistantRequestRecord({
     void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
   };
   let closed = false;
+  // The record that the last send started from, by its correlation ID.
+  let sendBase: string | undefined;
 
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
@@ -940,8 +942,10 @@ export function createAssistantRequestRecord({
         const request = recordOf(from);
         if (!again && request !== undefined && toEarlierVersion(request)) return;
         // A stopped search reads no more (#2081), so the exits of a record with no Run ID open (#2177). While a send
-        // waits, the end of the send decides, and each sentence of the send shows in place of this one.
-        change({ failure: { correlationId: current.correlationId, sentence, ...state.sending ? { yielded: true } : {} },
+        // waits, the end of the send decides, and each sentence of the send shows in place of a failure of the record
+        // that the send started from.
+        const yielded = state.sending && current.correlationId === sendBase;
+        change({ failure: { correlationId: current.correlationId, sentence, ...yielded ? { yielded: true } : {} },
           ...(!again && !state.sending && recordOf(from) !== undefined && recordOf(from)?.runId === undefined
             ? { notFound: true } : {}) });
       },
@@ -1096,6 +1100,7 @@ export function createAssistantRequestRecord({
     // The send starts its work before the subscribers get `sending` and its exchange (rule 2 of #2150). A failure
     // sentence of a read gives way to each sentence of the send, until the next outcome of the follow: a failure before
     // the send here, and a failure during the send where the follow writes it.
+    sendBase = state.reference?.correlationId;
     set({ sending: true, status: "", shownSend: exchange,
       failure: state.failure && { ...state.failure, yielded: true } });
     const work = (async () => {
