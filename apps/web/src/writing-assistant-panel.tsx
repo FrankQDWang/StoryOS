@@ -498,10 +498,9 @@ export function WritingAssistantPanel({
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
 
-  // The arrows of each turn are off while a send or a Run of the panel works (ADR 0137). During the read of a click on
-  // an arrow they stay on, and the last click decides.
-  const switchable = !sending && shownSend === undefined && shownOpening === undefined && !unresolved && !exitsLocked
-    && (run === undefined || settledRun(run));
+  // The arrows of each turn are off while a send or a Run of the panel works (ADR 0137): a Run that works leaves the
+  // record unresolved. During the read of a click on an arrow they stay on, and the last click decides.
+  const switchable = !sending && shownSend === undefined && shownOpening === undefined && !unresolved;
   const versionSwitch = (turn: Pick<CurrentExchange, "runId" | "versions" | "versionOf">): VersionSwitch | undefined => {
     const versions = turnVersions(turn, switching);
     if (versions === undefined) return undefined;
