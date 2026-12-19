@@ -967,6 +967,11 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
             "run_has_following_turn",
             "The Run has a following turn. Read the Conversation again.",
         ),
+        CreateAgentRunRefusal::RunNotCompleted => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "run_not_completed",
+            "The Run is not completed. Start a branch at a completed Run.",
+        ),
         CreateAgentRunRefusal::WorkingTargetUnavailable => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "working_target_unavailable",

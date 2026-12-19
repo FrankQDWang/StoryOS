@@ -33,10 +33,17 @@ fn a_stored_request_that_the_contract_cannot_read_gets_422_turn_request_unreadab
     let chapter = "018f0000-0000-7001-8000-000000000301";
     let unreadable = Err((422, "turn_request_unreadable".to_owned()));
 
-    assert_eq!(
-        version(&request(r#"{"kind":"new"}"#, chapter)),
-        Ok("Write the next scene.".to_owned())
-    );
+    // The stored request of the first Run of a branch has the branch form (ADR 0140).
+    for conversation in [
+        r#"{"kind":"new"}"#,
+        r#"{"kind":"branch","run_id":"018f0000-0000-7001-8000-000000000a38"}"#,
+    ] {
+        assert_eq!(
+            version(&request(conversation, chapter)),
+            Ok("Write the next scene.".to_owned()),
+            "{conversation}"
+        );
+    }
     for payload in [
         "{}".to_owned(),
         "not json".to_owned(),

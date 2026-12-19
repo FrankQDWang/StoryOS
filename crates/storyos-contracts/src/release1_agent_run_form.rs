@@ -32,11 +32,14 @@ pub enum CreateAgentRunForm<'a> {
     },
 }
 
-/// The Conversation of a message: a new one, or an existing one after its newest Run or after a
-/// named Run.
+/// The Conversation of a message: a new one, an existing one after its newest Run or after a
+/// named Run, or a new one after a Run of another Conversation (a branch, ADR 0140).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MessageConversation<'a> {
     New,
+    Branch {
+        run_id: &'a str,
+    },
     Existing {
         conversation_id: &'a str,
         after_run_id: Option<&'a str>,
@@ -61,6 +64,7 @@ impl CreateAgentRunInput {
                 });
             }
             ConversationSelection::New {} => MessageConversation::New,
+            ConversationSelection::Branch { run_id } => MessageConversation::Branch { run_id },
             ConversationSelection::Existing {
                 conversation_id,
                 after_run_id,

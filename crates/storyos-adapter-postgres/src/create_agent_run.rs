@@ -397,7 +397,7 @@ impl ProjectCommand for CreateAgentRunInput {
                 run_facts: context::RunFacts::Start {
                     instruction: instruction.as_ref(),
                     catalog: &catalog,
-                    conversation: &self.conversation,
+                    place: (&self.conversation, &self.place),
                 },
             },
             &assistance.processing_destination_identity,

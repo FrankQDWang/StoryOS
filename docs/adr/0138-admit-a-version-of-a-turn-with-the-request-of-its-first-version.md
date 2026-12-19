@@ -33,7 +33,7 @@ The first version of the turn of R is R or a Run before it in the Conversation, 
 
 ## The Prior Response
 
-A version continues the response that the request of R continued, or none. The prior response of a Run is that of the nearest completed Run before it on its path in the same Conversation, and a version has the Run before R. So it does not get R, and the earlier turns that it sends, when it sends them, end before the turn of R. One difference: the first Run of a branch sends no earlier turns today, and its version sends the turns of the path up to its branch point, with the branch point Run. #2405 gives the first message of a branch.
+A version continues the response that the request of R continued, or none. The prior response of a Run is that of the nearest completed Run before it on its path in the same Conversation, and a version has the Run before R. So it does not get R, and the earlier turns that it sends, when it sends them, end before the turn of R.
 
 ## Considered Options
 

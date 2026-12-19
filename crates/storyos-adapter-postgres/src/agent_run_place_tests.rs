@@ -115,14 +115,11 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
             (None, "completed".into()),
         ]
     );
-    // The earlier turns end before the turn of the Run. The first Run of a branch sends none,
-    // and its version sends the turn of the branch point, which comes before it.
+    // The earlier turns end before the turn of the Run. The first Run of a branch and its
+    // version send the turn of the branch point, which comes before them (ADR 0140).
     assert_eq!(
-        versions[..3]
-            .iter()
-            .map(|sent| (&sent.1, &sent.2))
-            .collect::<Vec<_>>(),
-        [&completed, &refused, &first].map(|sent| (&sent.1, &sent.2))
+        versions.map(|sent| (&sent.1, &sent.2)),
+        [&completed, &refused, &first, &branch].map(|sent| (&sent.1, &sent.2))
     );
     // The prior response of a refused Run is that of the Run before it, so the place of its
     // version shows only in its columns and its path.
@@ -138,12 +135,8 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
         (serde_json::json!([d1, d2]), vec![d2v.clone(), d1.clone()])
     );
     assert_eq!(
-        (
-            branch.2.as_str(),
-            branch_version.2.contains(&c1),
-            branch_version.2.contains(&f1),
-        ),
-        ("None", true, false)
+        (branch.2.contains(&c1), branch.2.contains(&f1)),
+        (true, false)
     );
 }
 

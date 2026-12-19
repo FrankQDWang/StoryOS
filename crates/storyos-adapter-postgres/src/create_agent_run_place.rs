@@ -20,6 +20,9 @@ use crate::command_sequence::unavailable;
 /// - `missing`: the named Conversation does not exist.
 /// - `named_run_outside`: the named Run of `place` is not a Run of the author in the named
 ///   Conversation (in any Conversation for a new one).
+/// - `branch`: the new Run is the first Run of a new Conversation after a named Run (ADR 0140).
+/// - `named_run_unfinished`: the named Run is a Run of the author with no final answer: it is not
+///   completed, or it completed with no answer (ADR 0140).
 /// - `named_run_followed`: a Run of the named Conversation comes after the named Run
 ///   (`next_conversation_run`). A branch at the named Run is in another Conversation, so it does
 ///   not count.
@@ -53,6 +56,15 @@ pub(super) async fn place_admission(
                              ($1::text::uuid, $2::text::uuid, $5::text::uuid)
                          AND named.run_kind = 'author'
                          AND ($3::text IS NULL OR named.conversation_id = $3::text::uuid)),
+                    EXISTS (
+                      SELECT 1 FROM storyos.agent_runs AS named
+                       WHERE (named.owner_user_id, named.project_id, named.run_id) =
+                             ($1::text::uuid, $2::text::uuid, $5::text::uuid)
+                         AND named.run_kind = 'author'
+                         AND (named.status <> 'completed' OR NOT EXISTS (
+                           SELECT 1 FROM (",
+                crate::agent_run_final_answer::final_answer_rows!("named"),
+                ") AS answer WHERE COALESCE(answer.text, '') <> ''))),
                     $5::text IS NOT NULL AND EXISTS ",
                 crate::agent_run_path::next_conversation_run!(
                     "$1::text::uuid",
@@ -84,10 +96,12 @@ pub(super) async fn place_admission(
         .await
         .map_err(unavailable)?;
     Ok(ConversationAdmission {
+        branch: conversation_id.is_none() && named.is_some(),
         missing: row.get(/*idx*/ 0),
         named_run_outside: row.get(/*idx*/ 1),
-        named_run_followed: row.get(/*idx*/ 2),
-        busy: row.get::<_, Option<bool>>(/*idx*/ 3) == Some(true),
+        named_run_unfinished: row.get(/*idx*/ 2),
+        named_run_followed: row.get(/*idx*/ 3),
+        busy: row.get::<_, Option<bool>>(/*idx*/ 4) == Some(true),
     })
 }
 
