@@ -255,12 +255,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (method === "GET" && url.pathname.endsWith("/open-proposals") && holds.holdList) {
       await new Promise<void>((resolve) => { holds.list.push(resolve); });
     }
-    if (method === "GET" && url.pathname === proposalPath && holds.holdRead) {
+    if (method === "GET" && holds.holdRead && (url.pathname === proposalPath
+      || others.some((item) => url.pathname === `${project}/proposals/${item.proposal_id}`))) {
       await new Promise<void>((resolve) => { holds.read.push(resolve); });
     }
     const failed = jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." },
       503);
-    if (method === "GET" && url.pathname === listPath) return failing.list ? failed : listed(request);
+    if (method === "GET" && url.pathname.endsWith("/open-proposals") && failing.list) return failed;
+    if (method === "GET" && url.pathname === listPath) return listed(request);
     // The list of another Chapter of `otherChapters` has no open Proposal.
     const chapter = otherChapters.find((id) => method === "GET"
       && url.pathname === `${project}/chapters/${id}/open-proposals`);
@@ -415,14 +417,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     holdReads: () => { holds.holdReads = true; },
     heldReads: () => holds.reads.length,
     releaseReads: () => { holds.holdReads = false; for (const resolve of holds.reads.splice(0)) resolve(); },
-    /** From now, each read of the list, or of the Proposal, waits until its release. */
+    /** From now, each read of a list, or of a Proposal, waits until its release. */
     holdList: () => { holds.holdList = true; },
     holdProposalRead: () => { holds.holdRead = true; },
     heldList: () => holds.list.length,
     heldProposalReads: () => holds.read.length,
     releaseList: () => { holds.holdList = false; for (const resolve of holds.list.splice(0)) resolve(); },
     releaseProposalRead: () => { holds.holdRead = false; for (const resolve of holds.read.splice(0)) resolve(); },
-    /** From now, each read of the list, or of the Proposal, answers 503, or not. */
+    /** From now, each read of a list, or of the Proposal, answers 503, or not. */
     failList: (fail: boolean) => { failing.list = fail; },
     failProposalRead: (fail: boolean) => { failing.read = fail; },
     /** The admission of a 重新生成 supersedes the Proposal, and the open list no longer has it. */

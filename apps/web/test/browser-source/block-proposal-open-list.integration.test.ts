@@ -362,13 +362,20 @@ type HeldReference = { fake: ReturnType<typeof decisionServer>; record: ReturnTy
   chapterId: string; kept: () => string[]; card: () => Element | null; click: () => Promise<void>;
   rerender: (next: { chapterId?: string; refreshKey?: number }) => Promise<void>;
   reads: (path: "list" | "proposal") => number };
-async function withHeldReference(locate: boolean, steps: (context: HeldReference) => Promise<void>) {
+// A second Proposal of the Chapter, of another Run, whose read can wait: the complete list then answers while the
+// reads wait.
+const SECOND_PROPOSAL = "018f0000-0000-7001-8000-000000241702";
+async function withHeldReference(locate: boolean, steps: (context: HeldReference) => Promise<void>, second = false) {
   const test = await openJournalAppendTestWorkspace();
   const open = candidateFor(test.workspace);
   const run = open.source.run_id;
   const scope = test.workspace.partition.project_scope;
   const chapterId = test.workspace.session.base_snapshot.chapter_id;
-  const fake = decisionServer(test.workspace, open, [], [], [], { otherChapters: [OTHER_CHAPTER] });
+  const others = second ? [{ ...open, proposal_id: SECOND_PROPOSAL,
+    source: { ...open.source, run_id: "018f0000-0000-7001-8000-000000241704" },
+    operations: open.operations.map((operation) => ({ ...operation,
+      operation_id: "018f0000-0000-7001-8000-000000241703" })) }] : [];
+  const fake = decisionServer(test.workspace, open, [], others, [], { otherChapters: [OTHER_CHAPTER] });
   const record = fakeRecord(SHOWN(run));
   addDraftReferences(scope, [{ moved: false, label: { chapter: "第 1 章", part: { kind: "paragraphs", first: 1,
     last: 1 }, candidate: true }, reference: { kind: "proposal_candidate_text", chapter_id: chapterId,
@@ -406,76 +413,81 @@ async function withHeldReference(locate: boolean, steps: (context: HeldReference
 }
 
 it.each([["the admission", true], ["a refusal", false]] as const)(
-  "ends the hold of a candidate that a 重新生成 hides when the complete list answers before the read: %s",
+  "ends the hold of a candidate that a 重新生成 hides when the complete list answers while the reads wait: %s",
   async (_, admitted) => {
     await withHeldReference(true, async ({ fake, record, run, kept, card, click }) => {
       await click();
       if (admitted) fake.supersede();
       fake.holdProposalRead();
       await record.set(admitted ? ADMITTED(run) : SHOWN(run));
-      await expect.poll(() => fake.heldProposalReads()).toBeGreaterThan(0);
-      // The list without the Proposal removes its reference, also while the read waits. A list with it keeps it.
+      await expect.poll(() => fake.heldProposalReads()).toBeGreaterThan(1);
+      // The list without the Proposal removes its reference, also while the reads wait. A list with it keeps it.
       await expect.poll(kept).toEqual(admitted ? [] : ["proposal_candidate_text"]);
       fake.releaseProposalRead();
       if (!admitted) await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
       expect(kept()).toEqual(admitted ? [] : ["proposal_candidate_text"]);
-    });
+    }, true);
   });
 
 it("keeps the hold of a candidate of an open Proposal of another Chapter at the complete list of the shown Chapter",
   async () => {
     await withHeldReference(true, async ({ fake, record, run, chapterId, kept, card, click, rerender, reads }) => {
-      fake.holdList();
+      // The list of the other Chapter fails, so the display still reads the Proposal of the first Chapter.
+      fake.failList(true);
+      const proposalReads = reads("proposal");
       await rerender({ chapterId: OTHER_CHAPTER });
-      await expect.poll(() => fake.heldList()).toBeGreaterThan(0);
+      await expect.poll(() => reads("proposal")).toBeGreaterThan(proposalReads);
       await click();
-      // The complete list of the other Chapter, which does not have the Proposal, answers before the refusal.
-      const before = reads("proposal");
-      fake.releaseList();
-      await expect.poll(() => fake.heldList()).toBe(0);
+      // The complete list of the other Chapter, started after the click, does not have the Proposal.
+      fake.failList(false);
+      const lists = reads("list");
+      await rerender({ refreshKey: 1 });
+      await expect.poll(() => reads("list")).toBeGreaterThan(lists);
       await record.set(SHOWN(run));
       await rerender({ chapterId });
-      await expect.poll(() => reads("proposal")).toBeGreaterThan(before);
       await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
       expect(kept()).toEqual(["proposal_candidate_text"]);
     });
   });
 
-it("keeps the hold of a candidate that a 重新生成 hides after a failed list, until a complete list without it",
-  async () => {
+it.each([["the admission", true], ["a refusal", false]] as const)(
+  "keeps the hold of a candidate that a 重新生成 hides after a failed list, until an answer: %s", async (_, admitted) => {
     // The Proposal comes only from the list, so the failed list takes it out of the reads.
-    await withHeldReference(false, async ({ fake, record, run, kept, click, rerender, reads }) => {
+    await withHeldReference(false, async ({ fake, record, run, kept, card, click, rerender, reads }) => {
       await click();
-      fake.supersede();
-      fake.holdProposalRead();
+      if (admitted) fake.supersede();
       fake.failList(true);
       const lists = reads("list");
-      await record.set(ADMITTED(run));
+      await record.set(admitted ? ADMITTED(run) : SHOWN(run));
       await expect.poll(() => reads("list")).toBeGreaterThan(lists);
-      await expect.poll(() => fake.heldProposalReads()).toBeGreaterThan(0);
-      const atFailure = kept();
       fake.failList(false);
       await rerender({ refreshKey: 1 });
-      await expect.poll(kept).toEqual([]);
-      expect(atFailure).toEqual(["proposal_candidate_text"]);
+      // The complete list without the Proposal removes its reference. A list with it, and its read, keep it.
+      if (!admitted) await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+      await expect.poll(kept).toEqual(admitted ? [] : ["proposal_candidate_text"]);
     });
   });
 
-it("keeps the hold of a candidate that a 重新生成 hides after a read with no Proposal, until a complete list without it",
-  async () => {
-    await withHeldReference(true, async ({ fake, record, run, kept, click, reads }) => {
+it.each([["the admission", true], ["a refusal", false]] as const)(
+  "keeps the hold of a candidate that a 重新生成 hides after a read with no Proposal, until an answer: %s",
+  async (_, admitted) => {
+    await withHeldReference(true, async ({ fake, record, run, kept, card, click, rerender, reads }) => {
       await click();
-      fake.supersede();
+      if (admitted) fake.supersede();
       fake.failProposalRead(true);
       fake.holdList();
       const before = reads("proposal");
-      await record.set(ADMITTED(run));
+      await record.set(admitted ? ADMITTED(run) : SHOWN(run));
       await expect.poll(() => reads("proposal")).toBeGreaterThan(before);
       await expect.poll(() => fake.heldList()).toBeGreaterThan(0);
-      const atFailure = kept();
+      fake.failProposalRead(false);
       fake.releaseList();
-      await expect.poll(kept).toEqual([]);
-      expect(atFailure).toEqual(["proposal_candidate_text"]);
+      if (!admitted) {
+        // A failed read starts again at a new refresh.
+        await rerender({ refreshKey: 1 });
+        await expect.poll(() => card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+      }
+      await expect.poll(kept).toEqual(admitted ? [] : ["proposal_candidate_text"]);
     });
   });
 
