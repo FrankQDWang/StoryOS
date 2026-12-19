@@ -10,7 +10,8 @@ import listFixture from "../../../../generated/golden-wire/storyos-public-releas
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import { digestCreateAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestCreateAgentRun, RELEASE_1_OPERATIONS }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateAgentRunRequest, SkillCatalogEntry }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE }
@@ -420,8 +421,10 @@ it("reads the newest path and gives the message back when a late 409 comes after
         snapshots: [], gaps: [], unknown_calls: [] }) } });
     // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays.
     const resend = JSON.stringify({ kind: "guidance", resend: true, scope, runId: later, conversationId,
-      idempotencyKey: "018f0000-0000-7001-8000-000000240e03", request: { steer_agent_run_input: {
-        conversation_id: conversationId, author_message: { text: "Waiting guidance." } } } });
+      idempotencyKey: "018f0000-0000-7001-8000-000000240e03", request: {
+        command_schema: RELEASE_1_OPERATIONS.steerAgentRun.requestSchema, steer_agent_run_input: {
+          conversation_id: conversationId, correlation_id: "018f0000-0000-7001-8000-000000240e04",
+          author_message: { text: "Waiting guidance." } } } });
     sessionStorage.setItem(`run_control:${OWNER}:${PROJECT}`, resend);
     const asked = panel.requests.length;
     try {
