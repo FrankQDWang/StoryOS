@@ -221,10 +221,14 @@ function seedSql(template: string, seed: Seed): string {
       ${seed.chapterId === undefined ? "chapter_id" : `'${seed.chapterId}'`}, manuscript_block_id, source_run_id, source_decision_id
       FROM storyos.proposals WHERE proposal_id = '${template}';
     INSERT INTO storyos.proposal_revisions (owner_user_id, project_id, proposal_id, revision_id,
-      generation, validation, closure, candidate_text, base_authoritative_revision_id)
-    SELECT owner_user_id, project_id, '${seed.proposalId}', '${revisionId}', 'ready',
-      '${seed.validation ?? "valid"}', '${seed.closure ?? "open"}', 'Candidate', base_authoritative_revision_id
-      FROM storyos.proposal_revisions WHERE proposal_id = '${template}';
+      generation, validation, closure, candidate_text, base_authoritative_revision_id, superseding_run_id)
+    SELECT revision.owner_user_id, revision.project_id, '${seed.proposalId}', '${revisionId}', 'ready',
+      '${seed.validation ?? "valid"}', '${seed.closure ?? "open"}', 'Candidate', revision.base_authoritative_revision_id,
+      -- A superseded Revision names the admitted version that closed it (ADR 0139).
+      CASE WHEN '${seed.closure ?? "open"}' = 'superseded' THEN proposal.source_run_id END
+      FROM storyos.proposal_revisions AS revision
+      JOIN storyos.proposals AS proposal USING (owner_user_id, project_id, proposal_id)
+     WHERE revision.proposal_id = '${template}';
     INSERT INTO storyos.proposal_heads (owner_user_id, project_id, proposal_id, current_revision_id)
     SELECT owner_user_id, project_id, '${seed.proposalId}', '${revisionId}'
       FROM storyos.proposals WHERE proposal_id = '${template}';
