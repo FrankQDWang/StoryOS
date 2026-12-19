@@ -3,7 +3,7 @@ import { StoryOSProtocolError } from "../../../generated/typescript/storyos-publ
 import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, PanelSend, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
-import type { HeldSend } from "./assistant-request-record.ts";
+import type { HeldSend, RecordRun } from "./assistant-request-record.ts";
 import { REGENERATE_FAILED_SENTENCE } from "./assistant-versions.ts";
 import { settledRun } from "./assistant-run-outcome.ts";
 import { clearResendRunControl, clearRunControl, freezeRunControl, readRunControl, saveRunControl,
@@ -29,7 +29,7 @@ import "./assistant-composer.css";
 
 
 /** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
-type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" };
+type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" | "branch" };
 
 /**
  * A message that waits for the automatic save. It keeps the message and its references, Skills, and Reasoning
@@ -64,16 +64,20 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  regenerable = false, onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained, onReveal }: {
+  regenerable = false, focusRequest = 0, onEffort, onSend, onHold, onRunControl, onControlHeld, onStatus,
+  onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
+  /** A count of the requests for the focus of the message field: each change gives it the focus. */
+  focusRequest?: number;
   available: boolean;
   sending: boolean;
   /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
   starting?: boolean;
   current?: ConversationSelection | undefined;
-  run?: GetAgentRunResponse | undefined;
+  /** The Run of the current turn of the record. */
+  run?: RecordRun | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
   skills?: readonly SkillCatalogEntry[] | undefined;
   /** The model of the Project for the choice button, or `undefined` when the composer shows no choice button. */
@@ -90,10 +94,13 @@ export function AssistantComposer({ context, available, sending, starting = fals
   onHold: (held: Omit<HeldSend, "chapterId">) => (() => void) | undefined;
   /**
    * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
-   * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
-   * run control and sends no waiting message.
+   * `shown` gives false after the author selected another Conversation. `selected` gives false then too, or, for the Run
+   * `runId` of a run control, while the record does not show that Run. The composer then shows no result of the run
+   * control and sends no waiting message.
    */
-  onRunControl: () => { refresh: () => Promise<void>; selected: () => boolean };
+  onRunControl: (runId?: string) => { refresh: () => Promise<void>; shown: () => boolean; selected: () => boolean };
+  /** Tells whether a run control waits for its answer or holds a message to send again. No branch starts then. */
+  onControlHeld?: (held: boolean) => void;
   onStatus: (status: string) => void;
   /** Keeps the labels and the references of a retained steering input for the history. */
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
@@ -116,6 +123,15 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const [unsent, setUnsent] = useState(false);
   const alive = useRef(true);
   const recovered = useRef(false);
+  // True from the first render while the storage has a run control that the page load did not take yet.
+  const [unloaded, setUnloaded] = useState(() => context !== undefined && readRunControl(context.scope) !== undefined);
+  /** Ends the hold of `unloaded` when a step before the page load removed the stored control. */
+  const released = () => {
+    if (!recovered.current && context !== undefined && readRunControl(context.scope) === undefined) setUnloaded(false);
+  };
+  // While a run control of the page waits or holds a message, no branch starts, so no control goes into a view (#2408).
+  const controlHeld = unloaded || pending !== undefined || busy || resend !== undefined;
+  useLayoutEffect(() => onControlHeld?.(controlHeld), [controlHeld]);
   // An edit of the author after a guidance takes over its message, so a conflicted reply does not resend it.
   const edited = useRef(false);
   const known = run !== undefined && run.run_id === current?.runId
@@ -141,6 +157,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     edited.current = true;
     // While a send has the message, its resend record stays until the store of its request record (`recorded`).
     if (context !== undefined && taken.current === undefined) clearResendRunControl(context.scope);
+    released();
   };
   const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: takesSkill && !choice.open,
     onMessage: (text) => {
@@ -172,13 +189,13 @@ export function AssistantComposer({ context, available, sending, starting = fals
   /** `recovered`: the control of an earlier page load, which the author did not press on this page. */
   const submitControl = async (intent: RunControlIntent, recovered = false) => {
     if (context === undefined) return;
-    const control = onRunControl();
-    // A result of the run control shows only in the Conversation selection where it started.
+    // A result of the run control shows only in the Conversation selection where it started, while it shows its Run.
+    const control = onRunControl(intent.runId);
     const say = (text: string) => { if (alive.current && control.selected()) onStatus(text); };
     edited.current = false;
     setPending(intent);
     setBusy(true);
-    onStatus("正在确认任务操作…");
+    say("正在确认任务操作…");
     try {
       const response = await submitRunControl(context, intent);
       // The message waits for the next AgentRun, also through a reload, until the panel records its request.
@@ -194,15 +211,19 @@ export function AssistantComposer({ context, available, sending, starting = fals
       }
       setPending(undefined);
       if (response.effect.kind === "retained" && card) setHiddenKeys([]);
-      if (response.effect.kind === "retained" && intent.kind === "guidance" && control.selected()) {
-        // The draft goes only while it is the submitted text. A text that the author typed after the command stays.
+      if (response.effect.kind === "retained" && intent.kind === "guidance") {
+        // The draft goes only while it is the submitted text, in the record of the press or of the page load, whose Run
+        // it need not show. A text that the author typed after the command stays. Only the record of the Run keeps the
+        // steering input.
         const submitted = intent.request.steer_agent_run_input.author_message.text;
-        if (!card && latestMessage.current.trim() === submitted) {
+        if (!card && control.shown() && latestMessage.current.trim() === submitted) {
           setMessage("");
           clearDraftReferences(intent.scope, intent.referenceKeys ?? []);
         }
-        onGuidanceRetained?.(response.effect.steering_input_id, intent.labels ?? [],
-          intent.request.steer_agent_run_input.selection_references ?? []);
+        if (control.selected()) {
+          onGuidanceRetained?.(response.effect.steering_input_id, intent.labels ?? [],
+            intent.request.steer_agent_run_input.selection_references ?? []);
+        }
       }
       try {
         await control.refresh();
@@ -214,8 +235,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
         return;
       }
       if (!alive.current || !control.selected()) {
-        // The resend goes only in its own Conversation, so the text of a card goes back into the composer.
+        // The resend goes only in its own Conversation, so the text of a card goes back into the composer. The message of
+        // the page load is in the field already, so its sentence shows in the record of the page load.
         if (response.effect.kind === "conflicted") cardBack(intent);
+        if (alive.current && recovered && control.shown() && response.effect.kind === "conflicted"
+          && intent.kind === "guidance" && !overtaken(intent)) setUnsent(true);
         return;
       }
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
@@ -252,7 +276,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
     }
   };
 
-  const recorded = () => { if (context !== undefined) clearResendRunControl(context.scope); };
+  const recorded = () => {
+    if (context !== undefined) clearResendRunControl(context.scope);
+    released();
+  };
   /** True when an edit of the author took over the message of a guidance. The message of a card is not in the field. */
   const overtaken = (intent: RunControlIntent) => intent.kind === "guidance" && intent.card !== true && edited.current;
   /**
@@ -361,6 +388,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   useEffect(() => {
     if (context === undefined || recovered.current || !available) return;
     recovered.current = true;
+    setUnloaded(false);
     const stored = readRunControl(context.scope);
     // After a reload, the text of a card message is in the field, so it is a message of the composer.
     let retained = stored;
@@ -463,6 +491,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
       regenerable: regenerableRun, regenerate: (runId) => latestPort.current.regenerate(runId) });
     return () => publishComposerPort(scope, undefined);
   }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey, regenerableRun]);
+  // After 从这里分出新对话, the field takes the focus.
+  useLayoutEffect(() => {
+    if (focusRequest > 0) focusField.current = true;
+  }, [focusRequest]);
   // The field takes the focus after a Skill of the card, when the panel shows it.
   useLayoutEffect(() => {
     const field = composerBox.current?.querySelector("textarea");
@@ -471,12 +503,13 @@ export function AssistantComposer({ context, available, sending, starting = fals
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
   });
-  // The text of a card that closed goes after the draft, with one line break.
+  // The text of a card that closed goes after the draft, and a message that the Server gave back goes before it, as at
+  // `giveBack`, each with one line break.
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const { texts, edit } = takeKeptTexts(context.scope);
-    setMessage((now) => [now, ...texts].filter((text) => text.length > 0).join("\n"));
+    const { back, texts, edit } = takeKeptTexts(context.scope);
+    setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
     if (edit) authorEdit();
     onReveal?.();
   }, [keptTexts, scope?.owner_user_id, scope?.project_id]);

@@ -6,6 +6,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { Menu, type MenuRow } from "./menu.tsx";
 import { relativeTime } from "./relative-time.ts";
+import { ForkSymbol } from "./ui-symbols.tsx";
 
 const CONVERSATION_LIST_UNAVAILABLE_SENTENCE = "无法读取历史对话，请稍后再试。";
 const MENU_WIDTH = 300;
@@ -45,6 +46,8 @@ export function ConversationHistoryMenu({ scope, baseUrl, fetchImpl, currentConv
   const now = new Date();
   const rows: MenuRow[] = failed || list === undefined ? [] : list.conversations.map((entry) => ({
     key: entry.conversation_id, label: entry.label.trim() || "无标题对话",
+    // A branch has the fork before its label (ADR 0140).
+    ...(entry.branched_from === undefined ? {} : { symbol: <ForkSymbol size={15} name="分出的对话" /> }),
     checked: entry.conversation_id === currentConversationId,
     note: <time dateTime={entry.newest_run_created_at}>{relativeTime(new Date(entry.newest_run_created_at), now)}</time>,
     data: { "data-assistant-conversation-entry": entry.conversation_id },

@@ -379,10 +379,11 @@ const lastMessage = () => [...document.querySelectorAll(".assistant-author-messa
 // The send button shows only when the author can send.
 const sendEnabled = () => authorCanSend();
 
-it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
-  + "again, and the author can send", async () => {
+it("shows the earlier exchange and the refusal sentence, and gives the message back, when a refusal comes after the "
+  + "panel of the Project opened again, and the author can send", async () => {
   const panel = await openedAgain(() => problem("conversation_busy", 422));
   const reopened = { ...panel.view(), message: lastMessage() };
+  await userEvent.type(document.querySelector("textarea")!, "Draft.");
   const asked = panel.requests.length;
   await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
@@ -391,11 +392,12 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`, ADR 0123).
+  // The late refusal stores the record of the earlier exchange again, as on `main` (`settleLate`, ADR 0123), and the
+  // refused message goes back into the input before the draft, as in the panel of the send (#2408).
   expect({ reopened, refused, enabled: sendEnabled(), stored: stored() }).toEqual({ stored: panel.first,
     reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
       status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: "Again." },
-    refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
+    refused: { availability: "available", dispatch: "completed", text: "Again.\nDraft.", references: 0, exchange: true,
       status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
     enabled: true,
   });
@@ -419,8 +421,10 @@ it("reads the newest path and gives the message back when a late 409 comes after
         conversation_id: conversationId, status: "completed", results: [], steering_inputs: [], decision }),
       [`${LATER_RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: later,
         snapshots: [], gaps: [], unknown_calls: [] }) } });
-    // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays.
-    const resend = JSON.stringify({ kind: "guidance", resend: true, scope, runId: later, conversationId,
+    // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays. It is of
+    // a Run that the panel does not show, so it does not apply here (#2408).
+    const resend = JSON.stringify({ kind: "guidance", resend: true, scope,
+      runId: "018f0000-0000-7001-8000-000000240e05", conversationId,
       idempotencyKey: "018f0000-0000-7001-8000-000000240e03", request: {
         command_schema: RELEASE_1_OPERATIONS.steerAgentRun.requestSchema, steer_agent_run_input: {
           conversation_id: conversationId, correlation_id: "018f0000-0000-7001-8000-000000240e04",

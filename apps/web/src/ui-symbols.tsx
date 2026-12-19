@@ -100,6 +100,12 @@ export const AgainSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M13 2.8v3.1H9.9" {...line} />
 </svg>;
 
+/** A fork: 从这里分出新对话, and a branch in 历史对话. With `name`, the fork is an image with that name. */
+export const ForkSymbol = ({ size = 16, name }: { size?: number; name?: string } = {}) => <svg {...symbol}
+  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width={size} height={size}>
+  <path d="M8 13.5V9.3M8 9.3L3.6 4.9M8 9.3l4.4-4.4M3.5 7.8V4.8h3M12.5 7.8V4.8h-3" {...line} />
+</svg>;
+
 /** The arrows of the version switch: 上一版 and 下一版. */
 export const PreviousSymbol = () => <svg {...symbol} width="12" height="12">
   <path d="M10 4L6 8l4 4" {...line} />

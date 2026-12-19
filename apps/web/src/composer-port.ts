@@ -49,7 +49,7 @@ export function useComposerPort(scope: ProjectScope | undefined): ComposerPort |
 
 /**
  * Keeps the text of a card that closed, until the composer of its Project takes it. `edit: false` is a message that the
- * Server gave back: as the give-back of the sending module, it is not an edit of the author.
+ * Server gave back: as the give-back of the sending module, it is not an edit of the author, and it goes before the draft.
  */
 export function keepCardText(scope: ProjectScope, text: string, { edit = true }: { edit?: boolean } = {}): void {
   kept.set(keyOf(scope), [...kept.get(keyOf(scope)) ?? [], { text, edit }]);
@@ -61,12 +61,16 @@ export function useKeptCardTexts(scope: ProjectScope | undefined): number {
   return useSyncExternalStore(subscribe, () => scope === undefined ? 0 : kept.get(keyOf(scope))?.length ?? 0);
 }
 
-/** Gives the kept texts of the Project, and `edit` when one is an edit of the author, and removes them. */
-export function takeKeptTexts(scope: ProjectScope): { texts: string[]; edit: boolean } {
+/**
+ * Gives the kept texts of the Project, and removes them: the messages that the Server gave back (`back`), the texts of
+ * the cards, and `edit` when one is an edit of the author.
+ */
+export function takeKeptTexts(scope: ProjectScope): { back: string[]; texts: string[]; edit: boolean } {
   const entries = kept.get(keyOf(scope)) ?? [];
   kept.delete(keyOf(scope));
   if (entries.length > 0) changed();
-  return { texts: entries.map(({ text }) => text), edit: entries.some(({ edit }) => edit) };
+  return { back: entries.flatMap(({ text, edit }) => edit ? [] : [text]),
+    texts: entries.flatMap(({ text, edit }) => edit ? [text] : []), edit: entries.some(({ edit }) => edit) };
 }
 
 /** The port of the composer of the Project, outside a render. */
