@@ -3,7 +3,7 @@ use storyos_application::{
     AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectCommandError,
     ProjectScope,
 };
-use storyos_core::{AgentRunKind, AgentRunStatus, ConversationAdmission};
+use storyos_core::{AgentRunKind, AgentRunStatus};
 
 use crate::command_sequence::unavailable;
 use crate::model_attempt_items::{ItemText, StoredRole, StoredState};
@@ -414,64 +414,48 @@ fn required_string(value: &serde_json::Value, field: &str) -> Result<String, Cre
         })
 }
 
-pub(super) async fn conversation_admission(
-    client: &Client,
-    scope: &ProjectScope,
-    conversation_id: &str,
-) -> Result<ConversationAdmission, ProjectCommandError> {
-    let row = client
-        .query_opt(
-            "SELECT EXISTS (
-                      SELECT 1
-                        FROM storyos.agent_runs AS run
-                       WHERE run.owner_user_id = conversation.owner_user_id
-                         AND run.project_id = conversation.project_id
-                         AND run.conversation_id = conversation.conversation_id
-                         AND run.status IN ('queued', 'claimed', 'waiting', 'paused'))
-               FROM storyos.project_conversations AS conversation
-              WHERE conversation.owner_user_id = $1::text::uuid
-                AND conversation.project_id = $2::text::uuid
-                AND conversation.conversation_id = $3::text::uuid",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &conversation_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
-    Ok(match row.map(|row| row.get::<_, bool>(/*idx*/ 0)) {
-        None => ConversationAdmission::ExistingMissing,
-        Some(true) => ConversationAdmission::ExistingBusy,
-        Some(false) => ConversationAdmission::ExistingIdle,
-    })
-}
-
-/// The Skill requirements of each earlier Run of the Project Conversation, oldest Run first, from
-/// the Operation Requirement of its first RunStep (ADR 0089). Each Run of the table
-/// passed Admission. A message that `createAgentRun` refused before Admission has no Run.
+/// The Skill requirements of each Run on the path that ends at the Run before the new Run (ADR
+/// 0137), oldest Run first, from the Operation Requirement of its first RunStep (ADR 0089). That
+/// Run is the Run of `placed_run_before`: the named Run of a message, the Run before the named Run
+/// of a version (ADR 0138), or the newest author Run of the Project Conversation. Each Run of the
+/// table passed Admission. A message that `createAgentRun` refused before Admission has no Run.
 pub(super) async fn earlier_skill_requirements(
     client: &Client,
     scope: &ProjectScope,
-    conversation_id: &str,
+    conversation_id: Option<&str>,
+    place: &storyos_application::RunPlace,
 ) -> Result<Vec<Vec<storyos_core::SkillRequirement>>, ProjectCommandError> {
+    let (kind, named) = crate::agent_run_path::place_params(place);
     let rows = client
         .query(
-            "SELECT (manifest.payload #> '{operation_requirement,skill_requirements}')::text
-               FROM storyos.agent_runs AS run
+            concat!(
+                "SELECT (manifest.payload #> '{operation_requirement,skill_requirements}')::text
+               FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    crate::agent_run_path::placed_run_before!(
+                        "$1::text::uuid",
+                        "$2::text::uuid",
+                        "$3::text::uuid",
+                        "$4::text",
+                        "$5::text::uuid"
+                    )
+                ),
+                " AS path
                JOIN storyos.context_assembly_manifests AS manifest
                  ON (manifest.owner_user_id, manifest.project_id, manifest.run_id) =
-                    (run.owner_user_id, run.project_id, run.run_id)
+                    ($1::text::uuid, $2::text::uuid, path.run_id)
                 AND manifest.manifest_role = 'decision' AND manifest.decision_position = 0
-              WHERE run.owner_user_id = $1::text::uuid
-                AND run.project_id = $2::text::uuid
-                AND run.conversation_id = $3::text::uuid
-                AND manifest.payload #> '{operation_requirement,skill_requirements}' IS NOT NULL
-              ORDER BY run.run_id",
+              WHERE manifest.payload #> '{operation_requirement,skill_requirements}' IS NOT NULL
+              ORDER BY path.depth DESC"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &conversation_id,
+                &kind,
+                &named,
             ],
         )
         .await

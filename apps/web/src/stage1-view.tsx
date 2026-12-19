@@ -54,6 +54,7 @@ import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
 import type { ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
+import type { ReplacedVersionsSource } from "./replaced-answer-candidates.ts";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
 import { type SearchPlace, useManuscriptSearch } from "./manuscript-search.tsx";
@@ -183,6 +184,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   placeStore: { current: SearchPlace | undefined };
   /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
   activityStore: { current: ActivityTabPosition | undefined };
+  /** The request record of the assistant panel, for the candidates that a 重新生成 takes away. */
+  requestRecord: ReplacedVersionsSource | undefined;
 }
 
 /** A caret for the editor of one Chapter: a selection, or the caret of an accepted removal (ADR 0116). */
@@ -237,6 +240,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { state, baseUrl, fetchImpl, cryptoImpl, name } = props;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
+  const [requestRecord, setRequestRecord] = useState<ReplacedVersionsSource>();
   // The place in the top row where the tree puts its plus symbol.
   const [plusSlot, setPlusSlot] = useState<HTMLElement | null>(null);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
@@ -349,6 +353,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       onConversationOpener={props.settingsControl.takeConversationOpener}
       onNavigateProposal={(destination) => editor.current?.navigateProposal(destination)}
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
+      onRequestRecord={setRequestRecord}
       assistant={{
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree: shownTree,
@@ -414,6 +419,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         waitingStore={waitingStore}
         placeStore={placeStore}
         activityStore={activityStore}
+        requestRecord={requestRecord}
         onStatus={setStatus} />}
     />
   );
@@ -424,7 +430,7 @@ function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
-  handOverStore, caretStore, waitingStore, placeStore, activityStore,
+  handOverStore, caretStore, waitingStore, placeStore, activityStore, requestRecord,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -1393,6 +1399,7 @@ function ProjectEditorView({
           focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
           onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
           locators={proposalLocators}
+          requestRecord={requestRecord}
           refreshKey={proposalRefresh}
           reportedAt={proposalReports}
           onSuggestionReads={(part, failed) => {

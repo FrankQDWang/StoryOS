@@ -1,24 +1,27 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  GetAgentRunResponse, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
+  GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { AnswerActions } from "./answer-actions.tsx";
+import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
-import { memoryResult } from "./memory-writes.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
-import { useComposerPort } from "./composer-port.ts";
+import { branchable, pathTurns } from "./assistant-path.ts";
+import { keepCardText, useComposerPort } from "./composer-port.ts";
 import {
-  NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type HeldSend,
-  type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
+  NO_REQUEST, createAssistantRequestRecord, openedTurns, resultText,
+  type AssistantRequestRecord,
+  type GuidanceReferences, type HeldSend, type RequestReference, type RunControl, type SendInput, type SentReferences,
+  type SentSkills,
 } from "./assistant-request-record.ts";
+import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./assistant-versions.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
-  USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, stoppedWithoutResult, type ShownRun,
+  USE_RESEARCH_MESSAGE, answered, rowRunWorks, runResults, settledRun, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -45,7 +48,7 @@ const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
 type CurrentExchange = Pick<RequestReference, "message" | "chapterId" | "runId" | "conversationId" | "referenceLabels"
-  | "skillNames" | "guidance" | "sentAt"> & { run?: GetAgentRunResponse };
+  | "skillNames" | "guidance" | "sentAt" | "versions" | "versionOf"> & { run?: ShownRun };
 
 export type { SentReferences, SentSkills };
 
@@ -55,7 +58,7 @@ export type { SentReferences, SentSkills };
  * the effort that the composer shows (ADR 0110).
  */
 export type PanelSend = Pick<SendInput, "message" | "references" | "selected" | "onAdmitted" | "onRecorded"
-  | "onReturned"> & { held?: { chosen: string | undefined } };
+  | "onReturned" | "regenerate"> & { held?: { chosen: string | undefined } };
 
 export type AssistantContext = {
   scope: ProjectScope;
@@ -76,26 +79,6 @@ export type AssistantContext = {
 /** The text of the answer of the model, which the panel shows with Markdown, or `undefined`. */
 function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
-}
-
-/**
- * True when a settled Run shows an answer: a result, or the text of its decision. A Run with only steps, a failure
- * sentence, or the sentence of a Run with no result has no answer.
- */
-function answered(run: ShownRun): boolean {
-  if (!settledRun(run)) return false;
-  // The memory line of a Run with only Memory writes and uses is no answer (ADR 0130).
-  if (runResults(run)?.some((result) => !memoryResult(result)) === true) return true;
-  if (stoppedWithoutResult(run)) return false;
-  switch (run.decision.kind) {
-    case "advisory":
-      return run.decision.text.trim() !== "";
-    case "prose_change":
-    case "research_synthesis":
-      return true;
-    default:
-      return false;
-  }
 }
 
 /** The time between two reads of the clock of the panel, which gives each relative time. */
@@ -158,7 +141,7 @@ export const PAGE_TIMERS = {
 };
 const ignoreChanges = () => () => {};
 /** The run control of a panel with no Project: it is in no Conversation selection. */
-const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, selected: () => false };
+const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, shown: () => false, selected: () => false };
 
 /** An assistance read of the panel: open, ended with no answer, or ended with the step that shows its answer. */
 type AssistanceRead = { answer: "open" | "none" | (() => void) };
@@ -177,7 +160,10 @@ export type ConversationOpener = (conversationId: string) => OpenResult;
 
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener, onReveal,
+  onRequestRecord,
 }: {
+  /** Gets the request record of the panel, and `undefined` when it goes. */
+  onRequestRecord?: ((record: AssistantRequestRecord | undefined) => void) | undefined;
   /** Opens the collapsed panel. */
   onReveal?: (() => void) | undefined;
   /** Gets the function that opens a Conversation in this panel, and `undefined` when the panel goes. */
@@ -206,6 +192,8 @@ export function WritingAssistantPanel({
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [started, setStarted] = useState(false);
+  // The number of the clicks of 从这里分出新对话, after each of which the message field takes the focus.
+  const [branchFocus, setBranchFocus] = useState(0);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
@@ -220,6 +208,7 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
+    onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       followNewest.current = true;
@@ -228,8 +217,13 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked }
+  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+    branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
+  useEffect(() => {
+    onRequestRecord?.(requests);
+    return () => onRequestRecord?.(undefined);
+  }, [requests, onRequestRecord]);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
   // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
   // bottom of the panel when the content after it is lower than the view.
@@ -438,34 +432,45 @@ export function WritingAssistantPanel({
   const hold = (held: Omit<HeldSend, "chapterId">) => context?.chapterId === undefined || requests === undefined
     ? undefined : requests.hold({ ...held, chapterId: context.chapterId });
 
+  // A click on an arrow keeps the shown path until the rows of the read come, and shows the clicked version (ADR 0137).
+  const switching = opening?.through !== undefined && opening.read === undefined ? opening.through : undefined;
+  const shownOpening = switching === undefined ? opening : undefined;
   // The lines of an opened Conversation come only from its read (S7-F1a). The panel calculates no time.
-  const opened = opening === undefined ? reference?.opened : opening.read?.opened;
+  const opened = shownOpening === undefined ? reference?.opened : shownOpening.read?.opened;
   const earlierHidden = (runId: string | undefined) => opened?.truncated && runId === opened.firstRunId
     ? <p className="assistant-status" data-assistant-earlier-hidden="">更早的消息没有显示。</p> : null;
   // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
   // so that the controls of that Run stay when the open ends.
   // After `新对话`, the panel shows an empty new Conversation until the next send.
-  const fresh = opening === undefined && shownSend === undefined && reference?.conversationChoice === "new";
+  const fresh = shownOpening === undefined && shownSend === undefined && reference?.conversationChoice === "new";
+  // After 从这里分出新对话, the panel shows the turns that the record gives, until the next send (ADR 0140).
+  const branching = shownOpening === undefined && shownSend === undefined && reference?.conversationChoice === "branch";
   // From the click to the store of its record, a send shows its own exchange (ADR 0123).
   const drawn = shownSend ?? reference;
-  const shownHistory = opening !== undefined
-    ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId))
+  const shownHistory = shownOpening !== undefined
+    ? shownOpening.read === undefined ? [] : openedTurns(shownOpening.read, shownOpening.conversationId)
     : drawn === undefined || fresh ? []
-      // A browser session of an earlier version can hold exchanges of an earlier Conversation. They do not show.
-      : (drawn.history ?? []).filter((exchange) => exchange.conversationId === drawn.conversationId)
-        .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
-  const newestRow = opening?.read?.rows.at(-1);
+      : pathTurns(drawn).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
+  // The Run that the shown branch starts after, and the Conversation whose turns are its own turns.
+  const branchPoint = shownOpening !== undefined ? shownOpening.read?.branchedFrom : drawn?.branchedFrom;
+  const ownConversation = branching ? undefined : shownOpening?.conversationId ?? drawn?.conversationId;
+  // The branch view has the line below its current turn, the branch point.
+  const lineAt = branchPoint === undefined || branching ? undefined
+    : shownHistory.findIndex((exchange) => exchange.runId === branchPoint.runId);
+  const newestRow = shownOpening?.read?.rows.at(-1);
   // Until the Run read of the newest Run answers, its exchange shows only the author message and the status line. Each
   // other part comes with that Run read (ADR 0115).
-  const current: CurrentExchange | undefined = opening !== undefined
+  const current: CurrentExchange | undefined = shownOpening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
-      runId: newestRow.run_id, conversationId: opening.conversationId, sentAt: newestRow.created_at }
+      runId: newestRow.run_id, conversationId: shownOpening.conversationId, sentAt: newestRow.created_at,
+      ...shownVersions(newestRow.versions) }
     : shownSend !== undefined ? shownSend
-      : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
+      : reference === undefined || fresh ? undefined
+        : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
-  const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
+  const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
   const busy = sending || opening !== undefined;
   // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -475,14 +480,50 @@ export function WritingAssistantPanel({
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
 
-  // The actions of the newest exchange with an answer always show.
-  const newestAnswer = currentRun !== undefined && answered(currentRun) ? "current"
-    : shownHistory.reduce((newest, exchange, index) => exchange.run !== undefined && answered(exchange.run) ? index
-      : newest, -1);
+  // The arrows are off while a send or a Run works (the record is unresolved); during a read the last click decides.
+  const switchable = !sending && shownSend === undefined && shownOpening === undefined && !unresolved;
+  // A turn of another Conversation of a branch has no version switch.
+  const versionSwitch = (turn: Pick<CurrentExchange, "runId" | "versions" | "versionOf" | "conversationId">)
+    : VersionSwitch | undefined => {
+    if (turn.conversationId !== undefined && turn.conversationId !== ownConversation) return undefined;
+    const versions = turnVersions(turn, switching);
+    if (versions === undefined) return undefined;
+    const step = (to: string | undefined) => to === undefined || !switchable ? undefined
+      : () => requests?.showVersion(to);
+    return { n: versions.shown + 1, m: versions.all.length, previous: step(versions.all[versions.shown - 1]),
+      next: step(versions.all[versions.shown + 1]) };
+  };
+  // The turn of a click on an arrow: its answer and each turn after it give way to the loading sentence until the read.
+  const switchedAt = switching === undefined ? undefined
+    : [...shownHistory, ...current === undefined ? [] : [current]]
+      .findIndex((turn) => turnVersions(turn, switching)?.all.includes(switching) === true);
+  const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
+  const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
+    actions: VersionSwitch | undefined) => <>
+    <AuthorMessages message={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills}
+      run={undefined} guidance={undefined} />
+    <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
+    <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
+  </>;
 
   // 用到故事里 sends by the composer, as the card of selected text does: it waits for a save as a message of the composer
   // does, and it is disabled while the composer cannot send.
   const composer = useComposerPort(context?.scope);
+  // 重新生成 of the last turn of the shown path shows only when its press can start (the one rule of the composer).
+  const againRun = composer?.regenerable;
+  const again = againRun === undefined || againRun !== current?.runId ? undefined
+    : () => composer?.regenerate(againRun);
+  // 从这里分出新对话 shows only when the record lets a branch start now, on a turn with a final answer (ADR 0140). The
+  // message field takes the focus at the click.
+  const branchAt = (runId: string | undefined, turnRun: ShownRun | undefined) =>
+    !branchOpen || runId === undefined || turnRun === undefined || !branchable(turnRun) ? undefined : () => {
+      requests?.branch(runId);
+      setBranchFocus((clicks) => clicks + 1);
+    };
+  // The line below the turns that a branch has from its original. 原对话 opens the original as 历史对话 does.
+  const branchLine = branchPoint === undefined ? null : <p className="assistant-branch-line" data-assistant-branch-line="">
+    <span>分自<button type="button" data-assistant-branch-origin="" disabled={historyLocked}
+      onClick={() => requests?.select(branchPoint.conversationId)}>原对话</button></span></p>;
   const useResearch = <button type="button" data-assistant-use-research=""
     disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
     onClick={() => {
@@ -510,18 +551,21 @@ export function WritingAssistantPanel({
             onClick={() => setListOpen((open) => !open)}><ClockSymbol /></SymbolButton>
           {listOpen && context !== undefined ? <ConversationHistoryMenu scope={context.scope}
             baseUrl={context.baseUrl} fetchImpl={context.fetchImpl} control={historyControl}
-            currentConversationId={fresh ? undefined : opening?.conversationId ?? drawn?.conversationId}
+            currentConversationId={fresh || branching ? undefined : opening?.conversationId ?? drawn?.conversationId}
             onSelect={(conversationId) => requests?.select(conversationId)} onClose={() => setListOpen(false)} />
             : null}
         </header>
         <div className="assistant-conversation soft-edge" aria-live="polite" ref={conversationView}>
           <QuestionPin />
           {availability === "unavailable" ? (
-            <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
+            <p className="assistant-status">{ASSISTANCE_UNAVAILABLE_SENTENCE}</p>
           ) : null}
-          {shownHistory.map((exchange, index) => (
-            <section className="assistant-exchange" key={exchange.requestId} data-assistant-history-run={exchange.runId}>
+          {lineAt === -1 ? branchLine : null}
+          {shownHistory.map((exchange, index) => cut !== undefined && index > cut ? null : (
+            <Fragment key={exchange.requestId}>
+            <section className="assistant-exchange" data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
+              {index === cut ? loadingTurn(exchange, versionSwitch(exchange)) : <>
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} run={exchange.run} guidance={exchange.guidance} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
@@ -548,13 +592,19 @@ export function WritingAssistantPanel({
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
-              {exchange.run !== undefined && answered(exchange.run)
-                ? <AnswerActions sentAt={exchange.sentAt} now={now} newest={newestAnswer === index} /> : null}
+              {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
+                ? <AnswerActions key={exchange.runId} sentAt={exchange.sentAt} now={now} newest={false}
+                  copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)}
+                  branch={branchAt(exchange.runId, exchange.run)} />
+                : null}</>}
             </section>
+            {index === lineAt ? branchLine : null}
+            </Fragment>
           ))}
-          {current === undefined ? null : (
+          {current === undefined || (cut !== undefined && cut < shownHistory.length) ? null : (
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
+              {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
@@ -562,8 +612,8 @@ export function WritingAssistantPanel({
                 nothing about whether its message went (#2177). */}
               {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
               {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
-              {currentTerminal || (opening === undefined && shownSend === undefined && !exitsLocked) ? null
-                : opening !== undefined && currentRun === undefined
+              {currentTerminal || (shownOpening === undefined && shownSend === undefined && !exitsLocked) ? null
+                : shownOpening !== undefined && currentRun === undefined
                 && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
@@ -594,29 +644,37 @@ export function WritingAssistantPanel({
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
-              {currentRun !== undefined && answered(currentRun)
-                ? <AnswerActions sentAt={current.sentAt} now={now} newest={newestAnswer === "current"} /> : null}
+              {/* The row of the last turn of the shown path always shows. */}
+              {currentTerminal || versionSwitch(current) !== undefined
+                ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
+                  copyable={currentRun !== undefined && answered(currentRun)} again={again}
+                  versions={versionSwitch(current)}
+                  branch={branchAt(current.runId, currentRun)} /> : null}</>}
             </section>
           )}
+          {branching ? branchLine : null}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
           {reference === undefined && openFailed && opening === undefined && shownSend === undefined
             ? <p className="assistant-status">下一条消息将开始新对话。</p> : null}
           {/* The sentence of an open shows from the click until the messages show (ADR 0123). The failure sentence of
               the earlier record stays in the status until the open records the Conversation, so it does not show
               during the open. */}
-          {opening !== undefined ? opening.read === undefined ? <p role="status">正在打开对话…</p> : null
+          {opening !== undefined ? opening.read === undefined && opening.through === undefined
+            ? <p role="status">正在打开对话…</p> : null
             : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
-          starting={sending || started} current={reference} run={run}
+          starting={sending || started} current={reference} run={run} regenerable={regenerable}
+          focusRequest={branchFocus}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;
             setKeptEffort(value);
             keepEffort(context.scope, value);
           }}
-          onSend={submit} onHold={hold} onRunControl={() => requests?.runControl() ?? NO_RUN_CONTROL}
+          onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
+          onControlHeld={(held) => requests?.holdControl(held)}
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this

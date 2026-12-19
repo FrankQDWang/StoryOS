@@ -211,8 +211,10 @@ it("shows the Memory write of a Run with no other result as its memory line, als
           panel.host.querySelector("[data-assistant-current-run]")];
         await expect.poll(() => turns().map((turn) => [shownResults(turn),
           [...turn?.querySelectorAll("button[data-memory-line-entry]") ?? []].map((link) => link.getAttribute(
-            "data-memory-line-entry")), turn?.querySelectorAll("[data-answer-actions]").length]))
-          .toEqual([[["已更新：伏笔 · 铜铃声"], [BELL], 0], [["已记住：伏笔 · 铜铃"], [BELL], 0]]);
+            "data-memory-line-entry")), turn?.querySelectorAll("[data-answer-actions]").length,
+          turn?.querySelectorAll("[data-copy-answer]").length]))
+          // As the last turn, the settled Run has its row, with no 复制.
+          .toEqual([[["已更新：伏笔 · 铜铃声"], [BELL], 0, 0], [["已记住：伏笔 · 铜铃"], [BELL], 1, 0]]);
       } finally {
         await panel.remove();
       }
@@ -740,8 +742,8 @@ it.each([
     capability: "destination_refused" } }],
   ["was stopped after a search only", { status: "cancelled", results: [], decision: { kind: "absent" },
     tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }] }],
-] as const)("keeps 复制 and the time on the newest answer while the newest Run %s, and gives that Run no 复制",
-  async (_, fields) => {
+] as const)("gives the last turn whose Run %s no 复制, and shows the row of the earlier answer only at hover",
+  async (name, fields) => {
     const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);
     const current = { ...completedRun("018f0000-0000-7001-8000-000000000d60", []), ...fields };
     await inActEnvironment(async () => {
@@ -749,8 +751,13 @@ it.each([
       try {
         await expect.poll(() => panel.turns().map((turn) => turn?.querySelectorAll("[data-copy-answer]").length))
           .toEqual([1, 0]);
-        await expect.poll(() => [panel.actions(0).hasAttribute("data-newest"),
-          getComputedStyle(panel.actions(0)).opacity]).toEqual([true, "1"]);
+        // The pointer of an earlier test can be over the earlier answer, so the test puts it on the composer.
+        await userEvent.hover(panel.host.querySelector("textarea")!);
+        // A settled last turn has its row with 重新生成 and the time; a Run that works has no row.
+        await expect.poll(() => [panel.actions(0).hasAttribute("data-newest"), getComputedStyle(panel.actions(0)).opacity,
+          panel.turns()[1]!.querySelector("[data-answer-actions]")?.hasAttribute("data-newest") ?? null,
+          panel.turns()[1]!.querySelectorAll("[data-regenerate-answer]").length])
+          .toEqual(name === "works" ? [false, "0", null, 0] : [false, "0", true, 1]);
       } finally {
         await panel.remove();
       }
@@ -809,3 +816,27 @@ it("shows 复制 with no time for a stored question with no time or with a time 
     }
   });
 });
+
+// A closed change has no candidate in the manuscript, so its row starts no jump (#2407, found at the review of #2404).
+it.each([["open", 1, 0], ["superseded", 0, 1], ["withdrawn", 0, 1]] as const)(
+  "starts a jump only from a location whose Proposal is %s", async (closure, links, closed) => {
+    const location = { ...changeLocation, current: { revision_id: changeLocation.outcome.revision_id,
+      generation: "1", validation: "valid", closure, resolution: "pending", reservation_state: "unresolved" } };
+    const run = { ...completedRun("018f0000-0000-7001-8000-000000000d71", [{ ...proposal, locations: [location] }]),
+      decision: { ...completedRun("018f0000-0000-7001-8000-000000000d71", []).decision, locations: [location] } };
+    await inActEnvironment(async () => {
+      const panel = await renderPanel([run], { message: "Revise the passage.",
+        correlationId: "018f0000-0000-7001-8000-000000000d72", idempotencyKey: "018f0000-0000-7001-8000-000000000d73",
+        snapshotId: "018f0000-0000-7001-8000-000000000d74", runId: run.run_id });
+      try {
+        const current = () => panel.host.querySelector("[data-assistant-current-run]");
+        await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+        expect({ links: current()?.querySelectorAll("button[data-proposal-location]").length,
+          closed: current()?.querySelectorAll("[data-proposal-location-closed]").length,
+          text: current()?.querySelector("[data-proposal-location], [data-proposal-location-closed]")?.textContent })
+          .toEqual({ links, closed, text: LOCATION });
+      } finally {
+        await panel.remove();
+      }
+    });
+  });

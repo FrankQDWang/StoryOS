@@ -3,8 +3,8 @@
 //! the count of waits does not grow with the Runs.
 
 use storyos_application::{
-    AgentRunShown, CreateAgentRunError, ProjectConversationRunItem, ProjectScope,
-    StoredConversationRuns,
+    AgentRunShown, ConversationBranchPoint, CreateAgentRunError, ProjectConversationRunItem,
+    ProjectScope, StoredConversationRuns,
 };
 use storyos_core::AgentRunStatus;
 
@@ -16,6 +16,8 @@ use crate::statement_cache::{Client, together};
 /// The Run row of a Conversation read and the facts of its active decision Model Attempt.
 struct Head {
     run_id: String,
+    conversation_id: String,
+    versions: Vec<String>,
     author_message: String,
     chapter_id: String,
     status: AgentRunStatus,
@@ -26,40 +28,104 @@ struct Head {
     attempt: Option<(Option<serde_json::Value>, Option<String>)>,
 }
 
-/// Gives the newest `limit` Runs of the Conversation, the newest first, with their shown data.
+/// Gives the newest `limit` Runs of the path through the Run `through_run_id` of the Conversation,
+/// or through its newest Run, the newest first, with their shown data (ADR 0137).
 pub(super) async fn read(
     client: &Client,
     scope: &ProjectScope,
     conversation_id: &str,
+    through_run_id: Option<&str>,
     limit: usize,
 ) -> Result<Option<StoredConversationRuns>, CreateAgentRunError> {
-    let rows_limit = i64::try_from(limit).map_err(agent_run_parse_error)?;
+    // The path gives one more identity than the limit, which tells whether the path has an older
+    // Run (ADR 0115). The read loads the shown data only of the newest `limit` Runs.
+    let rows_limit = i64::try_from(limit)
+        .ok()
+        .and_then(|limit| limit.checked_add(1))
+        .ok_or_else(|| {
+            agent_run_parse_error(std::io::Error::other(
+                "the Conversation read limit is too large",
+            ))
+        })?;
     let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    let rows_parameters: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
-        [&owner, &project, &conversation_id, &rows_limit];
-    // The Conversation, the newest `limit` Runs, and whether the Conversation has an older Run. The
-    // read of an older Run gives only its existence (ADR 0115).
+    let conversation_parameters: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
+        [&owner, &project, &conversation_id, &through_run_id];
+    let rows_parameters: [&(dyn tokio_postgres::types::ToSql + Sync); 5] = [
+        &owner,
+        &project,
+        &conversation_id,
+        &rows_limit,
+        &through_run_id,
+    ];
+    // The Conversation, whether the named Run is a Run of it, and the Run that its first Run
+    // comes after; and the newest Runs of the path.
     let (conversation, rows) = tokio::join!(biased;
         client.query_opt(
-            "SELECT EXISTS (
-                      SELECT 1 FROM storyos.agent_runs
-                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                         AND conversation_id = $3::text::uuid
-                       ORDER BY run_id DESC
-                      OFFSET $4)
-               FROM storyos.project_conversations
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND conversation_id = $3::text::uuid",
-            &rows_parameters,
+            concat!(
+                "SELECT $4::text IS NULL OR EXISTS (
+                      SELECT 1 FROM storyos.agent_runs AS named
+                       WHERE (named.owner_user_id, named.project_id, named.conversation_id,
+                              named.run_id) =
+                             (conversation.owner_user_id, conversation.project_id,
+                              conversation.conversation_id, $4::text::uuid)),
+                    start.branch_conversation_id::text, start.branch_run_id::text
+               FROM storyos.project_conversations AS conversation
+               LEFT JOIN LATERAL ",
+                crate::agent_run_path::conversation_start!(
+                    "conversation.owner_user_id",
+                    "conversation.project_id",
+                    "conversation.conversation_id"
+                ),
+                " AS start ON true
+              WHERE conversation.owner_user_id = $1::text::uuid
+                AND conversation.project_id = $2::text::uuid
+                AND conversation.conversation_id = $3::text::uuid"
+            ),
+            &conversation_parameters,
         ),
         client.query(
-            "SELECT run.run_id::text, run.author_message, run.chapter_id::text, run.status::text,
+            concat!(
+                "WITH path_rows AS (SELECT path.run_id, path.depth FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    concat!(
+                        "COALESCE(",
+                        crate::agent_run_path::path_end_through!(
+                            "$1::text::uuid",
+                            "$2::text::uuid",
+                            "$3::text::uuid",
+                            "$5::text::uuid"
+                        ),
+                        ", ",
+                        crate::agent_run_path::newest_conversation_run!(
+                            "$1::text::uuid",
+                            "$2::text::uuid",
+                            "$3::text::uuid"
+                        ),
+                        ")"
+                    )
+                ),
+                " AS path ORDER BY path.depth LIMIT $4)
+             SELECT run.run_id::text, run.author_message, run.chapter_id::text, run.status::text,
                     to_char(receipt.created_at AT TIME ZONE 'UTC',
                             'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
                     run.settlement::text, run.active_decision_position::text,
                     attempt.model_attempt_id IS NOT NULL, (attempt.payload -> 'decision')::text,
-                    attempt.continuation_binding_id::text
-               FROM storyos.agent_runs AS run
+                    attempt.continuation_binding_id::text, run.conversation_id::text,
+                    CASE WHEN run.conversation_id = $3::text::uuid THEN ARRAY(
+                      SELECT version.run_id::text FROM storyos.agent_runs AS version
+                       WHERE (version.owner_user_id, version.project_id, version.conversation_id) =
+                             (run.owner_user_id, run.project_id, run.conversation_id)
+                         AND (version.run_id = COALESCE(run.version_of_run_id, run.run_id)
+                              OR version.version_of_run_id =
+                                 COALESCE(run.version_of_run_id, run.run_id))
+                       ORDER BY version.run_id) ELSE ARRAY[]::text[] END,
+                    (SELECT count(*) FROM path_rows)
+               FROM path_rows AS path
+               JOIN storyos.agent_runs AS run
+                 ON (run.owner_user_id, run.project_id, run.run_id) =
+                    ($1::text::uuid, $2::text::uuid, path.run_id)
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
                     (run.owner_user_id, run.project_id, run.receipt_id)
@@ -68,10 +134,9 @@ pub(super) async fn read(
                     (run.owner_user_id, run.project_id, run.run_id)
                 AND attempt.attempt_role = 'decision'
                 AND attempt.decision_position = run.active_decision_position
-              WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
-                AND run.conversation_id = $3::text::uuid
-              ORDER BY run.run_id DESC
-              LIMIT $4",
+              WHERE path.depth < $4 - 1
+              ORDER BY path.depth"
+            ),
             &rows_parameters,
         ),
     );
@@ -80,8 +145,20 @@ pub(super) async fn read(
     let Some(conversation) = conversation? else {
         return Ok(None);
     };
-    let older = conversation.get::<_, bool>(0);
+    if !conversation.get::<_, bool>(/*idx*/ 0) {
+        return Ok(None);
+    }
+    let branched_from = conversation
+        .get::<_, Option<String>>(/*idx*/ 1)
+        .zip(conversation.get::<_, Option<String>>(/*idx*/ 2))
+        .map(|(conversation_id, run_id)| ConversationBranchPoint {
+            conversation_id,
+            run_id,
+        });
     let rows = rows?;
+    let older = rows
+        .first()
+        .is_some_and(|row| row.get::<_, i64>(/*idx*/ 12) > rows_limit - 1);
     if rows.is_empty() {
         return Err(CreateAgentRunError::Unavailable(Box::new(
             std::io::Error::other("the Project Conversation has no Run"),
@@ -141,6 +218,8 @@ pub(super) async fn read(
         .map(|(head, steering_inputs, unknown_create_successor, shown)| {
             ProjectConversationRunItem {
                 run_id: head.run_id,
+                conversation_id: head.conversation_id,
+                versions: head.versions,
                 author_message: head.author_message,
                 chapter_id: head.chapter_id,
                 status: head.status,
@@ -161,6 +240,7 @@ pub(super) async fn read(
     Ok(Some(StoredConversationRuns {
         newest_first,
         older,
+        branched_from,
     }))
 }
 
@@ -174,6 +254,8 @@ fn head(row: &tokio_postgres::Row) -> Result<Head, CreateAgentRunError> {
     let status = row.get::<_, String>(/*idx*/ 3);
     Ok(Head {
         run_id: row.get(/*idx*/ 0),
+        conversation_id: row.get(/*idx*/ 10),
+        versions: row.get(/*idx*/ 11),
         author_message: row.get(/*idx*/ 1),
         chapter_id: row.get(/*idx*/ 2),
         status: AgentRunStatus::parse(&status).ok_or_else(|| {

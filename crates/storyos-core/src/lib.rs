@@ -105,6 +105,7 @@ mod skill_use;
 mod start_subrun;
 mod statistics_profile;
 mod transition_outcome;
+mod undo_acceptance_link;
 mod undo_latest_author_action;
 mod update_chapter;
 mod update_memory_entry;
@@ -178,7 +179,7 @@ pub use create_admission::{
 };
 pub use create_agent_run::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
-    CreateAgentRunOutcome, CreateAgentRunRefusal, create_agent_run,
+    CreateAgentRunOutcome, CreateAgentRunRefusal, UnreadTurn, create_agent_run, refuse_unread_turn,
 };
 pub use create_chapter::{
     CreateChapter, CreateChapterApplied, CreateChapterConflict, CreateChapterCurrent,
@@ -489,6 +490,7 @@ pub use tool_use::{
     tool_use, tool_uses,
 };
 pub use transition_outcome::{ReasonCode, ReceiptResult, TransitionOutcome};
+pub use undo_acceptance_link::{UndoAcceptanceLink, UndoAcceptanceLinkFacts, undo_acceptance_link};
 pub use undo_latest_author_action::{
     AuthorUndoFrontier, AuthorUndoFrontierKind, UndoLatestAuthorAction,
     UndoLatestAuthorActionApplied, UndoLatestAuthorActionConflict, UndoLatestAuthorActionOutcome,
@@ -822,6 +824,10 @@ mod update_volume_tests;
 mod set_current_chapter_tests;
 
 #[cfg(test)]
+#[path = "undo_acceptance_link_tests.rs"]
+mod undo_acceptance_link_tests;
+
+#[cfg(test)]
 #[path = "undo_latest_author_action_tests.rs"]
 mod undo_latest_author_action_tests;
 
@@ -851,7 +857,7 @@ pub use selection_reference::{
     SELECTION_REFERENCE_LIMIT, SelectionReference, TextPoint, advance_candidate_references,
     assemble_selection_references, follow_chapter_head, follow_current_candidates,
     merge_steering_references, reference_joined_candidates, select_candidate_text,
-    select_chapter_text,
+    select_chapter_text, selection_references_unavailable,
 };
 
 mod assemble_candidate_context;

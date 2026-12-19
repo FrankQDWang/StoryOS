@@ -7,6 +7,7 @@ mod release1;
 mod release1_accept_proposal;
 mod release1_agent_run;
 mod release1_agent_run_control;
+mod release1_agent_run_form;
 mod release1_artifacts;
 mod release1_author_edit;
 mod release1_author_edit_outcome;
@@ -85,18 +86,18 @@ pub use release1_agent_run::{
     ActiveCompactionInstallState, ActiveCompactionKnownInput, ActiveCompactionMappingKind,
     AgentRunContextInspect, AgentRunRef, AgentRunResultInspect, AgentRunStatus,
     AgentRunSteeringInspect, AgentRunStreamItemInspect, AgentRunUsageInspect,
-    AssistanceWorkingTarget, AttemptCacheInspect, AttemptEvidence, CREATE_AGENT_RUN_DIGEST_PROFILE,
-    CREATE_AGENT_RUN_METHOD, CREATE_AGENT_RUN_PATH, CREATE_AGENT_RUN_REQUEST_SCHEMA_ID,
-    CREATE_AGENT_RUN_RESPONSE_SCHEMA_ID, CapturedMemorySettingsInspect, ContextBlockReason,
-    ContextProjectionInspect, ContextPurpose, ContextRejectionInspect, ContextRejectionReason,
-    ContextSourceClass, ContextSourceInspect, ContextSufficiency, ContinuationAdmissionInspect,
-    ContinuationInputMappingInspect, ConversationSelection, CreateAgentRunEffect,
-    CreateAgentRunRequest, CreateAgentRunResponse, CurrentAvailabilityInspect, DestinationIo,
-    EvidenceAvailability, GET_AGENT_RUN_METHOD, GET_AGENT_RUN_PATH,
-    GET_AGENT_RUN_RESPONSE_SCHEMA_ID, GetAgentRunRequest, GetAgentRunResponse, HostControlInspect,
-    MemoryWriteActionInspect, OptionalActiveCompactionInspect, OptionalCompactionInstallInspect,
-    OptionalContinuationInspect, OptionalDecisionInspect, OptionalManifestRef,
-    OptionalModelAttemptInspect, OptionalOpenedProposalInspect,
+    AssistanceWorkingTarget, AttemptCacheInspect, AttemptEvidence, AuthorMessage,
+    CREATE_AGENT_RUN_DIGEST_PROFILE, CREATE_AGENT_RUN_METHOD, CREATE_AGENT_RUN_PATH,
+    CREATE_AGENT_RUN_REQUEST_SCHEMA_ID, CREATE_AGENT_RUN_RESPONSE_SCHEMA_ID,
+    CapturedMemorySettingsInspect, ContextBlockReason, ContextProjectionInspect, ContextPurpose,
+    ContextRejectionInspect, ContextRejectionReason, ContextSourceClass, ContextSourceInspect,
+    ContextSufficiency, ContinuationAdmissionInspect, ContinuationInputMappingInspect,
+    ConversationSelection, CreateAgentRunEffect, CreateAgentRunRequest, CreateAgentRunResponse,
+    CurrentAvailabilityInspect, DestinationIo, EvidenceAvailability, GET_AGENT_RUN_METHOD,
+    GET_AGENT_RUN_PATH, GET_AGENT_RUN_RESPONSE_SCHEMA_ID, GetAgentRunRequest, GetAgentRunResponse,
+    HostControlInspect, MemoryWriteActionInspect, OptionalActiveCompactionInspect,
+    OptionalCompactionInstallInspect, OptionalContinuationInspect, OptionalDecisionInspect,
+    OptionalManifestRef, OptionalModelAttemptInspect, OptionalOpenedProposalInspect,
     OptionalOriginalResultRetrievalInspect, OptionalReferenceRecoveryInspect,
     OptionalUnknownCreateSuccessorInspect, OriginalResultRetrievalDisposition, PassageTarget,
     ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
@@ -118,6 +119,7 @@ pub use release1_agent_run_control::{
     STEER_AGENT_RUN_REQUEST_SCHEMA_ID, STEER_AGENT_RUN_RESPONSE_SCHEMA_ID, SteerAgentRunEffect,
     SteerAgentRunRequest, SteerAgentRunResponse,
 };
+pub use release1_agent_run_form::{CreateAgentRunForm, MessageConversation};
 pub use release1_artifacts::{
     check_release1_artifacts, release1_protocol_profile, write_release1_artifacts,
 };
@@ -225,13 +227,14 @@ pub use release1_project_assistance::{
     UpdateProjectAssistanceResponse,
 };
 pub use release1_project_conversation::{
-    GET_PROJECT_CONVERSATION_METHOD, GET_PROJECT_CONVERSATION_PATH,
-    GET_PROJECT_CONVERSATION_RESPONSE_SCHEMA_ID, GetProjectConversationResponse,
-    LIST_PROJECT_CONVERSATIONS_METHOD, LIST_PROJECT_CONVERSATIONS_PATH,
-    LIST_PROJECT_CONVERSATIONS_RESPONSE_SCHEMA_ID, ListProjectConversationsResponse,
-    PROJECT_CONVERSATION_LABEL_MAX_CHARACTERS, PROJECT_CONVERSATION_LIST_MAX_ENTRIES,
-    PROJECT_CONVERSATION_RUNS_MAX_ENTRIES, ProjectConversationCompleteness,
-    ProjectConversationEntry, ProjectConversationRun, ProjectConversationSteeringInput,
+    ConversationBranchPoint, GET_PROJECT_CONVERSATION_METHOD, GET_PROJECT_CONVERSATION_PATH,
+    GET_PROJECT_CONVERSATION_RESPONSE_SCHEMA_ID, GetProjectConversationRequest,
+    GetProjectConversationResponse, LIST_PROJECT_CONVERSATIONS_METHOD,
+    LIST_PROJECT_CONVERSATIONS_PATH, LIST_PROJECT_CONVERSATIONS_RESPONSE_SCHEMA_ID,
+    ListProjectConversationsResponse, PROJECT_CONVERSATION_LABEL_MAX_CHARACTERS,
+    PROJECT_CONVERSATION_LIST_MAX_ENTRIES, PROJECT_CONVERSATION_RUNS_MAX_ENTRIES,
+    ProjectConversationCompleteness, ProjectConversationEntry, ProjectConversationRun,
+    ProjectConversationSteeringInput,
 };
 pub use release1_project_export::{
     EXPORT_PROJECT_ARCHIVE_DIGEST_PROFILE, EXPORT_PROJECT_ARCHIVE_METHOD,

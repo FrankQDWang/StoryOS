@@ -140,8 +140,36 @@ pub(crate) async fn assisted_chapter(
     prefix: &str,
 ) -> (ProjectScope, String) {
     let scope: ProjectScope = seed_project(store, &format!("{prefix}0")).await;
-    let assistance = command_issue(
+    make_assistance_available(store, &scope, prefix).await;
+    let volume_id = titled_volume(
+        store,
         &scope,
+        &format!("{prefix}3"),
+        "Volume A",
+        /*expected_tree_revision*/ 1,
+    )
+    .await;
+    let chapter_id = titled_chapter(
+        store,
+        &scope,
+        &format!("{prefix}4"),
+        &volume_id,
+        "Chapter A",
+        /*expected_tree_revision*/ 2,
+    )
+    .await;
+    (scope, chapter_id)
+}
+
+/// Makes the assistance of the Project of `scope` available on `host_fake_tool_loop`, with the
+/// command identities `{prefix}1` and `{prefix}2`.
+pub(crate) async fn make_assistance_available(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    prefix: &str,
+) {
+    let assistance = command_issue(
+        scope,
         &format!("{prefix}1"),
         &UPDATE_PROJECT_ASSISTANCE,
         &digest(
@@ -167,24 +195,6 @@ pub(crate) async fn assisted_chapter(
         .update_project_assistance(&assistance_call.envelope, &assistance_call.input)
         .await
         .unwrap();
-    let volume_id = titled_volume(
-        store,
-        &scope,
-        &format!("{prefix}3"),
-        "Volume A",
-        /*expected_tree_revision*/ 1,
-    )
-    .await;
-    let chapter_id = titled_chapter(
-        store,
-        &scope,
-        &format!("{prefix}4"),
-        &volume_id,
-        "Chapter A",
-        /*expected_tree_revision*/ 2,
-    )
-    .await;
-    (scope, chapter_id)
 }
 
 /// The inputs of one createAgentRun of a test. The default is a Run of a new Conversation in a
@@ -202,6 +212,8 @@ pub(crate) struct Admission<'a> {
     pub(crate) run_id: Option<String>,
     /// The admitted Reasoning Effort. `None` admits the default of the destination.
     pub(crate) reasoning_effort: Option<storyos_core::ReasoningEffort>,
+    /// The place of the Run in the tree of the Runs (ADR 0137).
+    pub(crate) place: storyos_application::RunPlace,
 }
 
 impl Default for Admission<'_> {
@@ -216,6 +228,7 @@ impl Default for Admission<'_> {
             skills: Default::default(),
             run_id: None,
             reasoning_effort: None,
+            place: storyos_application::RunPlace::AfterNewest,
         }
     }
 }
@@ -283,6 +296,7 @@ impl Admission<'_> {
                 skills,
                 skill_selections,
                 reasoning_effort: Some(reasoning_effort),
+                place: self.place,
             },
         )
     }

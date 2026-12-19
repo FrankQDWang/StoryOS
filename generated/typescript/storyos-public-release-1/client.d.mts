@@ -367,7 +367,7 @@ export type UndoLatestAuthorActionEffect = { "kind": "compensated", source_seque
 
 export type UndoLatestAuthorActionResponse = { proposal_id?: string | null, proposal_revision_id?: string | null, schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UndoLatestAuthorActionEffect, };
 
-export type ConversationSelection = { "kind": "new" } | { "kind": "existing", conversation_id: string, };
+export type ConversationSelection = { "kind": "new", } | { "kind": "existing", conversation_id: string, after_run_id?: string, } | { "kind": "version", conversation_id: string, run_id: string, } | { "kind": "branch", run_id: string, };
 
 export type AuthorMessage = { text: string, };
 
@@ -389,13 +389,13 @@ export type AssistanceCause = { "kind": "author_request" };
 
 export type SkillPackageReference = { name: string, package_digest: string, };
 
-export type CreateAgentRunInput = { conversation: ConversationSelection, author_message: AuthorMessage, working_target: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type CreateAgentRunInput = { conversation: ConversationSelection, author_message?: AuthorMessage, working_target?: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateAgentRunRequest = { command_schema: string, create_agent_run_input: CreateAgentRunInput, };
 
 export type AgentRunRef = { "kind": "agent_run", run_id: string, };
 
-export type CreateAgentRunEffect = { "kind": "admitted", project_agent_id: string, conversation_id: string, memory_settings_revision: string, run_id: string, project_activity_position: string, };
+export type CreateAgentRunEffect = { "kind": "admitted", project_agent_id: string, conversation_id: string, memory_settings_revision: string, run_id: string, project_activity_position: string, closed_proposal_ids: Array<string>, };
 
 export type CreateAgentRunResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, acknowledgement: ExportAcknowledgement, operation_ref: AgentRunRef | null, project: ControlledProject, project_agent_id: string, conversation_id: string, memory_settings_revision: string, effect: CreateAgentRunEffect, };
 
@@ -523,15 +523,19 @@ export type GetSubrunResponse = { schema_id: string, correlation_id: string, pro
 
 export type ProjectConversationCompleteness = "complete" | "truncated";
 
-export type ProjectConversationEntry = { conversation_id: string, label: string, first_run_created_at: string, newest_run_created_at: string, newest_run_status: AgentRunStatus, };
+export type ConversationBranchPoint = { conversation_id: string, run_id: string, };
+
+export type ProjectConversationEntry = { conversation_id: string, label: string, first_run_created_at: string, newest_run_created_at: string, newest_run_status: AgentRunStatus, branched_from?: ConversationBranchPoint, };
 
 export type ListProjectConversationsResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, completeness: ProjectConversationCompleteness, conversations: Array<ProjectConversationEntry>, };
 
+export type GetProjectConversationRequest = { through_run_id?: string | null, };
+
 export type ProjectConversationSteeringInput = { steering_input_id: string, author_message: string, };
 
-export type ProjectConversationRun = { run_id: string, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, steering_inputs: Array<ProjectConversationSteeringInput>, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, tool_uses?: Array<ToolUseInspect>, plan?: Array<PlanStepInspect>, subruns?: Array<SubrunEntryInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
+export type ProjectConversationRun = { run_id: string, conversation_id: string, versions?: Array<string>, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, steering_inputs: Array<ProjectConversationSteeringInput>, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, tool_uses?: Array<ToolUseInspect>, plan?: Array<PlanStepInspect>, subruns?: Array<SubrunEntryInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
 
-export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, };
+export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, branched_from?: ConversationBranchPoint, };
 
 export type SteerAgentRunInput = { conversation_id: string, author_message: AuthorMessage, selection_references?: Array<SelectionReference>, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
@@ -828,7 +832,7 @@ export declare function getAgentRun(options: StoryOSQueryOptions & { projectId: 
 export declare function watchAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; onAnswer: (answer: GetAgentRunResponse) => void }): Promise<void>;
 export declare function getSubrun(options: StoryOSQueryOptions & { projectId: string; subrunId: string }): Promise<GetSubrunResponse>;
 export declare function listProjectConversations(options: StoryOSQueryOptions & { projectId: string }): Promise<ListProjectConversationsResponse>;
-export declare function getProjectConversation(options: StoryOSQueryOptions & { projectId: string; conversationId: string }): Promise<GetProjectConversationResponse>;
+export declare function getProjectConversation(options: StoryOSQueryOptions & { projectId: string; conversationId: string; throughRunId?: string | null }): Promise<GetProjectConversationResponse>;
 export declare function digestSteerAgentRun(request: SteerAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function steerAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; request: SteerAgentRunRequest; idempotencyKey: string; antiForgery: string }): Promise<SteerAgentRunResponse>;
 export declare function digestPauseAgentRun(request: PauseAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;

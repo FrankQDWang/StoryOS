@@ -1,7 +1,6 @@
 use axum::extract::Query;
 use storyos_application::{
-    ConversationSelection, CreateAgentRunError, CreateAgentRunInput, ProjectCommandError,
-    RefusableCommandError, inspect_agent_run,
+    CreateAgentRunError, ProjectCommandError, RefusableCommandError, inspect_agent_run,
 };
 use storyos_core::{CreateAgentRunRefusal, TransitionOutcome};
 
@@ -9,6 +8,10 @@ use super::command_admission::{
     BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
 };
 use super::*;
+
+#[path = "create_agent_run_form.rs"]
+mod form;
+use form::{RequestedRun, requested_run};
 
 const CREATE_AGENT_RUN: ProjectCommandRoute = ProjectCommandRoute {
     display_name: "createAgentRun",
@@ -36,17 +39,31 @@ pub(super) async fn create_agent_run(
         request,
         &CREATE_AGENT_RUN,
         |body: &contracts::CreateAgentRunRequest| {
-            create_agent_run_input(body, destination, embedding, skills)
+            requested_run(body, destination.clone(), embedding, Arc::clone(&skills))
         },
     )
     .await?;
-    let message = &admitted.input.author_message;
+    let input = match &admitted.input {
+        RequestedRun::Message(input) => (**input).clone(),
+        RequestedRun::Version(version) => {
+            form::version_input(
+                &admitted.store,
+                &admitted.envelope.project_scope,
+                version,
+                destination,
+                embedding,
+                skills,
+            )
+            .await?
+        }
+    };
+    let message = &input.author_message;
     if message.is_empty() || message.chars().count() > 8000 {
         return Err(CREATE_AGENT_RUN.problem(ProjectCommandError::BindingConflict));
     }
     let settlement = admitted
         .store
-        .create_agent_run(&admitted.envelope, &admitted.input)
+        .create_agent_run(&admitted.envelope, &input)
         .await
         .map_err(|error| match error {
             RefusableCommandError::RefusedBeforeAdmission(refusal) => refusal_problem(refusal),
@@ -82,86 +99,10 @@ pub(super) async fn create_agent_run(
                 memory_settings_revision: run.memory_settings_revision,
                 run_id: run.run_id,
                 project_activity_position: applied.project_activity_position.to_string(),
+                closed_proposal_ids: run.closed_proposal_ids,
             },
         }),
     ))
-}
-
-/// Validates the conversation and Working Target identities and allocates the new identities.
-fn create_agent_run_input(
-    body: &contracts::CreateAgentRunRequest,
-    destination: Option<storyos_core::DeploymentDestination>,
-    embedding: Option<&'static storyos_core::EmbeddingRegistration>,
-    skills: Arc<storyos_core::SkillSet>,
-) -> Result<CreateAgentRunInput, ApiError> {
-    let input = &body.create_agent_run_input;
-    let conversation_id = match &input.conversation {
-        contracts::ConversationSelection::New => Uuid::now_v7().to_string(),
-        contracts::ConversationSelection::Existing { conversation_id } => {
-            valid_uuid(conversation_id)?;
-            conversation_id.clone()
-        }
-    };
-    let mut selection_references = None;
-    let (chapter_id, passage_targets) = match &input.working_target {
-        contracts::AssistanceWorkingTarget::CurrentChapter { chapter_id } => (chapter_id, None),
-        contracts::AssistanceWorkingTarget::PassageCollection {
-            source_chapter_id,
-            targets,
-        } => (
-            source_chapter_id,
-            Some(super::passage_targets::resolve(targets)?),
-        ),
-        contracts::AssistanceWorkingTarget::SelectionReferences {
-            source_chapter_id,
-            references,
-        } => {
-            selection_references = Some(super::selection_references::resolve(references)?);
-            (source_chapter_id, None)
-        }
-    };
-    valid_uuid(chapter_id)?;
-    let skill_selections = super::skill_selections::resolve(input.skill_selections.as_deref())?;
-    // The profile of the destination lists the values. An unlisted value refuses the request
-    // before admission, so no AgentRun exists (ADR 0110).
-    let reasoning_effort = destination
-        .as_ref()
-        .map(|destination| {
-            destination
-                .registration()
-                .capability_profile
-                .reasoning_efforts
-                .admit(input.reasoning_effort.as_deref())
-        })
-        .transpose()
-        .map_err(|storyos_core::UnlistedReasoningEffort| invalid_request_shape())?;
-    Ok(CreateAgentRunInput {
-        conversation: match &input.conversation {
-            contracts::ConversationSelection::New => ConversationSelection::New,
-            contracts::ConversationSelection::Existing { conversation_id } => {
-                ConversationSelection::Existing {
-                    conversation_id: conversation_id.clone(),
-                }
-            }
-        },
-        author_message: input.author_message.text.clone(),
-        chapter_id: chapter_id.clone(),
-        passage_targets,
-        selection_references,
-        run_id: Uuid::now_v7().to_string(),
-        conversation_id,
-        project_agent_id: Uuid::now_v7().to_string(),
-        // Each deployment with a model destination offers web research (ADR 0083, ADR 0090).
-        // The Server never reads its key.
-        research: destination
-            .as_ref()
-            .map(|_| &storyos_core::RESEARCH_TOOL_OFFER),
-        destination,
-        embedding,
-        skills,
-        skill_selections,
-        reasoning_effort,
-    })
 }
 
 pub(super) async fn get_agent_run(
@@ -1003,7 +944,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::ConversationBusy => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "conversation_busy",
-            "The Project Conversation already has a non-terminal Run.",
+            "The request cannot get its place: the Conversation has a Run in work, the new Run identity is not above an earlier Run, or the Server found a database conflict.",
         ),
         CreateAgentRunRefusal::InvalidChapterJoin => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1016,6 +957,26 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
             "A selected Skill is not available. Send the message again without it.",
         ),
         CreateAgentRunRefusal::InaccessibleConversation => resource_unavailable(),
+        CreateAgentRunRefusal::RunNotInConversation => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "run_not_in_conversation",
+            "The Run is not a Run of the author in the Conversation.",
+        ),
+        CreateAgentRunRefusal::RunHasFollowingTurn => problem(
+            StatusCode::CONFLICT,
+            "run_has_following_turn",
+            "The Run has a following turn. Read the Conversation again.",
+        ),
+        CreateAgentRunRefusal::RunNotCompleted => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "run_not_completed",
+            "The Run has no final answer. Start a branch at a completed Run with an answer.",
+        ),
+        CreateAgentRunRefusal::WorkingTargetUnavailable => problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "working_target_unavailable",
+            "The text that the turn referenced changed. Send a new message.",
+        ),
     }
 }
 

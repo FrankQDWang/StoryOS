@@ -1,11 +1,12 @@
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { settledRun } from "./assistant-run-outcome.ts";
+import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 
 /** The line above the change texts of a Run Preview (ADR 0109). */
 const WRITING_CHANGE_WORDS = "正在写修改建议…";
 
 /** The Run Preview of a Run that works, or `undefined` for a settled Run. */
-export function shownPreview(run: GetAgentRunResponse): { answer?: string; changes: string[] } | undefined {
+export function shownPreview(run: ShownRun & Pick<GetAgentRunResponse, "run_preview">)
+  : { answer?: string; changes: string[] } | undefined {
   if (settledRun(run) || run.run_preview === undefined) return undefined;
   const answer = run.run_preview.answer_text;
   return { ...answer === undefined || answer.length === 0 ? {} : { answer },

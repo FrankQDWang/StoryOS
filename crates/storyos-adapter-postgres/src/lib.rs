@@ -45,6 +45,14 @@ mod recovery_visibility_proof_tests;
 mod each_editor_session_writes_migration_tests;
 
 #[cfg(test)]
+#[path = "agent_run_version_of_migration_tests.rs"]
+mod agent_run_version_of_migration_tests;
+
+#[cfg(test)]
+#[path = "proposal_superseding_run_migration_tests.rs"]
+mod proposal_superseding_run_migration_tests;
+
+#[cfg(test)]
 #[path = "project_settings_tests.rs"]
 mod project_settings_tests;
 
@@ -128,6 +136,7 @@ mod agent_run_load_skill;
 mod agent_run_memory_uses;
 mod agent_run_observation;
 mod agent_run_output_calls;
+mod agent_run_path;
 mod agent_run_preview;
 mod agent_run_prior_response;
 mod agent_run_propose_edit;
@@ -268,6 +277,7 @@ use storyos_application::{
     ProjectId, ProjectReadError, ProjectReader, ProjectScope, RevisionId,
 };
 
+pub use create_agent_run::TurnRequest;
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
 pub use listener_connection::{
     ListenFailure, ListenerChannel, Liveness, RUN_CHANNEL, WORK_CHANNEL, WakeChannel, WakeSignal,

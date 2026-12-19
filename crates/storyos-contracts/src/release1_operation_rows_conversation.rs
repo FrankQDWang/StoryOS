@@ -3,14 +3,15 @@
 use ts_rs::TS;
 
 use super::{
-    DATE_TIME, Edit, Fixture, Headers, OperationRow, Patch, SCHEMA_ID, SchemaSource, SchemaSources,
-    UUID, raw_schema,
+    DATE_TIME, Edit, Fixture, Headers, OperationRow, Patch, QueryValue, SCHEMA_ID, SchemaSource,
+    SchemaSources, UUID, raw_schema,
 };
-use crate::release1_operation_registry::RegisteredOperation;
+use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_project_conversation::{
-    GET_PROJECT_CONVERSATION, GetProjectConversationResponse, LIST_PROJECT_CONVERSATIONS,
-    ListProjectConversationsResponse, ProjectConversationCompleteness, ProjectConversationEntry,
-    ProjectConversationRun, ProjectConversationSteeringInput,
+    ConversationBranchPoint, GET_PROJECT_CONVERSATION, GetProjectConversationRequest,
+    GetProjectConversationResponse, LIST_PROJECT_CONVERSATIONS, ListProjectConversationsResponse,
+    ProjectConversationCompleteness, ProjectConversationEntry, ProjectConversationRun,
+    ProjectConversationSteeringInput,
 };
 use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
@@ -33,6 +34,7 @@ pub(super) const LIST_PROJECT_CONVERSATIONS_ROW: OperationRow = OperationRow {
     )),
     typescript: &[
         ProjectConversationCompleteness::decl,
+        ConversationBranchPoint::decl,
         ProjectConversationEntry::decl,
         ListProjectConversationsResponse::decl,
     ],
@@ -67,16 +69,19 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
             "bounded_project_conversation_runs",
         ],
         OperationCatalog::new("conversation:read", Owner::Core, Binding::CANONICAL_QUERY),
-    ),
-    summary: "Read the Runs of one Project Conversation",
+    )
+    .client(ClientOverride::OptionalQueryParameter("through_run_id")),
+    summary: "Read the Runs of one path of a Project Conversation",
     headers: Headers::NONE,
     schemas: SchemaSources::get(SchemaSource::typed(
         "project-conversation-response",
         raw_schema::<GetProjectConversationResponse>,
         "StoryOS Project Conversation Response",
         GET_PROJECT_CONVERSATION_RESPONSE,
-    )),
+    ))
+    .query_value(QueryValue::Uuid),
     typescript: &[
+        GetProjectConversationRequest::decl,
         ProjectConversationSteeringInput::decl,
         ProjectConversationRun::decl,
         GetProjectConversationResponse::decl,
@@ -94,6 +99,7 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
         {
           "author_message": "Help with this passage.",
           "chapter_id": "018f0000-0000-7001-8000-000000000301",
+          "conversation_id": "018f0000-0000-7001-8000-000000000d02",
           "created_at": "2026-11-16T09:30:00.000Z",
           "decision": {
             "decision_id": "018f0000-0000-7001-8000-000000000d13",
@@ -125,6 +131,8 @@ const LIST_PROJECT_CONVERSATIONS_RESPONSE: &[Patch] = &[
         UUID,
         &[
             "/$defs/ProjectConversationEntry/properties/conversation_id",
+            "/$defs/ConversationBranchPoint/properties/conversation_id",
+            "/$defs/ConversationBranchPoint/properties/run_id",
             "/$defs/ProjectScope/properties/owner_user_id",
             "/$defs/ProjectScope/properties/project_id",
             "/properties/correlation_id",
@@ -154,7 +162,11 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         UUID,
         &[
             "/$defs/ProjectConversationRun/properties/chapter_id",
+            "/$defs/ProjectConversationRun/properties/conversation_id",
             "/$defs/ProjectConversationRun/properties/run_id",
+            "/$defs/ProjectConversationRun/properties/versions/items",
+            "/$defs/ConversationBranchPoint/properties/conversation_id",
+            "/$defs/ConversationBranchPoint/properties/run_id",
             "/$defs/ProjectConversationSteeringInput/properties/steering_input_id",
             "/$defs/OptionalDecisionInspect/oneOf/2/properties/decision_id",
             "/$defs/OptionalDecisionInspect/oneOf/3/properties/decision_id",

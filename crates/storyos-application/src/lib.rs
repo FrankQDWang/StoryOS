@@ -125,8 +125,9 @@ pub use create_agent_run::{
     CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput,
     CreateAgentRunSettlement, EvidenceAvailability, OriginalResultRetrievalDisposition,
     OriginalResultRetrievalInspect, ReferenceRecoveryDisposition, ReferenceRecoveryInspect,
-    SubrunEntry, SubrunRecord, UnknownCreateSuccessorDisposition, UnknownCreateSuccessorInspect,
-    WorkingTargetAvailability, inspect_agent_run, inspect_subrun, wire_agent_run_status,
+    RunPlace, SubrunEntry, SubrunRecord, UnknownCreateSuccessorDisposition,
+    UnknownCreateSuccessorInspect, WorkingTargetAvailability, inspect_agent_run, inspect_subrun,
+    wire_agent_run_status,
 };
 pub use create_project::{
     CreateProjectCommand, CreateProjectError, CreateProjectSettlement, CreateProjectStore,
@@ -219,9 +220,9 @@ pub use project_command::{
     StructureApplied, StructureAuthority, StructureAuthorityEvidence, StructureSettlement,
 };
 pub use project_conversations::{
-    AgentRunShown, ProjectConversationList, ProjectConversationListItem, ProjectConversationRead,
-    ProjectConversationReader, ProjectConversationRunItem, StoredConversationRuns,
-    list_project_conversations, read_project_conversation,
+    AgentRunShown, ConversationBranchPoint, ProjectConversationList, ProjectConversationListItem,
+    ProjectConversationRead, ProjectConversationReader, ProjectConversationRunItem,
+    StoredConversationRuns, list_project_conversations, read_project_conversation,
 };
 pub use project_export::{
     ArchiveExportOperation, ArchiveExportRefusal, ExportOperationPage, ExportOperationProgress,

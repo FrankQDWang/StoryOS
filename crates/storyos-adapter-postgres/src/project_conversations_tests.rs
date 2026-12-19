@@ -80,7 +80,7 @@ async fn run_ids(
     conversation_id: &str,
     limit: usize,
 ) -> Option<Vec<String>> {
-    let read = store.read_project_conversation(scope, conversation_id, limit);
+    let read = store.read_project_conversation(scope, conversation_id, None, limit);
     let runs = read.await.unwrap()?.newest_first.into_iter();
     Some(runs.map(|run| run.run_id).collect())
 }
@@ -105,7 +105,7 @@ async fn the_list_and_the_read_give_the_conversations_of_one_scope_in_order() {
     let list = list_project_conversations(&store, &scope).await;
     let list = list.unwrap().unwrap();
     let read = async |id: &str| {
-        let read = read_project_conversation(&store, &scope, id).await;
+        let read = read_project_conversation(&store, &scope, id, None).await;
         read.unwrap().unwrap()
     };
     let (read_a, read_b, read_c) = (read(a).await, read(b).await, read(c).await);

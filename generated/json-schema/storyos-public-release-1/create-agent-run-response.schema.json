@@ -47,6 +47,13 @@
         {
           "additionalProperties": false,
           "properties": {
+            "closed_proposal_ids": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
             "conversation_id": {
               "format": "uuid",
               "type": "string"
@@ -78,7 +85,8 @@
             "conversation_id",
             "memory_settings_revision",
             "run_id",
-            "project_activity_position"
+            "project_activity_position",
+            "closed_proposal_ids"
           ],
           "type": "object"
         }

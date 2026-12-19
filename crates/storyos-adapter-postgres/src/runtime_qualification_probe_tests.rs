@@ -174,7 +174,7 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
             true,
         ),
         (
-            "b49",
+            "b4f",
             Observation::Rejected {
                 condition: RejectionCondition::NoCondition,
                 detail: "invalid_request".to_owned(),
@@ -183,7 +183,7 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
             true,
         ),
         (
-            "b48",
+            "b50",
             Observation::Rejected {
                 condition: RejectionCondition::NoCondition,
                 detail: "invalid_request".to_owned(),
@@ -192,7 +192,7 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
             false,
         ),
         (
-            "b4f",
+            "b5b",
             Observation::OutcomeUnknown {
                 response_reference: None,
             },

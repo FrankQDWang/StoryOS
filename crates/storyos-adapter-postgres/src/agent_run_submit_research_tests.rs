@@ -132,9 +132,9 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
     // `finish` call, and its Proposal names the Artifact (ADR 0087). After a Run with no
     // Artifact, the Proposal names no Artifact. Each Proposal needs free blocks, so that Run has
     // its own Project.
-    let fresh = research_project("87d").await;
+    let fresh = research_project("87c").await;
     let mut story_lineages = Vec::new();
-    for (project, prefix, earlier) in [(&project, "873", &run_id), (&fresh, "87c", &fresh.first)] {
+    for (project, prefix, earlier) in [(&project, "873", &run_id), (&fresh, "87d", &fresh.first)] {
         let conversation_id: String = project
             .admin
             .query_one(

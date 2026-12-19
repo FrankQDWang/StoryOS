@@ -83,18 +83,33 @@ pub(crate) async fn mark_due_after_capture(
     ];
     let Some(row) = client
         .query_opt(
-            "SELECT capture.conversation_id::text,
-                    EXISTS (SELECT 1 FROM storyos.agent_runs AS run
-                             WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
-                                   (capture.owner_user_id, capture.project_id,
-                                    capture.conversation_id)
-                               AND run.run_kind = 'author' AND run.status = 'completed'
+            concat!(
+                "SELECT capture.conversation_id::text,
+                    EXISTS (SELECT 1 FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    crate::agent_run_path::newest_conversation_run!(
+                        "$1::text::uuid",
+                        "$2::text::uuid",
+                        "(SELECT source.conversation_id FROM storyos.memory_captures AS source
+                           WHERE (source.owner_user_id, source.project_id, source.capture_id) =
+                                 ($1::text::uuid, $2::text::uuid, $3::text::uuid))"
+                    )
+                ),
+                " AS path
+                              JOIN storyos.agent_runs AS run
+                                ON (run.owner_user_id, run.project_id, run.run_id) =
+                                   (capture.owner_user_id, capture.project_id, path.run_id)
+                             WHERE run.conversation_id = capture.conversation_id
+                               AND run.status = 'completed'
                                AND run.run_id > capture.last_run_id),
                     clock_timestamp()
                FROM storyos.memory_captures AS capture
               WHERE (capture.owner_user_id, capture.project_id, capture.capture_id) =
                     ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                AND capture.source_kind = 'conversation'",
+                AND capture.source_kind = 'conversation'"
+            ),
             &keys,
         )
         .await
@@ -512,8 +527,8 @@ async fn decide_and_start(
     }
 }
 
-/// The settled messages of each completed Run of the author in the Conversation after the last
-/// Run that a capture read, the oldest first. That Run is the last Run of the newest capture of the
+/// The settled messages of each completed Run of the author of the Conversation on the path that
+/// ends at its newest Run (ADR 0137), after the last Run that a capture read, the oldest first. That Run is the last Run of the newest capture of the
 /// Conversation with the outcome `observations_recorded` or `no_observation`. The messages are
 /// the author message, each steering input that a RunStep read, and the final answer text. A Run
 /// that is refused, cancelled, or in progress gives no message.
@@ -525,7 +540,20 @@ async fn unread_runs(
         .query(
             concat!(
                 "SELECT run.run_id::text, message.author, message.text
-               FROM storyos.agent_runs AS run
+               FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    crate::agent_run_path::newest_conversation_run!(
+                        "$1::text::uuid",
+                        "$2::text::uuid",
+                        "$3::text::uuid"
+                    )
+                ),
+                " AS path
+               JOIN storyos.agent_runs AS run
+                 ON (run.owner_user_id, run.project_id, run.run_id) =
+                    ($1::text::uuid, $2::text::uuid, path.run_id)
               CROSS JOIN LATERAL (
                 SELECT true AS author, run.author_message AS text, -1::numeric AS position
                 UNION ALL
@@ -555,7 +583,7 @@ async fn unread_runs(
                         ORDER BY capture.capture_id DESC
                         LIMIT 1),
                       '00000000-0000-0000-0000-000000000000'::uuid)
-              ORDER BY run.run_id, message.position"
+              ORDER BY path.depth DESC, message.position"
             ),
             keys,
         )

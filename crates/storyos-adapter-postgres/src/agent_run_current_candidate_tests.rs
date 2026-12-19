@@ -4,6 +4,7 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
+use storyos_application::RunPlace;
 use storyos_application::{
     AcceptProposalInput, AgentRunDecisionInspect, ChapterId, DeleteChapterInput,
     RejectProposalOperationsInput, RejectionNote, WithdrawProposalInput, WithdrawalNote,
@@ -11,6 +12,7 @@ use storyos_application::{
 use storyos_core::{DeploymentDestination, SelectionReference};
 
 use crate::shared_tests::agent_run_current_candidate::settled;
+use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, opened, propose_edit_calls};
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, Fixture};
 use crate::shared_tests::agent_run_steering::{
@@ -25,6 +27,7 @@ use crate::shared_tests::command_sequence_structure::{DELETE_CHAPTER, delete_cha
 use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::model_gateway::Admission;
 
 const EDITED: &str = "Still, ";
 const FINAL_TEXT: &str =
@@ -621,4 +624,59 @@ async fn a_steering_reference_to_an_unknown_candidate_keeps_the_refusal_of_the_r
     }
 
     assert_eq!(observed, expected);
+}
+
+/// A live Run of another Conversation whose call revises a candidate of a replaced answer gets
+/// `stale_candidate` after the admission of a version closes the Proposal (ADR 0139).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_call_that_revises_a_candidate_of_a_replaced_answer_is_refused_as_stale() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let lead = 0x9d8;
+    let fixture = Fixture::new(
+        &store,
+        &admin,
+        lead,
+        DeploymentDestination::HostFakeToolLoop,
+    )
+    .await;
+    let reference = fixture.candidates(&admin).await.remove(0);
+    let run_id = fixture
+        .admit(&store, 2, REVISE, vec![reference.clone()])
+        .await;
+    let version = Admission {
+        conversation: conversation_of(&format!("{:03x}", lead + 1)),
+        place: RunPlace::VersionOf {
+            run_id: fixture.source_run.clone(),
+        },
+        ..Default::default()
+    }
+    .issued(
+        &store,
+        &fixture.scope,
+        &fixture.chapter_id,
+        &format!("{:03x}", lead + 3),
+    )
+    .await;
+    let author = AuthorAt::new(
+        &store,
+        Moment::DuringRequest(1),
+        AuthorAction::CreateAgentRun(Box::new(version)),
+    );
+    settle(&store, &admin, &fixture.scope, &run_id, &author)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        propose_edit_calls(&admin, &run_id).await[0],
+        json!([
+            0,
+            "refused",
+            "stale_candidate",
+            "The Host refused this call because the candidate changed after this request read it, \
+             so no Proposal opened."
+        ])
+    );
+    crate::shared_tests::memory_capture::park_queued_author_runs(&admin).await;
 }

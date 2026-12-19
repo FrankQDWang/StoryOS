@@ -12,6 +12,7 @@ import {
 import type {
   GetProposalResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { uuidV7 } from "../../src/client-identity.ts";
 import {
   queryStoryOSPostgres as queryPostgres,
   requireStoryOSProtocolError,
@@ -203,6 +204,8 @@ type Seed = {
   closure?: "open" | "withdrawn" | "superseded";
   validation?: "pending" | "valid" | "invalid" | "conflicted";
   resolutions?: readonly ("pending" | "applied" | "rejected")[];
+  // The version of the source Run whose admission closed a superseded seed (ADR 0139).
+  supersedingRunId?: string;
 };
 
 // Each seed copies the scope, the source, and the base of the opened Proposal. The fixed test identities sort before it.
@@ -212,7 +215,7 @@ function seedSql(template: string, seed: Seed): string {
     `INSERT INTO storyos.proposal_operations (owner_user_id, project_id, proposal_id, operation_id,
        manuscript_block_id, resolution, reservation_state, candidate_text)
      SELECT owner_user_id, project_id, '${seed.proposalId}', gen_random_uuid(), gen_random_uuid(),
-       '${resolution}', '${resolution === "pending" ? "unresolved" : "resolved"}', 'Candidate'
+       '${resolution}', '${resolution === "pending" && seed.supersedingRunId === undefined ? "unresolved" : "resolved"}', 'Candidate'
        FROM storyos.proposals WHERE proposal_id = '${template}';`).join("\n");
   return `
     INSERT INTO storyos.proposals (owner_user_id, project_id, proposal_id, kind, chapter_id,
@@ -221,14 +224,26 @@ function seedSql(template: string, seed: Seed): string {
       ${seed.chapterId === undefined ? "chapter_id" : `'${seed.chapterId}'`}, manuscript_block_id, source_run_id, source_decision_id
       FROM storyos.proposals WHERE proposal_id = '${template}';
     INSERT INTO storyos.proposal_revisions (owner_user_id, project_id, proposal_id, revision_id,
-      generation, validation, closure, candidate_text, base_authoritative_revision_id)
-    SELECT owner_user_id, project_id, '${seed.proposalId}', '${revisionId}', 'ready',
-      '${seed.validation ?? "valid"}', '${seed.closure ?? "open"}', 'Candidate', base_authoritative_revision_id
-      FROM storyos.proposal_revisions WHERE proposal_id = '${template}';
+      generation, validation, closure, candidate_text, base_authoritative_revision_id, superseding_run_id)
+    SELECT revision.owner_user_id, revision.project_id, '${seed.proposalId}', '${revisionId}', 'ready',
+      '${seed.validation ?? "valid"}', '${seed.closure ?? "open"}', 'Candidate', revision.base_authoritative_revision_id,
+      ${seed.supersedingRunId === undefined ? "NULL" : `'${seed.supersedingRunId}'`}
+      FROM storyos.proposal_revisions AS revision WHERE revision.proposal_id = '${template}';
     INSERT INTO storyos.proposal_heads (owner_user_id, project_id, proposal_id, current_revision_id)
     SELECT owner_user_id, project_id, '${seed.proposalId}', '${revisionId}'
       FROM storyos.proposals WHERE proposal_id = '${template}';
     ${operations}`;
+}
+
+// A stored version of the Run `source`, as the admission of a 重新生成 writes it.
+async function storeVersion(source: string): Promise<string> {
+  const version = uuidV7();
+  await queryPostgres(`BEGIN; SET LOCAL session_replication_role = replica;
+    INSERT INTO storyos.agent_runs SELECT (jsonb_populate_record(NULL::storyos.agent_runs, to_jsonb(run)
+      || jsonb_build_object('run_id', '${version}', 'receipt_id', gen_random_uuid(), 'version_of_run_id', run.run_id))).*
+      FROM storyos.agent_runs AS run WHERE run.run_id = '${source}';
+    COMMIT;`);
+  return version;
 }
 
 async function seed(template: string, seeds: readonly Seed[]): Promise<void> {
@@ -258,7 +273,7 @@ test("listChapterOpenProposals gives the open Proposals of one Chapter in identi
     { proposalId: seeded(4), resolutions: ["applied", "applied"] },
     { proposalId: seeded(5), resolutions: ["rejected"] },
     { proposalId: seeded(6), closure: "withdrawn" },
-    { proposalId: seeded(7), closure: "superseded" },
+    { proposalId: seeded(7), closure: "superseded", supersedingRunId: await storeVersion(run.run_id) },
     { proposalId: seeded(8), chapterId: id("c7f1") },
   ]);
   const list = () => listChapterOpenProposals({ baseUrl: started.baseUrl, projectId: prepared.projectId,

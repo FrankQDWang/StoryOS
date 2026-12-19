@@ -461,7 +461,7 @@ it("finds a Skill by a part of its description, with no case difference", async 
 
 /** The author message and the Skills of each createAgentRun request. */
 const creates = (posts: Post[]) => posts.filter((post) => post.route === "agent-runs")
-  .map((post) => [post.body.create_agent_run_input?.author_message.text,
+  .map((post) => [post.body.create_agent_run_input?.author_message?.text,
     post.body.create_agent_run_input?.skill_selections ?? null]);
 
 it("adds a line with Shift+Enter, sends with Enter as the send button does, and empties the field", async () => {
@@ -632,7 +632,8 @@ it("sends the Skill chips in skill_selections under the command digest and keeps
       working_target: { kind: "selection_references", source_chapter_id: CHAPTER, references: [reference] } },
     input(first)?.correlation_id),
     digest: await digestCreateAgentRun(first!.body as CreateAgentRunRequest, crypto),
-    second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
+    second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION,
+      after_run_id: RUNS[0] } },
       input(second)?.correlation_id),
     admitted: ["", [], [REFERENCE_LABEL, "dialogue-style-guide"]],
     reloaded: [[], [REFERENCE_LABEL, "dialogue-style-guide"]],
@@ -660,7 +661,8 @@ it("sends no Skill with a steering message or with its resend as a new Run", asy
       client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
       security_policy_revision: "storyos.web-security-policy.release-1.v1",
       correlation_id: steer?.body.steer_agent_run_input?.correlation_id },
-    create: createInput("Shorter $dia", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
+    create: createInput("Shorter $dia", { conversation: { kind: "existing", conversation_id: CONVERSATION,
+      after_run_id: RUN_IN_PROGRESS } },
       create?.body.create_agent_run_input?.correlation_id),
   });
 });

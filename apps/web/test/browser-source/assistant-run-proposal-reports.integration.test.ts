@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
+import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
@@ -7,6 +9,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { MANUSCRIPT_EDITOR_SELECTOR, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
@@ -20,6 +23,8 @@ const P = `/api/v1/projects/${PROJECT}`;
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000207${suffix}`;
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const RUN = id("001");
+// The Run of the next version of the turn of `RUN`, from a 重新生成.
+const VERSION = id("002");
 const CHAPTER_B = setCurrentChapterFixture.effect.current_chapter_id;
 const REVISION_B = id("031");
 const BLOCK_B = id("032");
@@ -137,9 +142,12 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
   const waiting = new Map<string, (() => void)[]>();
   let current = CHAPTER;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
+  const closed = new Set<string>();
   const server = {
     requests: [] as string[], unexpected: [] as string[], inFlight: 0, watch: runWatchFake(), events: 0, answers: 0,
     run: undefined as ReturnType<typeof runRead> | undefined,
+    /** The answer of the command of a 重新生成 and of the read of its Run. The command closes `closes` (ADR 0139). */
+    version: undefined as { closes: readonly Proposal[] } | undefined,
     /** The Server stores `proposal` as the current revision of its Proposal. */
     store(proposal: Proposal) { proposals.set(proposal.proposalId, proposal); },
     failNext(name: string) { failing.add(name); },
@@ -179,6 +187,7 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     const [first] = operationsOf(proposal);
     const { resolution, reservation_state } = operationState(proposal, first!);
     return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
+      ...(closed.has(proposal.proposalId) ? { closure: "superseded" } : {}),
       proposal_id: proposal.proposalId, revision_id: proposal.revisionId, chapter_id: proposal.chapterId,
       manuscript_block_id: block, base_authoritative_revision_id: revision, candidate_text: proposal.text,
       operation_id: first, operation_resolution: resolution, reservation_state,
@@ -247,7 +256,7 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     if (listed !== undefined) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1", correlation_id: id("805"),
         project_scope: scope, chapter_id: listed, completeness: "complete", proposals: [...proposals.values()]
-          .filter((proposal) => proposal.chapterId === listed && operationsOf(proposal)
+          .filter((proposal) => proposal.chapterId === listed && !closed.has(proposal.proposalId) && operationsOf(proposal)
             .some((operationId) => operationState(proposal, operationId).resolution === "pending"))
           .map((proposal) => ({ kind: "block_edit",
             proposal_id: proposal.proposalId, revision_id: proposal.revisionId, source: { kind: "agent_run_decision",
@@ -260,6 +269,20 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     }
     const proposal = [...proposals.values()].find((item) => name === proposalRead(item.proposalId));
     if (proposal !== undefined) return proposalAnswer(proposal);
+    if (name === `POST ${P}/agent-runs` && server.version !== undefined) {
+      for (const proposal of server.version.closes) closed.add(proposal.proposalId);
+      return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: agentRunFixture.conversation_id,
+        effect: { ...createFixture.effect, run_id: VERSION, conversation_id: agentRunFixture.conversation_id } }, 202);
+    }
+    if (name === `GET ${P}/agent-runs/${VERSION}` && server.version !== undefined) {
+      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: VERSION,
+        conversation_id: agentRunFixture.conversation_id, status: "completed", results: [], steering_inputs: [],
+        decision: { kind: "advisory", decision_id: id("093"), selected: true, text: "No change.",
+          continuation: { kind: "absent" } } });
+    }
+    if (name === `GET ${P}/agent-runs/${VERSION}/research-sources`) return problem(404, "resource_unavailable");
+    // The save of the input of the test stays in flight.
+    if (name === `POST ${P}/manuscript/author-edits` && server.version !== undefined) return new Promise(() => {});
     if (name === RUN_READ && server.run !== undefined) return jsonResponse(currentRun());
     if (name === WATCH && server.run !== undefined) return server.watch.answer(init);
     server.unexpected.push(name);
@@ -607,4 +630,39 @@ it("reads the open suggestions again at the next event after a Proposal read fai
 
   await expect.poll(() => [workspace.card(OWN), workspace.card(OTHER)]).toEqual([OWN.text, OTHER.text]);
   expect({ failed, unexpected: server.unexpected }).toEqual({ failed: undefined, unexpected: [] });
+});
+
+// The main path of a 重新生成 through the request record of the panel and the editor of the page (#2407): the admission
+// closes the Proposal of the earlier version (ADR 0139), the new version has no Proposal, and the paragraph of the
+// closed Proposal takes input.
+it("takes input in the paragraph of the Proposal that the admission of a 重新生成 closed", async () => {
+  const server = fakeServer([]);
+  server.store(OWN);
+  server.run = runRead("completed", [opened(OWN)]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  server.release(RUN_READ);
+  await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
+  const turn = () => document.querySelector("[data-assistant-current-run]");
+  const again = () => turn()?.querySelector<HTMLButtonElement>('[data-answer-actions] [aria-label="重新生成"]');
+  await expect.poll(() => again() != null && !again()!.disabled).toBe(true);
+  server.version = { closes: [OWN] };
+  const before = server.requests.length;
+
+  await userEvent.click(again()!);
+  await expect.poll(() => turn()?.querySelector(".assistant-result")?.textContent).toBe("No change.");
+  await expect.poll(() => server.suggestionReads(before).includes(proposalRead(OWN.proposalId))
+    && server.inFlight === 0).toBe(true);
+  const editor = document.querySelector<HTMLElement>(MANUSCRIPT_EDITOR_SELECTOR)!;
+  const paragraph = editor.querySelector<HTMLElement>(":scope > p")!;
+  const text = paragraph.textContent ?? "";
+  editor.focus();
+  getSelection()!.setBaseAndExtent(paragraph.firstChild!, text.length, paragraph.firstChild!, text.length);
+  document.dispatchEvent(new Event("selectionchange"));
+  await applyTrustedInput({ operation: "insert_text", text: "x" });
+  await expect.poll(() => paragraph.textContent).toBe(`${text}x`);
+
+  expect({ card: workspace.card(OWN),
+    refused: document.querySelector("[data-proposal-input-refused]") !== null, unexpected: server.unexpected })
+    .toEqual({ card: undefined, refused: false, unexpected: [] });
 });

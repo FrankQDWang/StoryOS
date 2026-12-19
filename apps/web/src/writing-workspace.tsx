@@ -4,6 +4,7 @@ import { ColumnDividers } from "./column-dividers.tsx";
 import { WritingAssistantPanel, type AssistantContext, type ConversationOpener } from "./writing-assistant-panel.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
+import type { AssistantRequestRecord } from "./assistant-request-record.ts";
 import { SymbolButton } from "./symbol-button.tsx";
 import { PanelSymbol } from "./ui-symbols.tsx";
 
@@ -23,8 +24,10 @@ export function WritingWorkspace({
   tree,
   editor,
   assistant,
-  onOpenedProposal, onNavigateProposal, holdAddressConversation = false, onConversationOpener,
+  onOpenedProposal, onNavigateProposal, holdAddressConversation = false, onConversationOpener, onRequestRecord,
 }: {
+  /** Gets the request record of the panel, and `undefined` when it goes. */
+  onRequestRecord?: (record: AssistantRequestRecord | undefined) => void;
   /**
    * Gets the function that opens the panel and a Conversation in it with no page load, and `undefined` when it goes. A
    * new function of this prop gets it again.
@@ -75,6 +78,7 @@ export function WritingWorkspace({
         context={assistant}
         requestedConversationId={holdAddressConversation ? undefined : requestedConversation}
         onOpenedProposal={onOpenedProposal}
+        onRequestRecord={onRequestRecord}
         onNavigateProposal={onNavigateProposal}
         onOpener={takeOpener}
         onReveal={reveal}

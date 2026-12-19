@@ -2284,7 +2284,7 @@ paths:
   /api/v1/projects/{project_id}/conversations/{conversation_id}:
     get:
       operationId: getProjectConversation
-      summary: Read the Runs of one Project Conversation
+      summary: Read the Runs of one path of a Project Conversation
       parameters:
         - name: project_id
           in: path
@@ -2295,6 +2295,12 @@ paths:
         - name: conversation_id
           in: path
           required: true
+          schema:
+            type: string
+            format: uuid
+        - name: through_run_id
+          in: query
+          required: false
           schema:
             type: string
             format: uuid

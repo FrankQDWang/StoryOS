@@ -140,6 +140,18 @@ _Avoid_: Run Event, hidden reasoning
 The durable, author-visible grouping of Messages under one stable identity and exact Project Scope, which can contain contributions from multiple AgentRuns. A new Project Conversation has a separate identity and Provider continuation boundary without changing Project Agent identity; no AgentRun, browser session, or Provider reference defines that identity.
 _Avoid_: AgentRun, Provider session, Project Agent identity, browser tab
 
+**Path of a Run**:
+The Run of the author and each Run before it, in order. It can go through more than one Project Conversation. The turns that the model gets for a Run are the turns of its path, and the Conversation read shows the path through one Run ([ADR 0137](../adr/0137-store-the-run-before-each-run-of-the-author-and-read-a-conversation-by-its-path.md)).
+_Avoid_: the Runs of a Conversation in the order of admission
+
+**Version of a turn**:
+One of the Runs of the author that answer the same turn: the first Run of the turn, and each Run that 重新生成 makes from it. Each version has the same Run before it, and the path of one version does not have the other versions.
+_Avoid_: retry, copy
+
+**Branch of a Project Conversation**:
+A Project Conversation whose first Run comes after a Run of another Project Conversation of the same Project. Its path has the turns of the original up to that Run, and no Run is copied.
+_Avoid_: fork, copy of a Conversation
+
 **Research Artifact**:
 A Core Artifact that captures or synthesizes source-backed research for later inspection and use. It can support a Proposal but cannot directly change Authoritative State.
 _Avoid_: Canon, unsourced note

@@ -8,7 +8,7 @@ use storyos_application::{
     ProjectCommandError, ProjectScope, RefusableCommandError, SubrunRecord,
 };
 use storyos_core::{
-    AssistanceAdmission, AssistanceAvailability, ChapterAdmission, ConversationAdmission,
+    AssistanceAvailability, ChapterAdmission, ConversationAdmission,
     CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
 };
 
@@ -31,8 +31,12 @@ pub(crate) mod context;
 mod conversation_read;
 #[path = "agent_run_earlier_turns.rs"]
 pub(crate) mod earlier_turns;
+#[path = "create_agent_run_place.rs"]
+pub(crate) mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[path = "create_agent_run_supersession.rs"]
+pub(crate) mod supersession;
 #[cfg(test)]
 pub(crate) use read::run_read_items;
 #[path = "create_agent_run_read_groups.rs"]
@@ -91,16 +95,20 @@ impl AgentRunReadStore for PostgresProjectReader {
     }
 }
 
+pub use place::TurnRequest;
+
 impl PostgresProjectReader {
     /// The Conversation read of ADR 0115 on one connection in one read-only transaction.
     pub(crate) async fn read_conversation_runs(
         &self,
         scope: &ProjectScope,
         conversation_id: &str,
+        through_run_id: Option<&str>,
         limit: usize,
     ) -> Result<Option<storyos_application::StoredConversationRuns>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let result = conversation_read::read(&client, scope, conversation_id, limit).await;
+        let result =
+            conversation_read::read(&client, scope, conversation_id, through_run_id, limit).await;
         end_agent_run_read(&client, result).await
     }
 
@@ -148,12 +156,7 @@ impl ProjectCommand for CreateAgentRunInput {
         kind: CommandKind::CreateAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "agent_run_created",
-        replay_effect: ReplayEffect::Query(
-            "SELECT jsonb_build_object('run_id', run_id::text)::text
-               FROM storyos.agent_runs
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND receipt_id = $3::text::uuid",
-        ),
+        replay_effect: ReplayEffect::Query(supersession::REPLAY_EFFECT),
         response: CommandResponse::Project,
         contention_refusal: Some(|| {
             RefusableCommandError::RefusedBeforeAdmission(CreateAgentRunRefusal::ConversationBusy)
@@ -194,18 +197,22 @@ impl ProjectCommand for CreateAgentRunInput {
                     .map_err(unavailable)
             },
             async {
-                match existing {
-                    None => Ok(ConversationAdmission::New),
-                    Some(conversation_id) => {
-                        read::conversation_admission(client, scope, conversation_id).await
+                // A new Conversation after no named Run has no Run before it to read.
+                match (existing, &self.place) {
+                    (None, storyos_application::RunPlace::AfterNewest) => {
+                        Ok(ConversationAdmission::default())
+                    }
+                    _ => {
+                        place::place_admission(client, scope, existing, &self.run_id, &self.place)
+                            .await
                     }
                 }
             },
             async {
-                match existing {
-                    None => Ok(Vec::new()),
-                    Some(conversation_id) => {
-                        read::earlier_skill_requirements(client, scope, conversation_id).await
+                match (existing, &self.place) {
+                    (None, storyos_application::RunPlace::AfterNewest) => Ok(Vec::new()),
+                    _ => {
+                        read::earlier_skill_requirements(client, scope, existing, &self.place).await
                     }
                 }
             },
@@ -228,13 +235,7 @@ impl ProjectCommand for CreateAgentRunInput {
         );
         let (assistance, conversation) = (assistance?, conversation?);
         let outcome = create_agent_run(&CoreCreateAgentRun {
-            assistance: match (&assistance, &self.destination) {
-                (Some(record), _) if record.availability == AssistanceAvailability::Unavailable => {
-                    AssistanceAdmission::Unavailable
-                }
-                (_, None) => AssistanceAdmission::Unavailable,
-                (_, Some(_)) => AssistanceAdmission::Available,
-            },
+            assistance: place::assistance_admission(assistance.as_ref(), self.destination.as_ref()),
             conversation,
             chapter: if project.current_chapter_id.as_deref() == Some(self.chapter_id.as_str()) {
                 ChapterAdmission::Current
@@ -252,12 +253,31 @@ impl ProjectCommand for CreateAgentRunInput {
                 },
             )?;
         let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
-        if existing.is_some() {
-            skill_requirements.extend(storyos_core::conversation_skill_requirements(
-                &earlier,
-                &skill_requirements,
+        // The Host refuses a Run whose Working Target has no text at the admission before a model
+        // request, so a version of such a turn is refused before Admission (ADR 0138). A message
+        // keeps the answer of the Host. The check sends statements, so it comes after the errors
+        // of the joined reads: an error is then the error of the read that failed, not a 25P02 of
+        // the check, and `contended()` sees a 40001 of that read.
+        if matches!(self.place, storyos_application::RunPlace::VersionOf { .. })
+            && place::working_target_unavailable(
+                client,
+                scope,
+                self.selection_references.as_deref(),
+                self.passage_targets.as_deref(),
+            )
+            .await
+            .map_err(sequence_error)?
+        {
+            return Err(RefusableCommandError::RefusedBeforeAdmission(
+                CreateAgentRunRefusal::WorkingTargetUnavailable,
             ));
         }
+        // `earlier` is empty when no Run comes before the new Run. A branch carries the Skills of
+        // the path that ends at its branch point (ADR 0137).
+        skill_requirements.extend(storyos_core::conversation_skill_requirements(
+            &earlier,
+            &skill_requirements,
+        ));
         let destination =
             self.destination
                 .clone()
@@ -340,6 +360,11 @@ impl ProjectCommand for CreateAgentRunInput {
         )
         .await
         .map_err(sequence_error)?;
+        // The closure comes before the context, so each freed Block is a target (ADR 0139).
+        let applied =
+            supersession::close_at_place(client, &envelope.project_scope, &self.place, applied)
+                .await
+                .map_err(sequence_error)?;
         let catalog = crate::skill_package_snapshot::pin_skill_catalog(
             client,
             envelope,
@@ -372,7 +397,7 @@ impl ProjectCommand for CreateAgentRunInput {
                 run_facts: context::RunFacts::Start {
                     instruction: instruction.as_ref(),
                     catalog: &catalog,
-                    conversation: &self.conversation,
+                    place: (&self.conversation, &self.place),
                 },
             },
             &assistance.processing_destination_identity,
@@ -399,6 +424,7 @@ impl ProjectCommand for CreateAgentRunInput {
             conversation_id: replay.activity_uuid("conversation_id")?,
             memory_settings_revision: replay.activity_uuid("memory_settings_revision")?,
             run_id: replay.activity_uuid("run_id")?,
+            closed_proposal_ids: supersession::replayed_closed_proposal_ids(replay)?,
         };
         if replay.effect_text("run_id")?.as_deref() != Some(applied.run_id.as_str()) {
             return Err(ReplayFault::Unavailable(

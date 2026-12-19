@@ -40,6 +40,20 @@ pub struct CreateAgentRunInput {
     /// The Reasoning Effort of the Run: the requested value or the default of the Registration of
     /// the destination (ADR 0110). `None` only with no destination.
     pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
+    /// The place of the Run in the tree of the Runs of its Project (ADR 0137).
+    pub place: RunPlace,
+}
+
+/// The place of a new Run of the author in the tree of the Runs of its Project (ADR 0137).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RunPlace {
+    /// After the newest Run of an existing Conversation, or the first Run of a new Conversation.
+    AfterNewest,
+    /// After the named Run.
+    After { run_id: String },
+    /// A version of the turn of the named Run: after the Run before that Run, with the first
+    /// version of that turn (ADR 0138).
+    VersionOf { run_id: String },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -392,6 +406,8 @@ pub struct CreateAgentRunApplied {
     pub conversation_id: String,
     pub memory_settings_revision: String,
     pub run_id: String,
+    /// The Proposals of the replaced answer that the admission of a version closed (ADR 0139).
+    pub closed_proposal_ids: Vec<String>,
 }
 
 pub type CreateAgentRunSettlement = ProjectCommandSettlement<

@@ -114,7 +114,7 @@ async function renderComposer(runState: "no-run" | "run-works", { saving = false
       available: true, sending: false, skills: [SKILL], model: assistanceFixture.model,
       ...(runState === "run-works" ? { current: { runId: run.run_id, conversationId: run.conversation_id }, run } : {}),
       onSend: () => false, onHold: () => () => {},
-      onRunControl: () => ({ refresh: async () => {}, selected: () => true }), onStatus: () => {},
+      onRunControl: () => ({ refresh: async () => {}, shown: () => true, selected: () => true }), onStatus: () => {},
     }));
   });
   const { host } = panel;
@@ -414,7 +414,7 @@ it.each([
       available: true, sending: false, skills: [SKILL], model: assistanceFixture.model,
       current: { runId: run.run_id, conversationId: run.conversation_id }, run: read,
       onSend: () => false, onHold: () => () => {},
-      onRunControl: () => ({ refresh: async () => {}, selected: () => true }), onStatus: () => {},
+      onRunControl: () => ({ refresh: async () => {}, shown: () => true, selected: () => true }), onStatus: () => {},
     }));
   });
   try {

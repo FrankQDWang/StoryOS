@@ -193,7 +193,8 @@ async fn revision(admin: &Client, scope: &ProjectScope) -> u64 {
     revision.try_into().unwrap()
 }
 
-/// One Project after an Acceptance and its Author Undo, with a Run and a Memory Entry.
+/// One Project after an Acceptance and its Author Undo, with a Run, a branch at that Run (a Run of
+/// another Conversation after it, ADR 0140), and a Memory Entry.
 async fn full_project(
     store: &crate::PostgresProjectReader,
     admin: &Client,
@@ -212,6 +213,16 @@ async fn full_project(
     .unwrap();
     let scope = call.envelope.project_scope;
     seed_run(admin, &scope, run, "paused").await;
+    let branch = uuid::Uuid::now_v7().to_string();
+    seed_run(admin, &scope, &branch, "completed").await;
+    admin
+        .execute(
+            "UPDATE storyos.agent_runs SET predecessor_run_id = $1::text::uuid
+              WHERE run_id = $2::text::uuid",
+            &[&run, &branch],
+        )
+        .await
+        .unwrap();
     seed_memory_entry(admin, &scope).await;
     scope
 }

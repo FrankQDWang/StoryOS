@@ -151,6 +151,14 @@ export function settledRun(run: ShownRun): boolean {
     || stoppedWithoutResult(run);
 }
 
+/**
+ * True when the Server counts the Run as ended, so a new version of its turn can start (#2417). The Server counts a
+ * `queued`, `claimed`, `waiting`, or `paused` Run as in work, also one that `settledRun` counts as settled.
+ */
+export function endedRun(run: Pick<ShownRun, "status">): boolean {
+  return run.status === "completed" || run.status === "refused" || run.status === "cancelled";
+}
+
 /** True when the row of a Conversation tells that its Run works. A waiting Run can be settled with no result. */
 export function rowRunWorks(status: AgentRunStatus): boolean {
   switch (status) {
@@ -176,4 +184,24 @@ export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgent
   }
   return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
     ...changes === undefined ? {} : { change_texts: changes } } };
+}
+
+/**
+ * True when a settled Run shows an answer: a result, or the text of its decision. A Run with only steps, a failure
+ * sentence, or the sentence of a Run with no result has no answer.
+ */
+export function answered(run: ShownRun): boolean {
+  if (!settledRun(run)) return false;
+  // The memory line of a Run with only Memory writes and uses is no answer (ADR 0130).
+  if (runResults(run)?.some((result) => !memoryResult(result)) === true) return true;
+  if (stoppedWithoutResult(run)) return false;
+  switch (run.decision.kind) {
+    case "advisory":
+      return run.decision.text.trim() !== "";
+    case "prose_change":
+    case "research_synthesis":
+      return true;
+    default:
+      return false;
+  }
 }

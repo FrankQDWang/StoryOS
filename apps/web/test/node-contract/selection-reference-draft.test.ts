@@ -344,6 +344,23 @@ for (const [name, accepted, kept] of [["ends the hold of an accepted Operation",
   });
 }
 
+// #2417: an applied Acceptance and a 重新生成 hold the candidates of one Proposal. The resolved end of the hold of the
+// 重新生成 removes a candidate reference of the closed Proposal, but not a reference that waits for the Chapter text.
+test("a resolved end of a hold keeps a reference that waits for the Chapter text", () => {
+  const project = scope();
+  const another = candidateEntry(1, 3);
+  const reference = another.reference.kind === "proposal_candidate_text"
+    ? { ...another.reference, operation_id: "018f0000-0000-7001-8000-000000241705" } : another.reference;
+  addDraftReferences(project, [candidateEntry(1, 2), candidateEntry(3, 7), { ...another, reference }]);
+  holdCandidateReferences(project, PROPOSAL!, [OPERATION!]);
+  holdCandidateReferences(project, PROPOSAL!, "*");
+  acceptDraftCandidates(project, receiptOf(), new Map([[OPERATION!, SPLIT_CANDIDATE]]), NEXT);
+  releaseAcceptedCandidates(project, PROPOSAL!, [OPERATION!]);
+  releaseCandidateReferences(project, PROPOSAL!, true);
+  assert.deepEqual(draftEntries(project).map(({ reference: item, split }) => item.kind === "chapter_text"
+    ? "chapter text" : split !== undefined ? "split" : "candidate"), ["chapter text", "split"]);
+});
+
 test("a paste of a copy adds its references and tracks them in the editor of the copy", () => {
   const project = scope();
   const tracked = new Set<string>();
