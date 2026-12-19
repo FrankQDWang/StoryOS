@@ -52,7 +52,7 @@ pub enum CreateAgentRunRefusal {
     RunHasFollowingTurn,
     /// The Working Target of the turn of a version has a reference or a passage with no text at
     /// the admission: its base revision is not the head of its Chapter (ADR 0138).
-    SelectionReferenceUnavailable,
+    WorkingTargetUnavailable,
 }
 
 /// The Core Transition Outcome of a createAgentRun. It has no zero-authority outcome.
@@ -64,7 +64,7 @@ pub type CreateAgentRunOutcome = TransitionOutcome<(), Infallible, Infallible, I
 /// Conversation is missing; the named Run is outside it; the named Run has a following turn; the
 /// Chapter; busy. A page with an old view of the Conversation so gets 409 each time. The Skill
 /// selection comes after these refusals (`admit_skill_selections`), and the Working Target of a
-/// version comes last (`SelectionReferenceUnavailable`).
+/// version comes last (`WorkingTargetUnavailable`).
 pub fn create_agent_run(
     command: &CreateAgentRun,
 ) -> Result<CreateAgentRunOutcome, CreateAgentRunRefusal> {

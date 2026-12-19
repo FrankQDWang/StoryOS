@@ -62,7 +62,7 @@ impl RefusalCode for CreateAgentRunRefusal {
             Self::SkillSelectionUnavailable => "skill_selection_unavailable",
             Self::RunNotInConversation => "run_not_in_conversation",
             Self::RunHasFollowingTurn => "run_has_following_turn",
-            Self::SelectionReferenceUnavailable => "selection_reference_unavailable",
+            Self::WorkingTargetUnavailable => "working_target_unavailable",
         }
     }
 }

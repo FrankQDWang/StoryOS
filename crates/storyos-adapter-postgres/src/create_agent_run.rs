@@ -314,7 +314,7 @@ impl ProjectCommand for CreateAgentRunInput {
             .map_err(sequence_error)?
         {
             return Err(RefusableCommandError::RefusedBeforeAdmission(
-                CreateAgentRunRefusal::SelectionReferenceUnavailable,
+                CreateAgentRunRefusal::WorkingTargetUnavailable,
             ));
         }
         let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);

@@ -168,14 +168,14 @@ test("重新生成 admits a version with the message, the Working Target, and th
   assert.equal(after, before);
   assert.deepEqual(reads, [[1, ["current"], [DIALOGUE.package_digest]],
     ...runs.slice(1).map(() => [0, ["current"], [DIALOGUE.package_digest]])]);
-  assert.deepEqual([changed, afterChanged], ["422 selection_reference_unavailable", beforeChanged]);
+  assert.deepEqual([changed, afterChanged], ["422 working_target_unavailable", beforeChanged]);
   assert.deepEqual([message.status, ...await read(message.runId)],
     ["refused", 0, ["unavailable"], [DIALOGUE.package_digest]]);
   assert.deepEqual(conversation.runs.map((row) => [row.run_id, row.versions]), [[fourth.runId, runs]]);
   assert.deepEqual(activity, ["agent_run_created", second.response.correlation_id, second.runId, 0]);
 });
 
-test("a version of a turn with a passage of an earlier revision gets selection_reference_unavailable", async () => {
+test("a version of a turn with a passage of an earlier revision gets working_target_unavailable", async () => {
   await drainLeftoverWork();
   const story = await createStory(server, { title: "Passage Novel", assistance: true });
   const chapterId = story.chapterIds[0] ?? "";
@@ -190,7 +190,7 @@ test("a version of a turn with a passage of an earlier revision gets selection_r
   const changed = await refusal(story, version(turn.conversationId, turn.runId));
 
   assert.deepEqual([turn.status, admitted.status, changed], ["completed", "completed",
-    "422 selection_reference_unavailable"]);
+    "422 working_target_unavailable"]);
 });
 
 test("a version of a cancelled Run is admitted with the Reasoning Effort of its request", async () => {

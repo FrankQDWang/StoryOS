@@ -966,9 +966,9 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
             "run_has_following_turn",
             "The Run has a following turn. Read the Conversation again.",
         ),
-        CreateAgentRunRefusal::SelectionReferenceUnavailable => problem(
+        CreateAgentRunRefusal::WorkingTargetUnavailable => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "selection_reference_unavailable",
+            "working_target_unavailable",
             "The text that the turn referenced changed. Send a new message.",
         ),
     }
