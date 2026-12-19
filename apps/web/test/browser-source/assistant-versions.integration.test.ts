@@ -447,9 +447,8 @@ it("sends the first message of the branch, shows the view again with the message
 
   await send(panel);
   await expect.poll(() => refusal.state.asked).toBe(true);
-  // While the send waits, no turn has 从这里分出新对话.
-  const waiting = [panel.history(), panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`)]
-    .map(panel.row);
+  const waiting = { rows: [panel.history(), panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`)]
+    .map(panel.row), origin: branchState(panel).line?.origin };
   refusal.give(problem("run_not_completed", 422));
   await expect.poll(() => panel.status()).toBe("本次请求未被接收。请检查当前章节和写作助手状态。");
   const refused = { ...branchState(panel), message: field(panel).value };
@@ -465,7 +464,8 @@ it("sends the first message of the branch, shows the view again with the message
   expect({ waiting, refused, sent, branch: { ...branchState(panel), focused: undefined },
     rows: [panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`), panel.current()].map(panel.row) })
     .toEqual({
-      waiting: [{ controls: ["复制"], counter: null }, { controls: ["复制"], counter: null }],
+      // While the send waits, no turn has 从这里分出新对话, and 原对话 is off.
+      waiting: { rows: [{ controls: ["复制"], counter: null }, { controls: ["复制"], counter: null }], origin: false },
       refused: { turns: [EARLIER, SECOND], current: null, line: { text: "分自原对话", after: SECOND, origin: true },
         focused: true, message: "Branch question." },
       sent: [{ kind: "branch", run_id: SECOND }, { kind: "branch", run_id: SECOND }],
@@ -513,4 +513,17 @@ it("shows the fork before the label of a branch in 历史对话, and the check o
 
   expect(rows).toEqual([{ first: "svg", label: "Second question.", checked: "true" },
     { first: "span", label: "Earlier question.", checked: "false" }]);
+});
+
+it("shows no check in 历史对话 in the branch view", async () => {
+  const panel = await openPanel();
+  await panel.click(panel.current(), "从这里分出新对话");
+  panel.serve(`GET ${P}/conversations`, { ...listFixture, project_scope: scope,
+    conversations: [{ ...listFixture.conversations[0]!, conversation_id: CONVERSATION, label: "Earlier question." }] });
+
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
+  await expect.poll(() => document.querySelectorAll("[data-assistant-conversation-entry]").length).toBe(1);
+
+  expect(document.querySelector(`[data-assistant-conversation-entry="${CONVERSATION}"]`)?.getAttribute("aria-checked"))
+    .toBe("false");
 });

@@ -29,8 +29,7 @@ import "./assistant-composer.css";
 
 
 /** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
-type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" | "branch";
-  branchedFrom?: { runId: string } };
+type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" | "branch" };
 
 /**
  * A message that waits for the automatic save. It keeps the message and its references, Skills, and Reasoning
@@ -48,11 +47,10 @@ type TakenSend = { draft: string; skills: readonly SkillPackageReference[] } | {
 /** The references of a send with no reference: a 重新生成. */
 const NO_REFERENCES: SentReferences = { references: [], labels: [], keys: [] };
 
-/** True when `left` and `right` select the same Run and Conversation, or both a new Conversation or one branch. */
+/** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
 const sameSelection = (left: ConversationSelection | undefined, right: ConversationSelection | undefined) =>
   left?.runId === right?.runId && left?.conversationId === right?.conversationId
-    && left?.conversationChoice === right?.conversationChoice
-    && left?.branchedFrom?.runId === right?.branchedFrom?.runId;
+    && left?.conversationChoice === right?.conversationChoice;
 
 /** The references, the labels, and the keys of the draft references that a message sends. */
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
