@@ -3532,16 +3532,17 @@ describe("a branch of a Conversation", () => {
       unexpected: server.unexpected }).toEqual({ opening: undefined, requests: [], unexpected: [] });
   });
 
-  // A branch view has no key and no Snapshot, and its Run is its branch point and no earlier turn.
+  // A branch view has no key and no Snapshot, and its Run is its branch point and no earlier turn. Each row has a shown
+  // Run of the stored form, so only its own fault refuses it.
   it.each<[string, RequestReference]>([
     ["whose Run is not its branch point", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: PRIOR } }],
-    ["with no branch point", { ...KEYLESS, conversationChoice: "branch" }],
+      branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, shownRun: viewRun(RUN, CONVERSATION) }],
+    ["with no branch point", { ...KEYLESS, conversationChoice: "branch", shownRun: viewRun(RUN, CONVERSATION) }],
     ["with no Run and no branch point", { ...RUNLESS, conversationChoice: "branch" }],
     ["with a key and a Snapshot", { ...SHOWN, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN } }],
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: viewRun(RUN, CONVERSATION) }],
     ["whose branch point is also an earlier turn", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN },
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: viewRun(RUN, CONVERSATION),
       history: [EARLIER, turnOf(RUN, CONVERSATION, "Again.")] }],
     ["with no shown Run", { ...KEYLESS, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: RUN } }],
