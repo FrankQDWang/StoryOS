@@ -31,6 +31,8 @@ const id = (suffix: string) => `018f0000-0000-7001-8000-0000000240${suffix}`;
 const [EARLIER, FIRST, SECOND, LATER, NEW] = [id("01"), id("02"), id("03"), id("04"), createFixture.effect.run_id];
 // A branch and its first Run, whose Run ID comes after each Run of the original.
 const [BRANCH, BRANCH_RUN] = [id("21"), id("22")];
+// A second branch, of a turn that the branch `BRANCH` has from its original.
+const NEXT_BRANCH = id("23");
 // A version of the turn of `EARLIER` in the original, admitted after `LATER`.
 const NEWEST = id("05");
 const KEPT = `reasoning_effort:${OWNER}:${PROJECT}`;
@@ -471,10 +473,11 @@ const send = async (panel: Panel) => {
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>(
     "form[data-writing-assistant-composer] button.send-button")!);
 };
-/** The admission of the first message of a branch: the new Conversation and its Run. */
-const branchAdmission = () => jsonResponse({ ...createFixture, project_scope: scope, conversation_id: BRANCH,
-  operation_ref: { kind: "agent_run", run_id: BRANCH_RUN },
-  effect: { ...createFixture.effect, conversation_id: BRANCH, run_id: BRANCH_RUN } }, 202);
+/** The admission of the first message of a branch: the new Conversation `conversation` and its Run. */
+const admissionOf = (conversation: string) => () => jsonResponse({ ...createFixture, project_scope: scope,
+  conversation_id: conversation, operation_ref: { kind: "agent_run", run_id: BRANCH_RUN },
+  effect: { ...createFixture.effect, conversation_id: conversation, run_id: BRANCH_RUN } }, 202);
+const branchAdmission = admissionOf(BRANCH);
 
 it.each([
   ["the last turn", "current", [EARLIER], "Second answer."],
@@ -503,7 +506,8 @@ it.each([
 });
 
 // The view of a turn that is not the current turn has no Run read: its Run is the data of the page. The author can
-// press 从这里分出新对话 on it again and send, also after a reload whose read of that Run waits or fails.
+// press 从这里分出新对话 on it again and send. After a reload whose read of that Run waits or fails, the author sends
+// from the record that the reload restored.
 it.each([
   ["an earlier turn", "page"],
   ["a turn that a stored branch has from its original", "page"],
@@ -516,7 +520,7 @@ it.each([
       runId: EARLIER } } : PATH });
   await panel.click(panel.history(), "从这里分出新对话");
   const read = reload === "held" ? panel.hold(`GET ${P}/agent-runs/${EARLIER}`) : undefined;
-  if (reload === "failed") panel.serve(`GET ${P}/agent-runs/${EARLIER}`, () => jsonResponse(problem("not_found", 404)));
+  if (reload === "failed") panel.serve(`GET ${P}/agent-runs/${EARLIER}`, () => problem("not_found", 404));
   if (reload !== "page") {
     await panel.reload();
     await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
@@ -525,14 +529,17 @@ it.each([
   const asked = panel.requests().length;
   const identity = () => panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-request-id");
   const first = identity();
-  // The second press starts the same view again, as a record with a new identity.
-  await panel.click(panel.current(), "从这里分出新对话");
+  // In the page, the second press starts the same view again, as a record with a new identity.
+  if (reload === "page") await panel.click(panel.current(), "从这里分出新对话");
   const view = { ...branchState(panel), again: identity() !== first, rowShows: undefined, focused: undefined,
     row: panel.row(panel.current()),
-    exits: await exitsOf(panel), requests: panel.requests().slice(asked) };
+    exits: await exitsOf(panel), requests: panel.requests().slice(asked),
+    status: reload === "failed" ? panel.status() !== null : false };
+  // The new branch of a turn from the original is another Conversation than the branch that has that turn.
+  const branch = original ? NEXT_BRANCH : BRANCH;
   commandSteps(panel);
-  panel.serve(`POST ${P}/agent-runs`, branchAdmission);
-  panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", BRANCH));
+  panel.serve(`POST ${P}/agent-runs`, admissionOf(branch));
+  panel.serve(`GET ${P}/agent-runs/${BRANCH_RUN}`, final(BRANCH_RUN, "Branch answer.", branch));
   await userEvent.fill(field(panel), "Branch question.");
 
   await userEvent.keyboard("{Enter}");
@@ -542,8 +549,11 @@ it.each([
 
   expect({ view, sent, turns: branchState(panel).turns }).toEqual({
     view: { turns: [], current: ["Earlier answer."], line: { text: "分自原对话", after: "current", origin: true },
-      again: true, rowShows: undefined, focused: undefined, row: { controls: ["复制", "从这里分出新对话"], counter: null },
-      exits: { newConversation: true, history: true, origin: true, send: true }, requests: [] },
+      again: reload === "page", rowShows: undefined, focused: undefined,
+      row: { controls: ["复制", "从这里分出新对话"], counter: null },
+      exits: { newConversation: true, history: true, origin: true, send: true }, requests: [],
+      // A failed read of its Run shows its sentence in the restored view.
+      status: reload === "failed" },
     sent: [{ kind: "branch", run_id: EARLIER }], turns: [EARLIER] });
 });
 
@@ -559,6 +569,31 @@ it("counts no reference of the guidance of the turn of the branch view toward th
 
   expect((JSON.parse(sessionStorage.getItem(selectionReferencesKey(scope)) ?? "null") as
     { run: unknown[] } | null)?.run ?? []).toEqual([]);
+});
+
+// After a reload whose read of the branch point failed, the refusal of the first message shows its own sentence in
+// the restored view.
+it("shows the refusal sentence of the first message of a view whose Run read failed after a reload", async () => {
+  const panel = await openPanel(final(SECOND, "Second answer."), { record: PATH });
+  await panel.click(panel.history(), "从这里分出新对话");
+  panel.serve(`GET ${P}/agent-runs/${EARLIER}`, () => problem("not_found", 404));
+  await panel.reload();
+  await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
+  await expect.poll(() => panel.status()).not.toBe(null);
+  const failed = panel.status();
+  commandSteps(panel);
+  panel.serve(`POST ${P}/agent-runs`, () => problem("run_not_completed", 422));
+  panel.serve(`GET ${P}/assistance`, { ...assistanceFixture, project_scope: scope });
+  await userEvent.fill(field(panel), "Branch question.");
+
+  await send(panel);
+  await expect.poll(() => field(panel).value).toBe("Branch question.");
+
+  expect({ failed: failed === "本次请求未被接收。请检查当前章节和写作助手状态。", status: panel.status(),
+    view: { ...branchState(panel), rowShows: undefined, focused: undefined } }).toEqual({ failed: false,
+    status: "本次请求未被接收。请检查当前章节和写作助手状态。",
+    view: { turns: [], current: ["Earlier answer."], line: { text: "分自原对话", after: "current", origin: true },
+      rowShows: undefined, focused: undefined } });
 });
 
 it("sends the first message of the branch, shows the view again with the message back after a refusal, and shows "
@@ -601,26 +636,8 @@ it("sends the first message of the branch, shows the view again with the message
         { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }] });
 });
 
-// The orders of a steering message of the Run before a view: it waits for its answer, the Run Watch tells that the Run
-// ended, and the author leaves the record of that Run (a branch at the earlier or the last turn, or 新对话). The
-// control is of the record of its Run, so in the other record it holds nothing: no wait, no resend, no sentence, and
-// no write to the view, in the page and after a reload. Its stored record stays for the record of its Run.
-type Leave = "earlier" | "last" | "new";
-type Order = "conflicted" | "conflicted, then a reload" | "a reload before the answer" | "a failure" | "retained"
-  | "no answer yet";
-it.each<[string, Leave, Order]>([
-  ["a branch at an earlier turn, and a conflicted answer", "earlier", "conflicted"],
-  ["a branch at an earlier turn, a conflicted answer, and a reload", "earlier", "conflicted, then a reload"],
-  ["a branch at an earlier turn, and a reload before the answer", "earlier", "a reload before the answer"],
-  ["a branch at the last turn, and a reload before the answer", "last", "a reload before the answer"],
-  ["a branch at the last turn, and a failed answer", "last", "a failure"],
-  ["a branch at the last turn, while the answer waits", "last", "no answer yet"],
-  ["a branch at an earlier turn, and a retained answer", "earlier", "retained"],
-  ["新对话, and a conflicted answer", "new", "conflicted"],
-  ["新对话, a conflicted answer, and a reload", "new", "conflicted, then a reload"],
-  ["新对话, and a failed answer", "new", "a failure"],
-  ["新对话, and a retained answer", "new", "retained"],
-])("holds nothing of a steering message of the Run before %s", async (_, leave, order) => {
+/** Opens a panel whose Run works, and sends a steering message with a reference that waits for its answer. */
+async function steered() {
   const watch = runWatchFake();
   const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
     first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
@@ -637,91 +654,108 @@ it.each<[string, Leave, Order]>([
   await expect.poll(() => steering.state.asked).toBe(true);
   await act(async () => { watch.last.send(final(SECOND, "Second answer.")); });
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Second answer."]);
-  const stored = () => sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`);
-  const sent = stored();
+  return { panel, steering, watch };
+}
 
-  if (leave === "new") {
-    await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
-  } else await panel.click(leave === "earlier" ? panel.history() : panel.current(), "从这里分出新对话");
-  if (order === "a reload before the answer") {
-    if (leave !== "new") panel.serve(`GET ${P}/agent-runs/${leave === "earlier" ? EARLIER : SECOND}`,
-      final(leave === "earlier" ? EARLIER : SECOND, leave === "earlier" ? "Earlier answer." : "Second answer."));
-    await panel.reload();
-    if (leave !== "new") await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)
-      + panel.left(`GET ${P}/agent-runs/${SECOND}`)).toBe(0);
-  } else if (order !== "no answer yet") {
-    steering.give(order === "a failure" ? jsonResponse({ code: "internal_error" }, 500)
-      : jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
-        effect: order === "retained" ? { ...steerFixture.effect, run_id: SECOND }
-          : { kind: "conflicted", reason: "terminal_run" } }));
-    // The answer ends the control: a conflicted message stays stored for a resend of its own Run, and the others go
-    // or stay with no change.
-    await expect.poll(() => order === "a failure" ? stored() === sent
-      : order === "retained" ? stored() === null : (JSON.parse(stored() ?? "null") as { resend?: boolean })?.resend)
-      .toBe(true);
-    await act(async () => { await Promise.resolve(); });
-    if (order === "conflicted, then a reload") {
-      // The view reads the Run of its branch point; the record of 新对话 reads the Run that it keeps.
-      const reread = leave === "new" ? SECOND : EARLIER;
-      panel.serve(`GET ${P}/agent-runs/${reread}`, final(reread, leave === "new" ? "Second answer." : "Earlier answer."));
+const steerAnswer = (effect: "retained" | "conflicted") => jsonResponse({ ...steerFixture, project_scope: scope,
+  receipt: { ...steerFixture.receipt, project_scope: scope },
+  effect: effect === "retained" ? { ...steerFixture.effect, run_id: SECOND } : { kind: "conflicted", reason: "terminal_run" } });
+const storedControl = () => sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`);
+/** True for each shown turn that has 从这里分出新对话. */
+const forks = (panel: Panel) => [panel.history(), panel.current()]
+  .map((turn) => panel.row(turn)?.controls.includes("从这里分出新对话") === true);
+
+// 从这里分出新对话 does not show while a run control of the record waits for its answer, also after a failed answer and
+// after a reload that sends it again, so no control goes into a branch view (#2408). It shows after the answer.
+it.each([["while the answer waits", "waits"], ["after a failed answer", "failure"],
+  ["after a reload that sends it again", "reload"], ["until a retained answer", "retained"]] as const)(
+  "shows no 从这里分出新对话 while a steering message of the Run waits for its answer, %s", async (_, order) => {
+    const { panel, steering } = await steered();
+    let again = steering;
+    if (order === "failure") {
+      steering.give(jsonResponse({ code: "internal_error" }, 500));
+      await expect.poll(() => panel.status()).toBe("操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。");
+    } else if (order === "reload") {
+      panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
+      panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
+      again = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       await panel.reload();
-      await expect.poll(() => panel.left(`GET ${P}/agent-runs/${reread}`)).toBe(0);
+      await expect.poll(() => again.state.asked).toBe(true);
     }
-  }
-  await act(async () => { await Promise.resolve(); });
-  const record = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as
-    { guidance?: unknown } | null;
+    const waiting = forks(panel);
+    if (order === "retained") {
+      again.give(steerAnswer("retained"));
+      await expect.poll(() => storedControl()).toBe(null);
+    }
 
-  expect({ status: panel.status(), message: field(panel).value, guidance: record?.guidance,
-    exits: await exitsOf(panel), keptControl: stored() !== null,
-    commands: panel.requests().filter((name) => name.startsWith("POST")).sort(), open: watch.open }).toEqual({
-    // The field keeps the text of the author in the page, and a reload does not give it back.
-    status: null, message: order.includes("reload") ? "" : "Shorter, please.", guidance: undefined,
-    // The empty view of 新对话 is already new, and has no line.
-    exits: { newConversation: leave !== "new", history: true, origin: leave !== "new", send: true },
-    keptControl: order !== "retained",
-    commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`], open: 0 });
-});
+    expect({ waiting, after: forks(panel) }).toEqual({ waiting: [false, false],
+      after: order === "retained" ? [true, true] : [false, false] });
+  });
 
-// The stored message of a conflicted steering input applies when the author comes back to the record of its Run, in the
-// page and after a reload. An edit in the view does not remove it.
-it.each([["in the page", false], ["after a reload in the view", true]] as const)("gives the message of a conflicted "
-  + "steering input of the original back when the author opens 原对话 from the view, %s", async (_, reload) => {
-  const watch = runWatchFake();
-  const panel = await openPanel(answered(SECOND, "", "claimed"), { record: { ...PATH, versions: undefined },
-    first: (serve) => serve(`GET ${P}/agent-runs/${SECOND}/watch`, (init) => watch.answer(init)) });
-  await expect.poll(() => watch.open).toBe(1);
-  panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
-  const steering = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
-  await userEvent.fill(field(panel), "Shorter, please.");
-  await send(panel);
-  await expect.poll(() => steering.state.asked).toBe(true);
-  await act(async () => { watch.last.send(final(SECOND, "Second answer.")); });
-  await expect.poll(() => panel.answers(panel.current())).toEqual(["Second answer."]);
-  await panel.click(panel.history(), "从这里分出新对话");
-  steering.give(jsonResponse({ ...steerFixture, project_scope: scope,
-    receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } }));
-  await expect.poll(() => (JSON.parse(sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) ?? "null") as
-    { resend?: boolean } | null)?.resend).toBe(true);
-  await userEvent.fill(field(panel), "");
-  if (reload) {
-    panel.serve(`GET ${P}/agent-runs/${EARLIER}`, final(EARLIER, "Earlier answer."));
-    await panel.reload();
-    await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
-  }
-  const inView = { status: panel.status(), message: field(panel).value };
-  panel.serve(`GET ${P}/conversations/${CONVERSATION}`, pathOf(row(EARLIER, "Earlier question.", "Earlier answer."),
-    row(SECOND, "Second question.", "Second answer.")));
+// 新对话 while a steering message of the Run before it waits: the control is not of the new record, so a late answer
+// sends nothing, writes nothing to it, and shows no sentence, in the page and after a reload.
+it.each(["conflicted", "conflicted, then a reload", "retained", "not given before a reload"] as const)(
+  "holds nothing of a steering message of the Run before 新对话, with the answer %s", async (order) => {
+    const { panel, steering, watch } = await steered();
+    const sent = storedControl();
+    await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
+    if (order !== "not given before a reload") {
+      steering.give(steerAnswer(order === "retained" ? "retained" : "conflicted"));
+      // A conflicted message stays stored for a resend of its own Run, and a retained one goes.
+      await expect.poll(() => order === "retained" ? storedControl() === null
+        : (JSON.parse(storedControl() ?? "null") as { resend?: boolean } | null)?.resend === true
+          && storedControl() !== sent).toBe(true);
+    }
+    await act(async () => { await Promise.resolve(); });
+    // After a reload, a stored control of the Run before 新对话 neither waits nor goes again.
+    if (order.includes("reload")) {
+      // The record of 新对话 reads the Run that it keeps.
+      panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
+      await panel.reload();
+      await expect.poll(() => panel.left(`GET ${P}/agent-runs/${SECOND}`)).toBe(0);
+    }
+    await act(async () => { await Promise.resolve(); });
+    const record = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as
+      { guidance?: unknown } | null;
+
+    // The control is read before `exitsOf`, whose edit of the field removes a stored message (as before #2408).
+    const keptControl = storedControl() !== null;
+    expect({ status: panel.status(), message: field(panel).value, guidance: record?.guidance,
+      exits: await exitsOf(panel), keptControl,
+      commands: panel.requests().filter((name) => name.startsWith("POST")).sort(), open: watch.open }).toEqual({
+      // The field keeps the text of the author in the page, and a reload does not give it back.
+      status: null, message: order.includes("reload") ? "" : "Shorter, please.", guidance: undefined,
+      // The empty view of 新对话 is already new, and has no line.
+      exits: { newConversation: false, history: true, origin: false, send: true },
+      keptControl: order !== "retained",
+      commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`], open: 0 });
+  });
+
+// After a reload, a conflicted steering message goes back into the field, and its stored record stays until an edit or
+// a send. A branch can start then, and a reload in the view gives nothing of it back there.
+it("gives nothing of the stored message of a conflicted steering input to a branch view after a reload", async () => {
+  const { panel } = await steered();
   panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
+  panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
+  panel.serve(`POST ${P}/agent-runs/${SECOND}/steering-inputs`, () => steerAnswer("conflicted"));
+  await panel.reload();
+  await expect.poll(() => panel.status()).toBe("上次的消息未发送，已放回输入框。请检查后重新发送。");
+  const original = { message: field(panel).value, forks: forks(panel) };
 
-  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-branch-origin]")!);
-  await expect.poll(() => field(panel).value).toBe("Shorter, please.");
+  // The field keeps the text in the view, and the author does not edit it, so its stored record stays.
+  await panel.click(panel.history(), "从这里分出新对话");
+  panel.serve(`GET ${P}/agent-runs/${EARLIER}`, final(EARLIER, "Earlier answer."));
+  await panel.reload();
+  await expect.poll(() => panel.left(`GET ${P}/agent-runs/${EARLIER}`)).toBe(0);
+  await act(async () => { await Promise.resolve(); });
 
-  expect({ inView, back: { status: panel.status(), line: branchState(panel).line },
+  expect({ original, view: { status: panel.status(), message: field(panel).value, line: branchState(panel).line?.text },
+    keptControl: (JSON.parse(storedControl() ?? "null") as { resend?: boolean } | null)?.resend,
     commands: panel.requests().filter((name) => name.startsWith("POST")).sort() }).toEqual({
-    inView: { status: null, message: "" },
-    back: { status: "上次的消息未发送，已放回输入框。请检查后重新发送。", line: null },
-    commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`] });
+    original: { message: "Shorter, please.", forks: [true, true] },
+    view: { status: null, message: "", line: "分自原对话" }, keptControl: true,
+    commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/agent-runs/${SECOND}/steering-inputs`,
+      `POST ${P}/anti-forgery-challenges`, `POST ${P}/anti-forgery-challenges`] });
 });
 
 it("opens a stored branch with its line, and 原对话 opens the newest path of the original", async () => {

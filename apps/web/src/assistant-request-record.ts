@@ -12,7 +12,7 @@ import {
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, runResults, settledRun,
   keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
-import { branchable, branchView } from "./assistant-path.ts";
+import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
@@ -226,6 +226,8 @@ export interface AssistantRequestRecord {
   /** Starts a run control or a wait for the save in the Conversation selection of now. */
   /** The control of the Run `runId` (of a run control of the composer), or of the shown record with no Run given. */
   runControl(runId?: string): RunControl;
+  /** Tells the record whether a run control of the composer waits for its answer or holds a message. */
+  holdControl(held: boolean): void;
   /** Keeps the labels and the references of a retained Steering Input in the record. */
   retainGuidance(steeringInputId: string, labels: string[], references: SelectionReference[]): void;
   setStatus(status: string): void;
@@ -292,8 +294,9 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
       || (ref.conversationChoice === "branch" && (ref.branchedFrom?.runId !== ref.runId
         || ref.idempotencyKey !== undefined || ref.snapshotId !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
-      || (ref.shownRun !== undefined && (ref.conversationChoice !== "branch"
-        || !viewRunForm(ref.shownRun, ref.runId, ref.conversationId)))
+      // A branch view needs its Run in the stored form, and no other record has one.
+      || ((ref.conversationChoice === "branch") !== (ref.shownRun !== undefined))
+      || (ref.shownRun !== undefined && !viewRunForm(ref.shownRun, ref.runId, ref.conversationId))
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -309,23 +312,34 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
 }
 
 /**
- * True for a stored Run of a branch view in the form that the panel reads: the Run `runId` of `conversationId`, completed
- * with a final answer, with the lists and the objects that the panel reads.
+ * The stored form of the Run of a branch view: the branch point with its final answer and nothing more (#2408). It shows
+ * after a reload until the read of that Run. Gives `undefined` for a Run with no final answer.
+ */
+export function storedViewRun(run: RecordRun): RecordRun | undefined {
+  const answer = run.results === undefined
+    ? run.decision.kind === "advisory" && run.decision.selected
+      ? { id: run.decision.decision_id, text: run.decision.text } : undefined
+    : [...run.results].reverse().flatMap((result) => result.kind === "answer" && result.text !== ""
+      ? [{ id: result.decision_id, text: result.text }] : [])[0];
+  if (run.status !== "completed" || typeof answer?.id !== "string" || typeof answer.text !== "string"
+    || answer.text === "") return undefined;
+  return { run_id: run.run_id, conversation_id: run.conversation_id, status: "completed", steering_inputs: [],
+    decision: { kind: "advisory", decision_id: answer.id, selected: true, text: answer.text,
+      continuation: { kind: "absent" } }, unknown_create_successor: { kind: "absent" } };
+}
+
+/**
+ * True for a stored Run of a branch view in its stored form (`storedViewRun`), of the Run `runId` of `conversationId`.
+ * The one check of the whole form: a value of another form is refused, so no stored value can break the render.
  */
 function viewRunForm(run: unknown, runId: string | undefined, conversationId: string | undefined): boolean {
-  if (run === null || typeof run !== "object") return false;
-  const shown = run as { [field in keyof RecordRun]?: unknown };
-  const objects = (value: unknown) => value === undefined
-    || (Array.isArray(value) && value.every((item) => item !== null && typeof item === "object"));
-  const kinded = (value: unknown) => value !== null && typeof value === "object"
-    && typeof (value as { kind?: unknown }).kind === "string";
-  return shown.run_id === runId && shown.conversation_id === conversationId && shown.status === "completed"
-    && kinded(shown.decision) && kinded(shown.unknown_create_successor) && Array.isArray(shown.steering_inputs)
-    && objects(shown.steering_inputs) && objects(shown.skill_uses) && objects(shown.tool_uses) && objects(shown.plan)
-    && objects(shown.subruns) && objects(shown.results)
-    && (shown.results === undefined || (shown.results as unknown[]).every((result) => kinded(result)
-      && ((result as { kind: string }).kind !== "answer" || typeof (result as { text?: unknown }).text === "string")))
-    && branchable(run as RecordRun);
+  try {
+    const shown = run as RecordRun;
+    return shown.run_id === runId && shown.conversation_id === conversationId
+      && JSON.stringify(storedViewRun(shown)) === JSON.stringify(run);
+  } catch {
+    return false;
+  }
 }
 
 function runFromActivity(body: string, ref: RequestReference): string | undefined {
@@ -479,6 +493,8 @@ type State = {
    * record make it false (`set`).
    */
   notFound: boolean;
+  /** True while a run control of the composer waits for its answer or holds a message to send again. */
+  controlHeld: boolean;
 };
 
 /**
@@ -500,9 +516,13 @@ const regenerable = (state: State) => {
     && run.conversation_id === reference.conversationId && !state.sending && state.opening === undefined
     && !unresolved(state);
 };
-/** True when a branch can start now (ADR 0140): the record has its result, and no send and no open works. */
+/**
+ * True when a branch can start now (ADR 0140): the record has its result, no send and no open works, and no run control
+ * waits or holds a message, so no control goes into the view (#2408).
+ */
 const branchOpen = (state: State) => state.reference !== undefined && state.reference.conversationChoice !== "new"
-  && !state.sending && state.opening === undefined && state.shownSend === undefined && !unresolved(state);
+  && !state.sending && state.opening === undefined && state.shownSend === undefined && !unresolved(state)
+  && !state.controlHeld;
 /**
  * True while the record refuses `新对话` and a selection: it is not resolved, and it is not a record that the search did
  * not find (#2177). A record whose Run works keeps the refusals.
@@ -552,7 +572,7 @@ export function createAssistantRequestRecord({
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
   let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, status: "",
-    failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false };
+    failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false, controlHeld: false };
   // True after the first change of the memory. Before it, `start` takes a stored record that a late answer changed.
   let changed = false;
   let shown: RequestSnapshot = snapshotOf(state);
@@ -647,7 +667,11 @@ export function createAssistantRequestRecord({
   /** Writes the record into the browser storage. Throws when the storage refuses it. */
   const store = (next: RequestReference | undefined) => {
     if (next === undefined) storage.removeItem(key);
-    else if (!isProjectDeleted(scope.project_id)) storage.setItem(key, JSON.stringify(next));
+    else if (!isProjectDeleted(scope.project_id)) {
+      const { shownRun, ...rest } = next;
+      const stored = shownRun === undefined ? undefined : storedViewRun(shownRun);
+      storage.setItem(key, JSON.stringify(stored === undefined ? rest : { ...rest, shownRun: stored }));
+    }
   };
   /**
    * Makes `next` the record, in memory and in the storage, with the other changes `more`, with no publish. A refused
@@ -1067,7 +1091,8 @@ export function createAssistantRequestRecord({
     const admissionWait = createChallengeAdmissionWait(challengeTimers ?? timers);
     admission = admissionWait;
     const from = mark();
-    const { reference: previous, run: previousRun } = state;
+    // The record before the send. A read of its Run during the wait replaces it until the command goes (#2408).
+    let { reference: previous, run: previousRun } = state;
     let commandSent = false;
     let sentRecord: string | undefined;
     // True after the admission or after the message went back into the composer.
@@ -1077,12 +1102,15 @@ export function createAssistantRequestRecord({
       ended = true;
       notify(onReturned);
     };
-    /** Shows the earlier record again with `status`, after the Server refused the command. */
+    /**
+     * Shows the earlier record again with `status`, after the Server refused the command. The sentence of the refusal
+     * shows in place of a failure sentence of its follow until the next outcome of the follow.
+     */
     const restorePrevious = (status: string, error: unknown, cause: "skills" | "command", movedPath = false) => {
       if (closed) {
         settleLate({ kind: "refused", correlationId: sentRecord!, previous, run: previousRun, status, error, cause,
           moved: movedPath, message: current.versionOf === undefined ? current.message : undefined });
-      } else keep(previous, { run: previousRun, status });
+      } else keep(previous, { run: previousRun, status, failure: state.failure && { ...state.failure, yielded: true } });
     };
     const exchange = nextExchange({ message, chapterId, references: sent, selected,
       ...(regenerate === true ? { regenerate } : {}) });
@@ -1153,6 +1181,12 @@ export function createAssistantRequestRecord({
       // The module ended during the wait for the two answers, so no command goes.
       if (challenge === undefined || !shows(from)) return;
       current.snapshotId = tree.snapshot.snapshot_id;
+      if (state.reference !== previous || state.run !== previousRun) {
+        // A read of the shown Run answered during the wait: the turn of that Run and a restore take the newest Run.
+        ({ reference: previous, run: previousRun } = state);
+        const { history } = nextExchange({ message, chapterId, references: sent, selected });
+        if (regenerate !== true && history !== undefined) current.history = history;
+      }
       // The record and its command are one step, with no callback between them (rule 1 of #2150). Only this write must
       // pass: without the record, a reload cannot find the Run of the command.
       store(current);
@@ -1369,6 +1403,9 @@ export function createAssistantRequestRecord({
           throw new Error("The Run read after the run control failed.");
         },
       };
+    },
+    holdControl(held) {
+      if (!closed && state.controlHeld !== held) change({ controlHeld: held });
     },
     retainGuidance(steeringInputId, labels, references) {
       const latest = state.reference;

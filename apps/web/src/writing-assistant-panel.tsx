@@ -675,6 +675,7 @@ export function WritingAssistantPanel({
             keepEffort(context.scope, value);
           }}
           onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
+          onControlHeld={(held) => requests?.holdControl(held)}
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this

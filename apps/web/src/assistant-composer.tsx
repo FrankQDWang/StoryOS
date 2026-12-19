@@ -50,8 +50,8 @@ const NO_REFERENCES: SentReferences = { references: [], labels: [], keys: [] };
 /** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
 /**
  * True when `selection` is the record of the Run of `intent`: it shows that Run, in its Conversation, with no choice. A
- * run control is of the record that showed its Run when it started. In another record it holds nothing in the composer:
- * no wait, no resend, no sentence, and its stored record does not apply (#2408).
+ * stored run control applies at a page load only in that record, and a conflicted guidance is sent again only there
+ * (#2408).
  */
 const ownsControl = (selection: ConversationSelection | undefined, intent: RunControlIntent) =>
   selection !== undefined && selection.conversationChoice === undefined && selection.runId === intent.runId
@@ -73,8 +73,8 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  regenerable = false, focusRequest = 0, onEffort, onSend, onHold, onRunControl, onStatus, onGuidanceRetained,
-  onReveal }: {
+  regenerable = false, focusRequest = 0, onEffort, onSend, onHold, onRunControl, onControlHeld, onStatus,
+  onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
@@ -107,6 +107,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
    * the record does not show that Run. The composer then shows no result of the run control and sends no waiting message.
    */
   onRunControl: (runId?: string) => { refresh: () => Promise<void>; selected: () => boolean };
+  /** Tells whether a run control waits for its answer or holds a message to send again. No branch starts then. */
+  onControlHeld?: (held: boolean) => void;
   onStatus: (status: string) => void;
   /** Keeps the labels and the references of a retained steering input for the history. */
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
@@ -123,20 +125,16 @@ export function AssistantComposer({ context, available, sending, starting = fals
     return stored === undefined || (stored.kind === "guidance" && stored.resend === true)
       || !ownsControl(current, stored) ? undefined : stored;
   });
-  // The run control that goes to the Server now.
-  const [busy, setBusy] = useState<RunControlIntent>();
-  // The wait of a run control holds the composer only in the record of its Run.
-  const held = pending !== undefined && ownsControl(current, pending);
-  const working = busy !== undefined && ownsControl(current, busy);
+  const [busy, setBusy] = useState(false);
   // A guidance that arrived after its Run settled. It goes as the next AgentRun.
   const [resend, setResend] = useState<Extract<RunControlIntent, { kind: "guidance" }>>();
   // A guidance that waited for its resend when the page reloaded. The author sends it again.
   const [unsent, setUnsent] = useState(false);
   const alive = useRef(true);
-  // The stored run controls that this composer has had: each one that started on this page, and each one that it
-  // applied. The key is the idempotency key, with `resend` for the stored message of a conflicted guidance.
-  const handled = useRef(new Set<string>());
-  const handledKey = (intent: RunControlIntent, resend: boolean) => `${intent.idempotencyKey}:${resend}`;
+  const recovered = useRef(false);
+  // While a run control waits or holds a message, no branch starts, so no control goes into a branch view (#2408).
+  const controlHeld = pending !== undefined || busy || resend !== undefined;
+  useLayoutEffect(() => onControlHeld?.(controlHeld), [controlHeld]);
   // An edit of the author after a guidance takes over its message, so a conflicted reply does not resend it.
   const edited = useRef(false);
   const known = run !== undefined && run.run_id === current?.runId
@@ -161,14 +159,14 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const authorEdit = () => {
     edited.current = true;
     // While a send has the message, its resend record stays until the store of its request record (`recorded`).
-    if (taken.current === undefined) clearOwnResend();
+    if (context !== undefined && taken.current === undefined) clearResendRunControl(context.scope);
   };
   const picker = useSkillPicker({ skills, message, composer: composerBox, allowed: takesSkill && !choice.open,
     onMessage: (text) => {
     setMessage(text);
     authorEdit();
   } });
-  const free = available && context !== undefined && !sending && !working && !held;
+  const free = available && context !== undefined && !sending && !busy && pending === undefined;
   const draftReferences = sentDraftEntries(draft.entries);
   const canWait = context?.waitsForSave === true && !active;
   // A new Run, and a steering input with a Selection Reference, need the saved text. A stop, and a steering input with no
@@ -184,7 +182,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const control = hasText && canSend ? "send" : active && free ? "stop" : undefined;
   // The place stays open from a send or a stop until the work ends, so the model button moves only at its start and end.
   // A Run of a page load or of an opened Conversation opens it only when its read shows that it works.
-  const open = control !== undefined || starting || working || held || waiting !== undefined || active;
+  const open = control !== undefined || starting || busy || pending !== undefined || waiting !== undefined || active;
   // The button that goes gives its focus to the message field.
   const keepFocus = useCallback((button: HTMLButtonElement | null) => () => {
     if (button !== null && document.activeElement === button) composerBox.current?.querySelector("textarea")?.focus();
@@ -198,8 +196,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     const say = (text: string) => { if (alive.current && control.selected()) onStatus(text); };
     edited.current = false;
     setPending(intent);
-    setBusy(intent);
-    say("正在确认任务操作…");
+    setBusy(true);
+    onStatus("正在确认任务操作…");
     try {
       const response = await submitRunControl(context, intent);
       // The message waits for the next AgentRun, also through a reload, until the panel records its request.
@@ -240,9 +238,6 @@ export function AssistantComposer({ context, available, sending, starting = fals
         return;
       }
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
-        // The return to this record gave the stored message back already.
-        if (handled.current.has(handledKey(intent, true))) return;
-        handled.current.add(handledKey(intent, true));
         if (recovered) setUnsent(true);
         else setResend(intent);
         say("");
@@ -272,18 +267,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
         say("操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。");
       }
     } finally {
-      if (alive.current) setBusy(undefined);
+      if (alive.current) setBusy(false);
     }
   };
 
-  /** Removes the stored message of a conflicted guidance, when it is of the shown record. */
-  const clearOwnResend = () => {
-    const stored = context === undefined ? undefined : readRunControl(context.scope);
-    if (context !== undefined && stored !== undefined && ownsControl(current, stored)) {
-      clearResendRunControl(context.scope);
-    }
-  };
-  const recorded = clearOwnResend;
+  const recorded = () => { if (context !== undefined) clearResendRunControl(context.scope); };
   /** True when an edit of the author took over the message of a guidance. The message of a card is not in the field. */
   const overtaken = (intent: RunControlIntent) => intent.kind === "guidance" && intent.card !== true && edited.current;
   /**
@@ -308,8 +296,6 @@ export function AssistantComposer({ context, available, sending, starting = fals
     } catch {
       return false;
     }
-    // The stored record is now of this page, so the composer does not send it again.
-    handled.current.add(handledKey(intent, false));
     void submitControl(intent);
     return true;
   };
@@ -391,15 +377,12 @@ export function AssistantComposer({ context, available, sending, starting = fals
     setUnsent(false);
     onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
   }, [unsent, known]);
-  // A stored run control applies when the composer shows the record of its Run: at the start, or when the author comes
-  // back to that record. Until then it stays stored and does nothing. Each one applies one time.
+  // A stored run control applies at the page load only in the record of its Run. In another record it stays stored.
   useEffect(() => {
-    if (context === undefined || !available) return;
+    if (context === undefined || recovered.current || !available) return;
+    recovered.current = true;
     const stored = readRunControl(context.scope);
     if (stored === undefined || !ownsControl(current, stored)) return;
-    const key = handledKey(stored, stored.kind === "guidance" && stored.resend === true);
-    if (handled.current.has(key)) return;
-    handled.current.add(key);
     // After a reload, the text of a card message is in the field, so it is a message of the composer.
     let retained = stored;
     if (stored?.kind === "guidance" && stored.card === true) {
@@ -407,21 +390,17 @@ export function AssistantComposer({ context, available, sending, starting = fals
       retained = own;
       saveRunControl(own);
     }
-    // At a return to the record, the field can have a draft: the message goes before it, as at `giveBack`.
-    const putBack = (text: string) => setMessage((now) => now.length === 0 || now.trim() === text.trim() ? text
-      : `${text}\n${now}`);
     if (retained?.kind === "guidance" && retained.resend === true) {
       // Its references stay in the draft until the panel records the request.
-      putBack(retained.request.steer_agent_run_input.author_message.text);
+      setMessage(retained.request.steer_agent_run_input.author_message.text);
       setUnsent(true);
     } else if (retained !== undefined) {
       setPending(retained);
-      if (retained.kind === "guidance") putBack(retained.request.steer_agent_run_input.author_message.text);
+      if (retained.kind === "guidance") setMessage(retained.request.steer_agent_run_input.author_message.text);
       // The request is frozen with its references, so it needs no save.
       void submitControl(retained, true);
     }
-  }, [context?.scope.owner_user_id, context?.scope.project_id, available, current?.runId, current?.conversationId,
-    current?.conversationChoice]);
+  }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
   // The action of the send button and of Enter: a guidance during a Run in progress, else a send of the message. A send
   // of the card has no Skills. Gives true when the send started.
