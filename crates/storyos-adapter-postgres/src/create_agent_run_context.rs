@@ -1,5 +1,5 @@
 use storyos_application::{
-    AgentRunContext, ConversationSelection, CreateAgentRunError, ProjectScope,
+    AgentRunContext, ConversationSelection, CreateAgentRunError, ProjectScope, RunPlace,
     WorkingTargetAvailability,
 };
 use storyos_core::{
@@ -33,13 +33,11 @@ pub(crate) struct PassageContextInput<'a> {
 pub(crate) enum RunFacts<'a> {
     /// A RunStep of the Worker reads them from the records of the Run.
     Stored,
-    /// The Run start gives the values that its transaction wrote. Only a Run with a Run before
-    /// it has earlier turns: each place but the first Run of a new Conversation after no named
-    /// Run, so a branch reads the turns of its path (ADR 0140).
+    /// The Run start gives the values that its transaction wrote, and the place of the new Run.
     Start {
         instruction: Option<&'a storyos_core::BoundInstruction>,
         catalog: &'a [storyos_core::SkillCatalogEntry],
-        place: (&'a ConversationSelection, &'a storyos_application::RunPlace),
+        place: (&'a ConversationSelection, &'a RunPlace),
     },
 }
 
@@ -206,13 +204,21 @@ pub(crate) async fn persist_current_passage_assembly(
     };
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
     let earlier = match &command.run_facts {
+        // The first Run of a new Conversation has no Run before it, so the read is skipped.
         RunFacts::Start {
-            place: (ConversationSelection::New, storyos_application::RunPlace::AfterNewest),
+            place: (ConversationSelection::New, RunPlace::AfterNewest),
             ..
         } => Vec::new(),
-        RunFacts::Stored | RunFacts::Start { .. } => {
-            super::earlier_turns::load(client, scope, command.run_id).await?
-        }
+        RunFacts::Stored
+        | RunFacts::Start {
+            place:
+                (
+                    ConversationSelection::New | ConversationSelection::Existing { .. },
+                    RunPlace::After { .. } | RunPlace::VersionOf { .. },
+                )
+                | (ConversationSelection::Existing { .. }, RunPlace::AfterNewest),
+            ..
+        } => super::earlier_turns::load(client, scope, command.run_id).await?,
     };
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
     if let Some(candidates) = command.tool_results {

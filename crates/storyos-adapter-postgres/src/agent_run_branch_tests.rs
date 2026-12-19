@@ -1,19 +1,20 @@
-//! The first message of a branch (ADR 0140): a new Conversation whose first Run comes after a
-//! completed Run of the author in another Conversation.
+//! The first message of a branch: a new Conversation after a Run of another one (ADR 0140).
 
 use serde_json::{Value, json};
 use storyos_application::{
     ConversationSelection, CreateAgentRunCommandError, CreateAgentRunInput,
     CreateAgentRunSettlement, Observation, ProjectScope, RejectionCondition, RunPlace,
 };
-use storyos_core::CreateAgentRunRefusal;
+use storyos_core::{ADVISORY_TEXT, CreateAgentRunRefusal, EarlierMessageKind, EarlierTurnMessage};
 
 use super::place_tests::answer;
 use super::supersession_tests::{PENDING, RESOLVED, pairs, proposal, stored};
 use super::{after, open_window, path, version_of};
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
-use crate::shared_tests::agent_run_steering::{cancellation, queued};
+use crate::shared_tests::agent_run_steering::{
+    AuthorAction, AuthorAt, Moment, cancellation, queued, settle as settle_steered, steering,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_agent_run::{admitted, refused};
@@ -25,9 +26,8 @@ use crate::shared_tests::runtime_qualification::{ScriptedAgentPlan, authorized, 
 use crate::shared_tests::skill_instruction_context::selected;
 use crate::statement_cache::Client;
 
-/// The first request of a Run as the Host sent it: the prior response, and the Run and the author
-/// message of each earlier turn.
-type Sent = (Option<String>, Vec<(String, String)>);
+/// The first request of a Run as the Host sent it: the prior response and the earlier turns.
+type Sent = (Option<String>, Value);
 
 /// The Runs of one test, with the identities of the leads from `lead`.
 struct Runs<'a> {
@@ -51,8 +51,7 @@ impl Runs<'_> {
         }
     }
 
-    /// Admits the Run of `index` in the Conversation of `conversation` at `place`, and settles it
-    /// with the answer `reference`.
+    /// Admits the Run of `index` in the Conversation of `conversation`, and settles it.
     async fn run(&self, index: u16, conversation: u16, place: RunPlace, reference: &str) -> String {
         self.sent(index, conversation, place, reference).await.0
     }
@@ -79,19 +78,77 @@ impl Runs<'_> {
         let adapter = answer(reference);
         settle(self.store, self.admin, self.scope, &run_id, &adapter).await;
         let request = adapter.seen.into_inner().unwrap().swap_remove(0);
-        let turns = request.earlier_turns.map_or_else(Vec::new, |earlier| {
-            earlier
-                .turns
-                .into_iter()
+        let turns = request.earlier_turns.map(|earlier| {
+            let turns = (earlier.turns.iter())
                 .map(|turn| {
-                    let author = &turn.messages[0];
-                    (author.source.run_id.clone(), author.text.clone())
+                    (turn.messages.iter())
+                        .map(role_and_text)
+                        .collect::<Vec<_>>()
                 })
-                .collect()
+                .collect::<Vec<_>>();
+            json!({"older_turns_left_out": earlier.older_turns_left_out, "turns": turns})
         });
-        let sent = (request.previous_response_reference, turns);
-        (run_id, sent)
+        (run_id, (request.previous_response_reference, json!(turns)))
     }
+
+    /// Admits the Run of `index` in a new Conversation at `place`, with two RunSteps.
+    async fn two_steps(&self, index: u16, place: RunPlace) -> String {
+        open_window(self.admin, self.scope).await;
+        let run_id = Admission {
+            message: "SCRIPT:text_first",
+            place,
+            ..Default::default()
+        }
+        .admit(self.store, self.scope, self.chapter_id, &self.prefix(index))
+        .await;
+        complete(self.store, self.admin, self.scope, &run_id).await;
+        run_id
+    }
+}
+
+/// The role and the text of one message of an earlier turn, as the wire form sends it.
+fn role_and_text(message: &EarlierTurnMessage) -> (&'static str, &str) {
+    let role = match message.source.message_kind {
+        EarlierMessageKind::Author => "author",
+        EarlierMessageKind::Answer => "answer",
+    };
+    (role, &message.text)
+}
+
+/// The earlier turns of a request, each one with the role and the text of each message in order.
+fn turns(turns: &[&[(&str, &str)]]) -> Value {
+    json!({"older_turns_left_out": false, "turns": turns})
+}
+
+/// For each decision request of the Run: whether it names a prior response, and its earlier turns.
+async fn wire(admin: &Client, run_id: &str) -> Value {
+    json_of(
+        admin,
+        "SELECT jsonb_agg(jsonb_build_array(wire ? 'previous_response_reference',
+                      wire->'earlier_turns') ORDER BY model_attempt_id)::text
+           FROM storyos.model_attempts,
+                LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
+          WHERE run_id = $1::text::uuid AND attempt_role = 'decision'",
+        &[&run_id],
+    )
+    .await
+}
+
+/// For each RunStep of the Run: the Run and the kind of each earlier-turn source of its context.
+async fn recorded(admin: &Client, run_id: &str) -> Value {
+    json_of(
+        admin,
+        "SELECT jsonb_agg((SELECT jsonb_agg(jsonb_build_array(source->>'run_id',
+                                                               source->>'message_kind'))
+                             FROM jsonb_array_elements(
+                                    payload #> '{operation_requirement,earlier_turns,sources}')
+                                  AS source)
+                      ORDER BY decision_position)::text
+           FROM storyos.context_assembly_manifests
+          WHERE run_id = $1::text::uuid AND manifest_role = 'decision'",
+        &[&run_id],
+    )
+    .await
 }
 
 /// The predecessor and the first version of the turn of the Run.
@@ -105,28 +162,7 @@ async fn columns(admin: &Client, run_id: &str) -> Value {
     .await
 }
 
-/// Each Run of `runs` with its author message, as an earlier turn of a request.
-async fn turns(admin: &Client, runs: &[&str]) -> Vec<(String, String)> {
-    let mut turns = Vec::new();
-    for run in runs {
-        let row = admin
-            .query_one(
-                "SELECT author_message FROM storyos.agent_runs WHERE run_id = $1::text::uuid",
-                &[run],
-            )
-            .await
-            .unwrap();
-        turns.push(((*run).to_owned(), row.get(/*idx*/ 0)));
-    }
-    turns
-}
-
-/// The first request of a branch has no prior response and has the turns of the path that ends at
-/// the branch point. A version as the branch point gives the path of that version, so the first
-/// version of its turn is not on it. The second Run of a branch continues the response of the
-/// Run before it, and a branch of a branch has the turns of each Conversation of its path. A
-/// version of the first Run of a branch has the branch point before it and sends what that Run
-/// sent.
+/// The first requests of a branch, of its branch, and of a version send the turns of the path to X.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_first_request_of_a_branch_sends_the_turns_of_the_path_to_its_branch_point() {
@@ -134,8 +170,25 @@ async fn the_first_request_of_a_branch_sends_the_turns_of_the_path_to_its_branch
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
     let lead = 0xd93;
-    let (scope, chapter_id, a1) = queued_run(&store, &format!("{lead:03x}"), authorized()).await;
-    settle(&store, &admin, &scope, &a1, &answer("resp_a1")).await;
+    // The first Run reads a steering input at RunStep 1.
+    let (scope, chapter_id, a1) = queued(&store, &format!("{lead:03x}")).await;
+    let input = steering(
+        &store,
+        &scope,
+        (lead << 4) | 0xa,
+        &a1,
+        "Keep the voice.",
+        None,
+    )
+    .await;
+    let author = AuthorAt::new(
+        &store,
+        Moment::DuringRequest(1),
+        AuthorAction::Steer(vec![input]),
+    );
+    settle_steered(&store, &admin, &scope, &a1, &author)
+        .await
+        .unwrap();
     let runs = Runs {
         store: &store,
         admin: &admin,
@@ -145,20 +198,40 @@ async fn the_first_request_of_a_branch_sends_the_turns_of_the_path_to_its_branch
     };
     let a2 = runs.run(1, 0, RunPlace::AfterNewest, "resp_a2").await;
     let a2v = runs.run(2, 0, version_of(&a2), "resp_a2v").await;
-    let (b1, first) = runs.sent(3, 3, after(&a2v), "resp_b1").await;
+    let b1 = runs.two_steps(3, after(&a2v)).await;
     let (b1v, version) = runs.sent(4, 3, version_of(&b1), "resp_b1v").await;
     let (b2, second) = runs.sent(5, 3, RunPlace::AfterNewest, "resp_b2").await;
     let (c1, nested) = runs.sent(6, 6, after(&b2), "resp_c1").await;
     let (_, nested_second) = runs.sent(7, 6, RunPlace::AfterNewest, "resp_c2").await;
     park_queued_author_runs(&admin).await;
 
-    let to_x = (None, turns(&admin, &[&a1, &a2v]).await);
-    assert_eq!((&first, &version), (&to_x, &to_x));
+    let a1_turn = [
+        ("author", "Help with this passage."),
+        ("author", "Keep the voice."),
+        ("answer", ADVISORY_TEXT),
+    ];
+    let a2v_turn = [("author", "Message 2."), ("answer", "Answer resp_a2v.")];
+    let to_x = turns(&[&a1_turn, &a2v_turn]);
+    let sources = json!([
+        [a1, "author"],
+        [a1, "author"],
+        [a1, "answer"],
+        [a2v, "author"],
+        [a2v, "answer"]
+    ]);
+    assert_eq!(wire(&admin, &b1).await[0], json!([false, to_x]));
+    assert_eq!(recorded(&admin, &b1).await, json!([sources, sources]));
+    assert_eq!(version, (None, to_x.clone()));
     assert_eq!(
         [columns(&admin, &b1).await, columns(&admin, &b1v).await],
         [json!([a2v, null]), json!([a2v, b1])]
     );
-    assert_eq!(nested, (None, turns(&admin, &[&a1, &a2v, &b1v, &b2]).await));
+    let b1v_turn = [("author", "Message 4."), ("answer", "Answer resp_b1v.")];
+    let b2_turn = [("author", "Message 5."), ("answer", "Answer resp_b2.")];
+    assert_eq!(
+        nested,
+        (None, turns(&[&a1_turn, &a2v_turn, &b1v_turn, &b2_turn]))
+    );
     assert_eq!(
         [second.0, nested_second.0],
         [Some("resp_b1v".to_owned()), Some("resp_c1".to_owned())]
@@ -182,11 +255,7 @@ async fn counts(admin: &Client, scope: &ProjectScope) -> Value {
     .await
 }
 
-/// Each refusal of a branch, and no refusal writes a Conversation or a Run. The named Run is
-/// missing, of another Project, not a Run of the author, or not completed (in work, refused,
-/// cancelled); then the Chapter, the order of `run_id`, the Skill selections, and the assistance.
-/// A Run that is not completed with another open Chapter gets its own refusal. The Core table
-/// gives the order of each other combination.
+/// Each refusal of a branch writes no Conversation and no Run; the Core table gives the order.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
@@ -239,11 +308,20 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
         .cancel_agent_run(&cancel.envelope, &cancel.input)
         .await
         .unwrap();
+    // A completed Run with no final answer.
+    open_window(&admin, &scope).await;
+    let empty = Admission {
+        message: "SCRIPT:empty_final_answer",
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, &prefix(5))
+    .await;
+    complete(&store, &admin, &scope, &empty).await;
     let statuses = json_of(
         &admin,
         "SELECT jsonb_agg(status ORDER BY array_position($1::text[], run_id::text))::text
            FROM storyos.agent_runs WHERE run_id::text = ANY($1::text[])",
-        &[&vec![live.as_str(), &rejected, &cancelled]],
+        &[&vec![live.as_str(), &rejected, &cancelled, &empty]],
     )
     .await;
     let before = counts(&admin, &scope).await;
@@ -262,6 +340,7 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
         (&live, none()),
         (&rejected, none()),
         (&cancelled, none()),
+        (&empty, none()),
         (&live, other_chapter()),
         (&a1, other_chapter()),
         (
@@ -296,13 +375,17 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     }
     park_queued_author_runs(&admin).await;
 
-    assert_eq!(statuses, json!(["queued", "refused", "cancelled"]));
+    assert_eq!(
+        statuses,
+        json!(["queued", "refused", "cancelled", "completed"])
+    );
     assert_eq!(
         refusals,
         [
             CreateAgentRunRefusal::RunNotInConversation,
             CreateAgentRunRefusal::RunNotInConversation,
             CreateAgentRunRefusal::RunNotInConversation,
+            CreateAgentRunRefusal::RunNotCompleted,
             CreateAgentRunRefusal::RunNotCompleted,
             CreateAgentRunRefusal::RunNotCompleted,
             CreateAgentRunRefusal::RunNotCompleted,
@@ -316,8 +399,7 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     assert_eq!(counts(&admin, &scope).await, before);
 }
 
-/// The rows of the Conversation `conversation_id`: the Conversation, its Memory settings, and
-/// each of its Runs.
+/// The rows of the Conversation, its Memory settings, and each of its Runs.
 async fn conversation_rows(admin: &Client, conversation_id: &str) -> Value {
     json_of(
         admin,
@@ -335,11 +417,7 @@ async fn conversation_rows(admin: &Client, conversation_id: &str) -> Value {
     .await
 }
 
-/// A branch is a new Conversation whose first Run comes after the named Run, also when that Run
-/// is not the newest Run of its Conversation and a Run of that Conversation works. No row of that
-/// Conversation changes, and the branch gets the Memory settings of a new Conversation. An exact
-/// retry gets the same answer and makes no second Conversation. A message after a branch point
-/// in its own Conversation does not see the branch.
+/// A branch at a Run that is not the newest copies no row; a retry makes no Conversation.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_branch_is_a_new_conversation_after_its_run_and_copies_or_changes_no_row() {
@@ -433,8 +511,7 @@ async fn a_branch_is_a_new_conversation_after_its_run_and_copies_or_changes_no_r
     park_queued_author_runs(&admin).await;
 }
 
-/// A version of the first Run of a branch has the branch point before it, and its admission
-/// closes the open change of the replaced first Run and not the open change of the branch point.
+/// A version of the first Run of a branch closes the changes of its turn, not a change of X.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_version_of_the_first_run_of_a_branch_closes_only_the_changes_of_its_turn() {

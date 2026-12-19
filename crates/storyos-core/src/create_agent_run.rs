@@ -19,7 +19,9 @@ pub struct ConversationAdmission {
     pub missing: bool,
     /// The named Run is not a Run of the author in the named Conversation.
     pub named_run_outside: bool,
-    /// The named Run of a branch is not completed (ADR 0140). Only a branch reads it.
+    /// The new Run is the first Run of a new Conversation after a named Run (ADR 0140).
+    pub branch: bool,
+    /// The named Run has no final answer: it is not completed, or it completed with no answer.
     pub named_run_unfinished: bool,
     /// A Run of the Conversation comes after the named Run.
     pub named_run_followed: bool,
@@ -52,7 +54,7 @@ pub enum CreateAgentRunRefusal {
     RunNotInConversation,
     /// A Run of the Conversation comes after the named Run (ADR 0138).
     RunHasFollowingTurn,
-    /// The named Run of a branch is not completed (ADR 0140).
+    /// The named Run of a branch has no final answer (ADR 0140).
     RunNotCompleted,
     /// The Working Target of the turn of a version has a reference or a passage with no text at
     /// the admission: its base revision is not the head of its Chapter (ADR 0138).
@@ -66,9 +68,10 @@ pub type CreateAgentRunOutcome = TransitionOutcome<(), Infallible, Infallible, I
 ///
 /// Each refusal comes before the Admission of the command. The order (ADR 0138, ADR 0140):
 /// assistance; the Conversation is missing; the named Run is outside it; the named Run of a
-/// branch is not completed; the named Run has a following turn; the Chapter; busy. A page with an old view of the Conversation so gets 409 each time. The Skill
-/// selection comes after these refusals (`admit_skill_selections`), and the Working Target of a
-/// version comes last (`WorkingTargetUnavailable`).
+/// branch has no final answer; the named Run has a following turn; the Chapter; busy. A page
+/// with an old view of the Conversation so gets 409 each time. The Skill selection comes after
+/// these refusals (`admit_skill_selections`), and the Working Target of a version comes last
+/// (`WorkingTargetUnavailable`).
 pub fn create_agent_run(
     command: &CreateAgentRun,
 ) -> Result<CreateAgentRunOutcome, CreateAgentRunRefusal> {
@@ -79,7 +82,7 @@ pub fn create_agent_run(
         Some(CreateAgentRunRefusal::InaccessibleConversation)
     } else if conversation.named_run_outside {
         Some(CreateAgentRunRefusal::RunNotInConversation)
-    } else if conversation.named_run_unfinished {
+    } else if conversation.branch && conversation.named_run_unfinished {
         Some(CreateAgentRunRefusal::RunNotCompleted)
     } else if conversation.named_run_followed {
         Some(CreateAgentRunRefusal::RunHasFollowingTurn)

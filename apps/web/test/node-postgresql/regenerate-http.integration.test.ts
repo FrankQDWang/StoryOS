@@ -9,11 +9,11 @@ import { test } from "vitest";
 import {
   getChapter,
   getProjectConversation,
-  type CreateAgentRunRequest,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { type Conversation, type Input, message, refusal, run } from "../support/agent-run-http.ts";
 import { queryStoryOSPostgres as queryPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 import {
-  TestServer, type TestStory, createStory, drainLeftoverWork, id, inspectRun, problemOf, restartServer, serverForFile,
+  TestServer, type TestStory, createStory, drainLeftoverWork, id, inspectRun, restartServer, serverForFile,
   settleRun, startServer,
 } from "../support/http-harness.ts";
 
@@ -23,36 +23,8 @@ const DIALOGUE = { name: "dialogue-style-guide",
   package_digest: "sha256:e03399e0385ea904f5c37265661480113ef0125e3c7f837cf04875d5cbe8178b" };
 const server = serverForFile({ STORYOS_SKILLS_DIR: FIXTURES });
 
-type Input = CreateAgentRunRequest["create_agent_run_input"];
-type Conversation = Input["conversation"];
-
-function request(story: TestStory, input: Partial<Input>): CreateAgentRunRequest {
-  return { command_schema: "storyos.command.create-agent-run.request.v2", create_agent_run_input: {
-    conversation: { kind: "new" }, instruction: { kind: "absent" }, cause: { kind: "author_request" },
-    ...story.binding(), ...input } };
-}
-
-function message(story: TestStory, text: string, conversation: Conversation = { kind: "new" }): Partial<Input> {
-  return { conversation, author_message: { text },
-    working_target: { kind: "current_chapter", chapter_id: story.chapterIds[0] ?? "" } };
-}
-
-/** Admits one Run, settles it unless `settle` is false, and gives its identities and its status. */
-async function run(story: TestStory, input: Partial<Input>, settle = true) {
-  const sent = await story.send("createAgentRun", { request: request(story, input) });
-  const { effect } = sent.response;
-  if (effect.kind !== "admitted") throw new Error("expected admitted");
-  const status = settle ? (await settleRun(story.baseUrl, story, effect.run_id)).status : "queued";
-  return { ...sent, runId: effect.run_id, conversationId: effect.conversation_id, status };
-}
-
 const version = (conversationId: string, runId: string): Partial<Input> =>
   ({ conversation: { kind: "version", conversation_id: conversationId, run_id: runId } });
-
-async function refusal(story: TestStory, input: Partial<Input>) {
-  const problem = await problemOf(story.send("createAgentRun", { request: request(story, input) }));
-  return `${problem.status} ${problem.code ?? ""}`;
-}
 
 /** Inserts `text` at `offset` of the first paragraph and gives the new revision of the Chapter. */
 async function edit(story: TestStory, session: Awaited<ReturnType<TestStory["openEditorSession"]>>,
