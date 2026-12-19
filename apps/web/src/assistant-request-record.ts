@@ -292,10 +292,9 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
       // A branch view has no key and no Snapshot. Its Run, its Conversation, its branch point, and its shown Run are
       // there as IDs and agree, and its Run is no earlier turn. As for the Runs of the history turns, the form of the
       // shown Run is not checked. No other record has a shown Run.
-      || (ref.conversationChoice === "branch" && (ref.runId === undefined || ref.conversationId === undefined
-        || ref.branchedFrom?.runId !== ref.runId || ref.branchedFrom.conversationId !== ref.conversationId
-        || ref.shownRun === undefined || ref.shownRun === null || typeof ref.shownRun !== "object"
-        || ref.shownRun.run_id !== ref.runId || ref.shownRun.conversation_id !== ref.conversationId
+      || (ref.conversationChoice === "branch" && (ref.branchedFrom?.runId !== ref.runId
+        || ref.branchedFrom?.conversationId !== ref.conversationId
+        || ref.shownRun?.run_id !== ref.runId || ref.shownRun?.conversation_id !== ref.conversationId
         || ref.idempotencyKey !== undefined || ref.snapshotId !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
       || (ref.conversationChoice !== "branch" && ref.shownRun !== undefined)
