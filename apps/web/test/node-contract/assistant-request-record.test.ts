@@ -5,7 +5,7 @@ import type {
   GetAgentRunResponse, SelectionReference,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, resultText, type HeldSend, type RequestReference,
+  createAssistantRequestRecord, resultText, type HeldSend, type RecordRun, type RequestReference,
   type RequestSnapshot, type SendInput, type TranscriptExchange,
 } from "../../src/assistant-request-record.ts";
 import { replacedVersions } from "../../src/assistant-versions.ts";
@@ -3541,6 +3541,13 @@ describe("a branch of a Conversation", () => {
       branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(PRIOR, CONVERSATION) }],
     ["whose shown Run is of another Conversation", { ...KEYLESS, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(RUN, OTHER) }],
+    // The panel reads the decision, the status, and the lists of the Run.
+    ["whose shown Run has only its Run and its Conversation", { ...KEYLESS, conversationChoice: "branch",
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN },
+      shownRun: JSON.parse(JSON.stringify({ run_id: RUN, conversation_id: CONVERSATION })) as RecordRun }],
+    ["whose shown Run has no final answer", { ...KEYLESS, conversationChoice: "branch",
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN },
+      shownRun: { ...answer(RUN, CONVERSATION), decision: { kind: "absent" }, results: [] } }],
   ])("shows no record of a stored branch view %s", (_, bad) => {
     const server = fakeServer();
     const record = begin(server, { record: bad });
@@ -3662,6 +3669,18 @@ describe("a branch of a Conversation", () => {
     expect({ before, after: control.selected(), restored: reloaded.module.runControl(RUN).selected(),
       shown: reloaded.module.runControl().selected(), unexpected: server.unexpected })
       .toEqual({ before: true, after: false, restored: false, shown: true, unexpected: [] });
+  });
+
+  it("gives a run control of a Run no mark after 新对话", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    const control = record.module.runControl(RUN);
+    const before = control.selected();
+
+    record.module.newConversation();
+
+    expect({ before, after: control.selected(), now: record.module.runControl(RUN).selected(),
+      unexpected: server.unexpected }).toEqual({ before: true, after: false, now: false, unexpected: [] });
   });
 
   it.each([

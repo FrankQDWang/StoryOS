@@ -12,7 +12,7 @@ import {
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, proposalSentence, runResults, settledRun,
   keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
-import { branchView } from "./assistant-path.ts";
+import { branchable, branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
@@ -292,9 +292,8 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
       || (ref.conversationChoice === "branch" && (ref.branchedFrom?.runId !== ref.runId
         || ref.idempotencyKey !== undefined || ref.snapshotId !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
-      || (ref.shownRun !== undefined && (ref.conversationChoice !== "branch" || ref.shownRun === null
-        || typeof ref.shownRun !== "object" || ref.shownRun.run_id !== ref.runId
-        || ref.shownRun.conversation_id !== ref.conversationId))
+      || (ref.shownRun !== undefined && (ref.conversationChoice !== "branch"
+        || !viewRunForm(ref.shownRun, ref.runId, ref.conversationId)))
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -307,6 +306,26 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
   } catch {
     return undefined;
   }
+}
+
+/**
+ * True for a stored Run of a branch view in the form that the panel reads: the Run `runId` of `conversationId`, completed
+ * with a final answer, with the lists and the objects that the panel reads.
+ */
+function viewRunForm(run: unknown, runId: string | undefined, conversationId: string | undefined): boolean {
+  if (run === null || typeof run !== "object") return false;
+  const shown = run as { [field in keyof RecordRun]?: unknown };
+  const objects = (value: unknown) => value === undefined
+    || (Array.isArray(value) && value.every((item) => item !== null && typeof item === "object"));
+  const kinded = (value: unknown) => value !== null && typeof value === "object"
+    && typeof (value as { kind?: unknown }).kind === "string";
+  return shown.run_id === runId && shown.conversation_id === conversationId && shown.status === "completed"
+    && kinded(shown.decision) && kinded(shown.unknown_create_successor) && Array.isArray(shown.steering_inputs)
+    && objects(shown.steering_inputs) && objects(shown.skill_uses) && objects(shown.tool_uses) && objects(shown.plan)
+    && objects(shown.subruns) && objects(shown.results)
+    && (shown.results === undefined || (shown.results as unknown[]).every((result) => kinded(result)
+      && ((result as { kind: string }).kind !== "answer" || typeof (result as { text?: unknown }).text === "string")))
+    && branchable(run as RecordRun);
 }
 
 function runFromActivity(body: string, ref: RequestReference): string | undefined {
@@ -1336,9 +1355,10 @@ export function createAssistantRequestRecord({
     },
     runControl(runId) {
       const from = mark();
-      // A control of a Run is of the record only while the record shows that Run, and a branch view takes none.
+      // A control of a Run is of the record only while the record shows that Run with no choice: a branch view and the
+      // empty view of 新对话 take none.
       const own = () => shows(from) && (runId === undefined
-        || (state.reference?.runId === runId && state.reference.conversationChoice !== "branch"));
+        || (state.reference?.runId === runId && state.reference.conversationChoice === undefined));
       return {
         selected: own,
         // A run control gets a Run read that started after its command. After a failed read, its sentence about the

@@ -76,15 +76,16 @@ describe("the branch view", () => {
 describe("a final answer for a branch", () => {
   it.each<[string, Partial<GetAgentRunResponse>, boolean]>([
     ["a completed Run with a selected answer", {}, true],
-    // The Server keeps the answer in the results, and the decision is the change or the research.
+    // The Server keeps the answer in the results, after the other results, and the decision is the change or the
+    // research.
     ["a completed Run with an answer and a proposed change", { decision: { kind: "prose_change", decision_id: ANSWER,
       selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
-      opened_proposal: { kind: "absent" }, locations: [] }, results: [{ kind: "answer", decision_id: ANSWER,
-      text: "Done." }, { kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, true],
+      opened_proposal: { kind: "absent" }, locations: [] }, results: [{ kind: "proposal", decision_id: ANSWER,
+      proposal_id: id("302"), locations: [] }, { kind: "answer", decision_id: ANSWER, text: "Done." }] }, true],
     ["a completed Run with an answer and a research result", { decision: { kind: "research_synthesis",
       decision_id: ANSWER, selected: true, research_artifact_id: id("301"), continuation: { kind: "absent" } },
-    results: [{ kind: "answer", decision_id: ANSWER, text: "Done." }, { kind: "research_artifact",
-      decision_id: ANSWER, research_artifact_id: id("301") }] }, true],
+    results: [{ kind: "research_artifact", decision_id: ANSWER, research_artifact_id: id("301") },
+      { kind: "answer", decision_id: ANSWER, text: "Done." }] }, true],
     ["a Run that works", { status: "claimed" }, false],
     ["a refused Run", { status: "refused" }, false],
     ["a completed Run whose last answer was blank", { decision: { kind: "absent" }, results: [] }, false],
