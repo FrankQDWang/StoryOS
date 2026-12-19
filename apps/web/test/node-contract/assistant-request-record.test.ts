@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, resultText, type HeldSend, type RequestReference, type RequestSnapshot, type SendInput,
+  createAssistantRequestRecord, resultText, type HeldSend, type ReplacedAnswer, type RequestReference, type RequestSnapshot,
+  type SendInput,
 } from "../../src/assistant-request-record.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
@@ -210,6 +211,8 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
   const located: string[] = [];
   const cleared: (readonly string[])[] = [];
   const reported: unknown[] = [];
+  // Each change of a 重新生成 for the candidates of its turn.
+  const replaced: ReplacedAnswer[] = [];
   const module = createAssistantRequestRecord({ scope, baseUrl: "http://storyos.test", fetchImpl: server.fetchImpl,
     cryptoImpl: crypto, timers, page: { sessionStorage: storage, addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events) },
@@ -224,12 +227,13 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
       hooks.clearDraft?.();
     },
     onRefused: async (error, cause) => { await hooks.onRefused?.(error, cause); },
+    onReplacedAnswer: (change) => replaced.push(change),
     reportError: (error) => reported.push(error) });
   if (start) module.start();
   // The number of the requests that went before the first `close()`.
   const closing = { served: undefined as number | undefined };
   const handle = {
-    module, storage, timers, located, cleared, reported, hooks,
+    module, storage, timers, located, cleared, reported, replaced, hooks,
     closing,
     page: (event: "pagehide" | "pageshow") => events.dispatchEvent(new Event(event)),
     close: () => {
@@ -1091,7 +1095,7 @@ describe("a send whose command answers after the end of the module", () => {
         refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0],
           calls: ["onRecorded", `open onRefused ${code === "skill_selection_unavailable" ? "skills" : "command"}`] },
         sent: true,
-        conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
+        conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, unexpected: [] });
     });
 
   it("reads and follows the Run of a late admission in the open module, with one Run read and one Run Watch",
@@ -1483,7 +1487,7 @@ describe("a send whose command answers after the end of the module", () => {
 
       expect({ shown, ...again, unexpected: server.unexpected }).toEqual({
         shown: { view: EARLIER(""), served: [RUN_READ] }, sent: true,
-        conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
+        conversation: { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN }, unexpected: [] });
     });
 
     it("starts the Run read of the stored record before a subscriber that ends the module gets it", async () => {
@@ -2982,5 +2986,200 @@ const ADDRESS_CASES: [string, (server: Server) => Promise<object>, object][] = [
 describe("the open of the Conversation of the address", () => {
   it.each(ADDRESS_CASES)("when %s", async (_, step, expected) => {
     expect(await step(fakeServer())).toEqual(expected);
+  });
+});
+
+// The panel shows one path and follows only its last Run (#2407, ADR 0137): a 重新生成, a refusal because the path is
+// old, and a change of the version.
+describe("the versions of a turn", () => {
+  const refusal = (code: string) => ({ schema_id: "storyos.problem.v1", code, message: "No." });
+  const THROUGH = (runId: string) => `${OPEN(CONVERSATION)}?through_run_id=${runId}`;
+  /** The read of the path of `CONVERSATION` that ends at `runId`, whose turn has the versions `versions`. */
+  const pathRead = (runId: string, versions?: string[]) => {
+    const read = conversationRead(CONVERSATION, runId);
+    return { ...read, runs: read.runs.map((row) => ({ ...row, conversation_id: CONVERSATION,
+      ...(versions === undefined ? {} : { versions }) })) };
+  };
+  const settledOther = { ...otherRun, conversation_id: CONVERSATION };
+  /** A module that shows the settled `STORED`, or `record`. */
+  async function settled(server: Server, record: RequestReference = STORED) {
+    server.serve(RUN_READ, DONE);
+    const handle = begin(server, { record });
+    await until(() => handle.view().run === "completed");
+    return handle;
+  }
+  /** Serves the steps of a command up to its answer, and gives the body of the command. */
+  function command(server: Server, answer: Answer) {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    const sent: { body?: { create_agent_run_input: Record<string, unknown> } } = {};
+    server.serve(CREATE, (init: RequestInit | undefined) => {
+      sent.body = JSON.parse(String(init?.body)) as { create_agent_run_input: Record<string, unknown> };
+      return answer(init);
+    });
+    return sent;
+  }
+  const regenerate = (record: Handle) => record.send({ message: "", regenerate: true });
+  const turnOf = (reference: RequestReference | undefined) => reference === undefined ? undefined
+    : { message: reference.message, runId: reference.runId, versions: reference.versions,
+      versionOf: reference.versionOf };
+
+  it("sends a version of the shown Run with no message, shows it at the click, and settles the closed Proposals",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const sent = command(server, () => json({ ...admitted,
+        effect: { ...admitted.effect, closed_proposal_ids: [PROPOSAL] } }, 202));
+      server.serve(NEW_RUN_READ, DONE_NEW);
+
+      const started = regenerate(record);
+      const atClick = turnOf(record.module.snapshot().shownSend as RequestReference | undefined);
+      const replacedAtClick = [...record.replaced];
+      await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
+      const input = sent.body?.create_agent_run_input;
+
+      expect({ started, atClick, replacedAtClick, conversation: input?.conversation,
+        left: ["author_message", "working_target", "skill_selections"].filter((name) => input !== undefined
+          && name in input),
+        shown: turnOf(record.module.snapshot().reference), stored: turnOf(stored(record.storage) ?? undefined),
+        replaced: record.replaced, unexpected: server.unexpected }).toEqual({
+        started: true,
+        atClick: { message: "Help.", runId: undefined, versions: [RUN], versionOf: RUN },
+        replacedAtClick: [{ kind: "start", turnRunId: RUN, sourceRunIds: [RUN] }],
+        conversation: { kind: "version", conversation_id: CONVERSATION, run_id: RUN },
+        left: [],
+        shown: { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN },
+        stored: { message: "Help.", runId: NEW_RUN, versions: [RUN, NEW_RUN], versionOf: RUN },
+        replaced: [{ kind: "start", turnRunId: RUN, sourceRunIds: [RUN] },
+          { kind: "settled", turnRunId: RUN, closedProposalIds: [PROPOSAL] }],
+        unexpected: [] });
+    });
+
+  it.each([
+    ["invalid_chapter_join", "这一轮是在另一章提问的，请回到那一章后再重新生成。", "command"],
+    ["working_target_unavailable", "这一轮引用的段落已经改过，无法重新生成。请重新选中后发一条新消息。", "command"],
+    ["conversation_busy", "没能重新生成，请稍后再试。", "command"],
+    ["skill_selection_unavailable", "没能重新生成，请稍后再试。", "skills"],
+    ["assistance_unavailable", "写作助手当前不可用。你仍可以直接写作。", "command"],
+  ])("shows the earlier version again after the refusal %s, with its sentence", async (code, sentence, cause) => {
+    const server = fakeServer();
+    const causes: string[] = [];
+    const record = await settled(server);
+    record.hooks.onRefused = async (_, given) => { causes.push(given); };
+    command(server, () => json(refusal(code), 422));
+
+    regenerate(record);
+    await until(() => !record.view().sending);
+
+    expect({ view: record.view(), turn: turnOf(record.module.snapshot().reference), stored: stored(record.storage),
+      replaced: record.replaced, causes, unexpected: server.unexpected }).toEqual({
+      view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: sentence, sending: false,
+        opening: undefined },
+      turn: { message: "Help.", runId: RUN, versions: undefined, versionOf: undefined },
+      stored: STORED,
+      replaced: [{ kind: "start", turnRunId: RUN, sourceRunIds: [RUN] }, { kind: "ended", turnRunId: RUN }],
+      causes: [cause], unexpected: [] });
+  });
+
+  it.each([
+    ["a message", {}, "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。", 1],
+    ["a 重新生成", { message: "", regenerate: true } as const, "这段对话有了新的消息，已显示最新内容。", 1],
+  ])("reads the Conversation again when the Server refuses %s after a Run that has a following turn",
+    async (_, fields, sentence, returns) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const sent = command(server, () => json(refusal("run_has_following_turn"), 409));
+      server.serve(OPEN(CONVERSATION), pathRead(OTHER_RUN));
+      server.serve(OTHER_RUN_READ, settledOther);
+      let returned = 0;
+
+      record.send({ ...fields, onReturned: () => { returned += 1; } });
+      await until(() => record.view().runId === OTHER_RUN && record.view().run === "completed");
+
+      expect({ view: record.view(), conversation: sent.body?.create_agent_run_input.conversation, returned,
+        served: server.served.slice(-2), unexpected: server.unexpected }).toEqual({
+        view: { runId: OTHER_RUN, conversationId: CONVERSATION, run: "completed", status: sentence, sending: false,
+          opening: undefined },
+        conversation: "regenerate" in fields ? { kind: "version", conversation_id: CONVERSATION, run_id: RUN }
+          : { kind: "existing", conversation_id: CONVERSATION, after_run_id: RUN },
+        returned: returns, served: [OPEN(CONVERSATION), OTHER_RUN_READ], unexpected: [] });
+    });
+
+  it.each([["finds", true], ["does not find", false]])(
+    "shows the Run of a 重新生成 with no answer when the search of a reload %s it", async (_, found) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      command(server, () => { throw new TypeError("Failed to fetch"); });
+      regenerate(record);
+      await until(() => !record.view().sending);
+      await quiet();
+      const lost = stored(record.storage)!;
+      record.close();
+      server.serve(activityOf(lost.snapshotId!), found ? activity(lost.correlationId, NEW_RUN) : "");
+      if (found) server.serve(NEW_RUN_READ, DONE_NEW);
+      const reload = begin(server, { storage: record.storage });
+      await until(() => found ? reload.view().run === "completed" : reload.view().status !== "");
+
+      expect({ lost: turnOf(lost), turn: turnOf(reload.module.snapshot().reference), replaced: [record.replaced,
+        reload.replaced], unexpected: server.unexpected }).toEqual({
+        lost: { message: "Help.", runId: undefined, versions: [RUN], versionOf: RUN },
+        turn: { message: "Help.", runId: found ? NEW_RUN : undefined, versions: found ? [RUN, NEW_RUN] : [RUN],
+          versionOf: RUN },
+        replaced: [[{ kind: "start", turnRunId: RUN, sourceRunIds: [RUN] }],
+          [{ kind: found ? "found" : "ended", turnRunId: RUN }]],
+        unexpected: [] });
+    });
+
+  it("shows the path through another version at a change of the version, and follows its last Run", async () => {
+    const server = fakeServer();
+    const record = await settled(server, { ...STORED, versions: [RUN, OTHER_RUN] });
+    server.serve(THROUGH(OTHER_RUN), pathRead(OTHER_RUN, [RUN, OTHER_RUN]));
+    server.serve(OTHER_RUN_READ, settledOther);
+
+    record.module.showVersion(OTHER_RUN);
+    const atClick = { opening: record.module.snapshot().opening, shown: turnOf(record.module.snapshot().reference) };
+    await until(() => record.view().runId === OTHER_RUN && record.view().run === "completed");
+
+    expect({ atClick, turn: turnOf(record.module.snapshot().reference),
+      stored: turnOf(stored(record.storage) ?? undefined), unexpected: server.unexpected }).toEqual({
+      atClick: { opening: { conversationId: CONVERSATION, through: OTHER_RUN },
+        shown: { message: "Help.", runId: RUN, versions: [RUN, OTHER_RUN], versionOf: undefined } },
+      turn: { message: "Earlier.", runId: OTHER_RUN, versions: [RUN, OTHER_RUN], versionOf: undefined },
+      stored: { message: "Earlier.", runId: OTHER_RUN, versions: [RUN, OTHER_RUN], versionOf: undefined },
+      unexpected: [] });
+  });
+
+  it("keeps the shown version and shows its sentence when the read of another version fails", async () => {
+    const server = fakeServer();
+    const record = await settled(server, { ...STORED, versions: [RUN, OTHER_RUN] });
+    server.serve(THROUGH(OTHER_RUN), () => json(NOT_FOUND, 404));
+
+    record.module.showVersion(OTHER_RUN);
+    await until(() => record.module.snapshot().opening === undefined);
+
+    expect({ view: record.view(), stored: stored(record.storage), unexpected: server.unexpected }).toEqual({
+      view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "无法切换到这个版本，请稍后再试。",
+        sending: false, opening: undefined },
+      stored: { ...STORED, versions: [RUN, OTHER_RUN] }, unexpected: [] });
+  });
+
+  it("shows the version of the last press when the read of an earlier press answers later", async () => {
+    const server = fakeServer();
+    const record = await settled(server, { ...STORED, versions: [RUN, OTHER_RUN, NEW_RUN] });
+    const first = server.hold(THROUGH(OTHER_RUN));
+    server.serve(THROUGH(NEW_RUN), pathRead(NEW_RUN, [RUN, OTHER_RUN, NEW_RUN]));
+    server.serve(NEW_RUN_READ, DONE_NEW);
+
+    record.module.showVersion(OTHER_RUN);
+    await until(() => first.state.asked);
+    record.module.showVersion(NEW_RUN);
+    await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
+    first.give(pathRead(OTHER_RUN, [RUN, OTHER_RUN, NEW_RUN]));
+    await until(() => first.state.answered);
+    await quiet();
+
+    expect({ view: record.view(), unexpected: server.unexpected }).toEqual({
+      view: { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
+        opening: undefined }, unexpected: [] });
   });
 });

@@ -160,3 +160,55 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
   });
   await test.close();
 });
+
+// A superseded Operation stays pending (ADR 0139), so the closure alone takes a candidate away, also before the open
+// Proposal list answers. A 重新生成 takes the candidates of the versions of its turn away from its click (#2407).
+it.each<[string, string, (runId: string, proposalId: string) => object, boolean]>([
+  ["an open Proposal", "open", () => ({}), true],
+  ["a superseded Proposal", "superseded", () => ({}), false],
+  ["an open Proposal of a version that a 重新生成 replaces", "open",
+    (runId) => ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId] }] }), false],
+  ["an open Proposal that the answer of that 重新生成 did not close", "open",
+    (runId) => ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId], closedProposalIds: [] }] }), true],
+  ["an open Proposal that the answer of that 重新生成 closed", "open", (runId, proposalId) =>
+    ({ replaced: [{ turnRunId: runId, sourceRunIds: [runId], closedProposalIds: [proposalId] }] }), false],
+])("shows the candidate of %s while the open Proposal list is still reading: %s", async (_, closure, props, shown) => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = { ...candidateFor(test.workspace), closure };
+  const transport = proposalTransport(test.workspace, proposal, { proposals: [], completeness: "complete" });
+  let releaseList = (): void => undefined;
+  const listHeld = new Promise<Response>((resolve) => {
+    releaseList = () => resolve(new Response(null, { status: 503 }));
+  });
+  let answered = 0;
+  const fetchImpl: typeof fetch = async (input, init) => {
+    if (new URL(input instanceof Request ? input.url : input).pathname.endsWith("/open-proposals")) return listHeld;
+    const response = await transport.fetchImpl(input, init);
+    const text = response.text.bind(response);
+    return Object.assign(response, { text: async () => {
+      const body = await text();
+      answered += 1;
+      return body;
+    } });
+  };
+  const locator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
+    decisionId: proposal.source.decision_id };
+  await withActEnvironment(async () => {
+    const tab = await renderTab(test.workspace, [locator], fetchImpl, undefined,
+      props(proposal.source.run_id, proposal.proposal_id));
+    try {
+      await expect.poll(() => answered).toBe(1);
+      // The handler of the answer and the effects of its render run inside `act`.
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      if (shown) {
+        await expect.poll(() => tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`))
+          .not.toBeNull();
+      }
+      expect({ shown: tab.host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`) !== null,
+        failures: tab.failures }).toEqual({ shown, failures: [] });
+    } finally {
+      releaseList();
+      await tab.unmount(); await test.close();
+    }
+  });
+});

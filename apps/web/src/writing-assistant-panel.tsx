@@ -5,7 +5,7 @@ import type {
   GetAgentRunResponse, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { AnswerActions } from "./answer-actions.tsx";
+import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { memoryResult } from "./memory-writes.ts";
 import { AnswerText } from "./answer-text.tsx";
@@ -13,7 +13,7 @@ import { AssistantComposer } from "./assistant-composer.tsx";
 import { useComposerPort } from "./composer-port.ts";
 import {
   NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type HeldSend,
-  type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
+  type ReplacedAnswer, type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
 } from "./assistant-request-record.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
@@ -45,7 +45,20 @@ const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
 type CurrentExchange = Pick<RequestReference, "message" | "chapterId" | "runId" | "conversationId" | "referenceLabels"
-  | "skillNames" | "guidance" | "sentAt"> & { run?: GetAgentRunResponse };
+  | "skillNames" | "guidance" | "sentAt" | "versions" | "versionOf"> & { run?: GetAgentRunResponse };
+
+/**
+ * The versions of a turn for its counter: its Run IDs in the order of admission, with `undefined` for a 重新生成 that
+ * has no Run ID yet, and the shown one. `switching` is the version of a click on an arrow until its read answers.
+ */
+function turnVersions({ runId, versions, versionOf }: Pick<CurrentExchange, "runId" | "versions" | "versionOf">,
+  switching: string | undefined): { all: readonly (string | undefined)[]; shown: number } | undefined {
+  const known = versions ?? (versionOf === undefined ? [] : [versionOf]);
+  const all = versionOf !== undefined && (runId === undefined || !known.includes(runId)) ? [...known, runId] : known;
+  if (all.length < 2) return undefined;
+  const shown = switching !== undefined && all.includes(switching) ? switching : runId;
+  return { all, shown: all.indexOf(shown) };
+}
 
 export type { SentReferences, SentSkills };
 
@@ -55,7 +68,7 @@ export type { SentReferences, SentSkills };
  * the effort that the composer shows (ADR 0110).
  */
 export type PanelSend = Pick<SendInput, "message" | "references" | "selected" | "onAdmitted" | "onRecorded"
-  | "onReturned"> & { held?: { chosen: string | undefined } };
+  | "onReturned" | "regenerate"> & { held?: { chosen: string | undefined } };
 
 export type AssistantContext = {
   scope: ProjectScope;
@@ -177,7 +190,10 @@ export type ConversationOpener = (conversationId: string) => OpenResult;
 
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers, onOpener, onReveal,
+  onReplacedAnswer,
 }: {
+  /** Each change of a 重新生成, for the candidates of the versions of its turn in the manuscript. */
+  onReplacedAnswer?: ((change: ReplacedAnswer) => void) | undefined;
   /** Opens the collapsed panel. */
   onReveal?: (() => void) | undefined;
   /** Gets the function that opens a Conversation in this panel, and `undefined` when the panel goes. */
@@ -213,6 +229,8 @@ export function WritingAssistantPanel({
   const followNewest = useRef(true);
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
+  const replacedAnswer = useRef(onReplacedAnswer);
+  replacedAnswer.current = onReplacedAnswer;
   // The reads after a refused send, with the context of this render. `readAssistance` is below.
   const refusedSend = useRef<(error: unknown, cause: "skills" | "command") => Promise<void>>(async () => {});
   // The request record of the Project and each check of its answers (one instance for each open Project).
@@ -220,6 +238,7 @@ export function WritingAssistantPanel({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
     timers: PAGE_TIMERS, challengeTimers, page: globalThis, onAnswer: answers.give,
     onOpenedProposal: (locator, state) => openedProposal.current?.(locator, state),
+    onReplacedAnswer: (change) => replacedAnswer.current?.(change),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
       followNewest.current = true;
@@ -438,28 +457,32 @@ export function WritingAssistantPanel({
   const hold = (held: Omit<HeldSend, "chapterId">) => context?.chapterId === undefined || requests === undefined
     ? undefined : requests.hold({ ...held, chapterId: context.chapterId });
 
+  // A click on an arrow keeps the shown path until the rows of the read come, and shows the clicked version (ADR 0137).
+  const switching = opening?.through !== undefined && opening.read === undefined ? opening.through : undefined;
+  const shownOpening = switching === undefined ? opening : undefined;
   // The lines of an opened Conversation come only from its read (S7-F1a). The panel calculates no time.
-  const opened = opening === undefined ? reference?.opened : opening.read?.opened;
+  const opened = shownOpening === undefined ? reference?.opened : shownOpening.read?.opened;
   const earlierHidden = (runId: string | undefined) => opened?.truncated && runId === opened.firstRunId
     ? <p className="assistant-status" data-assistant-earlier-hidden="">更早的消息没有显示。</p> : null;
   // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
   // so that the controls of that Run stay when the open ends.
   // After `新对话`, the panel shows an empty new Conversation until the next send.
-  const fresh = opening === undefined && shownSend === undefined && reference?.conversationChoice === "new";
+  const fresh = shownOpening === undefined && shownSend === undefined && reference?.conversationChoice === "new";
   // From the click to the store of its record, a send shows its own exchange (ADR 0123).
   const drawn = shownSend ?? reference;
-  const shownHistory = opening !== undefined
-    ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId))
+  const shownHistory = shownOpening !== undefined
+    ? (shownOpening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, shownOpening.conversationId))
     : drawn === undefined || fresh ? []
       // A browser session of an earlier version can hold exchanges of an earlier Conversation. They do not show.
       : (drawn.history ?? []).filter((exchange) => exchange.conversationId === drawn.conversationId)
         .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
-  const newestRow = opening?.read?.rows.at(-1);
+  const newestRow = shownOpening?.read?.rows.at(-1);
   // Until the Run read of the newest Run answers, its exchange shows only the author message and the status line. Each
   // other part comes with that Run read (ADR 0115).
-  const current: CurrentExchange | undefined = opening !== undefined
+  const current: CurrentExchange | undefined = shownOpening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
-      runId: newestRow.run_id, conversationId: opening.conversationId, sentAt: newestRow.created_at }
+      runId: newestRow.run_id, conversationId: shownOpening.conversationId, sentAt: newestRow.created_at,
+      ...((newestRow.versions?.length ?? 0) < 2 ? {} : { versions: newestRow.versions! }) }
     : shownSend !== undefined ? shownSend
       : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
@@ -475,14 +498,42 @@ export function WritingAssistantPanel({
   const historyLocked = context === undefined || exitsLocked || sending;
   if (listOpen && historyLocked) setListOpen(false);
 
-  // The actions of the newest exchange with an answer always show.
-  const newestAnswer = currentRun !== undefined && answered(currentRun) ? "current"
-    : shownHistory.reduce((newest, exchange, index) => exchange.run !== undefined && answered(exchange.run) ? index
-      : newest, -1);
+  // The arrows of each turn are off while a send or a Run of the panel works (ADR 0137). During the read of a click on
+  // an arrow they stay on, and the last click decides.
+  const switchable = !sending && shownSend === undefined && shownOpening === undefined && !unresolved && !exitsLocked
+    && (run === undefined || settledRun(run));
+  const versionSwitch = (turn: Pick<CurrentExchange, "runId" | "versions" | "versionOf">): VersionSwitch | undefined => {
+    const versions = turnVersions(turn, switching);
+    if (versions === undefined) return undefined;
+    const step = (to: string | undefined) => to === undefined || !switchable ? undefined
+      : () => requests?.showVersion(to);
+    return { n: versions.shown + 1, m: versions.all.length, previous: step(versions.all[versions.shown - 1]),
+      next: step(versions.all[versions.shown + 1]) };
+  };
+  // The turn of a click on an arrow: its answer and each turn after it give way to the loading sentence until the read.
+  const switchedAt = switching === undefined ? undefined
+    : [...shownHistory, ...current === undefined ? [] : [current]]
+      .findIndex((turn) => turnVersions(turn, switching)?.all.includes(switching) === true);
+  const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
+  const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
+    actions: VersionSwitch | undefined) => <>
+    <AuthorMessages message={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills}
+      run={undefined} guidance={undefined} />
+    <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
+    <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
+  </>;
 
   // 用到故事里 sends by the composer, as the card of selected text does: it waits for a save as a message of the composer
   // does, and it is disabled while the composer cannot send.
   const composer = useComposerPort(context?.scope);
+  // 重新生成 of the last turn of the shown path: its Run is settled and is a Run of the shown Conversation.
+  const again = opening === undefined && shownSend === undefined && !fresh
+    && reference?.runId !== undefined && currentRun?.run_id === reference.runId
+    && currentRun.conversation_id === reference.conversationId && currentTerminal && !sending && !unresolved
+    && !exitsLocked ? () => {
+      if (availability === "unavailable") setRefused(true);
+      else composer?.regenerate();
+    } : undefined;
   const useResearch = <button type="button" data-assistant-use-research=""
     disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
     onClick={() => {
@@ -519,9 +570,10 @@ export function WritingAssistantPanel({
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
           ) : null}
-          {shownHistory.map((exchange, index) => (
+          {shownHistory.map((exchange, index) => cut !== undefined && index > cut ? null : (
             <section className="assistant-exchange" key={exchange.requestId} data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
+              {index === cut ? loadingTurn(exchange, versionSwitch(exchange)) : <>
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} run={exchange.run} guidance={exchange.guidance} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
@@ -548,13 +600,16 @@ export function WritingAssistantPanel({
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
-              {exchange.run !== undefined && answered(exchange.run)
-                ? <AnswerActions sentAt={exchange.sentAt} now={now} newest={newestAnswer === index} /> : null}
+              {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
+                ? <AnswerActions sentAt={exchange.sentAt} now={now} newest={false}
+                  copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)} />
+                : null}</>}
             </section>
           ))}
-          {current === undefined ? null : (
+          {current === undefined || (cut !== undefined && cut < shownHistory.length) ? null : (
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
+              {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
@@ -562,8 +617,8 @@ export function WritingAssistantPanel({
                 nothing about whether its message went (#2177). */}
               {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
               {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
-              {currentTerminal || (opening === undefined && shownSend === undefined && !exitsLocked) ? null
-                : opening !== undefined && currentRun === undefined
+              {currentTerminal || (shownOpening === undefined && shownSend === undefined && !exitsLocked) ? null
+                : shownOpening !== undefined && currentRun === undefined
                 && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
@@ -594,8 +649,11 @@ export function WritingAssistantPanel({
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
-              {currentRun !== undefined && answered(currentRun)
-                ? <AnswerActions sentAt={current.sentAt} now={now} newest={newestAnswer === "current"} /> : null}
+              {/* The row of the last turn of the shown path always shows. */}
+              {currentTerminal || versionSwitch(current) !== undefined
+                ? <AnswerActions sentAt={current.sentAt} now={now} newest
+                  copyable={currentRun !== undefined && answered(currentRun)} again={again}
+                  versions={versionSwitch(current)} /> : null}</>}
             </section>
           )}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
@@ -604,7 +662,8 @@ export function WritingAssistantPanel({
           {/* The sentence of an open shows from the click until the messages show (ADR 0123). The failure sentence of
               the earlier record stays in the status until the open records the Conversation, so it does not show
               during the open. */}
-          {opening !== undefined ? opening.read === undefined ? <p role="status">正在打开对话…</p> : null
+          {opening !== undefined ? opening.read === undefined && opening.through === undefined
+            ? <p role="status">正在打开对话…</p> : null
             : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}

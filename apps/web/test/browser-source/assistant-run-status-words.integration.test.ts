@@ -151,7 +151,8 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
   await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
   await panel.event();
 
-  expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: [], skills: null });
+  // The settled last turn has its row, with 重新生成 and no 复制.
+  expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: ["重新生成"], skills: null });
 });
 
 it.each(["queued", "claimed", "paused"] as const)(
@@ -195,5 +196,6 @@ it("names the control back to the Chapter of the request `回到原来的章节`
     selected: true, text: "改了一处。", producer_input: "[]", locations: [location], continuation: { kind: "absent" },
     authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } } }]);
 
-  await expect.poll(() => panel.shown().buttons).toEqual(["· 第1处修改保持叙述的语气。", "回到原来的章节", "复制"]);
+  await expect.poll(() => panel.shown().buttons)
+    .toEqual(["· 第1处修改保持叙述的语气。", "回到原来的章节", "复制", "重新生成"]);
 });

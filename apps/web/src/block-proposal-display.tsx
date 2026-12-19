@@ -15,6 +15,7 @@ import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
   releaseAcceptedCandidates, releaseCandidateReferences } from "./selection-reference-draft.ts";
 import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
+import { replacedAway, type ReplacedCandidates } from "./replaced-answer-candidates.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
@@ -54,8 +55,10 @@ export type SuggestionReadPart = "list" | "proposals";
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
   onAccepted, onDecisionEnd, shownWork, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
-  ...editorProps
+  replaced = [], ...editorProps
 }: ManuscriptEditorProps & {
+  /** The candidates that a 重新生成 of the assistant panel took off the manuscript. */
+  replaced?: readonly ReplacedCandidates[] | undefined;
   scope: ProjectScope;
   chapterId: string;
   authoritativeRevisionId: string;
@@ -586,8 +589,12 @@ export function BlockProposalDisplay({
     return editorProps.blocks.map(({ manuscript_block_id: blockId }) => candidate(blockId, (pending.find((item) =>
       item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
   });
+  // A closed Proposal has no candidate, also before the open list arrives: a superseded Operation stays pending (ADR 0139).
+  // A Proposal that a 重新生成 replaces has no candidate from the click. The Server still counts it as a head until
+  // the admission, so `openCandidates` keeps it.
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
+    : proposal.closure !== "open" || replacedAway(replaced, proposal) ? []
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id))
       .map((operation) => ({ locator, proposal, operation })));

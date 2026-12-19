@@ -18,6 +18,11 @@ export type ComposerPort = {
   addSkill: (skill: SkillPackageReference) => void;
   /** Opens the panel. */
   reveal: () => void;
+  /**
+   * Sends 重新生成 of the shown Run, with the waits of a send: a message that waits for the save waits, and the
+   * effort is the one that the composer shows. Gives false when it did not start.
+   */
+  regenerate: () => boolean;
 };
 
 const ports = new Map<string, ComposerPort>();
