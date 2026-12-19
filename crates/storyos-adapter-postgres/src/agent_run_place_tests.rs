@@ -269,8 +269,10 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
 /// Only a branch reads the final answer of the named Run (ADR 0140, "The Refusals"). The proof is
 /// the plan of the admission query: a test of the answer cannot show it, because Core ignores the
 /// fact for a version and for a message after a named Run. The final answer read is the only part
-/// of the query that reads `storyos.model_attempts`, so a scan of that table with `loops` above 0
-/// is the read. A version and a message after a named Run have the same parameters (the named
+/// of the query that reads `storyos.model_attempts` and `storyos.tool_calls` (its two sources, the
+/// selected advisory Decision and the counted `finish` call), so a scan of one of them with `loops`
+/// above 0 is the read. The named Run completed with no final answer, so a branch must read both
+/// sources. A version and a message after a named Run have the same parameters (the named
 /// Conversation and the named Run), so one plan is the plan of both.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -278,7 +280,17 @@ async fn only_a_branch_reads_the_final_answer_of_the_named_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let (scope, _, named) = crate::shared_tests::agent_run_steering::queued(&store, "d3c").await;
+    let (scope, chapter_id, first) =
+        crate::shared_tests::agent_run_steering::queued(&store, "d3c").await;
+    complete(&store, &admin, &scope, &first).await;
+    open_window(&admin, &scope).await;
+    let named = Admission {
+        message: "SCRIPT:empty_final_answer",
+        conversation: conversation_of("d3c"),
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "d3d")
+    .await;
     complete(&store, &admin, &scope, &named).await;
     let ConversationSelection::Existing { conversation_id } = conversation_of("d3c") else {
         unreachable!()
@@ -302,18 +314,37 @@ async fn only_a_branch_reads_the_final_answer_of_the_named_run() {
             )
             .await
             .unwrap();
-        // The loops of each scan of `model_attempts` that ran. A scan that did not run shows
-        // `never executed`, and the planner can also leave it out of the plan.
-        rows.iter()
+        // The tables of the scans that ran. A scan that did not run shows `never executed`, and
+        // the planner can also leave it out of the plan.
+        let mut tables = rows
+            .iter()
             .map(|row| row.get::<_, String>(/*idx*/ 0))
-            .filter(|line| line.contains(" on model_attempts ") && !line.contains("never executed"))
-            .filter_map(|line| line.split("loops=").nth(1).map(str::to_owned))
-            .filter(|loops| !loops.starts_with('0'))
-            .collect::<Vec<_>>()
+            .filter(|line| !line.contains("never executed"))
+            .filter(|line| {
+                line.split("loops=")
+                    .nth(1)
+                    .is_some_and(|loops| !loops.starts_with('0'))
+            })
+            .filter_map(|line| {
+                ["model_attempts", "tool_calls"]
+                    .into_iter()
+                    .find(|table| line.contains(&format!(" on {table} ")))
+            })
+            .collect::<Vec<_>>();
+        tables.sort_unstable();
+        tables.dedup();
+        tables
     };
+    let status = json_of(
+        &admin,
+        "SELECT to_jsonb(status)::text FROM storyos.agent_runs WHERE run_id = $1::text::uuid",
+        &[&named],
+    )
+    .await;
     let version_or_after = answer_reads(Some(&conversation_id)).await;
     let branch = answer_reads(None).await;
 
-    assert_eq!(version_or_after, Vec::<String>::new());
-    assert!(!branch.is_empty(), "a branch reads the final answer");
+    assert_eq!(status, serde_json::json!("completed"));
+    assert_eq!(version_or_after, Vec::<&str>::new());
+    assert_eq!(branch, ["model_attempts", "tool_calls"]);
 }
