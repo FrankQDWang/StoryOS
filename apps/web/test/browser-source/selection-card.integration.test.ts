@@ -23,7 +23,7 @@ beforeAll(loadWorkspaceStyles);
 afterEach(async () => {
   await unmountEditor();
   publishComposerPort(SCOPE, undefined);
-  takeKeptTexts(SCOPE).texts;
+  takeKeptTexts(SCOPE);
   for (const entry of draftEntries(SCOPE)) removeDraftReference(SCOPE, entry.key);
   sessionStorage.clear();
   vi.restoreAllMocks();
