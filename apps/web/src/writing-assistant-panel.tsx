@@ -49,7 +49,7 @@ const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
 type CurrentExchange = Pick<RequestReference, "message" | "chapterId" | "runId" | "conversationId" | "referenceLabels"
-  | "skillNames" | "guidance" | "sentAt" | "versions" | "versionOf"> & { run?: GetAgentRunResponse };
+  | "skillNames" | "guidance" | "sentAt" | "versions" | "versionOf"> & { run?: ShownRun };
 
 export type { SentReferences, SentSkills };
 
@@ -363,7 +363,9 @@ export function WritingAssistantPanel({
     return () => requests?.close();
   }, [requests]);
 
-  const terminal = run !== undefined && settledRun(run);
+  // The shown Run of the record: its Run read, or the data of the page in a branch view.
+  const recordRun = run ?? reference?.shownRun;
+  const terminal = recordRun !== undefined && settledRun(recordRun);
 
   // The add control counts the references of the active AgentRun toward its limit.
   useEffect(() => {
@@ -467,11 +469,11 @@ export function WritingAssistantPanel({
       ...shownVersions(newestRow.versions) }
     : shownSend !== undefined ? shownSend
       : reference === undefined || fresh ? undefined
-        : { ...reference, ...(run === undefined ? {} : { run }) };
+        : { ...reference, ...(recordRun === undefined ? {} : { run: recordRun }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
-  const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
+  const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
   const busy = sending || opening !== undefined;
   // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -614,8 +616,8 @@ export function WritingAssistantPanel({
               {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
               {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
               {currentTerminal || (shownOpening === undefined && shownSend === undefined && !exitsLocked) ? null
-                : currentRun === undefined && (branching || (shownOpening !== undefined
-                  && (newestRow === undefined || !rowRunWorks(newestRow.status))))
+                : shownOpening !== undefined && currentRun === undefined
+                && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result
@@ -674,7 +676,7 @@ export function WritingAssistantPanel({
             setKeptEffort(value);
             keepEffort(context.scope, value);
           }}
-          onSend={submit} onHold={hold} onRunControl={() => requests?.runControl() ?? NO_RUN_CONTROL}
+          onSend={submit} onHold={hold} onRunControl={(runId?: string) => requests?.runControl(runId) ?? NO_RUN_CONTROL}
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this

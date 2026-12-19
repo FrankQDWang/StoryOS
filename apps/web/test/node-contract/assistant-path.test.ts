@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { branchable, branchView, pathTurns } from "../../src/assistant-path.ts";
 import type { RequestReference, TranscriptExchange } from "../../src/assistant-request-record.ts";
+import type { ShownRun } from "../../src/assistant-run-outcome.ts";
 
 // The rules of the shown path and of a branch (ADR 0140), with no module and no Server.
 const agentRun = JSON.parse(readFileSync(new URL(
@@ -12,7 +13,9 @@ const agentRun = JSON.parse(readFileSync(new URL(
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000216${suffix}`;
 const scope = { owner_user_id: id("001"), project_id: id("002") };
 const CHAPTER = id("003");
-const [ORIGIN_RUN, EARLIER_RUN, RUN] = [id("101"), id("102"), id("103")];
+// The Run IDs in the order of their admission, as the Server gives them: the original, then the earlier turn, then the
+// two versions of the last turn.
+const [ORIGIN_RUN, EARLIER_RUN, VERSION, RUN] = [id("101"), id("102"), id("103"), id("104")];
 const [ORIGIN, CONVERSATION] = [id("201"), id("202")];
 const ANSWER = id("111");
 /** A completed Run of `runId` in `conversationId` with the final answer "Done.", as the Server gives it. */
@@ -27,7 +30,7 @@ const FROM_ORIGIN = turnOf(ORIGIN_RUN, ORIGIN, "Origin.");
 const EARLIER = turnOf(EARLIER_RUN, CONVERSATION, "Earlier.");
 const RECORD: RequestReference = { scope, message: "Last.", chapterId: CHAPTER, correlationId: id("401"),
   idempotencyKey: id("402"), snapshotId: id("403"), runId: RUN, conversationId: CONVERSATION, history: [EARLIER],
-  sentAt: "2026-12-19T11:00:00.000Z", versions: [id("104"), RUN] };
+  sentAt: "2026-12-19T11:00:00.000Z", versions: [VERSION, RUN] };
 const STORED_BRANCH: RequestReference = { ...RECORD, history: [FROM_ORIGIN, EARLIER],
   branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN } };
 const VIEW = id("499");
@@ -48,9 +51,12 @@ describe("the branch view", () => {
       message: "Origin.", chapterId: CHAPTER, runId: ORIGIN_RUN, conversationId: ORIGIN, conversationChoice: "branch",
       branchedFrom: { conversationId: ORIGIN, runId: ORIGIN_RUN }, history: [],
       sentAt: "2026-12-19T10:00:00.000Z" }, false],
-  ])("is the record of the branch point at %s", (_, reference, runId, view, withRun) => {
+  ])("is the record of the branch point at %s, with the shown data of its Run from the page", (_, reference, runId,
+    view, withRun) => {
     const run = runOf(RUN, CONVERSATION);
-    expect(branchView(reference, run, runId, VIEW)).toEqual({ reference: view, run: withRun ? run : undefined });
+    const shownRun = withRun ? run : [...reference.history ?? []].find((turn) => turn.runId === runId)!.run;
+    expect(branchView(reference, run, runId, VIEW)).toEqual({ reference: { ...view, shownRun },
+      run: withRun ? run : undefined });
   });
 
   it("gives no view at a Run that no shown turn has", () => {
@@ -65,9 +71,20 @@ describe("the branch view", () => {
 describe("a final answer for a branch", () => {
   it.each<[string, Partial<GetAgentRunResponse>, boolean]>([
     ["a completed Run with a selected answer", {}, true],
+    // The Server keeps the answer in the results, and the decision is the change or the research.
+    ["a completed Run with an answer and a proposed change", { decision: { kind: "prose_change", decision_id: ANSWER,
+      selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
+      opened_proposal: { kind: "absent" }, locations: [] }, results: [{ kind: "answer", decision_id: ANSWER,
+      text: "Done." }, { kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, true],
+    ["a completed Run with an answer and a research result", { decision: { kind: "research_synthesis",
+      decision_id: ANSWER, selected: true, research_artifact_id: id("301"), continuation: { kind: "absent" } },
+    results: [{ kind: "answer", decision_id: ANSWER, text: "Done." }, { kind: "research_artifact",
+      decision_id: ANSWER, research_artifact_id: id("301") }] }, true],
     ["a Run that works", { status: "claimed" }, false],
     ["a refused Run", { status: "refused" }, false],
     ["a completed Run whose last answer was blank", { decision: { kind: "absent" }, results: [] }, false],
+    ["a completed Run with a blank answer result", { results: [{ kind: "answer", decision_id: ANSWER, text: "" }] },
+      false],
     ["a completed Run with a proposed change and a blank last answer", { decision: { kind: "absent" },
       results: [{ kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, false],
     ["a completed Run with only a proposed change", { decision: { kind: "prose_change", decision_id: ANSWER,
@@ -79,6 +96,16 @@ describe("a final answer for a branch", () => {
     results: [{ kind: "research_artifact", decision_id: ANSWER, research_artifact_id: id("301") }] }, false],
   ])("is there for %s", (_, fields, expected) => {
     expect(branchable(runOf(RUN, CONVERSATION, fields))).toBe(expected);
+  });
+
+  // The shown Run of a record of an earlier page has no `results`.
+  it.each<[string, ShownRun, boolean]>([
+    ["a selected answer", { ...runOf(RUN, CONVERSATION), results: undefined }, true],
+    ["a proposed change", { ...runOf(RUN, CONVERSATION), results: undefined, decision: { kind: "prose_change",
+      decision_id: ANSWER, selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" },
+      authoritative: false, opened_proposal: { kind: "absent" }, locations: [] } }, false],
+  ])("is there for a shown Run with no results and %s", (_, run, expected) => {
+    expect(branchable(run)).toBe(expected);
   });
 });
 

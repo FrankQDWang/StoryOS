@@ -93,10 +93,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
   onHold: (held: Omit<HeldSend, "chapterId">) => (() => void) | undefined;
   /**
    * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
-   * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
-   * run control and sends no waiting message.
+   * `selected` gives false after the author selected another Conversation, or, for the Run `runId` of a run control, while
+   * the record does not show that Run. The composer then shows no result of the run control and sends no waiting message.
    */
-  onRunControl: () => { refresh: () => Promise<void>; selected: () => boolean };
+  onRunControl: (runId?: string) => { refresh: () => Promise<void>; selected: () => boolean };
   onStatus: (status: string) => void;
   /** Keeps the labels and the references of a retained steering input for the history. */
   onGuidanceRetained?: (steeringInputId: string, labels: string[], references: SelectionReference[]) => void;
@@ -175,8 +175,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
   /** `recovered`: the control of an earlier page load, which the author did not press on this page. */
   const submitControl = async (intent: RunControlIntent, recovered = false) => {
     if (context === undefined) return;
-    const control = onRunControl();
-    // A result of the run control shows only in the Conversation selection where it started.
+    // A result of the run control shows only in the Conversation selection where it started, while it shows its Run.
+    const control = onRunControl(intent.runId);
     const say = (text: string) => { if (alive.current && control.selected()) onStatus(text); };
     edited.current = false;
     setPending(intent);
@@ -478,12 +478,13 @@ export function AssistantComposer({ context, available, sending, starting = fals
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
   });
-  // The text of a card that closed goes after the draft, with one line break.
+  // The text of a card that closed goes after the draft, and a message that the Server gave back goes before it, as at
+  // `giveBack`, each with one line break.
   const keptTexts = useKeptCardTexts(context?.scope);
   useEffect(() => {
     if (context === undefined || keptTexts === 0) return;
-    const { texts, edit } = takeKeptTexts(context.scope);
-    setMessage((now) => [now, ...texts].filter((text) => text.length > 0).join("\n"));
+    const { back, texts, edit } = takeKeptTexts(context.scope);
+    setMessage((now) => [...back, now, ...texts].filter((text) => text.length > 0).join("\n"));
     if (edit) authorEdit();
     onReveal?.();
   }, [keptTexts, scope?.owner_user_id, scope?.project_id]);
