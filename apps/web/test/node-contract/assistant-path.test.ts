@@ -91,6 +91,8 @@ describe("a final answer for a branch", () => {
     ["a completed Run whose last answer was blank", { decision: { kind: "absent" }, results: [] }, false],
     ["a completed Run with a blank answer result", { results: [{ kind: "answer", decision_id: ANSWER, text: "" }] },
       false],
+    ["a completed Run with an answer result of only spaces", { results: [{ kind: "answer", decision_id: ANSWER,
+      text: "  \n" }] }, false],
     ["a completed Run with a proposed change and a blank last answer", { decision: { kind: "absent" },
       results: [{ kind: "proposal", decision_id: ANSWER, proposal_id: id("302"), locations: [] }] }, false],
     ["a completed Run with only a proposed change", { decision: { kind: "prose_change", decision_id: ANSWER,
@@ -107,6 +109,9 @@ describe("a final answer for a branch", () => {
   // The shown Run of a record of an earlier page has no `results`.
   it.each<[string, ShownRun, boolean]>([
     ["a selected answer", { ...runOf(RUN, CONVERSATION), results: undefined }, true],
+    ["a selected answer of only spaces", { ...runOf(RUN, CONVERSATION), results: undefined,
+      decision: { kind: "advisory", decision_id: ANSWER, selected: true, text: " ", continuation: { kind: "absent" } } },
+      false],
     ["a proposed change", { ...runOf(RUN, CONVERSATION), results: undefined, decision: { kind: "prose_change",
       decision_id: ANSWER, selected: true, text: "Changed.", producer_input: "[]", continuation: { kind: "absent" },
       authoritative: false, opened_proposal: { kind: "absent" }, locations: [] } }, false],

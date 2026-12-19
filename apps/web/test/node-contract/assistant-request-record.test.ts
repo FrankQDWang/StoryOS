@@ -5,7 +5,7 @@ import type {
   GetAgentRunResponse, SelectionReference,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, resultText, storedViewRun, type HeldSend, type RecordRun, type RequestReference,
+  createAssistantRequestRecord, resultText, type HeldSend, type RecordRun, type RequestReference,
   type RequestSnapshot, type SendInput, type TranscriptExchange,
 } from "../../src/assistant-request-record.ts";
 import { replacedVersions } from "../../src/assistant-versions.ts";
@@ -3353,8 +3353,6 @@ describe("a branch of a Conversation", () => {
     run_id: runId, conversation_id: conversationId, status: "completed", decision: { kind: "advisory",
       decision_id: ANSWER_ID, selected: true, text: "Done.", continuation: { kind: "absent" } },
     results: [{ kind: "answer", decision_id: ANSWER_ID, text: "Done." }] });
-  /** The stored form of the Run of a branch view at `runId` in `conversationId`. */
-  const viewRun = (runId: string, conversationId: string) => storedViewRun(answer(runId, conversationId))!;
   /** A settled turn with an answer of `conversationId`. */
   const turnOf = (runId: string, conversationId: string, message: string): TranscriptExchange => ({
     requestId: runId, chapterId: CHAPTER, conversationId, runId, message, status: "completed",
@@ -3451,12 +3449,9 @@ describe("a branch of a Conversation", () => {
     const reloaded = begin(server, { storage: record.storage });
     await until(() => JSON.stringify(reloaded.module.snapshot().run?.results) === JSON.stringify(again.results));
 
-    // The storage keeps the branch point with its final answer only (`storedViewRun`).
+    // The storage keeps the whole Run, as it keeps the Runs of the history turns.
     expect({ atClick, shown: reloaded.module.snapshot().run, stored: stored(reloaded.storage)?.shownRun,
-      unexpected: server.unexpected }).toEqual({ atClick: EARLIER.run, shown: again, stored: { run_id: PRIOR,
-      conversation_id: CONVERSATION, status: "completed", steering_inputs: [], decision: { kind: "advisory",
-        decision_id: ANSWER_ID, selected: true, text: "Read.", continuation: { kind: "absent" } },
-      unknown_create_successor: { kind: "absent" } }, unexpected: [] });
+      unexpected: server.unexpected }).toEqual({ atClick: EARLIER.run, shown: again, stored: again, unexpected: [] });
   });
 
   it("sends the first message of a view at an earlier turn as a branch at it, with no read of its Run", async () => {
@@ -3536,35 +3531,28 @@ describe("a branch of a Conversation", () => {
   // Run of the stored form, so only its own fault refuses it.
   it.each<[string, RequestReference]>([
     ["whose Run is not its branch point", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, shownRun: viewRun(RUN, CONVERSATION) }],
-    ["with no branch point", { ...KEYLESS, conversationChoice: "branch", shownRun: viewRun(RUN, CONVERSATION) }],
+      branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, shownRun: answer(RUN, CONVERSATION) }],
+    ["with no branch point", { ...KEYLESS, conversationChoice: "branch", shownRun: answer(RUN, CONVERSATION) }],
     ["with no Run and no branch point", { ...RUNLESS, conversationChoice: "branch" }],
     ["with a key and a Snapshot", { ...SHOWN, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: viewRun(RUN, CONVERSATION) }],
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(RUN, CONVERSATION) }],
     ["whose branch point is also an earlier turn", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: viewRun(RUN, CONVERSATION),
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(RUN, CONVERSATION),
       history: [EARLIER, turnOf(RUN, CONVERSATION, "Again.")] }],
     ["with no shown Run", { ...KEYLESS, conversationChoice: "branch",
       branchedFrom: { conversationId: CONVERSATION, runId: RUN } }],
     ["whose shown Run is another Run", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: viewRun(PRIOR, CONVERSATION) }],
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(PRIOR, CONVERSATION) }],
     ["whose shown Run is of another Conversation", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: viewRun(RUN, OTHER) }],
-    // One check of the whole form: only the stored form passes (`storedViewRun`), so a value of another form, also a
-    // whole Run read, is refused.
-    ["whose shown Run is a whole Run read", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(RUN, CONVERSATION) }],
-    ["whose shown Run has only its Run and its Conversation", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-      shownRun: JSON.parse(JSON.stringify({ run_id: RUN, conversation_id: CONVERSATION })) as RecordRun }],
-    ["whose shown Run has a proposal with no locations", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-      shownRun: JSON.parse(JSON.stringify({ ...viewRun(RUN, CONVERSATION), results: [{ kind: "proposal",
-        decision_id: ANSWER_ID, proposal_id: PRIOR }, { kind: "answer", decision_id: ANSWER_ID, text: "Done." }] })) }],
-    ["whose shown Run is advisory with no text", { ...KEYLESS, conversationChoice: "branch",
-      branchedFrom: { conversationId: CONVERSATION, runId: RUN },
-      shownRun: JSON.parse(JSON.stringify({ ...viewRun(RUN, CONVERSATION), decision: { kind: "advisory",
-        decision_id: ANSWER_ID, selected: true, continuation: { kind: "absent" } } })) }],
+      branchedFrom: { conversationId: CONVERSATION, runId: RUN }, shownRun: answer(RUN, OTHER) }],
+    // The check covers the identity: each ID is there as text, and they agree. The form of the shown Run is not
+    // checked, as for the Runs of the history turns.
+    ["with no Conversation, and a shown Run with no Conversation", { ...(({ conversationId: _c, ...rest }) => rest)(
+      KEYLESS), conversationChoice: "branch", branchedFrom: { conversationId: CONVERSATION, runId: RUN },
+      shownRun: JSON.parse(JSON.stringify({ ...answer(RUN, CONVERSATION), conversation_id: undefined })) as RecordRun }],
+    ["whose branch point is of another Conversation", { ...KEYLESS, conversationChoice: "branch",
+      branchedFrom: { conversationId: OTHER, runId: RUN }, shownRun: answer(RUN, CONVERSATION) }],
+    ["of another record with a shown Run", { ...SHOWN, shownRun: answer(RUN, CONVERSATION) }],
   ])("shows no record of a stored branch view %s", (_, bad) => {
     const server = fakeServer();
     const record = begin(server, { record: bad });
@@ -3611,6 +3599,30 @@ describe("a branch of a Conversation", () => {
         failed: false, status: REFUSED, shown: viewAt(PRIOR, CONVERSATION, []), unexpected: [] });
     });
 
+  // A failure of the send before its command shows its own sentence too.
+  it.each([["the tree read", TREE], ["the Challenge", CHALLENGE]])(
+    "shows the sentence of a failed send of the first message of a view after its Run read failed, at %s",
+    async (_, failing) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      record.module.branch(PRIOR);
+      record.close();
+      server.serve(read(PRIOR), () => json(NOT_FOUND, 404));
+      const reloaded = begin(server, { storage: record.storage });
+      await until(() => reloaded.view().status !== "");
+      const failed = reloaded.view().status;
+      // The tree read and the Challenge go at the same time.
+      if (failing === CHALLENGE) server.serve(TREE, treeRead);
+      else server.serve(CHALLENGE, challenge);
+      server.serve(failing, () => json(problem("internal_error"), 500));
+
+      reloaded.send();
+      await until(() => !reloaded.view().sending);
+
+      expect({ failed: failed === SEND_FAILED, status: reloaded.view().status, unexpected: server.unexpected })
+        .toEqual({ failed: false, status: SEND_FAILED, unexpected: [] });
+    });
+
   // The read of the branch point after a reload answers while the first message waits for its Challenge.
   it.each([["refused", 422], ["admitted", 202]])(
     "keeps the newest Run of the branch point that the page read when the first message is %s", async (_, code) => {
@@ -3637,8 +3649,7 @@ describe("a branch of a Conversation", () => {
 
       const saved = stored(reloaded.storage);
       expect({ shown: code === 422 ? saved?.shownRun : saved?.history?.find((turn) => turn.runId === PRIOR)?.run,
-        unexpected: server.unexpected }).toEqual({ shown: code === 422 ? storedViewRun(newer) : newer,
-        unexpected: [] });
+        unexpected: server.unexpected }).toEqual({ shown: newer, unexpected: [] });
     });
 
   it("gives the message back when a late refusal of the first message comes to the module that opened again",

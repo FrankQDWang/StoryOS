@@ -23,10 +23,11 @@ export function pathTurns(reference: Pick<RequestReference, "history" | "convers
  */
 export function branchable(run: ShownRun): boolean {
   if (run.status !== "completed") return false;
+  // As for 复制, a text of only spaces is no answer.
   if (run.results === undefined) {
-    return run.decision.kind === "advisory" && run.decision.selected && run.decision.text !== "";
+    return run.decision.kind === "advisory" && run.decision.selected && run.decision.text.trim() !== "";
   }
-  return run.results.some((result) => result.kind === "answer" && result.text !== "");
+  return run.results.some((result) => result.kind === "answer" && result.text.trim() !== "");
 }
 
 /**

@@ -48,15 +48,6 @@ type TakenSend = { draft: string; skills: readonly SkillPackageReference[] } | {
 const NO_REFERENCES: SentReferences = { references: [], labels: [], keys: [] };
 
 /** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
-/**
- * True when `selection` is the record of the Run of `intent`: it shows that Run, in its Conversation, with no choice. A
- * stored run control applies at a page load only in that record, and a conflicted guidance is sent again only there
- * (#2408).
- */
-const ownsControl = (selection: ConversationSelection | undefined, intent: RunControlIntent) =>
-  selection !== undefined && selection.conversationChoice === undefined && selection.runId === intent.runId
-  && selection.conversationId === intent.conversationId;
-
 const sameSelection = (left: ConversationSelection | undefined, right: ConversationSelection | undefined) =>
   left?.runId === right?.runId && left?.conversationId === right?.conversationId
     && left?.conversationChoice === right?.conversationChoice;
@@ -122,8 +113,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   useEffect(() => { latestMessage.current = message; }, [message]);
   const [pending, setPending] = useState<RunControlIntent | undefined>(() => {
     const stored = context === undefined ? undefined : readRunControl(context.scope);
-    return stored === undefined || (stored.kind === "guidance" && stored.resend === true)
-      || !ownsControl(current, stored) ? undefined : stored;
+    return stored?.kind === "guidance" && stored.resend === true ? undefined : stored;
   });
   const [busy, setBusy] = useState(false);
   // A guidance that arrived after its Run settled. It goes as the next AgentRun.
@@ -132,7 +122,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   const [unsent, setUnsent] = useState(false);
   const alive = useRef(true);
   const recovered = useRef(false);
-  // While a run control waits or holds a message, no branch starts, so no control goes into a branch view (#2408).
+  // While a run control of the page waits or holds a message, no branch starts, so no control goes into a view (#2408).
   const controlHeld = pending !== undefined || busy || resend !== undefined;
   useLayoutEffect(() => onControlHeld?.(controlHeld), [controlHeld]);
   // An edit of the author after a guidance takes over its message, so a conflicted reply does not resend it.
@@ -197,7 +187,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     edited.current = false;
     setPending(intent);
     setBusy(true);
-    onStatus("正在确认任务操作…");
+    say("正在确认任务操作…");
     try {
       const response = await submitRunControl(context, intent);
       // The message waits for the next AgentRun, also through a reload, until the panel records its request.
@@ -349,7 +339,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
   };
   // A later render sends it, because this render still sees the Run as active. During the save it waits (`hold`).
   useEffect(() => {
-    if (resend === undefined || !known || active || !ownsControl(current, resend)) return;
+    if (resend === undefined || !known || active) return;
     setResend(undefined);
     const intent = resend;
     if (overtaken(intent)) {
@@ -370,19 +360,17 @@ export function AssistantComposer({ context, available, sending, starting = fals
       cardBack(intent);
       onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
     } else if (now) take(draftText, references, undefined, card);
-  }, [resend, known, active, current?.conversationChoice]);
+  }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
     if (!unsent || (current !== undefined && !known)) return;
     setUnsent(false);
     onStatus("上次的消息未发送，已放回输入框。请检查后重新发送。");
   }, [unsent, known]);
-  // A stored run control applies at the page load only in the record of its Run. In another record it stays stored.
   useEffect(() => {
     if (context === undefined || recovered.current || !available) return;
     recovered.current = true;
     const stored = readRunControl(context.scope);
-    if (stored === undefined || !ownsControl(current, stored)) return;
     // After a reload, the text of a card message is in the field, so it is a message of the composer.
     let retained = stored;
     if (stored?.kind === "guidance" && stored.card === true) {

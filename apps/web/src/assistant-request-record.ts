@@ -289,14 +289,16 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
         && ref.conversationChoice !== "branch")
       || (ref.branchedFrom !== undefined && (ref.branchedFrom === null || typeof ref.branchedFrom !== "object"
         || !UUID.test(ref.branchedFrom.conversationId) || !UUID.test(ref.branchedFrom.runId)))
-      // A branch view has no key and no Snapshot, and its Run is the branch point and no earlier turn. A record with no
-      // key and no Run is refused below.
-      || (ref.conversationChoice === "branch" && (ref.branchedFrom?.runId !== ref.runId
+      // A branch view has no key and no Snapshot. Its Run, its Conversation, its branch point, and its shown Run are
+      // there as IDs and agree, and its Run is no earlier turn. As for the Runs of the history turns, the form of the
+      // shown Run is not checked. No other record has a shown Run.
+      || (ref.conversationChoice === "branch" && (ref.runId === undefined || ref.conversationId === undefined
+        || ref.branchedFrom?.runId !== ref.runId || ref.branchedFrom.conversationId !== ref.conversationId
+        || ref.shownRun === undefined || ref.shownRun === null || typeof ref.shownRun !== "object"
+        || ref.shownRun.run_id !== ref.runId || ref.shownRun.conversation_id !== ref.conversationId
         || ref.idempotencyKey !== undefined || ref.snapshotId !== undefined
         || ref.history?.some((exchange) => exchange.runId === ref.runId) === true))
-      // A branch view needs its Run in the stored form, and no other record has one.
-      || ((ref.conversationChoice === "branch") !== (ref.shownRun !== undefined))
-      || (ref.shownRun !== undefined && !viewRunForm(ref.shownRun, ref.runId, ref.conversationId))
+      || (ref.conversationChoice !== "branch" && ref.shownRun !== undefined)
       || !validVersions(ref.versions) || (ref.versionOf !== undefined && !UUID.test(ref.versionOf))
       || (ref.history !== undefined && (!Array.isArray(ref.history)
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
@@ -308,37 +310,6 @@ function readReference(raw: string | null, scope: ProjectScope): RequestReferenc
     return { ...withTime(ref), ...(ref.history === undefined ? {} : { history: ref.history.map(withTime) }) };
   } catch {
     return undefined;
-  }
-}
-
-/**
- * The stored form of the Run of a branch view: the branch point with its final answer and nothing more (#2408). It shows
- * after a reload until the read of that Run. Gives `undefined` for a Run with no final answer.
- */
-export function storedViewRun(run: RecordRun): RecordRun | undefined {
-  const answer = run.results === undefined
-    ? run.decision.kind === "advisory" && run.decision.selected
-      ? { id: run.decision.decision_id, text: run.decision.text } : undefined
-    : [...run.results].reverse().flatMap((result) => result.kind === "answer" && result.text !== ""
-      ? [{ id: result.decision_id, text: result.text }] : [])[0];
-  if (run.status !== "completed" || typeof answer?.id !== "string" || typeof answer.text !== "string"
-    || answer.text === "") return undefined;
-  return { run_id: run.run_id, conversation_id: run.conversation_id, status: "completed", steering_inputs: [],
-    decision: { kind: "advisory", decision_id: answer.id, selected: true, text: answer.text,
-      continuation: { kind: "absent" } }, unknown_create_successor: { kind: "absent" } };
-}
-
-/**
- * True for a stored Run of a branch view in its stored form (`storedViewRun`), of the Run `runId` of `conversationId`.
- * The one check of the whole form: a value of another form is refused, so no stored value can break the render.
- */
-function viewRunForm(run: unknown, runId: string | undefined, conversationId: string | undefined): boolean {
-  try {
-    const shown = run as RecordRun;
-    return shown.run_id === runId && shown.conversation_id === conversationId
-      && JSON.stringify(storedViewRun(shown)) === JSON.stringify(run);
-  } catch {
-    return false;
   }
 }
 
@@ -667,11 +638,7 @@ export function createAssistantRequestRecord({
   /** Writes the record into the browser storage. Throws when the storage refuses it. */
   const store = (next: RequestReference | undefined) => {
     if (next === undefined) storage.removeItem(key);
-    else if (!isProjectDeleted(scope.project_id)) {
-      const { shownRun, ...rest } = next;
-      const stored = shownRun === undefined ? undefined : storedViewRun(shownRun);
-      storage.setItem(key, JSON.stringify(stored === undefined ? rest : { ...rest, shownRun: stored }));
-    }
+    else if (!isProjectDeleted(scope.project_id)) storage.setItem(key, JSON.stringify(next));
   };
   /**
    * Makes `next` the record, in memory and in the storage, with the other changes `more`, with no publish. A refused
@@ -1102,15 +1069,12 @@ export function createAssistantRequestRecord({
       ended = true;
       notify(onReturned);
     };
-    /**
-     * Shows the earlier record again with `status`, after the Server refused the command. The sentence of the refusal
-     * shows in place of a failure sentence of its follow until the next outcome of the follow.
-     */
+    /** Shows the earlier record again with `status`, after the Server refused the command. */
     const restorePrevious = (status: string, error: unknown, cause: "skills" | "command", movedPath = false) => {
       if (closed) {
         settleLate({ kind: "refused", correlationId: sentRecord!, previous, run: previousRun, status, error, cause,
           moved: movedPath, message: current.versionOf === undefined ? current.message : undefined });
-      } else keep(previous, { run: previousRun, status, failure: state.failure && { ...state.failure, yielded: true } });
+      } else keep(previous, { run: previousRun, status });
     };
     const exchange = nextExchange({ message, chapterId, references: sent, selected,
       ...(regenerate === true ? { regenerate } : {}) });
@@ -1123,8 +1087,10 @@ export function createAssistantRequestRecord({
     let moved: string | undefined;
     // True when the command of a 重新生成 went and got no answer: its Run is searched after the end of the send.
     let lost = false;
-    // The send starts its work before the subscribers get `sending` and its exchange (rule 2 of #2150).
-    set({ sending: true, status: "", shownSend: exchange });
+    // The send starts its work before the subscribers get `sending` and its exchange (rule 2 of #2150). A failure
+    // sentence of a read before the send gives way to each sentence of the send, until the next outcome of the follow.
+    set({ sending: true, status: "", shownSend: exchange,
+      failure: state.failure && { ...state.failure, yielded: true } });
     const work = (async () => {
       const { references } = sent;
       // A message goes after the last Run of the shown path (ADR 0138).
