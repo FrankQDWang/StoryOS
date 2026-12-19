@@ -193,9 +193,8 @@ export type HeldSend = ExchangeInput & { onReturned: () => void };
 /** The page of the panel: its browser storage, and the target of `pagehide` and `pageshow`. */
 export type RequestPage = PageEvents & { readonly sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> };
 
-/** A run control or a wait for the save in one Conversation selection. */
 /**
- * `shown`: the record of the press is still shown. `selected`: also, that record shows the Run of the control with no
+ * A run control or a wait for the save in one Conversation selection. `shown`: the record of the press is still shown. `selected`: also, that record shows the Run of the control with no
  * choice, so an answer of the control can write to it.
  */
 export type RunControl = { refresh: () => Promise<void>; shown: () => boolean; selected: () => boolean };
@@ -229,8 +228,10 @@ export interface AssistantRequestRecord {
   branch(runId: string): void;
   /** Shows the path through the version `runId` of a shown turn, and follows its last Run (ADR 0137). */
   showVersion(runId: string): void;
-  /** Starts a run control or a wait for the save in the Conversation selection of now. */
-  /** The control of the Run `runId` (of a run control of the composer), or of the shown record with no Run given. */
+  /**
+   * Starts a run control or a wait for the save in the Conversation selection of now: the control of the Run `runId` (of
+   * a run control of the composer), or of the shown record with no Run given.
+   */
   runControl(runId?: string): RunControl;
   /** Tells the record whether a run control of the composer waits for its answer or holds a message. */
   holdControl(held: boolean): void;
@@ -411,7 +412,7 @@ export function openedTurns(read: ConversationRows, conversationId: string)
  * One earlier exchange of a Conversation that the panel opened from the Host, from the shown data of its row of the
  * Conversation read (ADR 0115). It has no reference label.
  */
-export function openedExchange(row: ProjectConversationRun, conversationId: string)
+function openedExchange(row: ProjectConversationRun, conversationId: string)
   : TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {
     run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,

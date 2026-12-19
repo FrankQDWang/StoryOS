@@ -4,10 +4,10 @@ import { commandRefusalCode } from "./refused-command.ts";
 // The versions of a turn (ADR 0137) and the refusals of a command: pure rules. The request record is their one writer.
 
 export const REGENERATE_FAILED_SENTENCE = "没能重新生成，请稍后再试。";
-export const CONVERSATION_MOVED_SENTENCE = "这段对话有了新的消息，已显示最新内容。";
-export const MESSAGE_RETURNED_SENTENCE = "你的消息已放回输入框。";
-export const OTHER_CHAPTER_SENTENCE = "这一轮是在另一章提问的，请回到那一章后再重新生成。";
-export const TARGET_CHANGED_SENTENCE = "这一轮引用的段落已经改过，无法重新生成。请重新选中后发一条新消息。";
+const CONVERSATION_MOVED_SENTENCE = "这段对话有了新的消息，已显示最新内容。";
+const MESSAGE_RETURNED_SENTENCE = "你的消息已放回输入框。";
+const OTHER_CHAPTER_SENTENCE = "这一轮是在另一章提问的，请回到那一章后再重新生成。";
+const TARGET_CHANGED_SENTENCE = "这一轮引用的段落已经改过，无法重新生成。请重新选中后发一条新消息。";
 export const VERSION_READ_FAILED_SENTENCE = "无法切换到这个版本，请稍后再试。";
 export const ASSISTANCE_UNAVAILABLE_SENTENCE = "写作助手当前不可用。你仍可以直接写作。";
 const MESSAGE_REFUSED_SENTENCE = "本次请求未被接收。请检查当前章节和写作助手状态。";

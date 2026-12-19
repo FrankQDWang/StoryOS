@@ -119,14 +119,14 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
     {again === undefined ? null
       : <SymbolButton name="重新生成" data-regenerate-answer="" onClick={again}><AgainSymbol /></SymbolButton>}
     {branch === undefined ? null
-      : <SymbolButton name="从这里分出新对话" data-branch-answer="" onClick={branch}><ForkSymbol /></SymbolButton>}
+      : <SymbolButton name="从这里分出新对话" onClick={branch}><ForkSymbol /></SymbolButton>}
     {/* A screen reader reads the name of the group, not the shown n/m. */}
     {versions === undefined ? null : <span className="answer-versions" role="group"
-      aria-label={`第 ${versions.n} 版，共 ${versions.m} 版`} data-answer-versions={`${versions.n}/${versions.m}`}>
-      <SymbolButton name="上一版" data-previous-version="" disabled={versions.previous === undefined}
+      aria-label={`第 ${versions.n} 版，共 ${versions.m} 版`}>
+      <SymbolButton name="上一版" disabled={versions.previous === undefined}
         onClick={versions.previous}><PreviousSymbol /></SymbolButton>
       <span aria-hidden="true" data-version-counter="">{versions.n}/{versions.m}</span>
-      <SymbolButton name="下一版" data-next-version="" disabled={versions.next === undefined}
+      <SymbolButton name="下一版" disabled={versions.next === undefined}
         onClick={versions.next}><NextSymbol /></SymbolButton>
     </span>}
     {shownTime === undefined ? null : <time aria-live="off" dateTime={sentAt} onPointerEnter={full.enter}
