@@ -110,6 +110,7 @@ pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
       "conversation_id": "018f0000-0000-7001-8000-000000000a36",
       "correlation_id": "018f0000-0000-7001-8000-000000000a31",
       "effect": {
+        "closed_proposal_ids": [],
         "conversation_id": "018f0000-0000-7001-8000-000000000a36",
         "kind": "admitted",
         "memory_settings_revision": "018f0000-0000-7001-8000-000000000a38",
@@ -373,6 +374,7 @@ const CREATE_AGENT_RUN_RESPONSE: &[Patch] = &[
             "/$defs/CreateAgentRunEffect/oneOf/0/properties/memory_settings_revision",
             "/$defs/CreateAgentRunEffect/oneOf/0/properties/project_agent_id",
             "/$defs/CreateAgentRunEffect/oneOf/0/properties/run_id",
+            "/$defs/CreateAgentRunEffect/oneOf/0/properties/closed_proposal_ids/items",
             "/$defs/ProjectScope/properties/owner_user_id",
             "/$defs/ProjectScope/properties/project_id",
             "/properties/author_command_admission_id",

@@ -395,7 +395,7 @@ export type CreateAgentRunRequest = { command_schema: string, create_agent_run_i
 
 export type AgentRunRef = { "kind": "agent_run", run_id: string, };
 
-export type CreateAgentRunEffect = { "kind": "admitted", project_agent_id: string, conversation_id: string, memory_settings_revision: string, run_id: string, project_activity_position: string, };
+export type CreateAgentRunEffect = { "kind": "admitted", project_agent_id: string, conversation_id: string, memory_settings_revision: string, run_id: string, project_activity_position: string, closed_proposal_ids: Array<string>, };
 
 export type CreateAgentRunResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, acknowledgement: ExportAcknowledgement, operation_ref: AgentRunRef | null, project: ControlledProject, project_agent_id: string, conversation_id: string, memory_settings_revision: string, effect: CreateAgentRunEffect, };
 

@@ -263,6 +263,8 @@ pub enum CreateAgentRunEffect {
         memory_settings_revision: String,
         run_id: String,
         project_activity_position: String,
+        // The Proposals that the admission closed (ADR 0139); empty for a message.
+        closed_proposal_ids: Vec<String>,
     },
 }
 

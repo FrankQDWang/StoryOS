@@ -35,6 +35,8 @@ pub(crate) mod earlier_turns;
 mod place;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[path = "create_agent_run_supersession.rs"]
+pub(crate) mod supersession;
 #[cfg(test)]
 pub(crate) use read::run_read_items;
 #[path = "create_agent_run_read_groups.rs"]
@@ -154,12 +156,7 @@ impl ProjectCommand for CreateAgentRunInput {
         kind: CommandKind::CreateAgentRun,
         applied: &[AppliedVariant::NoAuthorAction],
         activity_kind: "agent_run_created",
-        replay_effect: ReplayEffect::Query(
-            "SELECT jsonb_build_object('run_id', run_id::text)::text
-               FROM storyos.agent_runs
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND receipt_id = $3::text::uuid",
-        ),
+        replay_effect: ReplayEffect::Query(supersession::REPLAY_EFFECT),
         response: CommandResponse::Project,
         contention_refusal: Some(|| {
             RefusableCommandError::RefusedBeforeAdmission(CreateAgentRunRefusal::ConversationBusy)
@@ -363,6 +360,11 @@ impl ProjectCommand for CreateAgentRunInput {
         )
         .await
         .map_err(sequence_error)?;
+        // The closure comes before the context, so each freed Block is a target (ADR 0139).
+        let applied =
+            supersession::close_at_place(client, &envelope.project_scope, &self.place, applied)
+                .await
+                .map_err(sequence_error)?;
         let catalog = crate::skill_package_snapshot::pin_skill_catalog(
             client,
             envelope,
@@ -422,6 +424,7 @@ impl ProjectCommand for CreateAgentRunInput {
             conversation_id: replay.activity_uuid("conversation_id")?,
             memory_settings_revision: replay.activity_uuid("memory_settings_revision")?,
             run_id: replay.activity_uuid("run_id")?,
+            closed_proposal_ids: supersession::replayed_closed_proposal_ids(replay)?,
         };
         if replay.effect_text("run_id")?.as_deref() != Some(applied.run_id.as_str()) {
             return Err(ReplayFault::Unavailable(

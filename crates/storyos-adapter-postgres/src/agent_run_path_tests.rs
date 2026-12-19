@@ -197,7 +197,7 @@ async fn path(admin: &Client, scope: &ProjectScope, run_id: &str) -> Vec<String>
 async fn each_message_stores_the_run_before_it_and_each_path_ends_at_the_first_turn() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let Tree { scope, a, b, .. } = tree(&store, &admin, 0x308).await;
+    let Tree { scope, a, b, .. } = tree(&store, &admin, 0x756).await;
     let runs = [&a[..], &b[..]].concat();
     let stored = json_of(
         &admin,
@@ -309,7 +309,7 @@ async fn messages(admin: &Client, runs: &[&String]) -> Value {
 async fn each_reader_of_the_model_input_reads_only_the_path_of_its_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let Tree { scope, a, b, .. } = tree(&store, &admin, 0x328).await;
+    let Tree { scope, a, b, .. } = tree(&store, &admin, 0x915).await;
     let version_turns = crate::create_agent_run::earlier_turns::load(&admin, &scope, &a[3])
         .await
         .unwrap();
@@ -501,7 +501,7 @@ async fn the_memory_capture_reads_the_runs_of_its_conversation_on_the_newest_pat
         conversations,
         a,
         b,
-    } = tree(&store, &admin, 0x348).await;
+    } = tree(&store, &admin, 0xaf6).await;
     let mut captured = Vec::new();
     for conversation_id in &conversations {
         let MemoryWorkOutcome::Started(started) =
@@ -606,7 +606,7 @@ async fn rows_with_no_stored_run_before_them_keep_the_line_of_their_conversation
 async fn the_export_archive_has_the_two_columns_of_each_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let Tree { scope, a, b, .. } = tree(&store, &admin, 0x368).await;
+    let Tree { scope, a, b, .. } = tree(&store, &admin, 0xb77).await;
     admin
         .execute(
             "UPDATE storyos.agent_runs SET predecessor_run_id = NULL WHERE run_id = $1::text::uuid",
@@ -969,3 +969,5 @@ async fn an_admission_below_the_newest_run_of_its_conversation_is_busy_and_write
 
 #[path = "agent_run_place_tests.rs"]
 mod place_tests;
+#[path = "agent_run_supersession_tests.rs"]
+mod supersession_tests;

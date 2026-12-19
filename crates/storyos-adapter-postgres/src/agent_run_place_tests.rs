@@ -15,7 +15,7 @@ use crate::shared_tests::memory_capture::park_queued_author_runs;
 use crate::shared_tests::model_gateway::{Admission, queued_run};
 use crate::shared_tests::runtime_qualification::{ScriptedAgentPlan, authorized, settle};
 
-fn answer(reference: &str) -> ScriptedAgentPlan {
+pub(super) fn answer(reference: &str) -> ScriptedAgentPlan {
     ScriptedAgentPlan::new(Observation::Terminal(ModelResponse {
         state: storyos_core::StreamItemState::Complete,
         items: vec![text_item(&format!("Answer {reference}."))],
@@ -41,7 +41,7 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x868 + index);
+    let prefix = |index: u16| format!("{:03x}", 0xa48 + index);
     let (scope, chapter_id, c1) = queued_run(&store, &prefix(0), authorized()).await;
     settle(&store, &admin, &scope, &c1, &answer("resp_c1")).await;
     let run = async |index: u16, conversation: u16, place: RunPlace, adapter: ScriptedAgentPlan| {
@@ -155,7 +155,7 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x880 + index);
+    let prefix = |index: u16| format!("{:03x}", 0xe00 + index);
     let (scope, chapter_id, c1) =
         crate::shared_tests::agent_run_steering::queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &c1).await;

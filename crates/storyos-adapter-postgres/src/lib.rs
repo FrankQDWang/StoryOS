@@ -49,6 +49,10 @@ mod each_editor_session_writes_migration_tests;
 mod agent_run_version_of_migration_tests;
 
 #[cfg(test)]
+#[path = "proposal_superseding_run_migration_tests.rs"]
+mod proposal_superseding_run_migration_tests;
+
+#[cfg(test)]
 #[path = "project_settings_tests.rs"]
 mod project_settings_tests;
 

@@ -47,6 +47,8 @@ pub(crate) enum AuthorAction {
     Accept(Box<CommandCall<storyos_application::AcceptProposalInput>>),
     Reject(Box<CommandCall<storyos_application::RejectProposalOperationsInput>>),
     Withdraw(Box<CommandCall<storyos_application::WithdrawProposalInput>>),
+    /// The admission of a Run, as a version of a turn (ADR 0139).
+    CreateAgentRun(Box<CommandCall<storyos_application::CreateAgentRunInput>>),
     DeleteChapter(Box<CommandCall<storyos_application::DeleteChapterInput>>),
     UpdateChapter(Box<CommandCall<storyos_application::UpdateChapterInput>>),
     CreateChapter(Box<CommandCall<storyos_application::CreateChapterInput>>),
@@ -156,6 +158,12 @@ impl<'a> AuthorAt<'a> {
                 AuthorAction::Withdraw(call) => {
                     self.store
                         .withdraw_proposal(&call.envelope, &call.input)
+                        .await
+                        .unwrap();
+                }
+                AuthorAction::CreateAgentRun(call) => {
+                    self.store
+                        .create_agent_run(&call.envelope, &call.input)
                         .await
                         .unwrap();
                 }

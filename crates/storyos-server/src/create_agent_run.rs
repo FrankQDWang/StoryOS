@@ -99,6 +99,7 @@ pub(super) async fn create_agent_run(
                 memory_settings_revision: run.memory_settings_revision,
                 run_id: run.run_id,
                 project_activity_position: applied.project_activity_position.to_string(),
+                closed_proposal_ids: run.closed_proposal_ids,
             },
         }),
     ))

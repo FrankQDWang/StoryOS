@@ -5,6 +5,7 @@
   "conversation_id": "018f0000-0000-7001-8000-000000000a36",
   "correlation_id": "018f0000-0000-7001-8000-000000000a31",
   "effect": {
+    "closed_proposal_ids": [],
     "conversation_id": "018f0000-0000-7001-8000-000000000a36",
     "kind": "admitted",
     "memory_settings_revision": "018f0000-0000-7001-8000-000000000a38",

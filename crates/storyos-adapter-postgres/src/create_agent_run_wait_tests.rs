@@ -275,6 +275,7 @@ async fn a_failed_first_statement_of_a_group_gives_its_own_sqlstate() {
         conversation_id: call.input.conversation_id.clone(),
         memory_settings_revision: uuid::Uuid::now_v7().to_string(),
         run_id: call.input.run_id.clone(),
+        closed_proposal_ids: Vec::new(),
     };
     let client = store.connect_challenge().await.unwrap();
     client.batch_execute("BEGIN").await.unwrap();

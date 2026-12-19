@@ -46,6 +46,7 @@ pub(super) async fn run_identities(
                 conversation_id: command.conversation_id.clone(),
                 memory_settings_revision: uuid::Uuid::now_v7().to_string(),
                 run_id: command.run_id.clone(),
+                closed_proposal_ids: Vec::new(),
             })
         }
         ConversationSelection::Existing { conversation_id } => {
@@ -76,6 +77,7 @@ pub(super) async fn run_identities(
                 conversation_id: conversation_id.clone(),
                 memory_settings_revision: row.get(/*idx*/ 1),
                 run_id: command.run_id.clone(),
+                closed_proposal_ids: Vec::new(),
             })
         }
     }

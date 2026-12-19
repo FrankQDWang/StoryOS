@@ -208,7 +208,10 @@ struct AcceptanceFacts {
     proposal_revision_id: String,
     candidate_text: String,
     manuscript_block_id: String,
-    lineage_drifted: bool,
+    /// The head is the accepted Revision, and it is open.
+    head_current: bool,
+    /// A later version of the turn of the source Run is admitted (ADR 0139).
+    source_run_replaced: bool,
     selected_operation_ids: Vec<String>,
     block_ids: Vec<String>,
     /// The Blocks of the selected removal Operations (ADR 0116).
@@ -226,15 +229,17 @@ async fn link_after_compensation(
     let Some(facts) = loaded.facts.as_ref() else {
         return Err(ProjectCommandError::BindingConflict);
     };
-    let linked = if reservation_blocked(client, command, &facts.block_ids).await? {
-        None
-    } else {
-        let mode = if facts.lineage_drifted {
-            LinkMode::Derived
-        } else {
-            LinkMode::Reopen
-        };
-        Some(place_proposal(client, command, facts, base_revision_id, mode).await?)
+    let link = storyos_core::undo_acceptance_link(storyos_core::UndoAcceptanceLinkFacts {
+        source_run_replaced: facts.source_run_replaced,
+        head_current: facts.head_current,
+        reservation_blocked: reservation_blocked(client, command, &facts.block_ids).await?,
+    });
+    let linked = match link.map(|link| match link {
+        storyos_core::UndoAcceptanceLink::Reopen => LinkMode::Reopen,
+        storyos_core::UndoAcceptanceLink::Derived => LinkMode::Derived,
+    }) {
+        Some(mode) => Some(place_proposal(client, command, facts, base_revision_id, mode).await?),
+        None => None,
     };
     insert_child(
         client,
