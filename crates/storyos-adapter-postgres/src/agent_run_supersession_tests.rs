@@ -265,6 +265,36 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
             .map(|row| closing_run(row).unwrap_or(Value::Null))
             .collect::<Vec<_>>()
     );
+
+    // A version asked at the later version V2 closes the open changes of R and of V2: the turn
+    // of V2 is the turn of its first version R.
+    let third = run.as_str().unwrap();
+    settle(&store, &admin, &scope, third, &answer("resp_3")).await;
+    let reopened = [
+        of(&replaced, block_edit("open"), &[PENDING]).await,
+        of(&second, block_edit("open"), &[PENDING]).await,
+    ];
+    open_window(&admin, &scope).await;
+    let at_second = admission(version_of(&second))
+        .issued(&store, &scope, &chapter_id, &prefix(5))
+        .await;
+    let at_second = admitted(
+        &store
+            .create_agent_run(&at_second.envelope, &at_second.input)
+            .await
+            .unwrap(),
+    );
+    let mut later = Vec::new();
+    for id in &reopened {
+        later.push(stored(&admin, id).await);
+    }
+    let mut closed = reopened.to_vec();
+    closed.sort();
+    let superseded = json!(["superseded", at_second.run_id, pairs(&[resolved])]);
+    assert_eq!(
+        (at_second.closed_proposal_ids, later),
+        (closed, vec![superseded.clone(), superseded])
+    );
     park_queued_author_runs(&admin).await;
 }
 
@@ -306,6 +336,12 @@ async fn replaceable(
     .await;
     let answer = super::place_tests::answer("resp_r");
     settle(store, admin, &proposal.scope, &run, &answer).await;
+    name_source(admin, &proposal, &run).await;
+    (proposal, run)
+}
+
+/// Names `run` as the source Run of the Proposal fixture.
+async fn name_source(admin: &Client, proposal: &TwoOperationProposal, run: &str) {
     run_without_foreign_keys(
         admin,
         &format!(
@@ -315,16 +351,29 @@ async fn replaceable(
         ),
     )
     .await;
-    (proposal, run)
 }
 
-/// Admits a version of `run`, the Run of `replaceable` for `base`.
+/// Admits a version of `run`, a Run of the turn of `replaceable` for `base`, and parks it.
 async fn admit_version(
     store: &PostgresProjectReader,
     admin: &Client,
     proposal: &TwoOperationProposal,
     run: &str,
     base: u16,
+) -> CreateAgentRunApplied {
+    let applied = version_at(store, admin, proposal, run, (base, 2)).await;
+    park_queued_author_runs(admin).await;
+    applied
+}
+
+/// Admits a version of `run` in the Conversation of `replaceable` for `base`, with the identities
+/// of the lead `(base >> 4) + offset`.
+async fn version_at(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    proposal: &TwoOperationProposal,
+    run: &str,
+    (base, offset): (u16, u16),
 ) -> CreateAgentRunApplied {
     open_window(admin, &proposal.scope).await;
     let call = Admission {
@@ -337,17 +386,15 @@ async fn admit_version(
         store,
         &proposal.scope,
         &proposal.chapter_id,
-        &format!("{:03x}", (base >> 4) + 2),
+        &format!("{:03x}", (base >> 4) + offset),
     )
     .await;
-    let applied = admitted(
+    admitted(
         &store
             .create_agent_run(&call.envelope, &call.input)
             .await
             .unwrap(),
-    );
-    park_queued_author_runs(admin).await;
-    applied
+    )
 }
 
 /// Accepts the selected Operations of the Proposal fixture and gives the accepted head.
@@ -637,6 +684,92 @@ async fn undo_of_a_candidate_edit_after_the_closure_keeps_the_proposal_closed() 
             json!([edited_revision, PRIMARY_TEXT, 2]),
             json!(["superseded", version.run_id, pairs(&[RESOLVED, RESOLVED])]),
             (0, 1),
+        )
+    );
+}
+
+/// An Undo of an Accept of a Proposal whose source is the later version V2 places no Proposal
+/// after V3 is admitted at V2. Only SQL names V2 as the source of the fixture after V2 is admitted:
+/// at that time the Proposal of R has each Operation accepted, so the admission of V2 closes
+/// nothing.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn undo_of_an_acceptance_of_a_later_version_after_a_version_at_it_places_no_proposal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let base = 0xa380;
+    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let chapter_before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
+    let accepted = accept(&store, &admin, &proposal, &[0, 1], base + 0xa).await;
+    let second = version_at(&store, &admin, &proposal, &run, (base, 2)).await;
+    let answer = super::place_tests::answer("resp_v");
+    settle(&store, &admin, &proposal.scope, &second.run_id, &answer).await;
+    name_source(&admin, &proposal, &second.run_id).await;
+    let third = version_at(&store, &admin, &proposal, &second.run_id, (base, 3)).await;
+    park_queued_author_runs(&admin).await;
+    let undone = undo_at(&store, &admin, &proposal, &accepted, base + 0xb).await;
+
+    assert_eq!(
+        (
+            (second.closed_proposal_ids, third.closed_proposal_ids),
+            placed(&undone),
+            chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await,
+            stored(&admin, &proposal.proposal_id).await,
+            reservations_and_proposals(&admin, &proposal.scope).await,
+        ),
+        (
+            (Vec::<String>::new(), Vec::<String>::new()),
+            ("compensated", None),
+            chapter_before,
+            json!(["open", null, pairs(&[APPLIED, APPLIED])]),
+            (0, 1),
+        )
+    );
+}
+
+/// A Proposal whose source is a Run of another turn is not a change of the replaced answer: after
+/// the admission of a version of R, the Undo of its Accept opens it again as before. Only SQL
+/// names the other Run as the source of the fixture.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn undo_of_an_acceptance_of_another_turn_after_a_version_of_r_reopens_the_proposal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let base = 0x8680;
+    let (proposal, run) = replaceable(&store, &admin, base).await;
+    open_window(&admin, &proposal.scope).await;
+    let other = Admission {
+        destination: authorized(),
+        ..Default::default()
+    }
+    .admit(
+        &store,
+        &proposal.scope,
+        &proposal.chapter_id,
+        &format!("{:03x}", (base >> 4) + 3),
+    )
+    .await;
+    let answer = super::place_tests::answer("resp_o");
+    settle(&store, &admin, &proposal.scope, &other, &answer).await;
+    name_source(&admin, &proposal, &other).await;
+    let accepted = accept(&store, &admin, &proposal, &[0, 1], base + 0xa).await;
+    // The version comes after the other Run, so a rule of any later Run would close it.
+    let version = version_at(&store, &admin, &proposal, &run, (base, 4)).await;
+    park_queued_author_runs(&admin).await;
+    let undone = undo_at(&store, &admin, &proposal, &accepted, base + 0xb).await;
+
+    assert_eq!(
+        (
+            version.closed_proposal_ids,
+            placed(&undone),
+            stored(&admin, &proposal.proposal_id).await,
+            reservations_and_proposals(&admin, &proposal.scope).await,
+        ),
+        (
+            Vec::<String>::new(),
+            ("compensated", Some(proposal.proposal_id.clone())),
+            json!(["open", null, pairs(&[PENDING, PENDING])]),
+            (2, 1),
         )
     );
 }
