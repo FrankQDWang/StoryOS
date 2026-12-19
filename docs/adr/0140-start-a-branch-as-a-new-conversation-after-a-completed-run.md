@@ -25,7 +25,7 @@ Only a branch reads the fact of step 3. A message in an existing Conversation af
 
 ## The First Request
 
-The start of a Run decides by its place, not by its Conversation, whether it has earlier turns. Only the first Run of a new Conversation after no named Run has no Run before it, so its start skips the read. Each other Run reads the earlier turns of the path that ends at the Run before it, by the rule and the limit of ADR 0102: the message, the steering inputs that a RunStep read, and the final answer of each completed Run.
+The start of a Run decides by its place, not by its Conversation, whether it has earlier turns. Only the first Run of a new Conversation after no named Run has no Run before it, so its start skips the read. Each other Run reads the earlier turns of the path that ends at the Run before it, by the rule and the limit of ADR 0102: the message, the steering inputs that a RunStep read, and the final answer of each completed Run. A turn of X above the limit of ADR 0102 is left out with the older turns: the branch is admitted, because the admission does not read the size of a turn, and its first request has `older_turns_left_out` and no earlier turn.
 
 The first request of a branch has no prior response, because the prior response of a request comes only from a Run of its own Conversation (ADR 0137). The second Run of the branch continues the response of the first by the rule of today.
 

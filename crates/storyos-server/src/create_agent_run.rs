@@ -970,7 +970,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
         CreateAgentRunRefusal::RunNotCompleted => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "run_not_completed",
-            "The Run is not completed. Start a branch at a completed Run.",
+            "The Run has no final answer. Start a branch at a completed Run with an answer.",
         ),
         CreateAgentRunRefusal::WorkingTargetUnavailable => problem(
             StatusCode::UNPROCESSABLE_ENTITY,
