@@ -407,13 +407,16 @@ export function AssistantComposer({ context, available, sending, starting = fals
       retained = own;
       saveRunControl(own);
     }
+    // At a return to the record, the field can have a draft: the message goes before it, as at `giveBack`.
+    const putBack = (text: string) => setMessage((now) => now.length === 0 || now.trim() === text.trim() ? text
+      : `${text}\n${now}`);
     if (retained?.kind === "guidance" && retained.resend === true) {
       // Its references stay in the draft until the panel records the request.
-      setMessage(retained.request.steer_agent_run_input.author_message.text);
+      putBack(retained.request.steer_agent_run_input.author_message.text);
       setUnsent(true);
     } else if (retained !== undefined) {
       setPending(retained);
-      if (retained.kind === "guidance") setMessage(retained.request.steer_agent_run_input.author_message.text);
+      if (retained.kind === "guidance") putBack(retained.request.steer_agent_run_input.author_message.text);
       // The request is frozen with its references, so it needs no save.
       void submitControl(retained, true);
     }
