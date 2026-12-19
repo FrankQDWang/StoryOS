@@ -242,17 +242,26 @@ async fn load_prior_binding(
     conversation_id: &str,
 ) -> Result<Option<LoadedPrior>, CompleteAgentRunError> {
     // The facts of the candidates newest first: the bound Attempts of the Run of the request, and
-    // the Attempts of the last RunStep of the latest completed Run. Core selects (ADR 0102).
+    // the Attempts of the last RunStep of the nearest completed Run before it on the path, in
+    // its Conversation (ADR 0137). Core selects (ADR 0102).
     let rows = client
         .query(
             concat!(
                 "WITH latest_completed AS (
                SELECT run.run_id, run.active_decision_position
-                 FROM storyos.agent_runs AS run
-                WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
-                  AND run.conversation_id = $3::text::uuid AND run.status = 'completed'
-                  AND run.run_id <> $4::text::uuid
-                ORDER BY run.run_id DESC LIMIT 1)
+                 FROM ",
+                crate::agent_run_path::run_path_rows!(
+                    "$1::text::uuid",
+                    "$2::text::uuid",
+                    "$4::text::uuid"
+                ),
+                " AS path
+                 JOIN storyos.agent_runs AS run
+                   ON (run.owner_user_id, run.project_id, run.run_id) =
+                      ($1::text::uuid, $2::text::uuid, path.run_id)
+                WHERE path.depth > 0 AND path.conversation_id = $3::text::uuid
+                  AND run.status = 'completed'
+                ORDER BY path.depth LIMIT 1)
              SELECT attempt.attempt_role,
                     attempt.continuation_binding_id IS NOT NULL
                     AND attempt.dispatch_state = 'settled'

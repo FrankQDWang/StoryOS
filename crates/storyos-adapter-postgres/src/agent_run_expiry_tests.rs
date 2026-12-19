@@ -267,11 +267,11 @@ async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_respon
         sse(&streamed("resp_49ds", "Mara waits.")),
         stored("resp_49d", "in_progress"),
         calls_stream_in("resp_49d1", &[], "incomplete"),
-        finish_stream("resp_490"),
+        finish_stream("resp_49f"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "49d", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
-    let second = next_run(&store, (&scope, &chapter_id), "49d", "490").await;
+    let second = next_run(&store, (&scope, &chapter_id), "49d", "49f").await;
     complete_plan(&store, &admin, &scope, &second).await;
 
     assert_eq!(

@@ -16,6 +16,7 @@ const PROPOSAL: &str = "018f0000-0000-7001-8000-000000000e03";
 const STEERING: &str = "018f0000-0000-7001-8000-000000000e04";
 const CHAPTER: &str = "018f0000-0000-7001-8000-000000000e05";
 const SUBRUN: &str = "018f0000-0000-7001-8000-000000000e06";
+const CONVERSATION: &str = "018f0000-0000-7001-8000-000000000e07";
 
 /// A Run with a suggestion from its ToolCalls and each other kind of shown data gives each field
 /// of the shown data with its value, and no context.
@@ -23,6 +24,8 @@ const SUBRUN: &str = "018f0000-0000-7001-8000-000000000e06";
 fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
     let run = ProjectConversationRunItem {
         run_id: RUN.to_owned(),
+        conversation_id: CONVERSATION.to_owned(),
+        versions: Vec::new(),
         author_message: "Revise this passage.".to_owned(),
         chapter_id: CHAPTER.to_owned(),
         status: AgentRunStatus::Completed,
@@ -92,7 +95,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
     assert_eq!(
         serde_json::to_value(super::conversation_run(run)).unwrap(),
         json!({
-            "run_id": RUN, "author_message": "Revise this passage.", "chapter_id": CHAPTER,
+            "run_id": RUN, "conversation_id": CONVERSATION, "author_message": "Revise this passage.", "chapter_id": CHAPTER,
             "status": "completed", "created_at": "2026-12-07T09:30:00.000Z",
             "steering_inputs": [{"steering_input_id": STEERING, "author_message": "Keep the voice."}],
             "decision": {"kind": "prose_change", "decision_id": DECISION, "selected": true,

@@ -66,6 +66,7 @@ pub(crate) fn run_input(chapter_id: String) -> CreateAgentRunInput {
         skills: Default::default(),
         skill_selections: Vec::new(),
         reasoning_effort: Some(storyos_core::ReasoningEffort::Medium),
+        place: storyos_application::RunPlace::AfterNewest,
     }
 }
 

@@ -545,10 +545,11 @@ export async function listProjectConversations({ projectId, ...options } = {}) {
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/conversations` });
 }
 
-export async function getProjectConversation({ projectId, conversationId, ...options } = {}) {
+export async function getProjectConversation({ projectId, conversationId, throughRunId, ...options } = {}) {
   if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("getProjectConversation requires projectId");
   if (typeof conversationId !== "string" || conversationId.length === 0) throw new TypeError("getProjectConversation requires conversationId");
-  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}` });
+  const query = throughRunId == null || throughRunId === "" ? "" : `?through_run_id=${encodeURIComponent(throughRunId)}`;
+  return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/conversations/${encodeURIComponent(conversationId)}${query}` });
 }
 
 export async function digestSteerAgentRun(request, cryptoImpl = globalThis.crypto) {

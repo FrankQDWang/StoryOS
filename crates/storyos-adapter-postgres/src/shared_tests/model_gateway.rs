@@ -202,6 +202,8 @@ pub(crate) struct Admission<'a> {
     pub(crate) run_id: Option<String>,
     /// The admitted Reasoning Effort. `None` admits the default of the destination.
     pub(crate) reasoning_effort: Option<storyos_core::ReasoningEffort>,
+    /// The place of the Run in the tree of the Runs (ADR 0137).
+    pub(crate) place: storyos_application::RunPlace,
 }
 
 impl Default for Admission<'_> {
@@ -216,6 +218,7 @@ impl Default for Admission<'_> {
             skills: Default::default(),
             run_id: None,
             reasoning_effort: None,
+            place: storyos_application::RunPlace::AfterNewest,
         }
     }
 }
@@ -283,6 +286,7 @@ impl Admission<'_> {
                 skills,
                 skill_selections,
                 reasoning_effort: Some(reasoning_effort),
+                place: self.place,
             },
         )
     }

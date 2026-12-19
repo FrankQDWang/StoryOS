@@ -349,7 +349,7 @@ async fn a_background_run_is_not_a_run_that_the_author_can_see_or_control() {
         .map(|item| item.conversation_id)
         .collect();
     let read = store
-        .read_project_conversation(&scope, conversation_id, 50)
+        .read_project_conversation(&scope, conversation_id, None, 50)
         .await
         .unwrap()
         .unwrap();
@@ -478,7 +478,7 @@ async fn a_background_run_changes_nothing_for_a_project_conversation() {
     let current = format!("{ACTIVE_COMPACTION_REQUEST_PREFIX} Help again.");
     let fourth = admit("777", &current).await;
     let read = store
-        .read_project_conversation(&scope, &conversation_id, 50)
+        .read_project_conversation(&scope, &conversation_id, None, 50)
         .await
         .unwrap()
         .unwrap();

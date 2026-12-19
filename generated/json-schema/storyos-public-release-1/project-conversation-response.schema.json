@@ -182,6 +182,25 @@
       ],
       "type": "string"
     },
+    "ConversationBranchPoint": {
+      "additionalProperties": false,
+      "description": "The Run of another Conversation that the first Run of a branch comes after (ADR 0137).",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
     "MemoryEntryTypeInspect": {
       "description": "The type of a Memory Entry (ADR 0094), in the order of the Memory Index.",
       "enum": [
@@ -595,6 +614,10 @@
           "format": "uuid",
           "type": "string"
         },
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
         "created_at": {
           "format": "date-time",
           "type": "string"
@@ -663,10 +686,21 @@
         },
         "unknown_create_successor": {
           "$ref": "#/$defs/OptionalUnknownCreateSuccessorInspect"
+        },
+        "versions": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
         "run_id",
+        "conversation_id",
         "author_message",
         "chapter_id",
         "status",
@@ -1301,8 +1335,18 @@
   "$id": "storyos.query.project-conversation.response.v2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The Runs of one Project Conversation.",
+  "description": "The Runs of one path of a Project Conversation, the oldest first.",
   "properties": {
+    "branched_from": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationBranchPoint"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "completeness": {
       "$ref": "#/$defs/ProjectConversationCompleteness"
     },

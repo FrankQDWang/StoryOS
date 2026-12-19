@@ -12,6 +12,25 @@
       ],
       "type": "string"
     },
+    "ConversationBranchPoint": {
+      "additionalProperties": false,
+      "description": "The Run of another Conversation that the first Run of a branch comes after (ADR 0137).",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "run_id"
+      ],
+      "type": "object"
+    },
     "ProjectConversationCompleteness": {
       "description": "`truncated` when the Host bound removed the oldest entries or Runs.",
       "enum": [
@@ -24,6 +43,16 @@
       "additionalProperties": false,
       "description": "One Project Conversation in the list. The times are the Receipt times of the `createAgentRun`\ncommands of its first Run and of its newest Run.",
       "properties": {
+        "branched_from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConversationBranchPoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "conversation_id": {
           "format": "uuid",
           "type": "string"
