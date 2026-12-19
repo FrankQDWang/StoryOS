@@ -207,10 +207,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
       setPending(undefined);
       if (response.effect.kind === "retained" && card) setHiddenKeys([]);
       if (response.effect.kind === "retained" && intent.kind === "guidance") {
-        // The draft goes only while it is the submitted text. A text that the author typed after the command stays. The
-        // text of the page load goes in each record, and only the record of the Run keeps the steering input.
+        // The draft goes only while it is the submitted text, in the record of the press or of the page load, whose Run
+        // it need not show. A text that the author typed after the command stays. Only the record of the Run keeps the
+        // steering input.
         const submitted = intent.request.steer_agent_run_input.author_message.text;
-        if (!card && (recovered || control.shown()) && latestMessage.current.trim() === submitted) {
+        if (!card && control.shown() && latestMessage.current.trim() === submitted) {
           setMessage("");
           clearDraftReferences(intent.scope, intent.referenceKeys ?? []);
         }
@@ -230,10 +231,10 @@ export function AssistantComposer({ context, available, sending, starting = fals
       }
       if (!alive.current || !control.selected()) {
         // The resend goes only in its own Conversation, so the text of a card goes back into the composer. The message of
-        // the page load is in the field already, so its sentence shows in each record.
+        // the page load is in the field already, so its sentence shows in the record of the page load.
         if (response.effect.kind === "conflicted") cardBack(intent);
-        if (alive.current && recovered && response.effect.kind === "conflicted" && intent.kind === "guidance"
-          && !overtaken(intent)) setUnsent(true);
+        if (alive.current && recovered && control.shown() && response.effect.kind === "conflicted"
+          && intent.kind === "guidance" && !overtaken(intent)) setUnsent(true);
         return;
       }
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !overtaken(intent)) {
