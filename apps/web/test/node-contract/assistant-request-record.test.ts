@@ -3349,10 +3349,13 @@ describe("a branch of a Conversation", () => {
   const [ORIGIN_RUN, ORIGIN_VERSION, PRIOR] = [id("097"), id("098"), id("100")];
   const ANSWER_ID = id("111");
   /** A completed Run read of `runId` in `conversationId` with its final answer, as the Server gives it. */
-  const answer = (runId: string, conversationId: string): GetAgentRunResponse => ({ ...agentRun, project_scope: scope,
-    run_id: runId, conversation_id: conversationId, status: "completed", decision: { kind: "advisory",
-      decision_id: ANSWER_ID, selected: true, text: "Done.", continuation: { kind: "absent" } },
-    results: [{ kind: "answer", decision_id: ANSWER_ID, text: "Done." }] });
+  /** A completed Run with the answer `text`, which the Server copies into its answer result. */
+  const answer = (runId: string, conversationId: string, text = "Done."): GetAgentRunResponse => ({ ...agentRun,
+    project_scope: scope, run_id: runId, conversation_id: conversationId, status: "completed", decision: {
+      kind: "advisory", decision_id: ANSWER_ID, selected: true, text, continuation: { kind: "absent" } },
+    results: [{ kind: "answer", decision_id: ANSWER_ID, text }] });
+  /** The answer of the Server when its store fails. */
+  const UNAVAILABLE = () => json(problem("project_store_unavailable"), 503);
   /** A settled turn with an answer of `conversationId`. */
   const turnOf = (runId: string, conversationId: string, message: string): TranscriptExchange => ({
     requestId: runId, chapterId: CHAPTER, conversationId, runId, message, status: "completed",
@@ -3443,8 +3446,7 @@ describe("a branch of a Conversation", () => {
     record.module.branch(PRIOR);
     const atClick = record.module.snapshot().run;
     record.close();
-    const again = { ...answer(PRIOR, CONVERSATION), results: [{ kind: "answer" as const, decision_id: ANSWER_ID,
-      text: "Read." }] };
+    const again = answer(PRIOR, CONVERSATION, "Read.");
     server.serve(read(PRIOR), again);
     const reloaded = begin(server, { storage: record.storage });
     await until(() => JSON.stringify(reloaded.module.snapshot().run?.results) === JSON.stringify(again.results));
@@ -3474,6 +3476,28 @@ describe("a branch of a Conversation", () => {
         runId: NEW_RUN, conversationId: BRANCH, choice: undefined, shownRun: undefined,
         branchedFrom: { conversationId: CONVERSATION, runId: PRIOR }, turns: [`${PRIOR}@${CONVERSATION}`] },
       unexpected: [] });
+  });
+
+  // After the admission, the record is the branch, and a reload follows the stored Run of the branch.
+  it("follows the branch after a reload when the first message of a view was admitted", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    record.module.branch(PRIOR);
+    command(server, () => json(branchAdmitted, 202));
+    server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH, "Branch."));
+    record.send();
+    await until(() => record.view().runId === NEW_RUN && record.view().run === "completed");
+    const admittedRecord = shape(record.module.snapshot().reference);
+    record.close();
+    server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH, "Branch."));
+    const before = server.served.length;
+
+    const reloaded = begin(server, { storage: record.storage });
+    await until(() => reloaded.view().run === "completed");
+
+    expect({ shown: shape(reloaded.module.snapshot().reference), run: reloaded.module.snapshot().run?.run_id,
+      requests: server.served.slice(before), unexpected: server.unexpected }).toEqual({
+      shown: admittedRecord, run: NEW_RUN, requests: [NEW_RUN_READ], unexpected: [] });
   });
 
   // The Run of the view is the Run of the page, so a second press on its turn starts the view again.
@@ -3579,13 +3603,13 @@ describe("a branch of a Conversation", () => {
     });
 
   // A reload of a view whose read of its Run failed: the refusal of the first message shows its own sentence.
-  it.each([["404", 404], ["500", 500]])(
+  it.each([["404", 404], ["503", 503]])(
     "shows the refusal sentence of the first message of a view after its Run read failed with %s", async (_, code) => {
       const server = fakeServer();
       const record = await settled(server);
       record.module.branch(PRIOR);
       record.close();
-      server.serve(read(PRIOR), () => json(code === 404 ? NOT_FOUND : problem("internal_error"), code));
+      server.serve(read(PRIOR), () => code === 404 ? json(NOT_FOUND, 404) : UNAVAILABLE());
       const reloaded = begin(server, { storage: record.storage });
       await until(() => reloaded.view().status !== "");
       const failed = reloaded.view().status;
@@ -3614,13 +3638,72 @@ describe("a branch of a Conversation", () => {
       // The tree read and the Challenge go at the same time.
       if (failing === CHALLENGE) server.serve(TREE, treeRead);
       else server.serve(CHALLENGE, challenge);
-      server.serve(failing, () => json(problem("internal_error"), 500));
+      server.serve(failing, UNAVAILABLE);
 
       reloaded.send();
       await until(() => !reloaded.view().sending);
 
       expect({ failed: failed === SEND_FAILED, status: reloaded.view().status, unexpected: server.unexpected })
         .toEqual({ failed: false, status: SEND_FAILED, unexpected: [] });
+    });
+
+  // A read that started before the command fails during the send: the sentence of the send shows.
+  it.each([["a refusal", "refused"], ["a failed Challenge", "failed"]] as const)(
+    "shows the sentence of the first message of a view when its Run read fails during the send, with %s",
+    async (_, end) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      record.module.branch(PRIOR);
+      record.close();
+      const reading = server.hold(read(PRIOR));
+      const reloaded = begin(server, { storage: record.storage });
+      await until(() => reading.state.asked);
+      server.serve(TREE, treeRead);
+      const waiting = server.hold(CHALLENGE);
+      if (end === "refused") server.serve(CREATE, () => json(problem("run_not_completed"), 422));
+
+      reloaded.send();
+      await until(() => waiting.state.asked);
+      reading.give(NOT_FOUND, 404);
+      await until(() => server.served.includes(read(PRIOR)));
+      await quiet();
+      if (end === "refused") waiting.give(challenge);
+      else waiting.give(problem("project_store_unavailable"), 503);
+      await until(() => !reloaded.view().sending);
+
+      expect({ status: reloaded.view().status, unexpected: server.unexpected })
+        .toEqual({ status: end === "refused" ? REFUSED : SEND_FAILED, unexpected: [] });
+    });
+
+  // A stored view loads with a Conversation in the address of the page. The author chooses another record while the
+  // read of the branch point waits: that record stays when the read ends.
+  const ADDRESSED = id("205");
+  it.each(["a branch at an earlier turn", "an open of another Conversation", "新对话"] as const)(
+    "keeps the record that the author chose before the open of the address, after %s", async (choice) => {
+      const server = fakeServer();
+      const record = await settled(server, SHOWN);
+      record.module.branch(RUN);
+      record.close();
+      const reading = server.hold(read(RUN));
+      const reloaded = begin(server, { storage: record.storage });
+      reloaded.module.openAddressed(ADDRESSED);
+      await until(() => reading.state.asked);
+      if (choice === "a branch at an earlier turn") reloaded.module.branch(PRIOR);
+      else if (choice === "新对话") reloaded.module.newConversation();
+      else {
+        server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+        server.serve(OTHER_RUN_READ, otherRun);
+        reloaded.module.select(OTHER);
+        await until(() => reloaded.view().conversationId === OTHER && reloaded.view().opening === undefined);
+      }
+      const chosen = shape(reloaded.module.snapshot().reference);
+
+      reading.give(answer(RUN, CONVERSATION));
+      await until(() => server.served.includes(read(RUN)));
+      await quiet();
+
+      expect({ shown: shape(reloaded.module.snapshot().reference), unexpected: server.unexpected })
+        .toEqual({ shown: chosen, unexpected: [] });
     });
 
   // The read of the branch point after a reload answers while the first message waits for its Challenge.
@@ -3637,8 +3720,7 @@ describe("a branch of a Conversation", () => {
       const waiting = server.hold(CHALLENGE);
       server.serve(CREATE, () => code === 422 ? json(problem("run_not_completed"), 422) : json(branchAdmitted, 202));
       if (code === 202) server.serve(NEW_RUN_READ, answer(NEW_RUN, BRANCH));
-      const newer = { ...answer(PRIOR, CONVERSATION), results: [{ kind: "answer" as const, decision_id: ANSWER_ID,
-        text: "Newer." }] };
+      const newer = answer(PRIOR, CONVERSATION, "Newer.");
 
       reloaded.send();
       await until(() => waiting.state.asked);

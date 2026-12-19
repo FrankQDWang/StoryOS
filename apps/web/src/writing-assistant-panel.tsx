@@ -142,7 +142,7 @@ export const PAGE_TIMERS = {
 };
 const ignoreChanges = () => () => {};
 /** The run control of a panel with no Project: it is in no Conversation selection. */
-const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, selected: () => false };
+const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, shown: () => false, selected: () => false };
 
 /** An assistance read of the panel: open, ended with no answer, or ended with the step that shows its answer. */
 type AssistanceRead = { answer: "open" | "none" | (() => void) };

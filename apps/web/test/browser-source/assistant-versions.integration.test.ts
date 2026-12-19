@@ -667,9 +667,11 @@ const forks = (panel: Panel) => [panel.history(), panel.current()]
   .map((turn) => panel.row(turn)?.controls.includes("从这里分出新对话") === true);
 
 // 从这里分出新对话 does not show while a run control of the record waits for its answer, also after a failed answer and
-// after a reload that sends it again, so no control goes into a branch view (#2408). It shows after the answer.
+// after a reload that sends it again, so no control goes into a branch view (#2408). It shows after the answer. A
+// stored message that waits for its resend holds it too, from the first render until the page load takes it.
 it.each([["while the answer waits", "waits"], ["after a failed answer", "failure"],
-  ["after a reload that sends it again", "reload"], ["until a retained answer", "retained"]] as const)(
+  ["after a reload that sends it again", "reload"], ["until a retained answer", "retained"],
+  ["after a reload, until the page load takes a stored message", "resend"]] as const)(
   "shows no 从这里分出新对话 while a steering message of the Run waits for its answer, %s", async (_, order) => {
     const { panel, steering } = await steered();
     let again = steering;
@@ -682,6 +684,23 @@ it.each([["while the answer waits", "waits"], ["after a failed answer", "failure
       again = panel.hold(`POST ${P}/agent-runs/${SECOND}/steering-inputs`);
       await panel.reload();
       await expect.poll(() => again.state.asked).toBe(true);
+    } else if (order === "resend") {
+      // The page ended after a conflicted answer and before the resend: its message waits in the storage.
+      sessionStorage.setItem(`run_control:${OWNER}:${PROJECT}`,
+        JSON.stringify({ ...JSON.parse(storedControl()!) as object, resend: true }));
+      // The Run read ends before the read of the assistance, which the page load waits for.
+      panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
+      const assistance = panel.hold(`GET ${P}/assistance`);
+      await panel.reload();
+      await expect.poll(() => panel.answers(panel.current())).toEqual(["Second answer."]);
+      await expect.poll(() => assistance.state.asked).toBe(true);
+      const waiting = forks(panel);
+      assistance.give(jsonResponse({ ...assistanceFixture, project_scope: scope }));
+      await expect.poll(() => panel.status()).toBe("上次的消息未发送，已放回输入框。请检查后重新发送。");
+
+      expect({ waiting, after: forks(panel), message: field(panel).value })
+        .toEqual({ waiting: [false, false], after: [true, true], message: "Shorter, please." });
+      return;
     }
     const waiting = forks(panel);
     if (order === "retained") {
@@ -694,16 +713,18 @@ it.each([["while the answer waits", "waits"], ["after a failed answer", "failure
   });
 
 // 新对话 while a steering message of the Run before it waits: the record selects no control of that Run, so a late
-// answer sends nothing as the first message of the new Conversation and writes nothing to it. After a reload, the
-// composer handles the stored control as before #2408: it sends it again, or gives its message back into the field.
-it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted after a reload"] as const)(
+// answer sends nothing as the first message of the new Conversation and writes nothing to it. The composer handles the
+// control as before #2408: a retained message leaves the draft with its references; after a reload, the composer sends
+// the stored control again, or gives its message back into the field with its sentence.
+it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted after a reload", "retained after a reload",
+] as const)(
   "sends nothing as the first message of 新对话 for a steering message of the Run before it, with the answer %s",
   async (order) => {
     const { panel, steering, watch } = await steered();
     const sent = storedControl();
     await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
     let answering = steering;
-    if (order === "conflicted after a reload") {
+    if (order.endsWith("after a reload")) {
       // The record of 新对话 reads the Run that it keeps, and the composer sends the stored control again.
       panel.serve(`GET ${P}/agent-runs/${SECOND}`, final(SECOND, "Second answer."));
       panel.serve(`POST ${P}/anti-forgery-challenges`, challengeFixture);
@@ -711,9 +732,10 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
       await panel.reload();
       await expect.poll(() => answering.state.asked).toBe(true);
     }
-    answering.give(steerAnswer(order === "retained" ? "retained" : "conflicted"));
+    const retained = order.startsWith("retained");
+    answering.give(steerAnswer(retained ? "retained" : "conflicted"));
     // A conflicted message stays stored for a resend of its own Run, and a retained one goes.
-    await expect.poll(() => order === "retained" ? storedControl() === null
+    await expect.poll(() => retained ? storedControl() === null
       : (JSON.parse(storedControl() ?? "null") as { resend?: boolean } | null)?.resend === true
         && storedControl() !== sent).toBe(true);
     await act(async () => { await Promise.resolve(); });
@@ -725,15 +747,18 @@ it.each(["conflicted", "retained", "conflicted, then a reload", "conflicted afte
     await act(async () => { await Promise.resolve(); });
     const record = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "null") as
       { guidance?: unknown } | null;
-    const again = order === "conflicted after a reload"
+    const again = order.endsWith("after a reload")
       ? [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`] : [];
 
-    expect({ status: panel.status(), message: field(panel).value, guidance: record?.guidance,
+    // The references are read before `exitsOf`, whose edit of the field does not change them.
+    const references = draftEntries(scope).length;
+    expect({ status: panel.status(), message: field(panel).value, references, guidance: record?.guidance,
       exits: await exitsOf(panel),
       commands: panel.requests().filter((name) => name.startsWith("POST")).sort(), open: watch.open }).toEqual({
       // A stored message of a conflicted answer comes back into the field after a reload, with its sentence.
-      status: order === "conflicted, then a reload" ? "上次的消息未发送，已放回输入框。请检查后重新发送。" : null,
-      message: "Shorter, please.", guidance: undefined,
+      status: order === "conflicted, then a reload" || order === "conflicted after a reload"
+        ? "上次的消息未发送，已放回输入框。请检查后重新发送。" : null,
+      message: retained ? "" : "Shorter, please.", references: retained ? 0 : 1, guidance: undefined,
       // The empty view of 新对话 is already new, and has no line.
       exits: { newConversation: false, history: true, origin: false, send: true },
       commands: [`POST ${P}/agent-runs/${SECOND}/steering-inputs`, `POST ${P}/anti-forgery-challenges`, ...again].sort(),

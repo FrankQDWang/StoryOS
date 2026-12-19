@@ -192,7 +192,11 @@ export type HeldSend = ExchangeInput & { onReturned: () => void };
 export type RequestPage = PageEvents & { readonly sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> };
 
 /** A run control or a wait for the save in one Conversation selection. */
-export type RunControl = { refresh: () => Promise<void>; selected: () => boolean };
+/**
+ * `shown`: the record of the press is still shown. `selected`: also, that record shows the Run of the control with no
+ * choice, so an answer of the control can write to it.
+ */
+export type RunControl = { refresh: () => Promise<void>; shown: () => boolean; selected: () => boolean };
 
 /**
  * The one owner of the request record that the panel shows, and of each check that decides if an answer is still of
@@ -584,7 +588,9 @@ export function createAssistantRequestRecord({
   // its state.
   let storedReadDone = state.reference === undefined;
   let addressed: string | undefined;
-  // The address opens one time: at `openAddressed` or after the first Run read, whichever comes first (#2155).
+  // The address opens one time: at `openAddressed` or after the first Run read, whichever comes first (#2155). A record
+  // that the author chose before then (an open, a version, 新对话, a branch) takes its place, and the address opens no
+  // more (#2408).
   let addressTaken = false;
   const openAddress = () => {
     if (addressed === undefined || addressTaken) return;
@@ -934,8 +940,8 @@ export function createAssistantRequestRecord({
         const request = recordOf(from);
         if (!again && request !== undefined && toEarlierVersion(request)) return;
         // A stopped search reads no more (#2081), so the exits of a record with no Run ID open (#2177). While a send
-        // waits, the end of the send decides.
-        change({ failure: { correlationId: current.correlationId, sentence },
+        // waits, the end of the send decides, and each sentence of the send shows in place of this one.
+        change({ failure: { correlationId: current.correlationId, sentence, ...state.sending ? { yielded: true } : {} },
           ...(!again && !state.sending && recordOf(from) !== undefined && recordOf(from)?.runId === undefined
             ? { notFound: true } : {}) });
       },
@@ -961,12 +967,13 @@ export function createAssistantRequestRecord({
    * record stay on the earlier Conversation, so no message goes into a Conversation off the screen (#2046).
    */
   const open = async (conversationId: string, failure: string,
-    { after, through }: { after?: string; through?: string } = {}) => {
+    { after, through, chosen = false }: { after?: string; through?: string; chosen?: boolean } = {}) => {
     if (closed) return;
     if (!UUID.test(conversationId) || state.sending || exitsLocked(state)) {
       change({ status: failure });
       return;
     }
+    if (chosen) addressTaken = true;
     selection += 1;
     const from = mark();
     if (state.opening === undefined) statusBeforeOpen = state.status;
@@ -1087,7 +1094,8 @@ export function createAssistantRequestRecord({
     // True when the command of a 重新生成 went and got no answer: its Run is searched after the end of the send.
     let lost = false;
     // The send starts its work before the subscribers get `sending` and its exchange (rule 2 of #2150). A failure
-    // sentence of a read before the send gives way to each sentence of the send, until the next outcome of the follow.
+    // sentence of a read gives way to each sentence of the send, until the next outcome of the follow: a failure before
+    // the send here, and a failure during the send where the follow writes it.
     set({ sending: true, status: "", shownSend: exchange,
       failure: state.failure && { ...state.failure, yielded: true } });
     const work = (async () => {
@@ -1300,7 +1308,7 @@ export function createAssistantRequestRecord({
       addressed = conversationId;
       if (storedReadDone) openAddress();
     },
-    select: (conversationId) => void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE),
+    select: (conversationId) => void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE, { chosen: true }),
     send,
     hold(input) {
       if (closed || state.sending || state.opening !== undefined || unresolved(state)
@@ -1325,11 +1333,12 @@ export function createAssistantRequestRecord({
         || exchange?.versions?.includes(runId) === true);
       if (closed || conversationId === undefined || reference?.conversationChoice !== undefined
         || (turn !== undefined && turn !== reference && turn.conversationId !== conversationId)) return;
-      void open(conversationId, VERSION_READ_FAILED_SENTENCE, { through: runId });
+      void open(conversationId, VERSION_READ_FAILED_SENTENCE, { through: runId, chosen: true });
     },
     newConversation() {
       const { reference } = state;
       if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
+      addressTaken = true;
       const returned = takeHeld();
       // Here an unresolved record is only a record with no Run ID that the search did not find (`exitsLocked`). It goes
       // from the memory and the storage, and the state is the state of a reload with no record (#2177). So does a
@@ -1347,6 +1356,7 @@ export function createAssistantRequestRecord({
       if (closed || reference === undefined || !branchOpen(state)) return;
       const view = branchView(reference, recordRun(state), runId, uuidV7(cryptoImpl));
       if (view === undefined) return;
+      addressTaken = true;
       // The new identity is in each mark from now, so the answers and the controls of the earlier record change nothing.
       // The view shows its turn from the data of the page, with no request. A reload reads its Run.
       keep(view, { run: undefined, status: "", failure: undefined });
@@ -1359,6 +1369,7 @@ export function createAssistantRequestRecord({
       const own = () => shows(from) && (runId === undefined
         || (state.reference?.runId === runId && state.reference.conversationChoice === undefined));
       return {
+        shown: () => shows(from),
         selected: own,
         // A run control gets a Run read that started after its command. After a failed read, its sentence about the
         // message shows in place of the failure sentence until the next outcome of the follow.
