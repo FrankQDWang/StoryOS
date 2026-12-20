@@ -69,6 +69,7 @@ struct RaceStore {
 struct Work {
     /// The due schedule rows of background Memory work.
     schedule_rows: u64,
+    command_waiting: bool,
     /// The text of the one Chapter with index work, and the passages with a row.
     index: Option<(ChapterPassageSource, Vec<PassageVectorKey>)>,
     index_claimed: bool,
@@ -97,6 +98,7 @@ impl Default for Work {
     fn default() -> Self {
         Self {
             schedule_rows: 1,
+            command_waiting: false,
             index: None,
             index_claimed: false,
             index_reads: 0,
@@ -181,10 +183,15 @@ impl ArchiveExportWorkStore for RaceStore {
 }
 
 impl AgentRunWorkStore for RaceStore {
+    async fn command_waiting(&self) -> Result<bool, ProjectReadError> {
+        Ok(self.work.lock().unwrap().command_waiting)
+    }
+
     async fn claim_next_agent_run(
         &self,
         _adapters: &[ModelAdapter],
-    ) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
+    ) -> Result<storyos_application::AgentRunClaim, ProjectReadError> {
+        let command_waiting = self.command_waiting().await?;
         let mut failures = self.claim_failures.lock().unwrap();
         if *failures > 0 {
             *failures -= 1;
@@ -192,11 +199,17 @@ impl AgentRunWorkStore for RaceStore {
         }
         let mut runs = self.runs.lock().unwrap();
         if *runs == 0 {
-            return Ok(None);
+            return Ok(storyos_application::AgentRunClaim {
+                run: None,
+                command_waiting,
+            });
         }
         *runs -= 1;
         self.work.lock().unwrap().record("agent_run");
-        Ok(Some(claim()))
+        Ok(storyos_application::AgentRunClaim {
+            run: Some(claim()),
+            command_waiting,
+        })
     }
 }
 
@@ -591,7 +604,7 @@ async fn the_loop_claims_the_schedule_row_and_a_ready_agent_run_before_the_index
     let store = index_store(1);
     // The destination of the Worker inside the Server process.
     let destination = fake_destination();
-    let mut index = None;
+    let mut index = Background::default();
     let mut turns = Vec::new();
     for _ in 0..6 {
         turns.push(step(&store, &destination, &mut index).await);
@@ -698,7 +711,7 @@ async fn an_idle_turn_reads_once_and_makes_no_claim_of_the_index_work() {
         tools: storyos_application::NoToolDestination,
         embeddings: NoEmbeddings,
     };
-    let mut index = None;
+    let mut index = Background::default();
     let reads_and_claims = |store: &RaceStore| {
         let work = store.work.lock().unwrap();
         (work.index_reads, work.index_claim_calls)
@@ -875,5 +888,42 @@ async fn with_no_listener_connection_the_worker_turns_each_30_seconds() {
     assert_eq!(
         (stopped.is_err(), idle_turns(&store, start)),
         (true, seconds([0, 30, 60, 90]))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_lock_wait_stops_the_index_after_its_first_vector_and_keeps_the_due_row() {
+    let store = index_store(0);
+    let destination = fake_destination();
+    let mut background = Background::default();
+    assert!(step(&store, &destination, &mut background).await);
+    {
+        let mut work = store.work.lock().unwrap();
+        work.command_waiting = true;
+        work.schedule_rows = 1;
+    }
+    // The first embedding request queued an author Run.
+    assert!(step(&store, &destination, &mut background).await);
+    assert!(!step(&store, &destination, &mut background).await);
+    assert!(!step(&store, &destination, &mut background).await);
+    assert_eq!(store.work.lock().unwrap().schedule_rows, 1);
+    store.work.lock().unwrap().command_waiting = false;
+    assert!(step(&store, &destination, &mut background).await);
+    assert!(!step(&store, &destination, &mut background).await);
+    // The previous lease expires. The next claim uses the first vector again.
+    store.work.lock().unwrap().index_claimed = false;
+    assert!(step(&store, &destination, &mut background).await);
+    assert!(step(&store, &destination, &mut background).await);
+    assert_eq!(
+        store.work.lock().unwrap().events,
+        [
+            "index_claim",
+            "request",
+            "agent_run",
+            "schedule",
+            "index_claim",
+            "request",
+            "completed"
+        ]
     );
 }

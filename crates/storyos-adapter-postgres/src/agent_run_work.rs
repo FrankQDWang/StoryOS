@@ -1,5 +1,5 @@
 use storyos_application::{
-    AgentRunWorkStore, ClaimedAgentRun, CommittedCancellation, CompleteAgentRun,
+    AgentRunClaim, AgentRunWorkStore, ClaimedAgentRun, CommittedCancellation, CompleteAgentRun,
     CompleteAgentRunError, DestinationRequest, DispatchClaim, ProjectId, ProjectReadError,
     ProjectScope, RequestAttempt, UserId,
 };
@@ -15,29 +15,56 @@ use crate::model_attempt_record::ModelAttemptRecord;
 use super::*;
 use crate::update_project_assistance::read_assistance_record;
 
+const COMMAND_WAITING: &str = "EXISTS (
+    SELECT 1 FROM pg_catalog.pg_stat_activity
+     WHERE datname = current_database() AND usename = session_user AND pid <> pg_backend_pid()
+       AND state = 'active' AND wait_event_type = 'Lock'
+       AND starts_with(application_name, 'storyos_command:'))";
+
 impl AgentRunWorkStore for PostgresProjectReader {
+    async fn command_waiting(&self) -> Result<bool, ProjectReadError> {
+        let client = self.connect().await?;
+        let row = client
+            .query_one(&format!("SELECT {COMMAND_WAITING}"), &[])
+            .await
+            .map_err(read_error)?;
+        Ok(row.get(0))
+    }
+
     async fn claim_next_agent_run(
         &self,
         adapters: &[ModelAdapter],
-    ) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
+    ) -> Result<AgentRunClaim, ProjectReadError> {
         self.require_release1_storage_activation_proof()
             .await
             .map_err(ProjectReadError::unavailable)?;
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
-        crate::export_work::set_worker_scope(&transaction).await?;
+        let scope = crate::export_work::WORKER_SCOPE;
+        let command_waiting = transaction
+            .query_one(
+                &format!("{scope}, {COMMAND_WAITING} AS command_waiting"),
+                &[],
+            )
+            .await
+            .map_err(read_error)?
+            .get("command_waiting");
         let lease_seconds = i64::try_from(self.readable_export_lease_ttl.as_secs())
             .map_err(ProjectReadError::unavailable)?;
         let model_kinds = adapters
             .iter()
             .map(|adapter| adapter.kind())
             .collect::<Vec<_>>();
-        let claimed = claim_agent_run_row(&transaction, lease_seconds, &model_kinds).await?;
+        let claimed =
+            claim_agent_run_row(&transaction, lease_seconds, &model_kinds, command_waiting).await?;
         if let Some(claim) = &claimed {
             end_subrun_claims(&transaction, claim).await?;
         }
         transaction.commit().await.map_err(read_error)?;
-        Ok(claimed)
+        Ok(AgentRunClaim {
+            run: claimed,
+            command_waiting,
+        })
     }
 }
 
@@ -92,6 +119,7 @@ async fn claim_agent_run_row(
     transaction: &crate::statement_cache::Transaction<'_>,
     lease_seconds: i64,
     model_kinds: &[&str],
+    command_waiting: bool,
 ) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
     let run_kinds = AgentRunKind::DISPATCHED.map(AgentRunKind::name);
     let claimed = transaction
@@ -105,6 +133,8 @@ async fn claim_agent_run_row(
                   -- The Worker selects a cancelled Subrun only for the duties of a cancelled
                   -- Run (ADR 0103).
                   AND (run.run_kind = ANY($3::text[]) OR run.status = 'cancelled')
+                  -- Only a new background step can wait. Recovery and cancellation keep their claims.
+                  AND (NOT $5 OR run.status <> 'queued' OR run.run_kind = $4)
                   AND (run.status = 'queued'
                    OR (
                      run.status = 'claimed'
@@ -142,6 +172,7 @@ async fn claim_agent_run_row(
                 &model_kinds,
                 &run_kinds.as_slice(),
                 &AgentRunKind::Author.name(),
+                &command_waiting,
             ],
         )
         .await

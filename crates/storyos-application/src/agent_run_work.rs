@@ -47,18 +47,27 @@ impl std::error::Error for CompleteAgentRunError {
     }
 }
 
+/// The claim and the state of the Project commands at the start of the turn.
+pub struct AgentRunClaim {
+    pub run: Option<ClaimedAgentRun>,
+    pub command_waiting: bool,
+}
+
 /// Claims one queued or lease-expired AgentRun for the Worker.
 pub trait AgentRunWorkStore: Sync {
+    /// Checks for a waiting Project command between two steps of a one-shot index claim.
+    fn command_waiting(&self) -> impl Future<Output = Result<bool, ProjectReadError>> + Send;
+
     /// Claims only an AgentRun whose Model Registration binds one of `adapters`.
     fn claim_next_agent_run(
         &self,
         adapters: &[ModelAdapter],
-    ) -> impl Future<Output = Result<Option<ClaimedAgentRun>, ProjectReadError>> + Send;
+    ) -> impl Future<Output = Result<AgentRunClaim, ProjectReadError>> + Send;
 }
 
 pub async fn claim_next_agent_run(
     store: &impl AgentRunWorkStore,
     adapters: &[ModelAdapter],
-) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
+) -> Result<AgentRunClaim, ProjectReadError> {
     store.claim_next_agent_run(adapters).await
 }

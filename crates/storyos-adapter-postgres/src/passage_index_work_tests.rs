@@ -329,7 +329,23 @@ async fn one_claim_holds_the_work_after_the_quiet_time_and_its_steps_complete_it
     );
     wake(&admin, &scope).await;
     let fourth = claim(&store, FAKE_ONLY).await.unwrap();
-    assert_eq!(steps(&store, &fourth).await, ["completed"]);
+    // A deferred claim can expire after an edit. The next claim still waits for that edit.
+    admin.batch_execute("BEGIN").await.unwrap();
+    deploy(&admin).await;
+    mark_passage_index_work(
+        &admin,
+        &scope,
+        MarkedChapters::Changed(&[&chapter.chapter_id]),
+    )
+    .await
+    .unwrap();
+    admin.batch_execute("COMMIT").await.unwrap();
+    expire(&admin, &scope).await;
+    assert_eq!(claim(&store, FAKE_ONLY).await, None);
+    wake(&admin, &scope).await;
+    let fifth = claim(&store, FAKE_ONLY).await.unwrap();
+    assert_eq!(fifth.mark_generation, fourth.mark_generation + 1);
+    assert_eq!(steps(&store, &fifth).await, ["completed"]);
     assert_eq!(settlements(&admin, &scope).await.len(), 4);
     assert_eq!(claim(&store, FAKE_ONLY).await, None);
 }

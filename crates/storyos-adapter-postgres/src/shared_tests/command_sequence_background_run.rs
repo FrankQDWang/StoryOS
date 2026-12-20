@@ -31,5 +31,5 @@ pub(crate) async fn claim_in_project(
         .await
         .unwrap();
     others.batch_execute("ROLLBACK").await.unwrap();
-    claimed
+    claimed.run
 }

@@ -73,12 +73,19 @@ impl ArchiveExportWorkStore for RecordingStore {
 }
 
 impl AgentRunWorkStore for RecordingStore {
+    async fn command_waiting(&self) -> Result<bool, ProjectReadError> {
+        unreachable!("the store has no index work")
+    }
+
     async fn claim_next_agent_run(
         &self,
         adapters: &[ModelAdapter],
-    ) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
+    ) -> Result<storyos_application::AgentRunClaim, ProjectReadError> {
         self.record(format!("agent_run {adapters:?}"));
-        Ok(None)
+        Ok(storyos_application::AgentRunClaim {
+            run: None,
+            command_waiting: false,
+        })
     }
 }
 

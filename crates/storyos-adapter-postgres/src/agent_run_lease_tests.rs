@@ -105,7 +105,7 @@ async fn claim_of_another_worker(store: &PostgresProjectReader, run_id: &str) ->
         .await
         .unwrap();
     others.batch_execute("ROLLBACK").await.unwrap();
-    claimed.map(|claim| claim.run_id)
+    claimed.run.map(|claim| claim.run_id)
 }
 
 #[tokio::test]
