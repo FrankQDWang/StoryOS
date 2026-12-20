@@ -2,14 +2,18 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use storyos_core::{ModelAdapter, NativeStreamItem, StreamItemRole, StreamItemState};
+use storyos_core::{
+    AgentRunKind, ExposureFacts, HOST_FAKE_TOOL_LOOP_REGISTRATION, ModelAdapter, NativeStreamItem,
+    StreamItemRole, StreamItemState, ToolChoice, ToolExposure,
+};
 
 use crate::model_gateway_ports::{
-    CommittedCancellation, ContractFaultObserver, ContractFaultPoint, DestinationRequest,
-    DispatchClaim, DispatchRecord, GatewayClock, ModelDispatchStore, ModelProviderAdapter,
-    ModelStreamSink, NextDispatchWork, Observation, PreDispatchRefusal, PreparedRequest,
-    ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestRoute, ResponseReference,
-    RetrievePurpose, RetrieveRequest, StreamControl, StreamStop, WirePayloadProjection,
+    CommittedCancellation, ContractFaultObserver, ContractFaultPoint, CreatePurpose, CreateRequest,
+    DestinationRequest, DispatchClaim, DispatchRecord, GatewayClock, ModelDispatchStore,
+    ModelProviderAdapter, ModelStreamSink, NextDispatchWork, Observation, PreDispatchRefusal,
+    PreparedRequest, PriorInput, PriorResponseCalls, ReferenceRetrieval, ReportedBinding,
+    RequestAttempt, RequestRoute, ResponseReference, StreamControl, StreamStop,
+    WirePayloadProjection,
 };
 use crate::{
     ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, ProjectId, ProjectScope, UserId,
@@ -37,7 +41,7 @@ enum Append {
     Unavailable,
 }
 
-/// A store with one claimed Retrieve. Each append transaction takes the next scripted result,
+/// A store with one new Create. Each append transaction takes the next scripted result,
 /// and commits when the script is empty.
 struct ScriptedStore {
     work: Mutex<VecDeque<NextDispatchWork>>,
@@ -49,7 +53,7 @@ impl ScriptedStore {
     fn new(appends: &[Append]) -> Self {
         Self {
             work: Mutex::new(VecDeque::from([NextDispatchWork::Request(Box::new(
-                DestinationRequest::Retrieve(retrieve()),
+                DestinationRequest::Create(create()),
             ))])),
             appends: Mutex::new(appends.iter().copied().collect()),
             steps: Mutex::new(Vec::new()),
@@ -81,7 +85,9 @@ impl ModelDispatchStore for ScriptedStore {
         _request: &DestinationRequest,
         _projection: &WirePayloadProjection,
     ) -> Result<Option<DispatchClaim>, CompleteAgentRunError> {
-        unreachable!("the Retrieve is already claimed")
+        Ok(Some(DispatchClaim {
+            model_attempt_id: "attempt".to_owned(),
+        }))
     }
 
     async fn append_model_stream_events(
@@ -110,7 +116,7 @@ impl ModelDispatchStore for ScriptedStore {
                 model_attempt_id: dispatch.model_attempt_id.clone(),
                 response_reference: None,
                 abort_attempt: RequestAttempt::New,
-                route: retrieve().route,
+                route: route(),
             }))),
             Append::Contended => Err(CompleteAgentRunError::Contended(error())),
             Append::Unavailable => Err(CompleteAgentRunError::Unavailable(error())),
@@ -180,13 +186,13 @@ impl ModelProviderAdapter for ScriptedStream {
         &self,
         request: &DestinationRequest,
     ) -> Result<PreparedRequest<()>, PreDispatchRefusal> {
-        if !matches!(request, DestinationRequest::Retrieve(_)) {
+        if !matches!(request, DestinationRequest::Create(_)) {
             return Err(PreDispatchRefusal::UnsupportedRequest);
         }
         Ok(PreparedRequest {
             projection: WirePayloadProjection {
                 execution_profile: "test".to_owned(),
-                mapping_revision: "test".to_owned(),
+                mapping_revision: HOST_FAKE_TOOL_LOOP_REGISTRATION.mapping_revision.to_owned(),
                 digest: "test".to_owned(),
                 serialized_payload: None,
                 cache_setting: None,
@@ -252,6 +258,7 @@ fn append(items: &[&str], reference: Option<&str>) -> Step {
     }
 }
 
+const CLAIMED: Step = Step::Reached(ContractFaultPoint::DispatchClaimed);
 const COMMITTED: Step = Step::Reached(ContractFaultPoint::StreamCommitted);
 
 fn unknown() -> Step {
@@ -272,6 +279,7 @@ async fn a_contended_commit_runs_again_and_the_stream_continues() {
     assert_eq!(
         store.steps(),
         vec![
+            CLAIMED,
             append(&["a"], None),
             COMMITTED,
             append(&["b"], None),
@@ -302,6 +310,7 @@ async fn exhausted_retries_keep_the_events_for_the_next_commit() {
     assert_eq!(
         store.steps(),
         vec![
+            CLAIMED,
             append(&["a", "b", "c"], Some("resp_1")),
             COMMITTED,
             append(&["d"], None),
@@ -323,7 +332,12 @@ async fn the_last_deferred_events_commit_before_the_observation() {
     assert_eq!(stream.controls(), vec![StreamControl::Continue; 2]);
     assert_eq!(
         store.steps(),
-        vec![append(&["a"], Some("resp_2")), COMMITTED, unknown()]
+        vec![
+            CLAIMED,
+            append(&["a"], Some("resp_2")),
+            COMMITTED,
+            unknown()
+        ]
     );
 }
 
@@ -357,6 +371,7 @@ async fn cancellation_stops_the_stream_without_a_final_retry_of_deferred_items()
     assert_eq!(
         store.steps(),
         [
+            CLAIMED,
             append(&["a"], None),
             COMMITTED,
             unknown(),
@@ -377,7 +392,7 @@ async fn contention_that_continues_stops_the_stream() {
     controls.push(StreamControl::Stop);
     assert_eq!(stream.controls(), controls);
     assert_eq!(clock.waits(), 10);
-    assert_eq!(store.steps(), vec![unknown()]);
+    assert_eq!(store.steps(), vec![CLAIMED, unknown()]);
 }
 
 #[tokio::test]
@@ -389,7 +404,7 @@ async fn an_error_that_is_not_contention_stops_the_stream_at_once() {
     run(&store, &stream, &clock).await;
 
     assert_eq!(stream.controls(), vec![StreamControl::Stop]);
-    assert_eq!(store.steps(), vec![unknown()]);
+    assert_eq!(store.steps(), vec![CLAIMED, unknown()]);
     assert_eq!(clock.waits(), 0);
 }
 
@@ -416,29 +431,55 @@ fn reference(reference_id: &str) -> ResponseReference {
             owner_user_id: None,
             conversation_id: None,
             destination_identity: None,
-            mapping_revision: "test".to_owned(),
+            mapping_revision: HOST_FAKE_TOOL_LOOP_REGISTRATION.mapping_revision.to_owned(),
         },
     }
 }
 
-fn retrieve() -> RetrieveRequest {
-    RetrieveRequest {
-        attempt: RequestAttempt::Claimed(DispatchClaim {
-            model_attempt_id: "attempt".to_owned(),
-        }),
-        route: RequestRoute {
-            adapter: ModelAdapter::HostFake,
-            provider_model_id: "test".to_owned(),
-            mapping_revision: "test".to_owned(),
-            endpoint: None,
-            credential_reference: None,
-            bounds: None,
-            reasoning_effort: None,
-        },
-        purpose: RetrievePurpose::OriginalResult,
-        original_model_attempt_id: "attempt".to_owned(),
-        response_reference: "resp_0".to_owned(),
+fn route() -> RequestRoute {
+    RequestRoute {
+        adapter: HOST_FAKE_TOOL_LOOP_REGISTRATION.adapter,
+        provider_model_id: HOST_FAKE_TOOL_LOOP_REGISTRATION
+            .provider_model_id
+            .to_owned(),
+        mapping_revision: HOST_FAKE_TOOL_LOOP_REGISTRATION.mapping_revision.to_owned(),
+        endpoint: None,
+        credential_reference: None,
+        bounds: None,
+        reasoning_effort: None,
+    }
+}
+
+fn create() -> CreateRequest {
+    CreateRequest {
+        attempt: RequestAttempt::New,
+        purpose: CreatePurpose::Decision,
+        route: route(),
+        author_message: "Comment on the rain.".to_owned(),
+        chapter_id: "chapter".to_owned(),
+        passage_resolution: None,
+        passage_input: None,
+        context: Vec::new(),
+        earlier_author_messages: Vec::new(),
+        earlier_turns: None,
         declared_targets: Vec::new(),
+        selection_references: Vec::new(),
+        previous_response_reference: None,
+        prior_input: PriorInput::Current,
+        prior_response: PriorResponseCalls::Other,
+        tool_exposure: ToolExposure::compute(&ExposureFacts {
+            bound: &[],
+            model_registration_revision: HOST_FAKE_TOOL_LOOP_REGISTRATION.revision,
+            skill_catalog: false,
+            memory_use: false,
+            hybrid_search: false,
+            run_kind: AgentRunKind::Author,
+        }),
+        tool_choice: ToolChoice::Required,
+        run_step: AgentRunKind::Author.run_step_place(/*decision_position*/ 0),
+        successor_of: None,
+        tool_outputs: Vec::new(),
+        unexecuted_call_ids: Vec::new(),
     }
 }
 

@@ -5,12 +5,6 @@ use storyos_core::AgentRunKind;
 
 use super::{RunPhaseRow, complete_unavailable};
 
-/// Locks the fenced AgentRun row with its active decision Context Assembly and Model Attempt.
-/// When a compaction committed the Context Assembly of the later request, that one is active.
-/// The claim of a Subrun is valid only while the claim of its parent Run has its lease. Thus a
-/// pause, a cancellation, or a lost lease of the parent stops the Subrun work, and the stopped
-/// work records no response. A cancelled Subrun keeps its claim for the duties of a cancelled Run
-/// (ADR 0103).
 pub(crate) async fn load_run_phase(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -37,6 +31,9 @@ pub(crate) async fn lock_stream_run(
     })
 }
 
+/// Both callers need the same Run fence and active Context Assembly after compaction.
+/// A Subrun depends on its parent lease, except that a cancelled Subrun must still
+/// complete its cancellation duties (ADR 0103).
 async fn lock_run_phase(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

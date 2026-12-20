@@ -27,7 +27,7 @@ pub(crate) struct GatewaySink<'a, S, O, C> {
     claim: &'a ClaimedAgentRun,
     dispatch: &'a DispatchClaim,
     cancellation: Option<CommittedCancellation>,
-    /// The events and the reference that are not durable yet, in stream order.
+    /// A deferred batch must survive the return to the caller.
     pending: Vec<NativeStreamItem>,
     pending_reference: Option<ResponseReference>,
     deferred: u64,
@@ -83,8 +83,8 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         events: &[NativeStreamItem],
         reference: Option<&ResponseReference>,
     ) -> StreamControl {
-        // The adapter keeps this batch through all immediate retries. Only a deferred
-        // commit needs its own copy, in order with the events that follow it.
+        // The caller keeps the batch through immediate retries. The store needs
+        // one ordered slice when earlier events also wait for a commit.
         let batch = if self.pending.is_empty() {
             events
         } else {
