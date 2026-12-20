@@ -271,7 +271,9 @@ test.each(["info", "warn"])("the retry of a failed claim and a failed Retrieve k
     "Host-fake advice", "fc_finish", "used_memory", ...recovery.canaries]);
 });
 
-test.each(["info", "warn"])("control conflicts and Subrun failures keep only verified IDs at %s", async (level) => {
+const holdMs = { renewal: 20, deferred: 50, final: 250 };
+
+test.each(["info", "warn"])("control conflicts and Subrun failures keep verified IDs and durations at %s", async (level) => {
   await drainLeftoverWork();
   const applicationName = canary("database").replaceAll("-", "_");
   const databaseUrl = canaryDatabaseUrl(applicationName);
@@ -365,11 +367,22 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
     ["Worker attempt failed", childId, undefined],
     ["Run Lease renewal failed", childId, attemptId],
     ["Model Stream Event append deferred", childId, attemptId],
+    ["Model Stream Event append failed", childId, attemptId],
   ]);
+  // Each operation starts after the previous warning. Date.parse discards fractions of a millisecond.
+  const times = warnings.map((line) => {
+    assert.ok("timestamp" in line && typeof line.timestamp === "string");
+    return Date.parse(line.timestamp);
+  });
+  for (const [index, minimum] of [holdMs.renewal, holdMs.deferred, holdMs.final].entries()) {
+    const elapsed = warnings[index + 1]!.fields.elapsed_us;
+    const windowMs = times[index + 1]! - times[index]! + 1;
+    assert.ok(typeof elapsed === "number" && elapsed >= minimum * 1000 && elapsed <= windowMs * 1000);
+  }
   if (level === "warn") assert.ok(lines.every((line) => line.span === undefined && line.level === "WARN"));
 });
 
-// Fail the first dispatch claim of the child, then a renewal and the three tries of its first stream commit.
+// Fail all three attempts of the deferred commit and all three of the final commit.
 async function failSubrun(projectId: string, storeError: string, level: string, databaseUrl: string, credential: string) {
   await queryStoryOSPostgres(`
     CREATE SEQUENCE storyos.child_dispatch;
@@ -380,6 +393,15 @@ async function failSubrun(projectId: string, storeError: string, level: string, 
     BEGIN
       IF EXISTS (SELECT 1 FROM storyos.subrun_requests WHERE subrun_run_id = NEW.run_id)
          AND nextval(TG_ARGV[0]::regclass) <= TG_ARGV[1]::int THEN
+        IF TG_NAME = 'child_renewal' THEN
+          PERFORM pg_sleep(${holdMs.renewal} / 1000.0);
+        ELSIF TG_NAME = 'child_stream' THEN
+          CASE currval('storyos.child_stream')
+            WHEN 1 THEN PERFORM pg_sleep(${holdMs.deferred} / 1000.0);
+            WHEN 4 THEN PERFORM pg_sleep(${holdMs.final} / 1000.0);
+            ELSE NULL;
+          END CASE;
+        END IF;
         RAISE EXCEPTION '${storeError}' USING ERRCODE = '40001';
       END IF;
       RETURN NEW;
@@ -392,7 +414,7 @@ async function failSubrun(projectId: string, storeError: string, level: string, 
       EXECUTE FUNCTION storyos.fail_child_step('storyos.child_renewal', '1');
     CREATE TRIGGER child_stream BEFORE UPDATE OF payload ON storyos.model_attempts
       FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid AND NEW.decision_id IS NULL)
-      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '3');`);
+      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '6');`);
   try {
     return await runWorker(["--once"], { databaseUrl, extraEnv: {
       STORYOS_LOG: level, STORYOS_AGENT_PLAN_API_KEY: credential,
