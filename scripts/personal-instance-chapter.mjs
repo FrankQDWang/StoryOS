@@ -4,7 +4,8 @@
 // write <baseUrl> <session> <text>: makes one Project with one Volume and one Chapter through the public commands,
 // puts <text> into the Chapter, and prints the Project ID and the Chapter ID.
 // read <baseUrl> <session> <projectId> <chapterId>: prints the text of the Chapter.
-// resume opens the restored Project, writes more text and requests an export. verify reads the export.
+// resume <baseUrl> <session> <projectId> <chapterId> <oldText> <addition>: saves and prints the export ID.
+// verify <baseUrl> <session> <projectId> <exportId> <expected>: checks the text of the export.
 import {
   applyAuthorEdit, createChapter, createEditorSession, createProject, createProjectChallenge,
   createProjectCommandChallenge, createVolume, digestApplyAuthorEdit, digestCreateChapter, digestCreateEditorSession,
@@ -140,5 +141,8 @@ if (mode === "write" && rest.length === 1) {
     throw new Error("the export did not contain the saved Chapter");
   }
 } else {
-  throw new Error("expected write, read, resume, or verify with the arguments of the restore drill");
+  throw new Error("usage: personal-instance-chapter.mjs write <baseUrl> <session> <text> | "
+    + "read <baseUrl> <session> <projectId> <chapterId> | "
+    + "resume <baseUrl> <session> <projectId> <chapterId> <oldText> <addition> | "
+    + "verify <baseUrl> <session> <projectId> <exportId> <expected>");
 }

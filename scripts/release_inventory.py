@@ -16,45 +16,63 @@ RELEASE = re.compile(r"[0-9a-f]{12}")
 BACKUP = re.compile(r"storyos-[0-9]{8}T[0-9]{6}\.[0-9]{9}Z\.dump")
 IDENTITY = "storage-identity.json"
 BINARIES = {"storyos-server", "storyos-storage", "storyos-worker"}
+IDENTITY_FIELDS = {
+    "catalog_id", "catalog_checksum", "migration_chain_id", "migration_chain_digest",
+    "database_schema_identity", "active_schema_version", "public_release", "route_catalog_id",
+    "route_catalog_sha256",
+}
 
 
-def files(directory):
-    """Visit leaf entries without following links."""
+def entries(directory):
+    """The Server also checks empty Web directories. Do not follow links."""
     for path in directory.iterdir():
-        mode = path.lstat().st_mode
-        if stat.S_ISDIR(mode):
-            yield from files(path)
-        else:
-            yield path
+        yield path
+        if stat.S_ISDIR(path.lstat().st_mode):
+            yield from entries(path)
 
 
 def package_digest(directory, proof, contents=None):
-    """Bind the identity to the exact contents. Only the descriptor itself is outside the digest."""
+    """Bind the identity to the layout and exact bytes. Exclude only the descriptor itself."""
     digest = hashlib.sha256(json.dumps(proof, sort_keys=True).encode())
-    for path in sorted(files(directory) if contents is None else contents):
-        if not stat.S_ISREG(path.lstat().st_mode):
+    for path in sorted(entries(directory) if contents is None else contents):
+        mode = path.lstat().st_mode
+        name = path.relative_to(directory).as_posix().encode()
+        if stat.S_ISDIR(mode):
+            digest.update(name + b"/\0")
+        elif not stat.S_ISREG(mode):
             raise ValueError("a package must contain only directories and regular files")
-        if path != directory / IDENTITY:
-            digest.update(path.relative_to(directory).as_posix().encode() + b"\0")
+        elif path != directory / IDENTITY:
+            digest.update(name + b"\0")
             with path.open("rb") as source:
                 digest.update(hashlib.file_digest(source, "sha256").digest())
     return digest.hexdigest()
 
 
+def service_modes(directory, contents):
+    """The operator can be root. Require access in each class without assuming group membership."""
+    for path in [directory.parent.parent, directory.parent, directory, *contents]:
+        mode = path.lstat().st_mode
+        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            return False
+        required = 0o555 if stat.S_ISDIR(mode) or path.name in BINARIES else 0o444
+        if mode & required != required:
+            return False
+    return all((directory / name).is_file() for name in BINARIES)
+
+
 def package_identity(directory, contents):
     metadata = directory / IDENTITY
-    if any(not stat.S_ISREG(path.lstat().st_mode) for path in contents):
-        return None, "stale"
     if metadata not in contents:
         return None, "unknown"
     try:
+        if not service_modes(directory, contents):
+            return None, "stale"
         record = json.loads(metadata.read_bytes())
         manifest = json.loads((directory / "web/manifest.json").read_bytes())
         commit = manifest["source_commit"]
         proof = record["identity"]
         if (not re.fullmatch("[0-9a-f]{40}", commit) or commit[:12] != directory.name
-                or not all(directory / name in contents and os.access(directory / name, os.X_OK) for name in BINARIES)
-                or not isinstance(proof, dict) or not proof
+                or not isinstance(proof, dict) or proof.keys() != IDENTITY_FIELDS
                 or package_digest(directory, proof, contents) != record["binding"]):
             return None, "stale"
         return proof, "verified"
@@ -79,7 +97,7 @@ def dump_identity(dump):
         if len(fields) != len(values) or values.pop("proof_id") != "release-1" or values.pop("phase") != "active":
             return None
         del values["activated_at"]
-        return values
+        return values if values.keys() == IDENTITY_FIELDS else None
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
         return None
 
@@ -110,7 +128,7 @@ def inventory(args):
     other_entries = 0
     for directory in sorted(releases.iterdir()):
         is_directory = stat.S_ISDIR(directory.lstat().st_mode)
-        paths = list(files(directory)) if is_directory else [directory]
+        paths = list(entries(directory)) if is_directory else [directory]
         counts = sizes(paths)
         release_files.update(counts)
         if not is_directory or not RELEASE.fullmatch(directory.name):
@@ -128,7 +146,7 @@ def inventory(args):
         return {"release": name, "status": state}
 
     current = reference("active", active)
-    rollback = reference("rollback", args.rollback) if args.rollback else {"status": "unknown"}
+    rollback = reference("rollback", args.rollback) if args.rollback else {"release": None, "status": "unspecified"}
     backups = []
     declared = set(args.daily + args.upgrade)
     now = int(time.time())
@@ -151,15 +169,17 @@ def inventory(args):
         elif not candidates:
             match = "unknown" if len(identities) != len(packages) else "missing"
         else:
-            match = "compatible" if len(candidates) == 1 else "ambiguous"
+            match = "compatible"
+        selection = "ambiguous" if len(candidates) > 1 else "unique" if candidates else "none"
         for name in candidates:
-            packages[name]["references"].append(origin)
+            role = origin if len(roles) == 1 else "conflicting_backup" if roles else "unclassified_backup"
+            packages[name]["references"].append(role)
         age = now - int(entry.st_mtime)
         backups.append({"dump": dump.name if BACKUP.fullmatch(dump.name) else None, "origin": origin,
                         "bytes": entry.st_size, "age_seconds": age, "older_than_48h": age > 172800,
-                        "match": match, "releases": candidates})
+                        "match": match, "selection": selection, "releases": candidates})
     for package in packages.values():
-        package["references"] = sorted(set(package["references"])) or ["unclassified"]
+        package["references"] = sorted(set(package["references"]))
     return {"active": current, "rollback": rollback, "releases": packages, "backups": backups,
             "unclassified_entries": other_entries, "release_bytes": sum(release_files.values()),
             "backup_bytes": sum(backup_files.values()), "unique_bytes": sum((release_files | backup_files).values()),

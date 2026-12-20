@@ -5,8 +5,8 @@
 # through the packaged Server, runs deploy/personal-instance/backup.sh, runs restore.sh into a second new
 # database of the provider image (its admin login is not a superuser) with the restore step of
 # scripts/lib/personal-instance-restore.sh, reads the counts of that step, starts the packaged Server on it with no
-# run of storyos-storage, and checks the restored text, the next save, and its export. The two scripts run in a container of the
-# PostgreSQL image, which has psql and pg_dump of PostgreSQL 17.
+# run of storyos-storage, and checks the restored text, the next save, and its export.
+# The two scripts run in the PostgreSQL image, which has psql and pg_dump of PostgreSQL 17.
 set -eu
 repository_root=$(cd "$(dirname "$0")/.." && pwd)
 . "$repository_root/scripts/lib/controlled-postgres.sh"
@@ -89,7 +89,7 @@ mkdir "$work/bin"
 printf '#!/bin/sh\nexec docker exec -i %s pg_restore "$@"\n' "$drill-a" > "$work/bin/pg_restore"
 chmod 700 "$work/bin/pg_restore"
 matched=$(PATH="$work/bin:$PATH" python3 "$repository_root/scripts/verify-release-inventory.py" "$work" "$package" "$dump")
-package="$work/releases/$matched"
+package="$work/instance/releases/$matched"
 echo "The inventory matched both dump proofs, counted each file once and detected the gaps"
 
 start_postgres "$drill-b" "$storyos_provider_postgres_image"

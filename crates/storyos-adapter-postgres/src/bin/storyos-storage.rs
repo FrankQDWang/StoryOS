@@ -7,12 +7,14 @@ use storyos_adapter_postgres::{
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    if env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--print-identity")
-    {
-        println!("{}", packaged_storage_identity());
-        return ExitCode::SUCCESS;
+    let mut arguments = env::args_os().skip(1);
+    if let Some(argument) = arguments.next() {
+        if argument == "--print-identity" && arguments.next().is_none() {
+            println!("{}", packaged_storage_identity());
+            return ExitCode::SUCCESS;
+        }
+        eprintln!("usage: storyos-storage [--print-identity]");
+        return ExitCode::from(2);
     }
     match env::var("STORYOS_STORAGE_ADMIN_URL") {
         Ok(admin_url) => match activate_release1_storage(&admin_url).await {

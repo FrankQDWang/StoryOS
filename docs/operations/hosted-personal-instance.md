@@ -106,58 +106,49 @@ The dump is a backup of the whole instance, and not Project Restore. The dumps s
 
 ## The release inventory
 
-Use [the inventory command](../../scripts/release_inventory.py) on demand on the VPS, with
-Python 3.11 or later and the PostgreSQL 17 client on the path. Run outside a backup or upgrade
-so that the files stay the same. Use a trusted copy of the script. Keep its JSON on the host.
-These commands read the backup status, the installed files and the total journal use separately.
+Use [the inventory command](../../scripts/release_inventory.py) on demand with Python 3.11 or later and the PostgreSQL 17 client. Run it on the VPS outside a backup or upgrade so the files stay the same. Keep its JSON on the host. The deployment scripts do not install this tool.
+
+1. On the Mac, use the trusted StoryOS checkout. Set `commit` to the full ID of the approved release that supplies the tool. Set `port` and `destination` to the SSH port and destination that you use for `push.sh`. Copy the tracked script. Keep the SHA-256 value on the Mac.
+
+   ```sh
+   file=$(mktemp)
+   git show "$commit:scripts/release_inventory.py" >"$file" &&
+     shasum -a 256 "$file" &&
+     scp -P "$port" "$file" "$destination:storyos-inventory.py"
+   rm "$file"
+   ```
+
+2. On the VPS, set `digest` to the SHA-256 value from the Mac. Put the copy in a file that only root can change. Verify that copy before use. Stop on any failure. The copy in `/run` does not stay through a reboot.
+
+   ```sh
+   sudo install -o root -g root -m 600 "$HOME/storyos-inventory.py" /run/storyos-inventory.py &&
+     printf '%s  /run/storyos-inventory.py\n' "$digest" | sudo sha256sum --check -
+   ```
+
+3. Read the backup status, the inventory and the total journal use separately. The inventory runs no installed release binary and no SQL.
+
+   ```sh
+   sudo sh /opt/storyos/deploy/backup-status.sh
+   sudo /usr/bin/python3 -I -B /run/storyos-inventory.py
+   sudo journalctl --disk-usage
+   ```
+
+The target of `/opt/storyos/current` gives the active release. Use `--rollback` with the 12-character release ID from the last verified switch. Its default is `unspecified`. A rollback reference records a package to keep. After a migration it can need a restore into a new database. For each known dump, give its file name with `--daily` from the timer record or `--upgrade` from the upgrade record. Both scripts use the same name format. A date alone cannot identify a release or an upgrade. The next command uses fictional values.
 
 ```sh
-sudo sh /opt/storyos/deploy/backup-status.sh
-sudo python3 release_inventory.py
-sudo journalctl --disk-usage
-```
-
-The target of `/opt/storyos/current` gives the active release. Use `--rollback` with the
-12-character release ID from the last verified switch. A rollback reference records a package
-to keep. After a migration it can need a restore into a new database. For each known dump,
-give its file name with `--daily` from the timer record or `--upgrade` from the upgrade record.
-Both scripts use the same name format. Without a record, leave the origin unclassified.
-A date alone cannot identify a release or an upgrade. The next command uses fictional values.
-
-```sh
-sudo python3 release_inventory.py --rollback 0123456789ab \
+sudo /usr/bin/python3 -I -B /run/storyos-inventory.py --rollback 0123456789ab \
   --daily storyos-20261219T030000.000000001Z.dump \
   --upgrade storyos-20261219T090000.000000002Z.dump
 ```
 
-- `unique_bytes` counts the lengths of regular files in the release directories and the
-  backup files once per device and inode. Keep this total separate from the overlapping
-  references to the same package. It excludes directory and link overhead, uploaded archives
-  outside these paths, database storage and the host journal. The journal also holds other
-  services. Its size cannot give the cost of the StoryOS services alone.
-- At build time, `storyos-storage --print-identity` reads the packaged Storage Activation
-  identity without a database connection. `storage-identity.json` binds it to the file names
-  and bytes of the package. Keep the original archive and its checksum. The local binding
-  detects stale files and does not authenticate a package from an untrusted source.
-- The inventory reads only the activation proof table with `pg_restore` to standard output
-  inside the command. It runs no SQL or installed binary. A verified package has the expected
-  source prefix, executables and file digest. An old package with no descriptor is unknown.
-  A changed file or binding is stale. Never add a descriptor by hand.
-- A compatible candidate matches the active proof in the dump on all nine identity fields.
-  The match does not prove that the entire dump loads. Missing means no compatible package
-  was found with all identities available. An unreadable proof or an unresolved gap gives
-  unknown. Multiple matching packages or conflicting origins give ambiguous. Keep each
-  candidate. No missing reference or other result permits deletion.
-- A missing active package, an unresolved requested rollback or dump, no dumps, a conflicting
-  origin or a dump without one compatible candidate gives a nonzero exit. The age flag is
-  per dump. Keep using `backup-status.sh` for the service result and the age of the newest dump.
+- `unique_bytes` counts regular file lengths once per device and inode in the releases tree and directly in the backup directory. It excludes directory and link overhead, archives outside these paths, database storage and the host journal. The journal also holds other services.
+- At build time, `storyos-storage --print-identity` reads the packaged Storage Activation identity without a database connection. Only a call with no arguments can activate storage. `storage-identity.json` binds the identity to the package layout and file bytes. Keep the trusted archive and checksum. A local binding detects changes and does not authenticate an untrusted package.
+- A verified package has the expected source prefix, binaries, layout and digest. The check requires read permission in each mode class and execute permission in each class for directories and binaries, from the installation root down. It can reject a more restrictive installation. It cannot prove access through parent directories, ACLs, host policies or mount options. A failed check gives `stale`. An old package without a descriptor gives `unknown`. Never add a descriptor by hand.
+- The inventory uses `pg_restore` to read only the activation proof table. A compatible candidate matches all nine identity fields of the active proof. The match does not prove the whole dump loads. No match with all identities available gives `missing`. An unreadable or unrecognized proof, or a gap with unknown package identities, gives `unknown`.
+- Multiple compatible releases give `selection: ambiguous` with all candidates. This alone does not fail the command. Keep each candidate. A release without a reference has an empty list. A matching dump of unknown origin gives `unclassified_backup`. Conflicting origin records give `conflicting_backup`. No result permits deletion.
+- The command exits with a nonzero status for an unverified active or requested rollback package, a missing dump reference, no dumps, conflicting origins or a dump without a verified compatible package. The age flag is per dump. Keep using `backup-status.sh` for the service result and the age of the newest dump.
 
-To test with fictional data in a clean local checkout, run `make release-package` and then
-`sh scripts/verify-personal-instance-restore.sh`. The drill checks one missing release first.
-It uses the matching copy for the restored Server and Worker. Check the original Chapter,
-the next save and the text of the human-readable export. Keep real dumps and exports out of
-this drill. To stop using the inventory, omit this command. The backup and restore formats,
-health checks and retention stay unchanged.
+To test with fictional data in a clean local checkout, run `make release-package` and then `sh scripts/verify-personal-instance-restore.sh`. Use Python with assertions enabled. The drill checks a missing release first. It uses the matching copy for the restored Server and Worker. Check the original Chapter, the next save and the text of the human-readable export. Keep real dumps and exports out of this drill. To stop using the inventory, omit this command. The backup and restore formats, health checks and retention stay unchanged.
 
 ## The restore
 

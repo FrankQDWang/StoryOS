@@ -166,6 +166,8 @@ def stop_on_signal(number, _frame):
 
 
 def main():
+    from release_inventory import IDENTITY, package_digest
+
     # A stop signal runs the cleanup of each container that the script started.
     signal.signal(signal.SIGTERM, stop_on_signal)
     signal.signal(signal.SIGINT, stop_on_signal)
@@ -190,8 +192,6 @@ def main():
         else:
             identity = build_linux(package, digest)
             destination = target / "release-package-linux-x86_64"
-        from release_inventory import IDENTITY, package_digest
-
         proof = json.loads(identity)
         binding = package_digest(package, proof)
         (package / IDENTITY).write_text(json.dumps({"identity": proof, "binding": binding}) + "\n")
