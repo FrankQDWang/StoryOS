@@ -31,7 +31,9 @@ pub(super) async fn load_agent_run(
                     attempt.model_invocation_id::text, attempt.dispatch_state,
                     attempt.decision_id::text, attempt.continuation_binding_id::text,
                     -- Only the read of one Model Attempt takes the evidence (ADR 0113).
-                    (CASE WHEN $4::text IS NULL THEN attempt.payload - 'evidence'
+                    -- The Run needs wire.joinable_block_ids but not the request itself.
+                    (CASE WHEN $4::text IS NULL
+                          THEN attempt.payload - 'evidence' #- '{wire,serialized_payload}'
                           ELSE attempt.payload END)::text,
                     settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
                     registration.model_kind
