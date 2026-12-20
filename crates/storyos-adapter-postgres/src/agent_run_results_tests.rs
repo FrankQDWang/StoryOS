@@ -225,6 +225,7 @@ async fn a_run_cancelled_after_a_settled_write_gives_the_write() {
         let task = summary.task;
         (
             summary.state,
+            task.assessment,
             task.outcome,
             task.evidence,
             task.result_kinds,
@@ -233,6 +234,7 @@ async fn a_run_cancelled_after_a_settled_write_gives_the_write() {
     let expected = |evidence| {
         (
             storyos_core::AgentRunStatus::Cancelled,
+            storyos_core::AgentTraceAssessment::Cancelled,
             "cancelled",
             evidence,
             vec!["memory_write"],

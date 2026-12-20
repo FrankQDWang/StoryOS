@@ -131,17 +131,14 @@ enum Symptom {
 impl Symptom {
     // None means that the evidence cannot establish whether the symptom applies.
     fn matches(&self, run: &AgentTraceCandidate) -> Option<bool> {
-        use storyos_core::{AgentRunStatus, CaptureOutcome};
+        use storyos_core::{AgentRunStatus, AgentTraceAssessment};
         match self {
             Self::All => Some(true),
             Self::Refused => Some(run.state == AgentRunStatus::Refused),
             Self::UnsuccessfulCapture => match &run.capture {
                 None => Some(false),
-                Some(task) if task.evidence == "missing" => None,
-                Some(task) => Some(
-                    task.outcome == CaptureOutcome::StepLimit.label()
-                        || task.outcome == CaptureOutcome::Failed.label(),
-                ),
+                Some(task) if task.assessment == AgentTraceAssessment::Unknown => None,
+                Some(task) => Some(task.assessment == AgentTraceAssessment::Failed),
             },
         }
     }

@@ -193,6 +193,34 @@ async fn a_capture_that_never_records_settles_with_the_step_limit() {
         .map(|call| json!([call[1], call[2]]))
         .collect();
     assert_eq!(states, vec![json!(["propose_edit", "refused"]); max]);
+    let view = async |after| {
+        store
+            .agent_trace_evidence(&scope, &started.run_id, /*right*/ None, after)
+            .await
+            .unwrap()
+            .unwrap()
+            .views
+            .remove(0)
+    };
+    let first = view(None).await;
+    let last = view(first.steps.next).await;
+    assert_eq!(first.capture_limit_attempt_id(), None);
+    assert_eq!(first.calls.calls.len() + last.calls.calls.len(), max);
+    assert!(
+        first
+            .calls
+            .calls
+            .iter()
+            .chain(&last.calls.calls)
+            .all(|call| call.tool.operation.is_none())
+    );
+    let ending = last.calls.calls.last().unwrap();
+    assert_eq!(ending.position, (max - 1).to_string());
+    assert!(ending.attempt_id.is_some());
+    assert_eq!(
+        last.capture_limit_attempt_id(),
+        ending.attempt_id.as_deref()
+    );
     let request = json!(["memory_capture", "required", CAPTURE_TOOLS]);
     assert_eq!(
         requests(&admin, &started.run_id).await,

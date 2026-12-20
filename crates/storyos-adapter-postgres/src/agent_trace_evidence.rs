@@ -16,6 +16,32 @@ pub struct AgentTraceView {
     pub calls: AgentTraceCalls,
 }
 
+impl AgentTraceView {
+    /// The last capture step can settle with a Decision or continue a text response.
+    /// A missing or ambiguous binding gives no Attempt reference.
+    pub fn capture_limit_attempt_id(&self) -> Option<&str> {
+        use storyos_core::{AgentRunKind, AgentRunStatus, CaptureOutcome, RunStepLimit};
+        let kind = self.summary.kind;
+        if kind != AgentRunKind::MemoryCapture
+            || self.summary.state != AgentRunStatus::Completed
+            || self.summary.task.outcome != CaptureOutcome::StepLimit.label()
+            || self.steps.next.is_some()
+        {
+            return None;
+        }
+        let mut results = self.steps.attempts.iter().filter(|attempt| {
+            attempt.active_result
+                && attempt.position < kind.max_run_steps()
+                && kind.run_step_limit(attempt.position) == RunStepLimit::Last
+        });
+        let result = results.next()?;
+        results
+            .next()
+            .is_none()
+            .then_some(result.attempt_id.as_str())
+    }
+}
+
 pub struct AgentTraceEvidence {
     pub pair: Option<Vec<AgentTraceCandidate>>,
     pub views: Vec<AgentTraceView>,

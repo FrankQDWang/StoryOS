@@ -67,13 +67,14 @@ pub(super) fn evidence(
     after: Option<u64>,
     evidence: AgentTraceEvidence,
 ) -> Option<Value> {
-    let mut record = evidence
-        .pair
-        .as_ref()
-        .and_then(|pair| comparison(project_id, left, pair));
     let mut sources = Vec::new();
+    let mut selected = None;
     for view in evidence.views {
+        let limit = json!(view.capture_limit_attempt_id());
+        let assessment = view.summary.task.assessment.label();
         let mut source = summary(project_id, &view.run_id, view.summary);
+        source["assessment"] = json!(assessment);
+        source["limit_attempt_id"] = limit;
         source["next_step"] = json!(view.steps.next.map(|position| position.to_string()));
         source["next_call"] = json!(view.calls.next);
         source["calls"] = Value::Array(
@@ -90,11 +91,15 @@ pub(super) fn evidence(
         if evidence.pair.is_some() {
             source["attempts"] = Value::Array(view.steps.attempts.iter().map(attempt).collect());
         } else {
-            record = Some(steps(project_id, left, after, view.steps));
+            selected = Some(view.steps);
         }
         sources.push(source);
     }
-    let mut record = record?;
+    let mut record = match evidence.pair {
+        Some(pair) => comparison(project_id, left, &pair)?,
+        None if sources.len() == 1 => steps(project_id, left, after, selected?),
+        None => return None,
+    };
     record["sources"] = Value::Array(sources);
     Some(record)
 }

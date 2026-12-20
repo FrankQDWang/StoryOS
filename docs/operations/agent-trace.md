@@ -182,7 +182,7 @@ The Server reads the summary and the selected window of each Run in one Project 
 
 ### Locate a step
 
-Start with `assessment`. Check the Run state, the task outcome and the evidence separately. For example, `recorded` shows that the Host kept an answer, result or observation. It gives no guarantee of quality. A Memory capture at `step_limit` accepted no observations, even with a completed Run. That task failed. A missing outcome stays unknown. A valid `no_observation` means that the capture had no observation to keep.
+Start with `assessment`. Check the Run state, the task outcome and the evidence separately. For example, `recorded` shows that the Host kept an answer, result or observation. It gives no guarantee of quality. A Memory capture at `step_limit` accepted no observations, even with a completed Run. That task failed. Only a single bound Attempt of the active last RunStep in the window gives the position of this limit. A missing outcome stays unknown. A valid `no_observation` means that the capture had no observation to keep. This gives `no_change`. The loss of a Tool result cannot erase a recorded cancellation.
 
 Each finding gives the Run, the step position if known, the available Attempt or ToolCall ID, the facts and an alternative explanation. Look up IDs with `steps` or `calls` for that Project and Run. A `reference` can point to the earlier refusal, another read, a recovery source or a comparison value. Within a step, the order of requests does not prove execution order.
 
@@ -194,9 +194,9 @@ Each finding gives the Run, the step position if known, the available Attempt or
 
 ### Interpret the evidence
 
-- Repeated refusals name the same registered operation. A refusal in the context of a later call gives a stronger link. A `corrected_refusal` requires that link and a settled effect. This does not prove that the author accepted a Proposal. Several possible sources remain ambiguous.
+- A `repeated_refusal` names the same registered operation. A `repeated_refusal_state` identifies refused calls with no verified operation. The operations can differ. A refusal in the context of a later call gives a stronger link. A `corrected_refusal` requires that link and a settled effect. This does not prove that the author accepted a Proposal. Several possible sources remain ambiguous.
 - A repeated read needs two settled reads with a stored result, the same registered operation and the same digest of validated arguments. No digest leaves the Server. A second check can be intentional.
-- A successor, a Retrieve or a rebuilt input shows a recovery action. Check the recorded observation separately. A partial output can still change. A recovery read does not count the original usage again.
+- A successor, a Retrieve or a rebuilt input shows a recovery action. Check the recorded observation separately. A partial, unconfirmed or unknown output can still change. Use the Attempt ID of a `missing_evidence` finding to locate a missing request or output. A recovery read does not count the original usage again.
 - The totals include each Attempt with reported usage once in this window. A missing count differs from zero. Check `missing` for gaps. To find a large increase, compare with the previous position of the same role in this window. In a comparison also check the same position and role on the left. Flag a value at least twice a positive reference. Compare input tokens of the same kind, total reported tokens or gateway microseconds. This ratio is a local search aid. It sets no execution limit.
 - `database_wait` stays unknown. A gateway span cannot attribute elapsed time to the database. For an active Run, use `follow PROJECT RUN --explain`. A `quiet_view` means that two views of a claimed Run on the same connection agree at a refresh. The interval starts after the reader acknowledges the first view. It measures the local wait. It cannot prove a stall. The check starts again after a reconnect and gives no flag for a pause or a wait for the author.
 

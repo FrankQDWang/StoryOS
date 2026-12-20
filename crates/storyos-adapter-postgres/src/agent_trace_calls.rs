@@ -132,7 +132,7 @@ const CALLS: &str = concat!(
            COALESCE(jsonb_typeof(late.observation->'result_text') = 'string', false) AS late_result,
            call.effect_outcome->>'external_read' AS external_read,
            call.effect_outcome->>'outbound_disclosure' AS outbound_disclosure,
-           CASE WHEN $10::text IS NOT NULL THEN call.argument_digest::text END AS read_key,
+           CASE WHEN $12::boolean THEN call.argument_digest::text END AS read_key,
            previous.prior_refusal_id, previous.argument_digest_changed, previous.multiple_refusals
       FROM selected AS run
       LEFT JOIN (SELECT * FROM page ORDER BY decision_position, call_position, tool_call_id LIMIT $5) AS entry ON true
@@ -213,11 +213,12 @@ pub(super) async fn calls(
     run_id: &str,
     window: Window<'_>,
 ) -> Result<Option<AgentTraceCalls>, CreateAgentRunError> {
+    let compare_reads = matches!(window, Window::Steps { .. });
     let (after, start, end, size) = match window {
         Window::Page(cursor) => (cursor, None, None, PAGE_SIZE),
         Window::Steps { after, through } => (
             None,
-            Some(after.map_or_else(|| "-1".to_owned(), |n| n.to_string())),
+            after.map(|n| n.to_string()),
             through.map(|n| n.to_string()),
             PAGE_SIZE * super::agent_trace_steps::PAGE_SIZE,
         ),
@@ -237,6 +238,7 @@ pub(super) async fn calls(
                 &ToolOperation::StartSubrun.function_name(),
                 &start,
                 &end,
+                &compare_reads,
             ],
         )
         .await

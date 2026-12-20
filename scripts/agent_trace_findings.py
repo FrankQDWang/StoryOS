@@ -17,14 +17,19 @@ def call_findings(source):
     refused = {}
     for call in calls.values():
         operation = call["operation"]
-        if not operation:
-            continue
         if call["state"] == "refused":
             first = refused.setdefault(operation, call)
             if first is not call:
-                yield finding("repeated_refusal", source, call,
-                              "Different requests to this Tool can fail for different reasons.",
-                              reference(source, first), operation=operation, state="refused")
+                if operation is None:
+                    yield finding("repeated_refusal_state", source, call,
+                                  "These calls can request different operations. Only the refusal state matches.",
+                                  reference(source, first), operation=None, state="refused")
+                else:
+                    yield finding("repeated_refusal", source, call,
+                                  "Different requests to this Tool can fail for different reasons.",
+                                  reference(source, first), operation=operation, state="refused")
+        if operation is None:
+            continue
         if call["same_read_as"] in calls:
             previous = calls[call["same_read_as"]]
             yield finding("repeated_read", source, call,
@@ -67,7 +72,12 @@ def attempt_findings(source):
             yield finding("rebuilt_input", source, item,
                           "A remote reference can expire while local evidence is still available.",
                           prior, role=role, dispatch=item["dispatch"])
-        if item["output"] == "partial" or item["observation"] == "unknown":
+        if item["request"] == "missing" or item["output"] == "missing":
+            yield finding("missing_evidence", source, item,
+                          "The operation can still be active or the Host can lack a copy.",
+                          request=item["request"], output=item["output"], role=role, dispatch=item["dispatch"])
+        if (item["output"] in ("partial", "unconfirmed", "unknown")
+                or item["observation"] in ("incomplete", "unknown", "outcome_unknown")):
             yield finding("unconfirmed_output", source, item,
                           "A later Attempt can recover the response. This record alone cannot prove a stall.",
                           dispatch=item["dispatch"], observation=item["observation"], output=item["output"])
@@ -99,19 +109,6 @@ def growth(source, baseline=None):
                               role=role, metric=metric, before=start, after=end)
 
 
-def assessment(source):
-    outcome = source["task_outcome"]
-    if source["evidence"] == "missing":
-        return "unknown"
-    if outcome in ("pending", "cancelled"):
-        return outcome
-    if outcome in ("step_limit", "failed", "refused", "conversation_too_long"):
-        return "failed"
-    if outcome in ("answer_recorded", "result_recorded", "observations_recorded", "applied", "recorded"):
-        return "recorded"
-    return outcome
-
-
 def report(source, after, findings):
     gaps = []
     if after is not None:
@@ -126,6 +123,11 @@ def report(source, after, findings):
         missing.append("outcome_or_result")
     if not attempts:
         missing.append("attempts")
+    for field in ("request", "output"):
+        if any(item[field] == "missing" for item in attempts):
+            missing.append(field)
+    if source["task_outcome"] == "step_limit" and not source["limit_attempt_id"]:
+        missing.append("ending_attempt")
     if any(item["role"] in ("retrieval", "late_retrieval", "successor") and not item["related_attempt_id"]
            for item in attempts):
         missing.append("recovery_link")
@@ -139,12 +141,12 @@ def report(source, after, findings):
         missing.append("reported_usage")
     positions = [item["position"] for item in findings]
     positions.extend(item["reference"]["position"] for item in findings if item["reference"]
-                     and item["kind"] in ("repeated_read", "repeated_refusal", "corrected_refusal", "refusal_in_context",
+                     and item["kind"] in ("repeated_refusal_state", "repeated_read", "repeated_refusal", "corrected_refusal", "refusal_in_context",
                                           "successor", "recovery_read", "rebuilt_input")
                      and item["reference"]["run_id"] == source["run_id"])
     first = min((position for position in positions if position is not None), key=int, default=None)
     return dict(run_id=source["run_id"], run_kind=source["run_kind"], state=source["state"],
-                outcome=source["task_outcome"], evidence=source["evidence"], assessment=assessment(source),
+                outcome=source["task_outcome"], evidence=source["evidence"], assessment=source["assessment"],
                 result_kinds=source.get("result_kinds", []), first_observed_step=first, scope="selected_window",
                 after=after, next_step=source["next_step"], next_call=source["next_call"],
                 gaps=gaps, missing=missing, attempts=len(attempts), calls=len(source["calls"]),
@@ -158,7 +160,9 @@ def explain(record, sources):
     for index, source in enumerate(sources):
         items = list(call_findings(source)) + list(attempt_findings(source))
         if source["run_kind"] == "memory_capture" and source["task_outcome"] == "step_limit":
-            items.append(finding("capture_step_limit", source, None,
+            end = next((attempt for attempt in source["attempts"]
+                        if attempt["attempt_id"] == source["limit_attempt_id"]), None)
+            items.append(finding("capture_step_limit", source, end,
                                  "The model can use the available steps for reads or refused calls.",
                                  state=source["state"], outcome="step_limit", accepted_observations=0))
         items.extend(growth(source))
