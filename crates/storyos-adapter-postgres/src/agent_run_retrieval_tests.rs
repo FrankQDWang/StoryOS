@@ -1,7 +1,10 @@
+use crate::AgentTraceItem::{Arguments, OutputText, Result as ToolResult};
+use serde_json::json;
 use storyos_application::{CompleteAgentRunError, NoContractFaults, complete_agent_run};
 
 use crate::shared_tests::agent_run_retrieval::{
-    AfterExchange, adapter, broken_stream, destination, real_run, recovery,
+    AfterExchange, adapter, broken_stream, complete_plan, destination, http_reply, real_run,
+    recovery,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -19,13 +22,6 @@ fn retrieved_finish(reference: &str, status: &str) -> String {
         r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\",\"used_memory\":[]}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
     );
     http_reply(&body)
-}
-
-fn http_reply(body: &str) -> String {
-    format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
 }
 
 #[tokio::test]
@@ -93,7 +89,6 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
             .unwrap()
             .content
     };
-    use crate::AgentTraceItem::{Arguments, Result as ToolResult};
     let arguments = item(Arguments).await.unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&arguments).unwrap()["answer"],
@@ -247,10 +242,7 @@ async fn a_complete_function_item_does_not_complete_a_retrieved_partial_response
     let reply = retrieved_finish("resp_c42", "incomplete");
     let (base, served) = destination(vec![broken_stream("resp_c42"), reply]).await;
     let (scope, run_id) = real_run(&store, &admin, "c42", &base).await;
-    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
-    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
-        .await
-        .unwrap();
+    complete_plan(&store, &admin, &scope, &run_id).await;
     assert_eq!(served.await.unwrap().len(), 2);
     let page = store
         .agent_trace_steps(&scope, &run_id, /*after*/ None)
@@ -273,8 +265,6 @@ async fn a_complete_function_item_does_not_complete_a_retrieved_partial_response
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn only_the_reference_of_the_received_response_identifies_a_recovered_answer() {
-    use crate::AgentTraceItem::{Arguments, OutputText, Result as ToolResult};
-    use serde_json::json;
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let requested = "resp_original";
@@ -298,10 +288,7 @@ async fn only_the_reference_of_the_received_response_identifies_a_recovered_answ
         ])
         .await;
         let (scope, run_id) = real_run(&store, &admin, prefix, &base).await;
-        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
-        complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
-            .await
-            .unwrap();
+        complete_plan(&store, &admin, &scope, &run_id).await;
         assert_eq!(
             served.await.unwrap()[1],
             "GET /api/plan/v3/responses/resp_original HTTP/1.1"
@@ -336,6 +323,24 @@ async fn only_the_reference_of_the_received_response_identifies_a_recovered_answ
                 "{prefix} {}",
                 attempt.role
             );
+        }
+
+        // A selected Tool request cannot come from an observation after cancellation.
+        if received.is_none() {
+            admin
+                .execute(
+                    "UPDATE storyos.model_attempts SET payload = jsonb_set(payload,
+                '{original_result_retrieval,disposition}', to_jsonb('evidence_only'::text))
+                WHERE run_id = $1::text::uuid AND attempt_role = 'decision'",
+                    &[&run_id],
+                )
+                .await
+                .unwrap();
+            for attempt in &steps.attempts {
+                assert!(read(&attempt.attempt_id, OutputText(0)).await.is_none());
+            }
+            assert!(read(call, Arguments).await.is_none());
+            assert!(read(call, ToolResult).await.is_some());
         }
     }
 }

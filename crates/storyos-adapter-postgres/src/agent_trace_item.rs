@@ -79,7 +79,7 @@ impl PostgresProjectReader {
                         &field,
                         &full,
                         &kinds(AgentTraceAccess::SubrunText),
-                        &crate::agent_run_attempt::FAKE_REPORT,
+                        &crate::provider_evidence::FAKE_REPORT,
                     ],
                 )
                 .await
@@ -131,7 +131,12 @@ fn recovered_arguments(evidence: &str) -> Option<String> {
     let stored = record["stored"].as_str()?;
     let value = serde_json::from_str::<serde_json::Value>(stored).ok()?;
     if let serde_json::Value::String(text) = value {
-        return (storyos_core::RefusedToolCall::stored_text(&original) == text).then_some(text);
+        return storyos_core::RefusedToolCall::matches_stored_text(
+            &original,
+            &text,
+            record["digest"].as_str()?,
+        )
+        .then_some(text);
     }
     let spec = storyos_core::tool_spec(record["spec"].as_str()?)?;
     let raw: serde_json::Value = serde_json::from_str(&original).ok()?;
@@ -240,9 +245,13 @@ const EXCHANGE: &str = concat!(
           AND origin.recovery->>'retrieval_attempt_id' = retrieved.model_attempt_id::text
           AND origin.recovery->>'response_reference_id' = origin.recovery->>'reference_id'
           AND origin.recovery->>'response_reference_id' = retrieved.payload->>'response_reference_id'
+          -- Only a selected result releases the original reservation at recovery.
+          AND origin.recovery->'reservation_released' = to_jsonb(origin.recovery->>'disposition' = 'settled')
+          AND origin.recovery->'supplies_decision' = to_jsonb(origin.decision_id IS NOT NULL)
+          AND origin.recovery->'supplies_tool_call' = to_jsonb(origin.decision_kind IS NOT DISTINCT FROM 'tool_request')
           AND (origin.recovery->>'disposition' <> 'settled'
                OR (origin.response_reference = origin.recovery->>'reference_id'
-                 -- The lost stream can leave its ID. Only settlement adds a response reference.
+                 -- Only settlement adds the stored_reference of the received response.
                  AND CASE origin.network_io
                    WHEN 'false'::jsonb THEN origin.evidence @> jsonb_build_array(jsonb_build_object(
                        'kind','provider_report','attempt_id',origin.id::text,'availability','current','report',$14::text))
@@ -257,7 +266,12 @@ const EXCHANGE: &str = concat!(
                              WHEN 'null' THEN 0
                              WHEN 'string' THEN (origin.prior_binding = to_jsonb(origin.response_reference))::int END
                    END))
-          AND origin.recovery->>'disposition' IN ('settled','kept_unknown','evidence_only')
+          AND (origin.recovery->>'disposition' = 'settled' OR (
+              origin.decision_id IS NULL AND origin.decision_kind IS NULL
+              AND origin.recovery->'advances_continuation' = 'false'::jsonb
+              AND (origin.recovery->>'disposition' = 'kept_unknown'
+                   OR (origin.recovery->>'disposition' = 'evidence_only' AND run.status = 'cancelled'
+                       AND retrieved.payload->>'result' IN ('complete_selected','complete_function_request')))))
           AND retrieved.payload #>> '{evidence,0,attempt_id}' = retrieved.model_attempt_id::text
           AND retrieved.payload #>> '{evidence,0,reference_id}' = origin.recovery->>'reference_id'
           AND retrieved.payload->>'original_model_attempt_id' = origin.id::text
@@ -334,6 +348,7 @@ const EXCHANGE: &str = concat!(
             OR (jsonb_typeof(call.arguments) = 'string' AND call.state = 'refused'))
           THEN jsonb_build_object('spec', call.tool_spec_revision, 'name', call.function_name,
               'arguments', min(selected.entry->>'arguments'), 'stored', call.arguments::text,
+              'digest', CASE WHEN jsonb_typeof(call.arguments) = 'string' THEN call.argument_digest END,
               'escaped_fields', CASE WHEN bool_or(jsonb_typeof(selected.entry->'escaped_fields') = 'array'
                 AND selected.entry->'escaped_fields' ? 'arguments') THEN jsonb_build_array('arguments') END)::text END
           FROM selected CROSS JOIN source)
@@ -366,6 +381,9 @@ const EXCHANGE: &str = concat!(
        AND original.conversation_id IS NOT DISTINCT FROM run.conversation_id AND original.attempt_role = 'decision'
       CROSS JOIN LATERAL (
           SELECT COALESCE(original.model_attempt_id, attempt.model_attempt_id) AS id,
+            CASE WHEN original.model_attempt_id IS NULL THEN attempt.decision_id ELSE original.decision_id END AS decision_id,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.decision->>'kind'
+                 ELSE original.payload #>> '{decision,kind}' END AS decision_kind,
             CASE WHEN original.model_attempt_id IS NULL THEN p.execution_profile->'network_io'
                  ELSE original.payload #> '{execution_profile,network_io}' END AS network_io,
             CASE WHEN original.model_attempt_id IS NULL THEN p.continuation->'known_prior_continuation_binding_id'

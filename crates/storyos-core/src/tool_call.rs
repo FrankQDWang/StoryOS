@@ -298,16 +298,24 @@ impl RefusedToolCall {
         Value::String(Self::stored_text(&self.arguments_text))
     }
 
-    /// The text that a refused ToolCall can keep in a JSON string.
-    pub fn stored_text(text: &str) -> String {
+    /// The stored text and the digest of the original text must identify the same refused arguments.
+    pub fn matches_stored_text(original: &str, stored: &str, digest: &str) -> bool {
+        Self::stored_text(original) == stored && Self::digest_text(original) == digest
+    }
+
+    fn stored_text(text: &str) -> String {
         text.replace('\0', "\u{fffd}")
     }
 
     /// The digest of the exact arguments text.
     pub fn argument_digest(&self) -> String {
+        Self::digest_text(&self.arguments_text)
+    }
+
+    fn digest_text(text: &str) -> String {
         format!(
             "sha256:{}",
-            crate::project_archive::hex_sha256(self.arguments_text.as_bytes())
+            crate::project_archive::hex_sha256(text.as_bytes())
         )
     }
 }

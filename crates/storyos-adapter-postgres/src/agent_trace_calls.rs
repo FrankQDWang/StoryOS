@@ -210,6 +210,7 @@ const CALLS: &str = concat!(
                  (old.tool_call_id::text, old.model_attempt_id::text, old.decision_id::text, old.call_id)
            WHERE item->>'state' = 'rejected'
         )
+        -- Here call and model identify the earlier refusal and its Attempt.
         SELECT CASE WHEN count(DISTINCT call.tool_call_id) = 1 THEN min(call.tool_call_id::text) END AS prior_refusal_id,
                CASE WHEN count(DISTINCT call.tool_call_id) = 1 THEN bool_or(call.digest_changed) END AS argument_digest_changed,
                count(DISTINCT call.tool_call_id) > 1 AS multiple_refusals
