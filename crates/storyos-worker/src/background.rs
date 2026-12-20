@@ -1,4 +1,4 @@
-use storyos_application::{BackgroundWork, ClaimedPassageIndex};
+use storyos_application::{BackgroundWork, ClaimedPassageIndex, CompleteAgentRun};
 
 #[derive(Default)]
 pub(super) struct Background {
@@ -9,8 +9,15 @@ pub(super) struct Background {
 impl Background {
     /// The store already reported the deferred request. Only the next claim can
     /// decide whether the wait still prevents a held index step.
-    pub(super) fn request_deferred(&mut self) {
-        self.permission = BackgroundWork::DeferredForCommand;
+    pub(super) fn observe_run(&mut self, result: CompleteAgentRun) {
+        match result {
+            CompleteAgentRun::DeferredForCommand => {
+                self.permission = BackgroundWork::DeferredForCommand;
+            }
+            CompleteAgentRun::Settled
+            | CompleteAgentRun::AlreadySettled
+            | CompleteAgentRun::DeferredForAuthorRun => (),
+        }
     }
 
     pub(super) fn observe(&mut self, permission: BackgroundWork) {

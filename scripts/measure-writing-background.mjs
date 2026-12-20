@@ -165,16 +165,17 @@ export async function setup(baseUrl, mode) {
     'attempts', (SELECT count(*) FROM storyos.model_attempts WHERE ${scope}
       AND run_id IN (SELECT run_id FROM storyos.memory_captures WHERE ${scope})))
     FROM storyos.memory_captures AS c WHERE ${scope}`));
-  const recovered = async (capture) => {
+  const checkClaims = async (expectedCapture) => {
     await until(async () => await lease() === "completed 2"
       && await sql(`SELECT status || ' ' || claim_generation FROM storyos.agent_runs
         WHERE ${scope} AND run_kind = 'memory_capture' AND claim_generation >= 2
-        AND lease_expires_at IS NULL`) === capture, "The Worker did not recover both Runs.");
+        AND lease_expires_at IS NULL`) === expectedCapture, `Expected author Run completed 2 and capture ${expectedCapture}.`);
     assert.equal(await sql(`SELECT count(*) FROM storyos.model_attempts WHERE ${run}`), "1");
   };
   async function finish(worker, restart) {
-    // The expired capture has no Attempt. It gives back its second claim during the wait.
-    await recovered(mode === "control" ? "completed 2" : "queued 2");
+    // The expired capture has no Attempt. In control mode it completes on its second claim.
+    // In background mode it releases that claim and stays queued until the wait ends.
+    await checkClaims(mode === "control" ? "completed 2" : "queued 2");
     const during = await state();
     const current = await captures();
     const empty = { queued: 0, due: 0, index: { mark, claim: 1, fence: 1, completed: mark, leased: false } };
@@ -217,7 +218,7 @@ export async function setup(baseUrl, mode) {
     const completed = await captures();
     assert.deepEqual(completed, full);
     assert.deepEqual(events, { deferred: 2, resumed: 1 });
-    await recovered("completed 3");
+    await checkClaims("completed 3");
     assert.deepEqual([dispatched.size, unexpected], [4, 0]);
     return { initial, during, restarted, current, delay, catchUp, after, completed, events, retries, requests: dispatched.size };
   }

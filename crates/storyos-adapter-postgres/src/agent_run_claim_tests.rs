@@ -1,13 +1,15 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::json;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunWorkStore, BackgroundWork, DestinationRequest, DiagnosticField, ModelProviderAdapter,
-    ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
-    complete_agent_run,
+    AgentRunWorkStore, BackgroundWork, CompleteAgentRun, CompleteAgentRunError, DestinationRequest,
+    ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
+    PreparedRequest, complete_agent_run,
 };
+use tracing_subscriber::fmt::writer::MakeWriterExt;
 
 use crate::shared_tests::agent_run_finish_rule::calls;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -79,7 +81,7 @@ async fn a_command_lock_wait_keeps_the_capture_queued_but_permits_the_author_run
     let fresh = start(&store, &waiting, &new_source, &script(&[record(json!([]))]))
         .await
         .unwrap();
-    claim_run(&admin, waiting.clone(), fresh.run_id.clone()).await;
+    let expired = claim_run(&admin, waiting.clone(), fresh.run_id.clone()).await;
     let author = Admission::default()
         .admit(&store, &scope, &chapter, "a99")
         .await;
@@ -101,10 +103,28 @@ async fn a_command_lock_wait_keeps_the_capture_queued_but_permits_the_author_run
 
         let first = claim_in_project(&store, &waiting).await.unwrap();
         assert_eq!(first.run_id, fresh.run_id);
+
+        // The earlier Worker lost its fence after its last decision. Only the
+        // current owner can return the Run to the queue and report the delay.
+        let reports = Arc::new(AtomicUsize::new(0));
+        let count = reports.clone();
+        let writer = (move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            std::io::sink()
+        })
+        .with_filter(|metadata| metadata.target().ends_with("::agent_run_give_way"));
+        let subscriber = tracing_subscriber::fmt().with_writer(writer).finish();
+        let _events = tracing::subscriber::set_default(subscriber);
+        let lost = store
+            .give_way_if_needed(&expired, /*position*/ 0, FakeDestination::ADAPTERS)
+            .await;
+        assert!(matches!(lost, Err(CompleteAgentRunError::StaleFence)), "{lost:?}");
+        assert_eq!(reports.load(Ordering::SeqCst), 0);
         let result = complete_agent_run(&store, &model, &NoContractFaults, &RuntimeClock, &first)
             .await
             .unwrap();
-        assert_eq!(result.diagnostic(), "deferred_for_command");
+        assert_eq!(result, CompleteAgentRun::DeferredForCommand);
+        assert_eq!(reports.load(Ordering::SeqCst), 1);
         assert_eq!(model.exchanges.load(Ordering::SeqCst), 0);
         let evidence = dispatch_evidence(&admin, &fresh.run_id).await;
         assert_eq!(
@@ -119,7 +139,7 @@ async fn a_command_lock_wait_keeps_the_capture_queued_but_permits_the_author_run
             complete_agent_run(&store, &model, &NoContractFaults, &RuntimeClock, &recovered)
                 .await
                 .unwrap();
-        assert_eq!(result.diagnostic(), "deferred_for_command");
+        assert_eq!(result, CompleteAgentRun::DeferredForCommand);
         let settled = calls(&admin, &capture.run_id).await;
         assert_eq!(settled.len(), 1);
         assert_eq!(settled[0][2], "settled");
@@ -191,7 +211,7 @@ async fn a_command_wait_between_claims_delays_only_the_next_background_request()
         let result = complete_agent_run(&store, &model, &NoContractFaults, &RuntimeClock, &active)
             .await
             .unwrap();
-        assert_eq!(result.diagnostic(), "deferred_for_command");
+        assert_eq!(result, CompleteAgentRun::DeferredForCommand);
         assert_eq!(model.exchanges.load(Ordering::SeqCst), 1);
     })
     .await;

@@ -266,12 +266,14 @@ async fn step<
         ),
         Ok(NextWork::AgentRun(claim)) => {
             match agent_run_claim(store, destination, &claim, Retry::EachFailure).await {
-                Ok(CompleteAgentRun::DeferredForCommand) => {
-                    background.request_deferred();
+                Ok(result) => {
+                    background.observe_run(result);
                     true
                 }
-                Ok(_) | Err(CompleteAgentRunError::StaleFence) => true,
-                Err(_) => false,
+                Err(CompleteAgentRunError::StaleFence) => true,
+                Err(
+                    CompleteAgentRunError::Contended(_) | CompleteAgentRunError::Unavailable(_),
+                ) => false,
             }
         }
         Ok(NextWork::MemoryWork) => true,

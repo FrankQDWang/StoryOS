@@ -5,7 +5,7 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
-use storyos_application::{DiagnosticField, NoContractFaults, complete_agent_run};
+use storyos_application::{CompleteAgentRun, NoContractFaults, complete_agent_run};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_background_run::claim_in_project;
@@ -75,7 +75,7 @@ async fn a_run_of_the_author_goes_first_and_the_capture_continues_at_the_same_ru
     )
     .await
     .unwrap();
-    assert_eq!(result.diagnostic(), "settled");
+    assert_eq!(result, CompleteAgentRun::Settled);
     let capture = claim_in_project(&store, &scope).await.unwrap();
     let second = Admission {
         message: "Help.",
@@ -93,7 +93,7 @@ async fn a_run_of_the_author_goes_first_and_the_capture_continues_at_the_same_ru
     )
     .await
     .unwrap();
-    assert_eq!(result.diagnostic(), "deferred_for_author_run");
+    assert_eq!(result, CompleteAgentRun::DeferredForAuthorRun);
     let given_back = json_of(
         &admin,
         "SELECT jsonb_build_array(status, active_decision_position::text)::text

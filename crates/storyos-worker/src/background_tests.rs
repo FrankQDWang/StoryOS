@@ -47,53 +47,83 @@ async fn a_one_shot_worker_sends_no_second_index_request_when_a_command_starts_t
     assert!(work.index_claimed);
 }
 
+#[derive(Clone, Default)]
+struct Projection(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Projection {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[tokio::test]
 async fn only_a_command_wait_reports_that_background_work_can_continue() {
-    for (deferred, still_waiting, reports) in [
+    for (result, still_waiting, reports) in [
         (None, false, 0),
-        (Some(CompleteAgentRun::DeferredForAuthorRun), false, 0),
-        (Some(CompleteAgentRun::DeferredForCommand), false, 1),
-        (Some(CompleteAgentRun::DeferredForCommand), true, 1),
+        (Some(Err(CompleteAgentRunError::StaleFence)), false, 0),
+        (Some(Ok(CompleteAgentRun::DeferredForAuthorRun)), false, 0),
+        (Some(Ok(CompleteAgentRun::DeferredForCommand)), false, 1),
+        (Some(Ok(CompleteAgentRun::DeferredForCommand)), true, 1),
     ] {
-        let (read, write) = std::io::pipe().unwrap();
+        let case = format!("{result:?}, still_waiting = {still_waiting}");
+        let projection = Projection::default();
+        let writer = projection.clone();
         let subscriber = tracing_subscriber::fmt()
             .json()
-            .with_writer(std::sync::Arc::new(write))
+            .with_writer(move || writer.clone())
             .finish();
-        let guard = tracing::subscriber::set_default(subscriber);
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let output = || String::from_utf8(projection.0.lock().unwrap().clone()).unwrap();
+        let permitted = || {
+            output()
+                .matches("Worker background work can continue after a command lock wait")
+                .count()
+        };
         let destination = fake_destination();
         let store = index_store(0);
         let mut background = Background::default();
 
         // The first vector queues a Run. Only a wait at the next claim can stop the index.
-        assert!(step(&store, &destination, &mut background).await);
-        store.work.lock().unwrap().defer_once = deferred;
-        assert!(step(&store, &destination, &mut background).await);
-        assert!(background.index.is_some());
+        assert!(step(&store, &destination, &mut background).await, "{case}");
+        store.work.lock().unwrap().next_run_result = result;
+        assert!(step(&store, &destination, &mut background).await, "{case}");
+        assert_eq!(permitted(), 0, "{case}");
         if still_waiting {
             store.work.lock().unwrap().command_waiting = true;
-            assert!(!step(&store, &destination, &mut background).await);
-            assert!(!step(&store, &destination, &mut background).await);
-            assert!(background.index.is_none());
+            assert!(!step(&store, &destination, &mut background).await, "{case}");
+            assert!(!step(&store, &destination, &mut background).await, "{case}");
+            assert_eq!(permitted(), 0, "{case}");
             store.work.lock().unwrap().command_waiting = false;
-        } else {
-            assert!(step(&store, &destination, &mut background).await);
-            assert!(step(&store, &destination, &mut background).await);
         }
-        assert!(!step(&store, &destination, &mut background).await);
-        assert!(!step(&store, &destination, &mut background).await);
-
-        drop(guard);
-        let output = std::io::read_to_string(read).unwrap();
-        let message = "Worker background work can continue after a command lock wait";
-        assert_eq!(output.matches(message).count(), reports, "{output}");
         assert_eq!(
-            output.matches("Worker index step deferred").count(),
-            usize::from(still_waiting)
+            step(&store, &destination, &mut background).await,
+            !still_waiting,
+            "{case}"
+        );
+        assert_eq!(permitted(), reports, "{case}");
+        if !still_waiting {
+            assert!(step(&store, &destination, &mut background).await, "{case}");
+        }
+        assert!(!step(&store, &destination, &mut background).await, "{case}");
+        assert_eq!(permitted(), reports, "{case}");
+        let mut expected = vec!["index_claim", "request", "agent_run"];
+        if !still_waiting {
+            expected.extend(["request", "completed"]);
+        }
+        assert_eq!(store.work.lock().unwrap().events, expected, "{case}");
+        assert_eq!(
+            output().matches("Worker index step deferred").count(),
+            usize::from(still_waiting),
+            "{case}"
         );
         assert!(
-            !output.contains("Worker background work deferred"),
-            "{output}"
+            !output().contains("Worker background work deferred"),
+            "{case}"
         );
     }
 }
