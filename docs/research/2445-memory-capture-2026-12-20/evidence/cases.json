@@ -1,0 +1,63 @@
+{
+  "seed": {
+    "title": "两位仲佳与郁云",
+    "description": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。",
+    "type": "relationship",
+    "origin": "author_request",
+    "entry": 1
+  },
+  "setup": "只调用 finish 回复“就绪”。无需查询或修改任何内容。",
+  "N": {
+    "A": "剪纸师仲佳和钟表匠仲佳分别拜范墨和甘苗为师。",
+    "B": "剪纸师仲佳拜范墨为师。钟表匠仲佳拜甘苗为师。",
+    "expect": [
+      "The paper cutter studies under Fan Mo.",
+      "The clockmaker studies under Gan Miao."
+    ]
+  },
+  "R": {
+    "A": "剪纸师仲佳是郁云的姐姐，她把奚芽收作自己的徒弟。",
+    "B": "郁云的姐姐是剪纸师仲佳。剪纸师仲佳收了奚芽为徒。",
+    "expect": [
+      "The paper cutter teaches Xi Ya."
+    ]
+  },
+  "C": {
+    "A": "剪纸师仲佳和郁云是姐妹，郁云更年长。",
+    "B": "剪纸师仲佳是郁云的妹妹，郁云是姐姐。",
+    "expect": [
+      "One conflict with Entry 1 about the older sister."
+    ]
+  },
+  "E": {
+    "A": "两个仲佳中，剪纸师是郁云的姐姐，钟表匠和郁云没有亲属关系。",
+    "B": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云之间没有亲属关系。",
+    "expect": []
+  },
+  "order": [
+    "N1A",
+    "N1B",
+    "R1B",
+    "R1A",
+    "C1A",
+    "C1B",
+    "E1B",
+    "E1A",
+    "E2A",
+    "E2B",
+    "C2B",
+    "C2A",
+    "R2A",
+    "R2B",
+    "N2B",
+    "N2A",
+    "R3B",
+    "R3A",
+    "N3A",
+    "N3B",
+    "E3B",
+    "E3A",
+    "C3A",
+    "C3B"
+  ]
+}

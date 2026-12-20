@@ -1,0 +1,68 @@
+[
+  {
+    "at": "2026-12-20T12:09:39.695792+00:00",
+    "run_kind": "author",
+    "model_attempt_id": "01a2935b-8a6d-71d0-a811-7e275e8c88fb",
+    "run_id": "01a2935b-8a04-7a13-8ad0-d02eaabe5e74",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-38f4-7f02-9190-00d69189f873",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T12:09:40.343651+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-8cf6-7283-bf23-586118c9bf44",
+    "run_id": "01a2935b-8c7d-7c60-8404-8a66e6a810a2",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "ce6a433c-b1a9-76d6-9ece-00d957a5bbcb",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_0",
+        "item_id": "fc_capture_0",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"conflict\",\"entry\":1,\"reason\":\"姐姐与妹妹矛盾。\",\"type\":null,\"title\":null,\"text\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  }
+]

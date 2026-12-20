@@ -1,0 +1,39 @@
+{
+  "name": "N1A",
+  "authorId": "01a2935c-6edf-7050-9120-7fcc0453d3e2",
+  "setupMs": 2348,
+  "claimMs": 97,
+  "elapsedMs": 8468,
+  "input": [
+    {
+      "entry": 1,
+      "version": 1,
+      "state": "current",
+      "type": "relationship",
+      "origin": "author_request",
+      "title": "两位仲佳与郁云",
+      "description": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。",
+      "text": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。"
+    }
+  ],
+  "outcome": {
+    "run_id": "01a2935c-7a2a-7270-b6ed-e57cc7df4867",
+    "capture_id": "01a2935c-7a2a-7270-b6ed-e587a2806f81",
+    "state": "settled",
+    "outcome": "observations_recorded",
+    "failure_reason": null,
+    "status": "completed"
+  },
+  "accepted": [
+    {
+      "position": 1,
+      "kind": "observation",
+      "type": "relationship",
+      "title": "两位仲佳的师承",
+      "text": "剪纸师仲佳拜范墨为师；钟表匠仲佳拜甘苗为师。两位同名者分属不同师承。",
+      "entry": null,
+      "reason": null,
+      "state": "waiting"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "at": "2026-12-20T12:16:47.010966+00:00",
+    "kind": "run",
+    "ref": "01a29362-0f19-7232-8709-dc4809fdab72",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-20T12:16:47.164999+00:00",
+    "kind": "model",
+    "ref": "01a29362-0fc7-7f52-8f47-2bf3c494997e",
+    "role": "decision",
+    "position": 0,
+    "run": "01a29362-0f19-7232-8709-dc4809fdab72"
+  },
+  {
+    "at": "2026-12-20T12:16:49.327034+00:00",
+    "kind": "run",
+    "ref": "01a29362-183b-72d3-928d-3e097808c981",
+    "role": "memory_capture",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-20T12:16:49.485399+00:00",
+    "kind": "model",
+    "ref": "01a29362-18d9-7883-ad32-600c8ce4f224",
+    "role": "decision",
+    "position": 0,
+    "run": "01a29362-183b-72d3-928d-3e097808c981"
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "name": "empty",
+  "authorId": "01a2935b-70db-7f50-9c0a-d1fe76d645f1",
+  "setupMs": 149,
+  "claimMs": 48,
+  "elapsedMs": 126,
+  "input": [
+    {
+      "entry": 1,
+      "version": 1,
+      "state": "current",
+      "type": "relationship",
+      "origin": "author_request",
+      "title": "两位仲佳与郁云",
+      "description": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。",
+      "text": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。"
+    }
+  ],
+  "outcome": {
+    "run_id": "01a2935b-7378-7f11-bdec-3a44d4454ce2",
+    "capture_id": "01a2935b-7378-7f11-bdec-3a5b6535190e",
+    "state": "settled",
+    "outcome": "no_observation",
+    "failure_reason": null,
+    "status": "completed"
+  },
+  "accepted": []
+}

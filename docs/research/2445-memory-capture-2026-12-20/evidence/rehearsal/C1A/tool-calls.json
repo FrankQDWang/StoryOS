@@ -1,0 +1,29 @@
+[
+  {
+    "tool_call_id": "01a2935b-c176-7a80-83d6-db7fcc14d8bf",
+    "run_id": "01a2935b-c11e-7ff1-a29a-4f14370e4427",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a2935b-c3a8-7ea3-b190-4a4d1c0b57b7",
+    "run_id": "01a2935b-c332-72e1-9244-2f09e81a5dd2",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": []
+    },
+    "result_text": "The Host recorded no observation, and the capture is complete."
+  }
+]

@@ -1,0 +1,299 @@
+[
+  {
+    "at": "2026-12-20T12:09:26.399092+00:00",
+    "run_kind": "author",
+    "model_attempt_id": "01a2935b-5678-7540-a015-34ab2e85b23a",
+    "run_id": "01a2935b-5569-7c93-af7d-a5242ce71bc7",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-d480-7063-9e08-00417a446172",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.218718+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-59b0-78b0-ae92-30a59ec45e10",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "ce6a433c-7509-7dc0-983b-00ff77092f90",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_0",
+        "item_id": "fc_capture_0",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.277083+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-59eb-79b3-9f43-08c79bf092f3",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "6ea2e55f-62d1-7e8e-95df-001aaeaf8dcc",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_1",
+        "item_id": "fc_capture_1",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M3.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.323525+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-5a1a-7793-bc6c-d0a806a01592",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "808a4a36-0f6f-7e51-9a11-00702b080107",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_2",
+        "item_id": "fc_capture_2",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M4.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.367282+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-5a46-70c1-9867-cf642f3bc4ea",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 3,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "7a12730a-b996-74f1-9f08-009f8c7330e5",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_3",
+        "item_id": "fc_capture_3",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M5.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.415785+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-5a75-7351-a93b-35ab54f210e0",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 4,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "0e158066-baf4-7411-9232-00466e70722e",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_4",
+        "item_id": "fc_capture_4",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M6.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.473433+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-5ab0-79f2-8064-67290b9b08ca",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 5,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "3bea33db-549e-75b1-9016-0035bebf23ac",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_5",
+        "item_id": "fc_capture_5",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M7.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.521956+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-5ae0-75a0-a575-75db7dfdaed0",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 6,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "b48aac75-5f65-748a-92d6-009077bc1a26",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_6",
+        "item_id": "fc_capture_6",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M8.json"
+  },
+  {
+    "at": "2026-12-20T12:09:27.566655+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-5b0d-7440-836a-87eff3d42bb1",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 7,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "743b8621-8575-762f-9965-00b085a5fb98",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_7",
+        "item_id": "fc_capture_7",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M9.json"
+  }
+]

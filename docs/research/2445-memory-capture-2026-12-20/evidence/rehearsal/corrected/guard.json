@@ -1,0 +1,42 @@
+[
+  {
+    "at": "2026-12-20T12:09:00.742362+00:00",
+    "kind": "run",
+    "ref": "01a2935a-f22e-7682-b5df-9db36accb8fd",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-20T12:09:00.950119+00:00",
+    "kind": "model",
+    "ref": "01a2935a-f30f-7c83-b459-df0147141e15",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2935a-f22e-7682-b5df-9db36accb8fd"
+  },
+  {
+    "at": "2026-12-20T12:09:01.558466+00:00",
+    "kind": "run",
+    "ref": "01a2935a-f575-7d90-9461-4f96e869d502",
+    "role": "memory_capture",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-20T12:09:01.77805+00:00",
+    "kind": "model",
+    "ref": "01a2935a-f64b-7221-9082-fe57b5584e50",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2935a-f575-7d90-9461-4f96e869d502"
+  },
+  {
+    "at": "2026-12-20T12:09:01.886661+00:00",
+    "kind": "model",
+    "ref": "01a2935a-f6bd-7f60-a9da-c9212c764bb3",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2935a-f575-7d90-9461-4f96e869d502"
+  }
+]

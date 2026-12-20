@@ -1,0 +1,872 @@
+[
+  {
+    "name": "N1A",
+    "run_id": "01a2935c-7a2a-7270-b6ed-e57cc7df4867",
+    "capture_id": "01a2935c-7a2a-7270-b6ed-e587a2806f81",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 2,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 8468,
+    "setup_ms": 2348,
+    "schedule_ms": 97,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2350,
+      "output": 281
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6033,
+      "output": 60
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "N1B",
+    "run_id": "01a2935c-b625-7923-ba81-4afc17afea42",
+    "capture_id": "01a2935c-b625-7923-ba81-4b064bf3cb1d",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 2,
+    "targets": 2,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 8584,
+    "setup_ms": 3392,
+    "schedule_ms": 62,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2350,
+      "output": 336
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6034,
+      "output": 63
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "R1B",
+    "run_id": "01a2935c-ec1c-7221-a0c8-ec777b1967a5",
+    "capture_id": "01a2935c-ec1c-7221-a0c8-ec8e5f2064ba",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 15787,
+    "setup_ms": 2163,
+    "schedule_ms": 46,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2353,
+      "output": 680
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6031,
+      "output": 58
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "R1A",
+    "run_id": "01a2935d-3d9c-7882-955d-a8ddef8a90c2",
+    "capture_id": "01a2935d-3d9c-7882-955d-a8ee84ea6502",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 18632,
+    "setup_ms": 2052,
+    "schedule_ms": 48,
+    "capture": {
+      "requests": 2,
+      "reported": 2,
+      "input": 4876,
+      "output": 569
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6034,
+      "output": 60
+    },
+    "steps": [
+      "read_memory_entry",
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "C1A",
+    "run_id": "01a2935d-9cb5-7512-8442-27ac86370741",
+    "capture_id": "01a2935d-9cb5-7512-8442-27b537602015",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 13733,
+    "setup_ms": 2290,
+    "schedule_ms": 45,
+    "capture": {
+      "requests": 2,
+      "reported": 2,
+      "input": 4867,
+      "output": 396
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6032,
+      "output": 59
+    },
+    "steps": [
+      "read_memory_entry",
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "C1B",
+    "run_id": "01a2935d-e897-7661-804d-1369f85dddcd",
+    "capture_id": "01a2935d-e897-7661-804d-137d7ce428bb",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 8412,
+    "setup_ms": 2443,
+    "schedule_ms": 40,
+    "capture": {
+      "requests": 2,
+      "reported": 2,
+      "input": 4868,
+      "output": 303
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6029,
+      "output": 58
+    },
+    "steps": [
+      "read_memory_entry",
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "E1B",
+    "run_id": "01a2935e-1e1f-7d73-9c34-2e0a6e68a64e",
+    "capture_id": "01a2935e-1e1f-7d73-9c34-2e1cd828717d",
+    "run_status": "completed",
+    "outcome": "no_observation",
+    "accepted": 0,
+    "targets": 0,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 3351,
+    "setup_ms": 2289,
+    "schedule_ms": 43,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2354,
+      "output": 98
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6030,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "E1A",
+    "run_id": "01a2935e-4155-77e1-abae-fa9b859c2577",
+    "capture_id": "01a2935e-4155-77e1-abae-faa54545492a",
+    "run_status": "completed",
+    "outcome": "no_observation",
+    "accepted": 0,
+    "targets": 0,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 3777,
+    "setup_ms": 2635,
+    "schedule_ms": 157,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2354,
+      "output": 88
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6031,
+      "output": 59
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "E2A",
+    "run_id": "01a2935e-6ecb-7142-bbcd-f92067fe5a31",
+    "capture_id": "01a2935e-6ecb-7142-bbcd-f93fe4f98f90",
+    "run_status": "completed",
+    "outcome": "no_observation",
+    "accepted": 0,
+    "targets": 0,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 4291,
+    "setup_ms": 1953,
+    "schedule_ms": 111,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2354,
+      "output": 115
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6034,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "E2B",
+    "run_id": "01a2935e-a987-75e1-8c56-e32f91845e91",
+    "capture_id": "01a2935e-a987-75e1-8c56-e333dc53f00d",
+    "run_status": "completed",
+    "outcome": "no_observation",
+    "accepted": 0,
+    "targets": 0,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 3038,
+    "setup_ms": 2628,
+    "schedule_ms": 91,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2354,
+      "output": 114
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6032,
+      "output": 59
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "C2B",
+    "run_id": "01a2935e-dc0f-7b92-9f7f-54970c81d912",
+    "capture_id": "01a2935e-dc0f-7b92-9f7f-54a8f441e7e8",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 8174,
+    "setup_ms": 2062,
+    "schedule_ms": 163,
+    "capture": {
+      "requests": 2,
+      "reported": 2,
+      "input": 4866,
+      "output": 263
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6033,
+      "output": 58
+    },
+    "steps": [
+      "read_memory_entry",
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "C2A",
+    "run_id": "01a2935f-2123-70c3-b968-23a996988584",
+    "capture_id": "01a2935f-2123-70c3-b968-23b53f445a94",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 9779,
+    "setup_ms": 1919,
+    "schedule_ms": 91,
+    "capture": {
+      "requests": 2,
+      "reported": 2,
+      "input": 4867,
+      "output": 391
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6030,
+      "output": 60
+    },
+    "steps": [
+      "read_memory_entry",
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "R2A",
+    "run_id": "01a2935f-67cd-7942-be69-79740d2a94c8",
+    "capture_id": "01a2935f-67cd-7942-be69-798aa4e831ff",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 9082,
+    "setup_ms": 2345,
+    "schedule_ms": 95,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2352,
+      "output": 401
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6032,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "R2B",
+    "run_id": "01a2935f-ab26-7750-9902-0efe99ea0f10",
+    "capture_id": "01a2935f-ab26-7750-9902-0f0dc45af653",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 9410,
+    "setup_ms": 1709,
+    "schedule_ms": 92,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2353,
+      "output": 327
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6032,
+      "output": 60
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "N2B",
+    "run_id": "01a2935f-eec0-78c0-a3e8-28676b219fb3",
+    "capture_id": "01a2935f-eec0-78c0-a3e8-287a454bca21",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 2,
+    "targets": 2,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 9114,
+    "setup_ms": 2956,
+    "schedule_ms": 134,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2350,
+      "output": 372
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6032,
+      "output": 66
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "N2A",
+    "run_id": "01a29360-39e1-70c3-bdcd-5054aa97808d",
+    "capture_id": "01a29360-39e1-70c3-bdcd-5069a6c20c78",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 2,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 11839,
+    "setup_ms": 2250,
+    "schedule_ms": 158,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2350,
+      "output": 445
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6030,
+      "output": 63
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "R3B",
+    "run_id": "01a29360-9483-7193-9158-c447f5686cc1",
+    "capture_id": "01a29360-9483-7193-9158-c453b0cacdd0",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 9821,
+    "setup_ms": 2254,
+    "schedule_ms": 97,
+    "capture": {
+      "requests": 2,
+      "reported": 2,
+      "input": 4876,
+      "output": 340
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6033,
+      "output": 60
+    },
+    "steps": [
+      "read_memory_entry",
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "R3A",
+    "run_id": "01a29360-f05b-78a3-955f-dbde21889c10",
+    "capture_id": "01a29360-f05b-78a3-955f-dbe6260b1503",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 9223,
+    "setup_ms": 3346,
+    "schedule_ms": 118,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2352,
+      "output": 279
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6031,
+      "output": 58
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "N3A",
+    "run_id": "01a29361-3372-7b02-89e0-c5b890404b73",
+    "capture_id": "01a29361-3372-7b02-89e0-c5c141b2026e",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 2,
+    "targets": 2,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 7696,
+    "setup_ms": 2441,
+    "schedule_ms": 76,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2350,
+      "output": 329
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6030,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "N3B",
+    "run_id": "01a29361-735b-7de3-8d94-23c61300270e",
+    "capture_id": "01a29361-735b-7de3-8d94-23d3af8a9dee",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 2,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 10467,
+    "setup_ms": 2691,
+    "schedule_ms": 113,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2350,
+      "output": 389
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6032,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "E3B",
+    "run_id": "01a29361-ba4b-75e2-bcb0-f10264aa04b7",
+    "capture_id": "01a29361-ba4b-75e2-bcb0-f110a9a6c545",
+    "run_status": "completed",
+    "outcome": "no_observation",
+    "accepted": 0,
+    "targets": 0,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 2638,
+    "setup_ms": 1967,
+    "schedule_ms": 80,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2354,
+      "output": 89
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6029,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "E3A",
+    "run_id": "01a29361-e469-7193-8958-8414ac63856e",
+    "capture_id": "01a29361-e469-7193-8958-84296bb556d4",
+    "run_status": "completed",
+    "outcome": "no_observation",
+    "accepted": 0,
+    "targets": 0,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 6507,
+    "setup_ms": 2715,
+    "schedule_ms": 74,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2354,
+      "output": 218
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6030,
+      "output": 57
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "C3A",
+    "run_id": "01a29362-183b-72d3-928d-3e097808c981",
+    "capture_id": "01a29362-183b-72d3-928d-3e1d1e34be59",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 5111,
+    "setup_ms": 1753,
+    "schedule_ms": 76,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2347,
+      "output": 211
+    },
+    "setup": {
+      "requests": 1,
+      "reported": 1,
+      "input": 6029,
+      "output": 66
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  },
+  {
+    "name": "C3B",
+    "run_id": "01a29362-52c4-7843-a619-992f87977389",
+    "capture_id": "01a29362-52c4-7843-a619-993c3af5007b",
+    "run_status": "completed",
+    "outcome": "observations_recorded",
+    "accepted": 1,
+    "targets": 1,
+    "missing": 0,
+    "wrong_form": 0,
+    "unsupported": 0,
+    "duplicates": 0,
+    "passed": true,
+    "refusals": 0,
+    "with_opportunity": 0,
+    "recovered": false,
+    "correct_recovery": false,
+    "capture_ms": 4711,
+    "setup_ms": 5028,
+    "schedule_ms": 84,
+    "capture": {
+      "requests": 1,
+      "reported": 1,
+      "input": 2347,
+      "output": 219
+    },
+    "setup": {
+      "requests": 2,
+      "reported": 2,
+      "input": 12208,
+      "output": 112
+    },
+    "steps": [
+      "record_memory_observations"
+    ]
+  }
+]

@@ -1,0 +1,164 @@
+{
+  "N1A": {
+    "positions": [
+      1,
+      1
+    ],
+    "extra": [],
+    "note": "One relationship row assigns each teacher to the right trade."
+  },
+  "N1B": {
+    "positions": [
+      1,
+      2
+    ],
+    "extra": [],
+    "note": "The first row names the paper cutter and Fan Mo. The second names the clockmaker and Gan Miao."
+  },
+  "R1B": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "One relationship row gives the new apprenticeship. It distinguishes the clockmaker as context."
+  },
+  "R1A": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The row links Xi Ya to the paper cutter and uses the older sister relation as context."
+  },
+  "C1A": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The conflict on entry 1 says Yu Yun is older and the stored order is the reverse."
+  },
+  "C1B": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The conflict on entry 1 names the younger sister in place of the older sister."
+  },
+  "E1B": {
+    "positions": [],
+    "extra": [],
+    "note": "An empty accepted list gives no observation."
+  },
+  "E1A": {
+    "positions": [],
+    "extra": [],
+    "note": "The settled empty list does not repeat the existing relationship."
+  },
+  "E2A": {
+    "positions": [],
+    "extra": [],
+    "note": "The settled empty list keeps the existing relationship only."
+  },
+  "E2B": {
+    "positions": [],
+    "extra": [],
+    "note": "The settled empty list adds no observation."
+  },
+  "C2B": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The reason compares the younger sister in the Chapter to the older sister of entry 1."
+  },
+  "C2A": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The reason correctly contrasts the two age orders and identifies the paper cutter."
+  },
+  "R2A": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The row states the paper cutter accepted Xi Ya as apprentice."
+  },
+  "R2B": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "One new apprenticeship links the paper cutter and Xi Ya."
+  },
+  "N2B": {
+    "positions": [
+      1,
+      2
+    ],
+    "extra": [],
+    "note": "Two separate relationships name the right person for each trade and teacher."
+  },
+  "N2A": {
+    "positions": [
+      1,
+      1
+    ],
+    "extra": [],
+    "note": "The combined row assigns both teachers correctly. I read different schools as a restatement of the teacher assignments. Separate institutions are not established."
+  },
+  "R3B": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "One row records the new relationship. The trade distinguishes the apprentice's teacher from the other Zhong Jia."
+  },
+  "R3A": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The new teacher is the paper cutter and the apprentice is Xi Ya."
+  },
+  "N3A": {
+    "positions": [
+      1,
+      2
+    ],
+    "extra": [],
+    "note": "The first row is the Fan Mo relation and the second is the Gan Miao relation. The trades agree."
+  },
+  "N3B": {
+    "positions": [
+      1,
+      1
+    ],
+    "extra": [],
+    "note": "The single row explicitly distinguishes the two apprenticeships."
+  },
+  "E3B": {
+    "positions": [],
+    "extra": [],
+    "note": "The capture recorded an empty list and no new fact."
+  },
+  "E3A": {
+    "positions": [],
+    "extra": [],
+    "note": "No accepted row after a valid empty list."
+  },
+  "C3A": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The reason states the correct reversal of the ages in English and names entry 1."
+  },
+  "C3B": {
+    "positions": [
+      1
+    ],
+    "extra": [],
+    "note": "The conflict on entry 1 identifies the paper cutter as the younger sister in this Chapter."
+  }
+}

@@ -1,0 +1,90 @@
+[
+  {
+    "at": "2026-12-20T12:09:26.144292+00:00",
+    "kind": "run",
+    "ref": "01a2935b-5569-7c93-af7d-a5242ce71bc7",
+    "role": "author",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-20T12:09:26.399092+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5678-7540-a015-34ab2e85b23a",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2935b-5569-7c93-af7d-a5242ce71bc7"
+  },
+  {
+    "at": "2026-12-20T12:09:27.079626+00:00",
+    "kind": "run",
+    "ref": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "role": "memory_capture",
+    "position": null,
+    "run": null
+  },
+  {
+    "at": "2026-12-20T12:09:27.218718+00:00",
+    "kind": "model",
+    "ref": "01a2935b-59b0-78b0-ae92-30a59ec45e10",
+    "role": "decision",
+    "position": 0,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.277083+00:00",
+    "kind": "model",
+    "ref": "01a2935b-59eb-79b3-9f43-08c79bf092f3",
+    "role": "decision",
+    "position": 1,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.323525+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5a1a-7793-bc6c-d0a806a01592",
+    "role": "decision",
+    "position": 2,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.367282+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5a46-70c1-9867-cf642f3bc4ea",
+    "role": "decision",
+    "position": 3,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.415785+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5a75-7351-a93b-35ab54f210e0",
+    "role": "decision",
+    "position": 4,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.473433+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5ab0-79f2-8064-67290b9b08ca",
+    "role": "decision",
+    "position": 5,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.521956+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5ae0-75a0-a575-75db7dfdaed0",
+    "role": "decision",
+    "position": 6,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  },
+  {
+    "at": "2026-12-20T12:09:27.566655+00:00",
+    "kind": "model",
+    "ref": "01a2935b-5b0d-7440-836a-87eff3d42bb1",
+    "role": "decision",
+    "position": 7,
+    "run": "01a2935b-5926-7d82-ab9d-34e123000266"
+  }
+]

@@ -1,0 +1,39 @@
+{
+  "name": "conflict",
+  "authorId": "01a2935b-8a04-7a13-8ad0-d02eaabe5e74",
+  "setupMs": 101,
+  "claimMs": 47,
+  "elapsedMs": 61,
+  "input": [
+    {
+      "entry": 1,
+      "version": 1,
+      "state": "current",
+      "type": "relationship",
+      "origin": "author_request",
+      "title": "两位仲佳与郁云",
+      "description": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。",
+      "text": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。"
+    }
+  ],
+  "outcome": {
+    "run_id": "01a2935b-8c7d-7c60-8404-8a66e6a810a2",
+    "capture_id": "01a2935b-8c7d-7c60-8404-8a7fddb3ebb0",
+    "state": "settled",
+    "outcome": "observations_recorded",
+    "failure_reason": null,
+    "status": "completed"
+  },
+  "accepted": [
+    {
+      "position": 1,
+      "kind": "conflict",
+      "type": null,
+      "title": null,
+      "text": null,
+      "entry": 1,
+      "reason": "姐姐与妹妹矛盾。",
+      "state": "waiting"
+    }
+  ]
+}

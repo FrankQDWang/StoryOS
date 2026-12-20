@@ -1,0 +1,49 @@
+[
+  {
+    "tool_call_id": "01a29362-44e8-7061-a3a8-c29dfa949418",
+    "run_id": "01a29362-3cfc-7b01-9422-a18838d2a6a9",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "refused",
+    "refusal": "intake_malformed",
+    "arguments": "{\"answer\": \"就绪\"}",
+    "result_text": "The Host refused this call because its arguments do not agree with the parameters of the Tool, so no result is available, and this is not an empty result."
+  },
+  {
+    "tool_call_id": "01a29362-5097-79b0-9751-85467ee898c2",
+    "run_id": "01a29362-3cfc-7b01-9422-a18838d2a6a9",
+    "decision_position": 1,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "就绪",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a29362-6554-7af0-a97a-db7f840f8e06",
+    "run_id": "01a29362-52c4-7843-a619-992f87977389",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "conflict",
+          "text": null,
+          "type": null,
+          "entry": 1,
+          "title": null,
+          "reason": "本章写明剪纸师仲佳是郁云的妹妹，而非郁云的姐姐。"
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]

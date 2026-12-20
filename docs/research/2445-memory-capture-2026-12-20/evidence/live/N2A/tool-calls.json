@@ -1,0 +1,38 @@
+[
+  {
+    "tool_call_id": "01a29360-377c-71c2-b3c0-668e1b9b448e",
+    "run_id": "01a29360-2ec0-7070-aac7-a7b8de90a5a4",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "就绪",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a29360-68af-7f92-a384-0dbd04b05c51",
+    "run_id": "01a29360-39e1-70c3-bdcd-5054aa97808d",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳拜范墨为师；钟表匠仲佳拜甘苗为师。两位同名的仲佳分属不同师门。",
+          "type": "relationship",
+          "entry": null,
+          "title": "两位仲佳的师承",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]

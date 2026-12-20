@@ -1,0 +1,29 @@
+[
+  {
+    "tool_call_id": "01a29361-b74d-7d83-833d-56bed6047958",
+    "run_id": "01a29361-afaa-7cb3-ac29-6804890b4c4f",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "就绪",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a29361-c4cf-7321-9756-6b69946fc4bd",
+    "run_id": "01a29361-ba4b-75e2-bcb0-f10264aa04b7",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": []
+    },
+    "result_text": "The Host recorded no observation, and the capture is complete."
+  }
+]

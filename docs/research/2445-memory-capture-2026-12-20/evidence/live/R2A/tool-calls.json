@@ -1,0 +1,38 @@
+[
+  {
+    "tool_call_id": "01a2935f-6556-76e0-8384-34d8514097a1",
+    "run_id": "01a2935f-5c1c-77c0-a020-30afe8fa91fa",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "就绪",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a2935f-8b75-75d0-96f8-649dabd8ef0c",
+    "run_id": "01a2935f-67cd-7942-be69-79740d2a94c8",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳把奚芽收作自己的徒弟，二人正式确立师徒关系。",
+          "type": "relationship",
+          "entry": null,
+          "title": "仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]

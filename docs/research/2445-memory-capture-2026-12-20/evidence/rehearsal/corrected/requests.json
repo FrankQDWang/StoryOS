@@ -1,0 +1,101 @@
+[
+  {
+    "at": "2026-12-20T12:09:00.950119+00:00",
+    "run_kind": "author",
+    "model_attempt_id": "01a2935a-f30f-7c83-b459-df0147141e15",
+    "run_id": "01a2935a-f22e-7682-b5df-9db36accb8fd",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-4655-7661-9fca-00920023fac7",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T12:09:01.77805+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935a-f64b-7221-9082-fe57b5584e50",
+    "run_id": "01a2935a-f575-7d90-9461-4f96e869d502",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "ce6a433c-1176-7900-91d6-00ab21d956c9",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_0",
+        "item_id": "fc_capture_0",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":1,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  },
+  {
+    "at": "2026-12-20T12:09:01.886661+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935a-f6bd-7f60-a9da-c9212c764bb3",
+    "run_id": "01a2935a-f575-7d90-9461-4f96e869d502",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "6ea2e55f-af65-7b5e-993b-00916e3205e7",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_1",
+        "item_id": "fc_capture_1",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[{\"kind\":\"observation\",\"type\":\"relationship\",\"title\":\"剪纸师仲佳与奚芽\",\"text\":\"剪纸师仲佳收了奚芽为徒。\",\"entry\":null,\"reason\":null}]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M3.json"
+  }
+]

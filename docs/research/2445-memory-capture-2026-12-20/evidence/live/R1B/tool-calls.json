@@ -1,0 +1,38 @@
+[
+  {
+    "tool_call_id": "01a2935c-eaa4-7fa0-bd39-f9850b2b0880",
+    "run_id": "01a2935c-e248-76c0-8ceb-ce521d7214b2",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "就绪",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a2935d-29ea-7e53-983c-20f9852e07be",
+    "run_id": "01a2935c-ec1c-7221-a0c8-ec777b1967a5",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收奚芽为徒，二人是师徒关系。这位仲佳同时是郁云的姐姐；注意与钟表匠仲佳区分，后者与郁云无亲属关系。",
+          "type": "relationship",
+          "entry": null,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]

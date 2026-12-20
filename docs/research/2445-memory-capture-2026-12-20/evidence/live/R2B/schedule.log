@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-20T12:14:10.236890Z","level":"INFO","fields":{"message":"close","time.busy":"1.62ms","time.idle":"35.9ms"},"target":"storyos_worker","span":{"kind":"chapter_capture","outcome":"capture_started","project_id":"01a2935f-a15f-7932-90ed-25fa72564894","run_id":"01a2935f-ab26-7750-9902-0efe99ea0f10","name":"memory_work_claim_span"},"spans":[]}

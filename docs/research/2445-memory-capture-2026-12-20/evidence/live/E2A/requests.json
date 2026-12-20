@@ -1,0 +1,98 @@
+[
+  {
+    "at": "2026-12-20T12:12:46.638641+00:00",
+    "run_kind": "author",
+    "model_attempt_id": "01a2935e-64a8-7a62-8496-46a009efd475",
+    "run_id": "01a2935e-6413-7841-a7f0-0110783bc231",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "mapping": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_03AaKTXmV_rBXgcQAAAAB-u6x_AQI2xESHdH3fOACLaswIKCXppwo",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6034,
+      "output_tokens": 57
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_03AaKTXmhKrBXgcQAAAAB-u6x_AQLY2mB2HTOTfQCLaswIKCXppwo",
+        "refusal": null,
+        "summary": "The author explicitly requests only calling finish with \"就绪\".",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_pwly9yxhj9q63pn77xh29jc8",
+        "item_id": "fc_03AaKTXmnLrBXgcQAAAAB-u6x_AQL781eEoP0JIwCLaswIKCXppwo",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"answer\": \"就绪\", \"used_memory\": []}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T12:12:49.447859+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935e-6fa3-7b43-b689-649652609c3f",
+    "run_id": "01a2935e-6ecb-7142-bbcd-f92067fe5a31",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "mapping": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_02179776876957263cafc7ece9526445e3885737c63c73de96570",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 2354,
+      "output_tokens": 115
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179776877002500000000000000000000ffffac15f916c22393",
+        "refusal": null,
+        "summary": "We need answer via record observations. Currently, the existing relationship entry is valid without duplicates. There is insufficient character information to create corresponding entries, so I will call the required tool for final recording.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_weuspp3ygng9opl1brzclh8k",
+        "item_id": "fc_02179776877353300000000000000000000ffffac15f9165636ad",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"observations\": []}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  }
+]

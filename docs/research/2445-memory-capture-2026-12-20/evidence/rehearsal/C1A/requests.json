@@ -1,0 +1,68 @@
+[
+  {
+    "at": "2026-12-20T12:09:53.774962+00:00",
+    "run_kind": "author",
+    "model_attempt_id": "01a2935b-c16c-7791-9e28-53cf0fc257be",
+    "run_id": "01a2935b-c11e-7ff1-a29a-4f14370e4427",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-718b-7869-9822-00cf78e54175",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T12:09:54.333582+00:00",
+    "run_kind": "memory_capture",
+    "model_attempt_id": "01a2935b-c39c-73e3-83bd-5e6aae0b46d3",
+    "run_id": "01a2935b-c332-72e1-9244-2f09e81a5dd2",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "ce6a433c-ec52-764b-91d1-00edc5c335f3",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "record_memory_observations",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_capture_0",
+        "item_id": "fc_capture_0",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"observations\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  }
+]

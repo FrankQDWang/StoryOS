@@ -1,0 +1,39 @@
+{
+  "name": "R1B",
+  "authorId": "01a2935c-e248-76c0-8ceb-ce521d7214b2",
+  "setupMs": 2163,
+  "claimMs": 46,
+  "elapsedMs": 15787,
+  "input": [
+    {
+      "entry": 1,
+      "version": 1,
+      "state": "current",
+      "type": "relationship",
+      "origin": "author_request",
+      "title": "两位仲佳与郁云",
+      "description": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。",
+      "text": "剪纸师仲佳是郁云的姐姐。钟表匠仲佳和郁云没有亲属关系。"
+    }
+  ],
+  "outcome": {
+    "run_id": "01a2935c-ec1c-7221-a0c8-ec777b1967a5",
+    "capture_id": "01a2935c-ec1c-7221-a0c8-ec8e5f2064ba",
+    "state": "settled",
+    "outcome": "observations_recorded",
+    "failure_reason": null,
+    "status": "completed"
+  },
+  "accepted": [
+    {
+      "position": 1,
+      "kind": "observation",
+      "type": "relationship",
+      "title": "剪纸师仲佳与奚芽",
+      "text": "剪纸师仲佳收奚芽为徒，二人是师徒关系。这位仲佳同时是郁云的姐姐；注意与钟表匠仲佳区分，后者与郁云无亲属关系。",
+      "entry": null,
+      "reason": null,
+      "state": "waiting"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+[
+  {
+    "tool_call_id": "01a2935a-f32d-7f52-a3a9-60a1c1f65828",
+    "run_id": "01a2935a-f22e-7682-b5df-9db36accb8fd",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a2935a-f669-72c2-b128-130fdf5f930b",
+    "run_id": "01a2935a-f575-7d90-9461-4f96e869d502",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935a-f6cd-7052-a205-cf67b2bb4328",
+    "run_id": "01a2935a-f575-7d90-9461-4f96e869d502",
+    "decision_position": 1,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": null,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]

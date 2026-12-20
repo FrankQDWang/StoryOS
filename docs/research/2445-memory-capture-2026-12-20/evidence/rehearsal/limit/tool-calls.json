@@ -1,0 +1,192 @@
+[
+  {
+    "tool_call_id": "01a2935b-56a9-79c1-8be6-928084da213b",
+    "run_id": "01a2935b-5569-7c93-af7d-a5242ce71bc7",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a2935b-59c3-7082-b832-1e5dbcd5827a",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-59f7-7aa2-bf61-e6f38bc61f20",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 1,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-5a24-7b83-877c-6b7897794b21",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 2,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-5a4f-79e1-b4b0-09c672ec0eb5",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 3,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-5a83-7190-9ddf-8ee33cbf35df",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 4,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-5ab8-7eb0-a73e-50346692c3d8",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 5,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-5aeb-7610-adfc-592b5822eb5d",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 6,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  },
+  {
+    "tool_call_id": "01a2935b-5b18-7440-9557-d07df7b6e52b",
+    "run_id": "01a2935b-5926-7d82-ab9d-34e123000266",
+    "decision_position": 7,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "refused",
+    "refusal": "observation_invalid",
+    "arguments": {
+      "observations": [
+        {
+          "kind": "observation",
+          "text": "剪纸师仲佳收了奚芽为徒。",
+          "type": "relationship",
+          "entry": 1,
+          "title": "剪纸师仲佳与奚芽",
+          "reason": null
+        }
+      ]
+    },
+    "result_text": "The Host refused this call because the observation 1 is not valid. Its type must be one of the six types. Its title and its text must not be empty, and its title must be one line. An observation has \"entry\": null and \"reason\": null. A conflict has only an entry and a reason of one line. It recorded no observation. Correct the list and call record_memory_observations again."
+  }
+]

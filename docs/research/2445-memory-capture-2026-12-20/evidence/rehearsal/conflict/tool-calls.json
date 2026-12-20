@@ -1,0 +1,38 @@
+[
+  {
+    "tool_call_id": "01a2935b-8a78-7881-aa09-452578ba7eb0",
+    "run_id": "01a2935b-8a04-7a13-8ad0-d02eaabe5e74",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a2935b-8cfd-72f2-873a-b89ca2176171",
+    "run_id": "01a2935b-8c7d-7c60-8404-8a66e6a810a2",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "conflict",
+          "text": null,
+          "type": null,
+          "entry": 1,
+          "title": null,
+          "reason": "姐姐与妹妹矛盾。"
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]

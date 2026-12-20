@@ -1,0 +1,38 @@
+[
+  {
+    "tool_call_id": "01a29362-15db-76c1-911c-0d769d47d9f0",
+    "run_id": "01a29362-0f19-7232-8709-dc4809fdab72",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "就绪",
+      "used_memory": []
+    },
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a29362-2c5a-77a1-9e2e-6e1292d5ed39",
+    "run_id": "01a29362-183b-72d3-928d-3e097808c981",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "record_memory_observations",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "observations": [
+        {
+          "kind": "conflict",
+          "text": null,
+          "type": null,
+          "entry": 1,
+          "title": null,
+          "reason": "Chapter 1 says Yu Yun is the older sister, while the entry says Zhong Jia is older."
+        }
+      ]
+    },
+    "result_text": "The Host recorded 1 observations, and the capture is complete."
+  }
+]
