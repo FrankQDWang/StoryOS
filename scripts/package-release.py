@@ -7,6 +7,7 @@ The Web resources and the manifest come from the same build of the host in each 
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -83,6 +84,7 @@ def build_host(package, digest):
     subprocess.run([str(package / f"storyos-server{suffix}"), "--check-web-root", str(package / "web")],
                    cwd=root, check=True)
     subprocess.run([str(package / f"storyos-worker{suffix}"), "--check"], cwd=root, check=True)
+    return output(str(package / f"storyos-storage{suffix}"), "--print-identity")
 
 
 def build_linux(package, digest):
@@ -101,7 +103,7 @@ def build_linux(package, digest):
         remove_containers(container)
     for binary in binaries:
         shutil.copy2(build_root / "build" / "release" / binary, package / binary)
-    check_linux_package(package)
+    return check_linux_package(package)
 
 
 def check_linux_package(package, limit=check_limit):
@@ -119,6 +121,7 @@ def check_linux_package(package, limit=check_limit):
         in_ubuntu("server", ubuntu_image, "/package/storyos-server", "--check-web-root", "/package/web")
         print("Checking the Worker", flush=True)
         in_ubuntu("worker", ubuntu_image, "/package/storyos-worker", "--check")
+        identity = in_ubuntu("storage", ubuntu_image, "/package/storyos-storage", "--print-identity")
         print("Running storyos-storage against a new database", flush=True)
         run_limited(["sh", "-c", '. scripts/lib/controlled-postgres.sh && start_postgres "$0"', container],
                     limit, env={**os.environ, "repository_root": str(root)})
@@ -131,6 +134,7 @@ def check_linux_package(package, limit=check_limit):
     finally:
         remove_containers(container, f"{container}-server", f"{container}-worker", f"{container}-storage")
     print("The Linux package passed its checks")
+    return identity
 
 
 def write_archive(package, commit):
@@ -181,11 +185,16 @@ def main():
         digest = output("cargo", "run", "--quiet", "--locked", "-p", "storyos-contracts", "--",
                         "web-manifest", str(package / "web"), *source)
         if selected == "host":
-            build_host(package, digest)
+            identity = build_host(package, digest)
             destination = target / "release-package"
         else:
-            build_linux(package, digest)
+            identity = build_linux(package, digest)
             destination = target / "release-package-linux-x86_64"
+        from release_inventory import IDENTITY, package_digest
+
+        proof = json.loads(identity)
+        binding = package_digest(package, proof)
+        (package / IDENTITY).write_text(json.dumps({"identity": proof, "binding": binding}) + "\n")
         if source_identity() != source:
             raise SystemExit("The Git source changed during release packaging")
         if destination.exists():
