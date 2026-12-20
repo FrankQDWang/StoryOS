@@ -138,38 +138,40 @@ pub struct AgentTraceCandidate {
     pub time_us: Option<i64>,
 }
 
+/// The cursor is only a position in the Project index. A pair selects both Runs explicitly.
+pub enum AgentTraceSelection<'a> {
+    Page { after: Option<&'a str> },
+    Pair { left: &'a str, right: &'a str },
+}
+
+impl AgentTraceSelection<'_> {
+    pub const PAGE_SIZE: usize = 16;
+}
+
 impl PostgresProjectReader {
     /// Reads one page by the Project primary key. No match in an existing Project gives an
     /// empty page. A missing or inaccessible Project gives no page.
-    pub async fn agent_trace_page(
+    pub async fn agent_trace_candidates(
         &self,
         scope: &ProjectScope,
-        after: Option<&str>,
-        limit: i64,
+        selection: AgentTraceSelection<'_>,
     ) -> Result<Option<Vec<AgentTraceCandidate>>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let result = candidates(&client, scope, after, limit).await;
+        let result = candidates(&client, scope, selection).await;
         end_agent_run_read(&client, result).await
     }
 }
 
 // Bound the Run keys before the time and symptom checks. Each lookup uses one scoped key.
 // An absent first key starts at the least UUID. A key only orders a page of the index.
-async fn candidates(
-    client: &Client,
-    scope: &ProjectScope,
-    after: Option<&str>,
-    limit: i64,
-) -> Result<Option<Vec<AgentTraceCandidate>>, CreateAgentRunError> {
-    let rows = client.query(
-        "WITH page AS MATERIALIZED (
+macro_rules! candidate_query {
+    ($filter:literal) => {
+        concat!("WITH page AS MATERIALIZED (
              SELECT owner_user_id, project_id, run_id, run_kind, status, receipt_id, conversation_id,
                     predecessor_run_id, version_of_run_id
                FROM storyos.agent_runs
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND run_id >= COALESCE($3::text::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
-                AND run_id IS DISTINCT FROM $3::text::uuid
-              ORDER BY run_id LIMIT $4
+", $filter, "
          )
          SELECT run.run_id::text, run.run_kind, run.status, run.conversation_id::text,
                 run.predecessor_run_id::text, run.version_of_run_id::text, request.parent_run_id::text,
@@ -218,9 +220,32 @@ async fn candidates(
           WHERE project.owner_user_id = $1::text::uuid AND project.project_id = $2::text::uuid
             AND current_user = 'storyos_runtime' AND session_user = current_user
             AND row_security_active('storyos.agent_runs')
-          ORDER BY run.run_id",
-        &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &after, &limit],
-    ).await.map_err(agent_run_database_error)?;
+          ORDER BY run.run_id")
+    }
+}
+
+async fn candidates(
+    client: &Client,
+    scope: &ProjectScope,
+    selection: AgentTraceSelection<'_>,
+) -> Result<Option<Vec<AgentTraceCandidate>>, CreateAgentRunError> {
+    let owner = scope.owner_user_id.as_ref();
+    let project = scope.project_id.as_ref();
+    let rows = match selection {
+        AgentTraceSelection::Page { after } => {
+            let limit = AgentTraceSelection::PAGE_SIZE as i64 + 1;
+            client.query(
+                candidate_query!("AND run_id >= COALESCE($3::text::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+                AND run_id IS DISTINCT FROM $3::text::uuid
+              ORDER BY run_id LIMIT $4"),
+                &[&owner, &project, &after, &limit],
+            ).await
+        }
+        AgentTraceSelection::Pair { left, right } => client.query(
+            candidate_query!("AND run_id IN ($3::text::uuid, $4::text::uuid)"),
+            &[&owner, &project, &left, &right],
+        ).await,
+    }.map_err(agent_run_database_error)?;
     if rows.is_empty() {
         return Ok(None);
     }

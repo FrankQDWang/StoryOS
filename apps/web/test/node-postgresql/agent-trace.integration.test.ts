@@ -10,8 +10,8 @@ import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { message, run as admit } from "../support/agent-run-http.ts";
-import { PROJECT_A, TestServer, USER_A, createStory, drainLeftoverWork, inspectRun, postRun, runRequest, settleOnce, settleRun,
-  startServer } from "../support/http-harness.ts";
+import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer,
+  runRequest, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
@@ -205,17 +205,19 @@ test("a previous Agent Trace directory does not stop writing after a Server rest
 test("Agent Trace finds the versions and branches of a turn by the time of its admission receipt", async () => {
   await drainLeftoverWork();
   const root = mkdtempSync("/tmp/storyos-find-");
-  const directory = join(root, "reader");
-  const started = await startServer({ extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
+  let directory = join(root, "reader");
+  let started = await startServer({ extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
   try {
     const story = await createStory(TestServer.at(started.baseUrl), { title: "Private History", assistance: true });
     const first = await admit(story, message(story, "Private first message."));
     const version = await admit(story, { conversation: { kind: "version", conversation_id: first.conversationId,
       run_id: first.runId } });
     const branch = await admit(story, message(story, "Private branch.", { kind: "branch", run_id: version.runId }));
+    const trace = (session: string, action: string, args: string[]) =>
+      spawnSync("python3", [command, directory, story.baseUrl, action, story.projectId, ...args],
+        { input: session, encoding: "utf8", timeout: 20_000 });
     const read = (...args: string[]) => {
-      const result = spawnSync("python3", [command, directory, story.baseUrl, "find", story.projectId, ...args],
-        { input: story.session, encoding: "utf8", timeout: 20_000 });
+      const result = trace(story.session, "find", args);
       assert.deepEqual([result.status, result.stderr], [0, ""]);
       assert.doesNotMatch(result.stdout, /private|session-a/i);
       return result.stdout;
@@ -242,6 +244,66 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
     }
     assert.match(text, /multiple/);
     assert.match(text, /interval=unknown/);
+    const refused = await admit(story, message(story, "Please invoke a tool for this passage."));
+    const refusal = JSON.parse(read(from, until, "refused"));
+    assert.deepEqual([refusal.matches_on_page, refusal.candidates[0].run_id, refusal.candidates[0].state],
+      ["one", refused.runId, "refused"]);
+    for (const [left, right, relation] of [[0, 1, "versions_of_turn"], [2, 1, "branch_point"],
+      [0, 2, "no_direct_link"]] as const) {
+      const args = [ids[left]!, ids[right]!];
+      const compared = trace(story.session, "compare", args);
+      const rendered = trace(story.session, "compare", [...args, "--text"]);
+      assert.deepEqual([compared.status, compared.stderr, rendered.status, rendered.stderr], [0, "", 0, ""]);
+      assert.deepEqual(JSON.parse(compared.stdout), { kind: "run_comparison", project_id: story.projectId,
+        relation, candidates: [page.candidates[left], page.candidates[right]] });
+      for (const value of [...args, relation]) assert.ok(rendered.stdout.includes(value));
+    }
+
+    // The first two stored captures have no time witness. The rest ended without an output call.
+    await queryStoryOSPostgres(`
+      WITH added AS (
+        INSERT INTO storyos.agent_runs (owner_user_id, project_id, run_id, project_agent_id, grant_id,
+          project_model_use_binding_revision, model_registration_revision, run_kind, status, wakeup_pending, settlement)
+        SELECT owner_user_id, project_id, gen_random_uuid(), project_agent_id, grant_id,
+          project_model_use_binding_revision, model_registration_revision, 'memory_capture', 'completed', false,
+          '{"reason":"private failure"}'::jsonb FROM storyos.agent_runs CROSS JOIN generate_series(1, 20)
+          WHERE run_id = '${first.runId}' RETURNING run_id
+      )
+      INSERT INTO storyos.memory_captures (owner_user_id, project_id, capture_id, run_id, source_kind,
+        conversation_id, first_run_id, last_run_id, memory_settings_revision, state, outcome, failure_reason)
+      SELECT seed.owner_user_id, seed.project_id, gen_random_uuid(), item.run_id, 'conversation', seed.conversation_id,
+        seed.run_id, seed.run_id, seed.memory_settings_revision, 'settled',
+        CASE WHEN item.n = 3 THEN 'failed' ELSE 'step_limit' END, CASE WHEN item.n = 3 THEN 'private failure' END
+        FROM storyos.agent_runs AS seed CROSS JOIN (SELECT run_id, row_number() OVER () AS n FROM added) AS item
+        WHERE seed.run_id = '${first.runId}' AND item.n > 2`);
+    const head = JSON.parse(read(from, until, "all"));
+    assert.deepEqual([head.scanned, head.coverage, head.truncated], [16, "incomplete", true]);
+    assert.ok(head.next);
+    const next = [from, until, "all", head.next];
+    const tail = JSON.parse(read(...next));
+    assert.deepEqual([tail.scanned, tail.after, tail.next, tail.truncated, tail.coverage],
+      [8, head.next, null, false, "incomplete"]);
+    const rows = [...head.candidates, ...tail.candidates];
+    const missing = [...head.unknown_time, ...tail.unknown_time];
+    assert.deepEqual(missing.map((item) => [item.time_kind, item.time, item.interval]),
+      [["unknown", null, "unknown"], ["unknown", null, "unknown"]]);
+    assert.equal(new Set([...rows, ...missing].map((item) => item.run_id)).size, 24);
+    const symptom = "unsuccessful_capture";
+    const captures = [...JSON.parse(read(from, until, symptom)).candidates,
+      ...JSON.parse(read(from, until, symptom, head.next)).candidates];
+    assert.deepEqual(captures, rows.filter((item) => item.time_kind === "capture_started_at"));
+    assert.equal(captures.filter((item) => item.capture_outcome === "step_limit").length, 17);
+    assert.equal(captures.filter((item) => item.capture_outcome === "failed").length, 1);
+    assert.match(read(from, until, "all", "--text"), new RegExp("next=" + head.next));
+
+    directory = join(root, "new-reader");
+    started = await restartServer(started, { sessions: { [story.session]: USER_B, "session-new": USER_A },
+      extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
+    for (const refusedRead of [trace(story.session, "find", next), trace(story.session, "compare", ids.slice(0, 2)),
+      trace("session-new", "compare", [first.runId, randomUUID()])]) {
+      assert.deepEqual([refusedRead.status, refusedRead.stdout, refusedRead.stderr], [1, "", "Agent Trace unavailable.\n"]);
+    }
+    assert.deepEqual(JSON.parse(trace("session-new", "find", next).stdout), tail);
   } finally {
     await stopStoryOSServer(started.server);
     rmSync(root, { recursive: true });

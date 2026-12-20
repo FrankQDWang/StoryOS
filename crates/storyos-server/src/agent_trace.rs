@@ -9,7 +9,7 @@ use axum::Router;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use storyos_adapter_postgres::AgentTraceCandidate;
+use storyos_adapter_postgres::{AgentTraceCandidate, AgentTraceSelection};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
@@ -65,6 +65,10 @@ struct Request {
 enum Operation {
     Summary {
         run_id: String,
+    },
+    Compare {
+        left: String,
+        right: String,
     },
     Find {
         from_us: i64,
@@ -134,6 +138,27 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
     let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
     let reader = project_reader(state).await.ok()?;
     let run_id = match operation {
+        Operation::Compare { left, right } => {
+            let left = canonical_uuid(&left).ok()?;
+            let right = canonical_uuid(&right).ok()?;
+            let runs = reader
+                .agent_trace_candidates(
+                    &scope,
+                    AgentTraceSelection::Pair {
+                        left: &left,
+                        right: &right,
+                    },
+                )
+                .await
+                .map_err(crate::create_agent_run::agent_run_read_error)
+                .ok()??;
+            let [a, b] = runs.as_slice() else { return None };
+            let (a, b) = if a.run_id == left { (a, b) } else { (b, a) };
+            return Some(json!({
+                "kind": "run_comparison", "project_id": project_id, "relation": relation(a, b),
+                "candidates": [candidate(a), candidate(b)],
+            }));
+        }
         Operation::Find {
             from_us,
             until_us,
@@ -145,11 +170,16 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
             }
             let after = after.as_deref().map(canonical_uuid).transpose().ok()?;
             let mut page = reader
-                .agent_trace_page(&scope, after.as_deref(), 17)
+                .agent_trace_candidates(
+                    &scope,
+                    AgentTraceSelection::Page {
+                        after: after.as_deref(),
+                    },
+                )
                 .await
                 .map_err(crate::create_agent_run::agent_run_read_error)
                 .ok()??;
-            let next = if page.len() > 16 {
+            let next = if page.len() > AgentTraceSelection::PAGE_SIZE {
                 page.pop();
                 Some(page.last()?.run_id.clone())
             } else {
@@ -213,4 +243,28 @@ fn candidate(run: &AgentTraceCandidate) -> Value {
         "time_us": run.time_us,
         "interval": "unknown",
     })
+}
+
+// Each link in a comparison is explicit. Two neighbours on a page need not be related.
+fn relation(left: &AgentTraceCandidate, right: &AgentTraceCandidate) -> &'static str {
+    if left.conversation_id.is_some()
+        && left.conversation_id == right.conversation_id
+        && left.version_of_run_id.as_ref().unwrap_or(&left.run_id)
+            == right.version_of_run_id.as_ref().unwrap_or(&right.run_id)
+    {
+        return "versions_of_turn";
+    }
+    for (from, to) in [(left, right), (right, left)] {
+        if from.parent_run_id.as_ref() == Some(&to.run_id) {
+            return "parent_and_subrun";
+        }
+        if from.predecessor_run_id.as_ref() == Some(&to.run_id) {
+            return if from.conversation_id == to.conversation_id {
+                "predecessor"
+            } else {
+                "branch_point"
+            };
+        }
+    }
+    "no_direct_link"
 }

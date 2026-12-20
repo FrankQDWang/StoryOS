@@ -47,6 +47,12 @@ def page(record):
     return "\n".join(lines)
 
 
+def comparison(record):
+    left, right = record["candidates"]
+    return (f"run_comparison {record['project_id']} {record['relation']}\n"
+            f"left {candidate(left)}\nright {candidate(right)}")
+
+
 def main(arguments):
     text = arguments[-1:] == ["--text"]
     if text:
@@ -55,12 +61,14 @@ def main(arguments):
         sys.exit("Give a session on standard input.")
     if len(arguments) == 5 and arguments[2] == "summary":
         fields = dict(run_id=arguments[4])
+    elif len(arguments) == 6 and arguments[2] == "compare":
+        fields = dict(left=arguments[4], right=arguments[5])
     elif len(arguments) in (7, 8) and arguments[2] == "find":
         fields = dict(from_us=micros(arguments[4]), until_us=micros(arguments[5]),
                       symptom=arguments[6], after=arguments[7] if len(arguments) == 8 else None)
     else:
         sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | "
-                 "find PROJECT FROM UNTIL SYMPTOM [AFTER]} [--text] < SESSION_FILE")
+                 "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
     os.chdir(directory)
     folder = os.stat(".")
@@ -77,13 +85,12 @@ def main(arguments):
         client.sendall(len(request).to_bytes(2, "big") + request)
         with client.makefile("rb") as response:
             record = json.loads(response.readline())
-    render = summary
+    render = {"summary": summary, "find": page, "compare": comparison}[operation]
     if operation == "find":
-        render = page
         record["from"] = utc(record.pop("from_us"))
         record["until"] = utc(record.pop("until_us"))
-        for item in record["candidates"] + record["unknown_time"]:
-            item["time"] = utc(item.pop("time_us"))
+    for item in record.get("candidates", []) + record.get("unknown_time", []):
+        item["time"] = utc(item.pop("time_us"))
     print(render(record) if text else json.dumps(record, separators=(",", ":")))
 
 
