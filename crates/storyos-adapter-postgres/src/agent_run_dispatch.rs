@@ -278,6 +278,11 @@ impl ModelDispatchStore for PostgresProjectReader {
             let committed_items =
                 serde_json::from_str::<serde_json::Value>(&target.get::<_, String>(/*idx*/ 0))
                     .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+            // A quiet interval still needs both locks and the stop checks. The merge must
+            // repair an absent or invalid list even when there are no new events.
+            if events.is_empty() && reference.is_none() && committed_items.is_array() {
+                return Ok(None);
+            }
             let items = merge_items(committed_items, events);
             let retained = reference.map(crate::agent_run_recovery::encode_retained_reference);
             transaction

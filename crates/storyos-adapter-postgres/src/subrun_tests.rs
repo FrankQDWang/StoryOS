@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AgentRunReadStore, CancelAgentRunInput, ClaimedAgentRun, CompleteAgentRunError,
-    ContractFaultObserver, ContractFaultPoint, NoContractFaults, ProjectScope, complete_agent_run,
+    ContractFaultObserver, ContractFaultPoint, DispatchClaim, ModelDispatchStore, NoContractFaults,
+    ProjectScope, StreamStop, complete_agent_run,
 };
 use storyos_core::{DeploymentDestination, ToolCallState, ToolResultProjection};
 
@@ -608,6 +609,37 @@ struct AtDispatch<'a> {
     takeover: std::sync::Mutex<Option<ClaimedAgentRun>>,
 }
 
+impl AtDispatch<'_> {
+    /// Send an empty interval to the active decision Attempt of the Run.
+    async fn quiet_commit(&self, run_id: &str) -> Option<StreamStop> {
+        let row = self
+            .admin
+            .query_one(
+                "SELECT run.fence_token, attempt.model_attempt_id::text
+               FROM storyos.agent_runs AS run
+               JOIN storyos.model_attempts AS attempt USING (owner_user_id, project_id, run_id)
+              WHERE run.run_id = $1::text::uuid AND run.status = 'claimed'
+                AND attempt.attempt_role = 'decision'
+                AND attempt.decision_position = run.active_decision_position",
+                &[&run_id],
+            )
+            .await
+            .unwrap();
+        let claim = ClaimedAgentRun {
+            project_scope: self.scope.clone(),
+            run_id: run_id.to_owned(),
+            fence_token: row.get(0),
+        };
+        let dispatch = DispatchClaim {
+            model_attempt_id: row.get(1),
+        };
+        self.store
+            .append_model_stream_events(&claim, &dispatch, &[], None)
+            .await
+            .unwrap()
+    }
+}
+
 impl storyos_application::ContractFaultObserver for AtDispatch<'_> {
     async fn reached(&self, point: storyos_application::ContractFaultPoint) {
         if point != storyos_application::ContractFaultPoint::DispatchClaimed {
@@ -621,10 +653,22 @@ impl storyos_application::ContractFaultObserver for AtDispatch<'_> {
         if count != self.nth {
             return;
         }
+        // The parent already has a Decision. The Subrun can stream until the parent lease
+        // expires, even before the next Worker takes the claim.
+        let child = subruns(self.admin, &self.run_id).await.pop().unwrap();
+        assert_eq!(
+            self.quiet_commit(&self.run_id).await,
+            Some(StreamStop::StaleFence)
+        );
+        assert_eq!(self.quiet_commit(&child).await, None);
         let expire = "UPDATE storyos.agent_runs
                          SET lease_expires_at = clock_timestamp() - interval '1 second'
                        WHERE run_id = $1::text::uuid";
         self.admin.execute(expire, &[&self.run_id]).await.unwrap();
+        assert_eq!(
+            self.quiet_commit(&child).await,
+            Some(StreamStop::StaleFence)
+        );
         let takeover = claim_in_project(self.store, &self.scope).await.unwrap();
         assert_eq!(takeover.run_id, self.run_id);
         *self.takeover.lock().unwrap() = Some(takeover);

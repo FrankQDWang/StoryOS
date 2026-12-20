@@ -7,12 +7,13 @@ use storyos_core::{
     StreamItemRole, StreamItemState,
 };
 
+use crate::listener_connection::RUN_CHANNEL;
 use crate::model_attempt_items::encode_items;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{claim_run, queued_run};
 use crate::shared_tests::stream_commit_contention::dispatched;
+use crate::shared_tests::wake_probe::WakeProbe;
 
 fn item(item_id: &str, text: &str) -> NativeStreamItem {
     NativeStreamItem {
@@ -29,14 +30,18 @@ fn item(item_id: &str, text: &str) -> NativeStreamItem {
     }
 }
 
-async fn stored_payload(admin: &Client, dispatch: &DispatchClaim) -> serde_json::Value {
-    json_of(
-        admin,
-        "SELECT payload::text FROM storyos.model_attempts
-              WHERE model_attempt_id = $1::text::uuid",
-        &[&dispatch.model_attempt_id],
-    )
-    .await
+/// Each append is a separate transaction. Its UPDATE gives the row a new xmin even
+/// when the payload has the same value. Count the Run Wake Notification separately.
+async fn stored_payload(admin: &Client, dispatch: &DispatchClaim) -> (String, serde_json::Value) {
+    let row = admin
+        .query_one(
+            "SELECT xmin::text, payload::text FROM storyos.model_attempts
+          WHERE model_attempt_id = $1::text::uuid",
+            &[&dispatch.model_attempt_id],
+        )
+        .await
+        .unwrap();
+    (row.get(0), serde_json::from_str(row.get(1)).unwrap())
 }
 
 /// Each stream commit changes only the items and the optional reference of the stored Attempt
@@ -62,22 +67,23 @@ async fn a_stream_commit_keeps_the_attempt_payload_outside_its_items_and_referen
             mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
         },
     };
-    let mut expected = stored_payload(&admin, &dispatch).await;
-    let batches = [
-        (vec![item("1", "Guard"), item("2", "Rail")], None),
-        (vec![item("1", "Guard rail")], None),
-        (Vec::new(), None),
-        (Vec::new(), Some(&reference)),
-    ];
-    let merged = [
-        vec![item("1", "Guard"), item("2", "Rail")],
-        vec![item("1", "Guard rail"), item("2", "Rail")],
-        vec![item("1", "Guard rail"), item("2", "Rail")],
-        vec![item("1", "Guard rail"), item("2", "Rail")],
-    ];
-    for ((events, reference), items) in batches.iter().zip(&merged) {
+    let (mut version, mut expected) = stored_payload(&admin, &dispatch).await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+    let initial = [item("1", "Guard"), item("2", "Rail")];
+    let merged = [item("1", "Guard rail"), item("2", "Rail")];
+    let long = [item("1", &"Rain".repeat(32_768)), item("2", "Rail")];
+    let mut observed = Vec::new();
+    for (events, reference, items) in [
+        (&[][..], None, &[][..]),
+        (&initial, None, &initial),
+        (&merged[..1], None, &merged),
+        (&[], None, &merged),
+        (&[], Some(&reference), &merged),
+        (&long[..1], None, &long),
+        (&[], None, &long),
+    ] {
         let appended = store
-            .append_model_stream_events(&claim, &dispatch, events, *reference)
+            .append_model_stream_events(&claim, &dispatch, events, reference)
             .await;
 
         assert_eq!(appended.unwrap(), None);
@@ -87,32 +93,50 @@ async fn a_stream_commit_keeps_the_attempt_payload_outside_its_items_and_referen
                 crate::agent_run_recovery::encode_retained_reference(reference);
             expected["response_reference"] = reference.reference_id.clone().into();
         }
-        assert_eq!(stored_payload(&admin, &dispatch).await, expected);
+        let (after, stored) = stored_payload(&admin, &dispatch).await;
+        assert_eq!(stored, expected);
+        observed.push((version != after, probe.arrived().await));
+        version = after;
     }
+    let quiet = || (false, Vec::<String>::new());
+    let progress = || (true, vec![RUN_CHANNEL.to_owned()]);
+    assert_eq!(
+        observed,
+        [
+            quiet(),
+            progress(),
+            progress(),
+            quiet(),
+            progress(),
+            progress(),
+            quiet()
+        ]
+    );
 
     for damage in [
         "payload - 'items'",
         "jsonb_set(payload, '{items}', 'null')",
         "jsonb_set(payload, '{items}', '{\"item_id\": \"1\"}')",
     ] {
-        admin
-            .execute(
-                &format!(
-                    "UPDATE storyos.model_attempts SET payload = {damage}
-                      WHERE model_attempt_id = $1::text::uuid"
-                ),
-                &[&dispatch.model_attempt_id],
-            )
-            .await
-            .unwrap();
-        let events = [item("3", "Post")];
-
-        let appended = store
-            .append_model_stream_events(&claim, &dispatch, &events, /*reference*/ None)
-            .await;
-
-        assert_eq!(appended.unwrap(), None);
-        expected["items"] = encode_items(&events);
-        assert_eq!(stored_payload(&admin, &dispatch).await, expected);
+        for events in [vec![], vec![item("3", "Post")]] {
+            admin
+                .execute(
+                    &format!(
+                        "UPDATE storyos.model_attempts SET payload = {damage}
+                          WHERE model_attempt_id = $1::text::uuid"
+                    ),
+                    &[&dispatch.model_attempt_id],
+                )
+                .await
+                .unwrap();
+            let _damage = probe.arrived().await;
+            let appended = store
+                .append_model_stream_events(&claim, &dispatch, &events, /*reference*/ None)
+                .await;
+            assert_eq!(appended.unwrap(), None);
+            expected["items"] = encode_items(&events);
+            assert_eq!(stored_payload(&admin, &dispatch).await.1, expected);
+            assert_eq!(probe.arrived().await, [RUN_CHANNEL]);
+        }
     }
 }
