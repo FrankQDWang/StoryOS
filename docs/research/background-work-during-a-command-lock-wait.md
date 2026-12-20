@@ -117,3 +117,46 @@ The eight paired busy saves gave the following medians in ms. The first browser 
 All 16 busy saves had two HTTP 200 responses. The observed peak was 11 runtime connections in each case. There was only one observed lock wait, the one set up by the test. No sample showed a wait for a client to read a database response. The median received traffic during a busy save was 2,621,387.5 bytes on the earlier package and 2,625,548.5 bytes on the revision. No host reading in these pairs saw a compiler. Load ranged from 4.23 to 8.75.
 
 The two long busy saves did not recur in the paired samples. One save on the revised package after cancellation took 931 ms. Input took 5 ms. At 802 ms the observer received the first Challenge request event. The Server recorded 489 ms for the Challenge, but only 43 ms separated the observed request and response events. The observer can receive events late. The Challenge precedes the new command transaction marker. The Author Edit then took 66 ms on the Server, and the page showed the Revision 15 ms after the observed response end. The samples cannot assign the extra time to one cause. Keep this case with the first 930 ms sample and both slow busy saves when comparing future changes. The paired data do not show a repeatable change in busy save or stop time under the measured conditions.
+
+## Yield between Memory steps
+
+The earlier claim filter could keep a new capture in the queue. It could also recover an expired claim. But if the command started to wait during the first request, a capture with a claim could still start its next request. The [claim test](../../crates/storyos-adapter-postgres/src/agent_run_claim_tests.rs) found a completed capture at position 1 on `39a84448` while a Project command still waited for its Challenge row.
+
+With the change in `1f683ab7`, the first request and its ToolCall settled. A queued Run of the author could also finish during the wait. The capture gave its claim back at position 1 with no lease. We put an expired claim at that position and recovered it with a new fence. It returned to the same queue position. In both cases the next claim found no Run in the Project. There was only one exchange with the fake destination up to this point.
+
+After release, the test allowed one retry with the same Challenge and key for a refusal of `ConversationBusy`. This occurred when the author Run settled after the command took its snapshot. The test held a different lock wait with the same runtime role and no command mark. The next ordinary claims took the new author Run first and then the capture. The capture finished with two exchanges in all and one stored Observation. The test drives the store and the Application loop. It does not time the Worker poll interval. No production retry, timer or notification changed.
+
+### Count the work at the next step
+
+Use a disposable database for each run. Run the following cases separately, one filter per command.
+
+```sh
+for test in a_run_of_the_author_goes_first a_command_lock_wait_keeps_the_capture_queued
+do
+  scripts/dev-postgres.sh with cargo test -p storyos-adapter-postgres --lib --all-features -- --ignored --nocapture "$test"
+done
+```
+
+For a local count, pass the runtime URL from `STORYOS_TEST_DATABASE_URL` to the [recording proxy](../../crates/storyos-adapter-postgres/src/shared_tests/message_counting_proxy.rs). Use its URL in `PostgresProjectReader::new` for the store under test. Keep the admin connections separate. Before each call below, reset the message counts to their default and clear the reply buffer. After the call, read `executes`, `simple_queries`, `parsed.len()`, `round_trips` and the length of the reply buffer. The proxy counts a simple Query or a Sync except after a Close as a round trip. The counters are local to the measurement.
+
+In the [order test](../../crates/storyos-adapter-postgres/src/memory_capture_order_tests.rs), count the call to `complete_agent_run` for the capture with an author Run in the queue. Then count `run_capture`, which includes a new claim, two later requests and settlement. Each of three runs per version gave these counts.
+
+| Interval | Execute | Simple Query | Parse | Round trips | Reply bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier first step and return to queue | 69 | 22 | 11 | 102 | 41,981 |
+| Revised first step and return to queue | 69 | 22 | 10 | 101 | 41,839 |
+| Earlier two later steps and settlement | 138 | 36 | 6 | 180 | 130,059 |
+| Revised two later steps and settlement | 138 | 36 | 6 | 180 | 130,069 |
+
+The check uses the Worker Scope statement from the claim on the existing connection. One fewer statement needed preparation in the first interval. This depends on the statement cache. For each later step the reply added five bytes for the length and the Boolean. The check of database activity still costs database work. We did not measure that CPU cost. A wait that starts after the sample can still miss that step.
+
+In the revised claim test, count `claim_in_project` for recovery, `complete_agent_run` on the recovered claim, and the next `claim_in_project` while the wait continues. Repeat the count for the claim of the capture after release. Three runs gave these results. This work is in addition to the eventual request and settlement.
+
+| Interval | Execute | Simple Query | Parse | Round trips | Reply bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Recover the expired claim | 5 | 2 | 0 | 7 | 971 |
+| Check the step and give the claim back | 6 | 6 | 0 | 12 | 3,864 |
+| Find no claim during the wait | 3 | 2 | 0 | 5 | 651 |
+| Claim the capture after release | 5 | 2 | 0 | 7 | 971 |
+
+This change delays optional work. It adds no poll or connection. It gives no evidence of a faster save. A repeated exchange, a lost ToolCall result, a new ordinary capture claim during the marked wait or a failure to continue after release would refute the result.
