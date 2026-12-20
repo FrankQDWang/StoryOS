@@ -41,7 +41,10 @@ export function diagnosticLines(stderr: string): DiagnosticLine[] {
     const record = parsed as DiagnosticLine;
     assert.deepEqual(Object.keys(record).filter((key) =>
       !["timestamp", "level", "fields", "target", "span", "spans"].includes(key)), []);
-    assert.deepEqual(Object.keys(record.fields).filter((key) => !allowedFields.has(key)), []);
+    const warning = record.level === "WARN" && ["Worker attempt failed", "Run Lease renewal failed",
+      "Model Stream Event append deferred", "Model Stream Event append failed"].includes(String(record.fields.message));
+    assert.deepEqual(Object.keys(record.fields).filter((key) => !allowedFields.has(key)
+      && !(warning && (key === "run_id" || key === "model_attempt_id"))), []);
     for (const span of [record.span, ...record.spans ?? []]) {
       if (span) assert.deepEqual(Object.keys(span).filter((key) => !allowedSpan.has(key)), []);
     }

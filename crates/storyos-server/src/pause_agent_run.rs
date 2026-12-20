@@ -57,9 +57,16 @@ pub(super) async fn pause_agent_run(
         TransitionOutcome::NoEffect(reason) => contracts::PauseAgentRunEffect::NoEffect {
             reason: contract_reason(&reason)?,
         },
-        TransitionOutcome::Conflicted(reason) => contracts::PauseAgentRunEffect::Conflicted {
-            reason: contract_reason(&reason)?,
-        },
+        TransitionOutcome::Conflicted(reason) => {
+            request_span::record_control_conflict(
+                &admitted.envelope,
+                &settlement.ids.command_id,
+                &admitted.input.run_id,
+            );
+            contracts::PauseAgentRunEffect::Conflicted {
+                reason: contract_reason(&reason)?,
+            }
+        }
         TransitionOutcome::Refused(reason) => match reason {},
     };
     let ack = admitted.acknowledgement(
