@@ -55,6 +55,25 @@ async fn a_call_revises_the_candidate_or_grows_its_proposal() {
             references.insert(0, fixture.chapter_text(1, 2));
         }
         let run_id = &fixture.run(&store, &admin, 2, message, references).await;
+        let page = store
+            .agent_trace_calls(&fixture.scope, run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let trace = store
+            .agent_trace_summary(&fixture.scope, run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                page.calls[0].tool.effect(),
+                trace.task.result_kinds,
+                trace.task.evidence
+            ),
+            (Some("proposal_revision"), vec!["proposal"], "available"),
+            "{name}"
+        );
         let records = proposal_records(&admin, &fixture.source_run).await;
         let kinds: Vec<Value> = locations(&store, &fixture.scope, run_id)
             .await

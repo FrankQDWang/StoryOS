@@ -1,0 +1,289 @@
+//! The ToolCalls of one Run. The database gives only metadata to the local reader.
+
+use super::{agent_run_database_error, agent_run_parse_error, end_agent_run_read};
+use crate::PostgresProjectReader;
+use storyos_application::{CreateAgentRunError, ProjectScope};
+use storyos_core::{
+    AgentRunKind, AgentRunStatus, AgentTraceTask, AgentTraceTool, EffectOutcome,
+    HOST_TOOL_REGISTRATION, START_SUBRUN_TOOL_SPEC, ToolAttemptSettlement, ToolCallState,
+    ToolOperation,
+};
+
+/// A ToolCall and its links. The native call identifier stays in the database.
+pub struct AgentTraceCall {
+    pub position: String,
+    pub call_position: i32,
+    pub tool_call_id: String,
+    pub attempt_id: Option<String>,
+    pub decision_id: Option<String>,
+    pub arguments: bool,
+    pub tool: AgentTraceTool,
+    pub subrun_id: Option<String>,
+    pub prior_refusal_id: Option<String>,
+    pub argument_digest_changed: Option<bool>,
+    pub multiple_refusals: bool,
+}
+
+pub struct AgentTraceCalls {
+    pub kind: AgentRunKind,
+    pub background: Option<AgentTraceTask>,
+    pub parent_run_id: Option<String>,
+    pub parent_tool_call_id: Option<String>,
+    pub calls: Vec<AgentTraceCall>,
+    pub next: Option<String>,
+}
+
+// A cursor identifies a row of this Run. The last key only breaks a tie in damaged records.
+const PAGE_SIZE: i64 = 4;
+const CALLS: &str = concat!(
+    "WITH subruns AS MATERIALIZED (
+        SELECT link.owner_user_id, link.project_id, link.parent_run_id, link.parent_tool_call_id, link.subrun_run_id
+          FROM storyos.subrun_requests AS link
+          JOIN storyos.agent_runs AS parent
+            ON (parent.owner_user_id, parent.project_id, parent.run_id) =
+               (link.owner_user_id, link.project_id, link.parent_run_id) AND parent.run_kind = 'author'
+          JOIN storyos.agent_runs AS child
+            ON (child.owner_user_id, child.project_id, child.run_id) =
+               (link.owner_user_id, link.project_id, link.subrun_run_id) AND child.run_kind = 'subrun'
+          JOIN storyos.tool_calls AS initiator
+            ON (initiator.owner_user_id, initiator.project_id, initiator.run_id, initiator.tool_call_id) =
+               (link.owner_user_id, link.project_id, link.parent_run_id, link.parent_tool_call_id)
+           AND (initiator.registration_id, initiator.tool_spec_revision, initiator.function_name) = ($6, $8, $9)
+          JOIN storyos.model_attempts AS cause
+            ON (cause.owner_user_id, cause.project_id, cause.run_id, cause.model_attempt_id,
+                cause.decision_id, cause.decision_position) =
+               (initiator.owner_user_id, initiator.project_id, initiator.run_id, initiator.model_attempt_id,
+                initiator.decision_id, initiator.decision_position)
+           AND cause.attempt_role IN ('decision','successor')
+         WHERE (link.owner_user_id, link.project_id) = ($1::text::uuid, $2::text::uuid)
+           AND (link.parent_run_id = $3::text::uuid OR link.subrun_run_id = $3::text::uuid)
+           AND (initiator.tool_registration_revision = $7::text::uuid OR EXISTS (
+             SELECT 1 FROM storyos.model_attempts AS original
+              WHERE (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
+                     original.model_invocation_id) = (cause.owner_user_id, cause.project_id, cause.run_id,
+                     cause.decision_position, cause.model_invocation_id)
+                AND original.attempt_role = 'decision'
+                AND (cause.model_attempt_id = original.model_attempt_id
+                    OR cause.payload->>'predecessor_model_attempt_id' = original.model_attempt_id::text)
+                AND original.payload #> '{step_snapshot,tool_exposure,tools}' @> jsonb_build_array(jsonb_build_object(
+                    'name', initiator.function_name, 'registration_id', initiator.registration_id,
+                    'registration_revision', initiator.tool_registration_revision::text,
+                    'spec_revision', initiator.tool_spec_revision))))
+    ), selected AS MATERIALIZED (
+        SELECT run.owner_user_id, run.project_id, run.run_id, run.run_kind, run.status,
+               CASE run.run_kind WHEN 'memory_capture' THEN capture.run_id
+                    WHEN 'memory_consolidation' THEN pass.run_id WHEN 'intent_pass' THEN intent.run_id
+               END IS NOT NULL AS has_background,
+               CASE run.run_kind WHEN 'memory_capture' THEN capture.outcome
+                    WHEN 'memory_consolidation' THEN pass.outcome WHEN 'intent_pass' THEN intent.outcome
+               END AS background_outcome,
+               link.parent_run_id::text, link.parent_tool_call_id::text,
+               cursor.decision_position, cursor.call_position, cursor.tool_call_id
+          FROM storyos.agent_runs AS run
+          JOIN storyos.projects USING (owner_user_id, project_id)
+          LEFT JOIN storyos.tool_calls AS cursor
+            ON (cursor.owner_user_id, cursor.project_id, cursor.run_id, cursor.tool_call_id) =
+               (run.owner_user_id, run.project_id, run.run_id, $4::text::uuid)
+          LEFT JOIN storyos.memory_captures AS capture
+            ON (capture.owner_user_id, capture.project_id, capture.run_id) = (run.owner_user_id, run.project_id, run.run_id)
+          LEFT JOIN storyos.memory_consolidation_passes AS pass
+            ON (pass.owner_user_id, pass.project_id, pass.run_id) = (run.owner_user_id, run.project_id, run.run_id)
+          LEFT JOIN storyos.intent_passes AS intent
+            ON (intent.owner_user_id, intent.project_id, intent.run_id) = (run.owner_user_id, run.project_id, run.run_id)
+          LEFT JOIN subruns AS link
+            ON (link.owner_user_id, link.project_id, link.subrun_run_id) = (run.owner_user_id, run.project_id, run.run_id)
+         WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+           AND ($4 IS NULL OR cursor.tool_call_id IS NOT NULL)
+           AND (run.run_kind <> 'subrun' OR link.parent_tool_call_id IS NOT NULL)
+           AND current_user = 'storyos_runtime' AND session_user = current_user
+           AND row_security_active('storyos.agent_runs') AND row_security_active('storyos.tool_calls')
+    ), page AS MATERIALIZED (
+        SELECT call.tool_call_id, call.decision_position, call.call_position
+          FROM selected AS run JOIN storyos.tool_calls AS call USING (owner_user_id, project_id, run_id)
+         WHERE run.tool_call_id IS NULL OR (call.decision_position, call.call_position, call.tool_call_id) >
+                                           (run.decision_position, run.call_position, run.tool_call_id)
+         ORDER BY call.decision_position, call.call_position, call.tool_call_id LIMIT $5::bigint + 1
+    )
+    SELECT run.run_kind, run.status, run.has_background, run.background_outcome,
+           run.parent_run_id, run.parent_tool_call_id, (SELECT count(*) FROM page) > $5 AS truncated,
+           call.tool_call_id::text, call.decision_position::text, call.call_position, call.state,
+           call.registration_id, call.tool_registration_revision::text, call.tool_spec_revision,
+           CASE WHEN call.registration_id IS NOT NULL THEN call.function_name END AS function_name,
+           jsonb_typeof(call.arguments) IN ('object','string') AS arguments, call.result_bytes,
+           COALESCE(call.refusal IN ('run_step_limit','run_completed','run_cancelled') OR
+                    (call.registration_id <> $6 AND jsonb_typeof(call.arguments) = 'object'), false) AS refusal_without_result,
+           model.model_attempt_id::text, model.decision_id::text, request.subrun_run_id::text AS subrun_id,
+           COALESCE(proposal.revised, false) AS revised,
+           proposal.proposal_id IS NOT NULL AS proposal, artifact.research_artifact_id IS NOT NULL AS artifact,
+           call.attempt #>> '{destination_attempt,settlement}' AS settlement,
+           late.observation->>'settlement' AS late_settlement,
+           COALESCE(jsonb_typeof(late.observation->'result_text') = 'string', false) AS late_result,
+           call.effect_outcome->>'external_read' AS external_read,
+           call.effect_outcome->>'outbound_disclosure' AS outbound_disclosure,
+           previous.prior_refusal_id, previous.argument_digest_changed, previous.multiple_refusals
+      FROM selected AS run
+      LEFT JOIN (SELECT * FROM page ORDER BY decision_position, call_position, tool_call_id LIMIT $5) AS entry ON true
+      LEFT JOIN storyos.tool_calls AS call ON (call.owner_user_id, call.project_id, call.run_id, call.tool_call_id) =
+                                              (run.owner_user_id, run.project_id, run.run_id, entry.tool_call_id)
+      LEFT JOIN storyos.model_attempts AS model
+        ON (model.owner_user_id, model.project_id, model.run_id, model.decision_position,
+            model.model_attempt_id, model.decision_id) = (call.owner_user_id, call.project_id, call.run_id,
+            call.decision_position, call.model_attempt_id, call.decision_id)
+       AND model.attempt_role IN ('decision','successor')
+      LEFT JOIN subruns AS request
+        ON (request.owner_user_id, request.project_id, request.parent_run_id, request.parent_tool_call_id) =
+           (call.owner_user_id, call.project_id, call.run_id, call.tool_call_id) AND run.run_kind = 'author'
+      LEFT JOIN LATERAL (
+        SELECT call.attempt->'late_observation' AS observation
+         WHERE call.state = 'unknown' AND call.attempt ? 'fence'
+           AND call.attempt #>> '{destination_attempt,settlement}' = 'outcome_unknown'
+      ) AS late ON true ",
+    super::agent_trace::effect_links!(),
+    " LEFT JOIN LATERAL (
+        WITH refused AS MATERIALIZED (
+          SELECT old.tool_call_id::text AS tool_call_id, old.model_attempt_id::text AS model_attempt_id,
+                 old.decision_id::text AS decision_id, old.call_id, old.argument_digest
+            FROM storyos.tool_calls AS old
+           WHERE (old.owner_user_id, old.project_id, old.run_id) = (call.owner_user_id, call.project_id, call.run_id)
+             AND old.decision_position < call.decision_position
+             AND old.state = 'refused'
+             AND (old.registration_id, old.tool_registration_revision, old.tool_spec_revision, old.function_name) =
+                 (call.registration_id, call.tool_registration_revision, call.tool_spec_revision, call.function_name)
+        ), sources AS MATERIALIZED (
+          SELECT context.payload #> '{operation_requirement,tool_results}' AS items
+            FROM storyos.context_assembly_manifests AS context
+           WHERE EXISTS (SELECT 1 FROM refused)
+             AND (context.owner_user_id, context.project_id, context.run_id, context.decision_position,
+                  context.destination_context_manifest_id) =
+                 (model.owner_user_id, model.project_id, model.run_id, model.decision_position,
+                  model.destination_context_manifest_id)
+             AND context.manifest_role IN ('decision','later_request','successor')
+        )
+        SELECT CASE WHEN count(DISTINCT old.tool_call_id) = 1 THEN min(old.tool_call_id) END AS prior_refusal_id,
+               CASE WHEN count(DISTINCT old.tool_call_id) = 1 THEN bool_or(old.argument_digest <> call.argument_digest) END AS argument_digest_changed,
+               count(DISTINCT old.tool_call_id) > 1 AS multiple_refusals
+          FROM sources
+         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(items) = 'array' THEN items END) AS item
+          JOIN refused AS old
+            ON (item->>'tool_call_id', item->>'model_attempt_id', item->>'decision_id', item->>'call_id') =
+               (old.tool_call_id, old.model_attempt_id, old.decision_id, old.call_id)
+         WHERE item->>'state' = 'rejected'
+      ) AS previous ON true
+     ORDER BY entry.decision_position, entry.call_position, entry.tool_call_id"
+);
+
+impl PostgresProjectReader {
+    /// Read the calls in request order. A retained refusal is a source, never proof of intent.
+    pub async fn agent_trace_calls(
+        &self,
+        scope: &ProjectScope,
+        run_id: &str,
+        after: Option<&str>,
+    ) -> Result<Option<AgentTraceCalls>, CreateAgentRunError> {
+        let client = self.begin_agent_run_read(scope).await?;
+        let rows = client
+            .query(
+                CALLS,
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &run_id,
+                    &after,
+                    &PAGE_SIZE,
+                    &HOST_TOOL_REGISTRATION.id,
+                    &HOST_TOOL_REGISTRATION.revision,
+                    &START_SUBRUN_TOOL_SPEC.revision,
+                    &ToolOperation::StartSubrun.function_name(),
+                ],
+            )
+            .await
+            .map_err(agent_run_database_error);
+        let rows = end_agent_run_read(&client, rows).await?;
+        let Some(run) = rows.first() else {
+            return Ok(None);
+        };
+        let damaged = || agent_run_parse_error(std::io::Error::other("Invalid ToolCall metadata"));
+        let kind = AgentRunKind::parse(run.get("run_kind")).ok_or_else(damaged)?;
+        let background = match kind {
+            AgentRunKind::Author | AgentRunKind::Subrun => None,
+            AgentRunKind::MemoryCapture
+            | AgentRunKind::MemoryConsolidation
+            | AgentRunKind::IntentPass => Some(AgentTraceTask::background(
+                kind,
+                AgentRunStatus::parse(run.get("status")).ok_or_else(damaged)?,
+                run.get("has_background"),
+                run.get("background_outcome"),
+            )),
+        };
+        let mut calls = Vec::new();
+        for row in &rows {
+            let Some(tool_call_id) = row.get("tool_call_id") else {
+                continue;
+            };
+            let subrun_id: Option<String> = row.get("subrun_id");
+            let operation = if subrun_id.is_some() {
+                Some(ToolOperation::StartSubrun)
+            } else {
+                operation(row)
+            };
+            let author = kind == AgentRunKind::Author;
+            calls.push(AgentTraceCall {
+                tool_call_id,
+                position: row.get("decision_position"),
+                call_position: row.get("call_position"),
+                attempt_id: row.get("model_attempt_id"),
+                decision_id: row.get("decision_id"),
+                arguments: row.get("arguments"),
+                tool: AgentTraceTool {
+                    operation,
+                    state: ToolCallState::parse(row.get("state")).ok_or_else(damaged)?,
+                    result_bytes: row.get("result_bytes"),
+                    refusal_without_result: row.get("refusal_without_result"),
+                    revised: author && row.get("revised"),
+                    late_result: row.get("late_result"),
+                    settlement: row
+                        .get::<_, Option<&str>>("settlement")
+                        .and_then(ToolAttemptSettlement::parse),
+                    late: row
+                        .get::<_, Option<&str>>("late_settlement")
+                        .and_then(ToolAttemptSettlement::parse),
+                    external_read: row
+                        .get::<_, Option<&str>>("external_read")
+                        .and_then(EffectOutcome::parse),
+                    outbound_disclosure: row
+                        .get::<_, Option<&str>>("outbound_disclosure")
+                        .and_then(EffectOutcome::parse),
+                    proposal: author && row.get("proposal"),
+                    artifact: author && row.get("artifact"),
+                    subrun: subrun_id.is_some(),
+                },
+                subrun_id,
+                prior_refusal_id: operation.and_then(|_| row.get("prior_refusal_id")),
+                argument_digest_changed: operation.and_then(|_| row.get("argument_digest_changed")),
+                multiple_refusals: operation.is_some() && row.get("multiple_refusals"),
+            });
+        }
+        let next = if run.get("truncated") {
+            Some(calls.last().ok_or_else(damaged)?.tool_call_id.clone())
+        } else {
+            None
+        };
+        Ok(Some(AgentTraceCalls {
+            kind,
+            background,
+            parent_run_id: run.get("parent_run_id"),
+            parent_tool_call_id: run.get("parent_tool_call_id"),
+            calls,
+            next,
+        }))
+    }
+}
+
+fn operation(row: &tokio_postgres::Row) -> Option<ToolOperation> {
+    AgentTraceTool::registered_operation(
+        row.get::<_, Option<&str>>("registration_id")?,
+        row.get::<_, Option<&str>>("tool_registration_revision")?,
+        row.get::<_, Option<&str>>("tool_spec_revision")?,
+        row.get::<_, Option<&str>>("function_name")?,
+    )
+}

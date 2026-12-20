@@ -32,6 +32,47 @@ impl PostgresProjectReader {
     }
 }
 
+// Both the Run summary and the ToolCall page use the records of the same Decision.
+macro_rules! effect_links {
+    () => {
+        " LEFT JOIN LATERAL (
+          SELECT proposal.proposal_id, proposal.source_decision_id <> call.decision_id AS revised
+            FROM storyos.model_attempts AS attempt
+            JOIN storyos.proposals AS proposal
+              ON (proposal.owner_user_id, proposal.project_id) = (call.owner_user_id, call.project_id)
+             AND proposal.proposal_id = CASE WHEN
+                 pg_input_is_valid(attempt.payload #>> '{proposed_edit,proposal_id}', 'uuid')
+                 THEN (attempt.payload #>> '{proposed_edit,proposal_id}')::uuid END
+           WHERE call.function_name = 'propose_edit'
+             AND (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.model_attempt_id) =
+                 (call.owner_user_id, call.project_id, call.run_id, call.model_attempt_id)
+             AND (attempt.decision_id, attempt.decision_position) = (call.decision_id, call.decision_position)
+             AND ((proposal.source_run_id, proposal.source_decision_id) = (call.run_id, call.decision_id)
+               OR EXISTS (
+                  SELECT 1 FROM storyos.proposal_generations AS generation
+                    JOIN storyos.proposal_stream_events AS event USING (owner_user_id, project_id, generation_id, proposal_id)
+                    JOIN storyos.proposal_operations AS operation USING (owner_user_id, project_id, proposal_id)
+                   WHERE (generation.owner_user_id, generation.project_id, generation.proposal_id, generation.run_id) =
+                         (proposal.owner_user_id, proposal.project_id, proposal.proposal_id, call.run_id)
+                     AND attempt.payload #>> '{proposed_edit,decision_id}' = call.decision_id::text
+                     AND attempt.payload #> '{proposed_edit,locations}' @> jsonb_build_array(jsonb_build_object(
+                         'chapter_id', proposal.chapter_id::text, 'manuscript_block_id', operation.manuscript_block_id::text,
+                         'outcome', jsonb_build_object('kind', 'revised', 'proposal_id', proposal.proposal_id::text,
+                             'revision_id', event.revision_id::text, 'operation_id', operation.operation_id::text)))))
+           LIMIT 1
+        ) AS proposal ON true
+        LEFT JOIN LATERAL (
+          SELECT artifact.research_artifact_id FROM storyos.research_artifacts AS artifact
+           WHERE call.function_name = 'submit_research'
+             AND (artifact.owner_user_id, artifact.project_id, artifact.decision_id) =
+                 (call.owner_user_id, call.project_id, call.decision_id)
+             AND (artifact.run_id, artifact.model_attempt_id) = (call.run_id, call.model_attempt_id)
+           LIMIT 1
+        ) AS artifact ON true "
+    };
+}
+pub(super) use effect_links;
+
 async fn summary(
     client: &Client,
     scope: &ProjectScope,
@@ -82,29 +123,9 @@ async fn summary(
                                 artifact.research_artifact_id AS artifact_id,
                                 call.registration_id = $4 AND call.tool_spec_revision = $5
                                     AND call.function_name = $6 AS memory_write
-                           FROM storyos.tool_calls AS call
-                           LEFT JOIN LATERAL (
-                             SELECT proposal.proposal_id FROM storyos.model_attempts AS attempt
-                               JOIN storyos.proposals AS proposal
-                                 ON (proposal.owner_user_id, proposal.project_id) = (call.owner_user_id, call.project_id)
-                                AND (proposal.source_run_id, proposal.source_decision_id) = (call.run_id, call.decision_id)
-                                AND proposal.proposal_id = CASE WHEN
-                                    pg_input_is_valid(attempt.payload #>> '{proposed_edit,proposal_id}', 'uuid')
-                                    THEN (attempt.payload #>> '{proposed_edit,proposal_id}')::uuid END
-                              WHERE call.function_name = 'propose_edit'
-                                AND (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.model_attempt_id) =
-                                    (call.owner_user_id, call.project_id, call.run_id, call.model_attempt_id)
-                              LIMIT 1
-                           ) AS proposal ON true
-                           LEFT JOIN LATERAL (
-                             SELECT artifact.research_artifact_id FROM storyos.research_artifacts AS artifact
-                              WHERE call.function_name = 'submit_research'
-                                AND (artifact.owner_user_id, artifact.project_id, artifact.decision_id) =
-                                    (call.owner_user_id, call.project_id, call.decision_id)
-                                AND (artifact.run_id, artifact.model_attempt_id) = (call.run_id, call.model_attempt_id)
-                              LIMIT 1
-                           ) AS artifact ON true
-                          WHERE run.run_kind = 'author' AND call.state = 'settled'
+                           FROM storyos.tool_calls AS call ",
+                effect_links!(),
+                " WHERE run.run_kind = 'author' AND call.state = 'settled'
                             AND (call.owner_user_id, call.project_id, call.run_id) =
                                 (run.owner_user_id, run.project_id, run.run_id)
                             AND call.function_name IN ('propose_edit', 'submit_research', $6)

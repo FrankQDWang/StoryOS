@@ -56,6 +56,33 @@ def comparison(record):
             f"left {candidate(left)}\nright {candidate(right)}")
 
 
+def calls(record):
+    lines = [f"tool_calls {record['project_id']}/{record['run_id']} {record['run_kind']} "
+             f"parent_run_id={record['parent_run_id'] or '-'} parent_tool_call_id={record['parent_tool_call_id'] or '-'} "
+             f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
+             f"truncated={str(record['truncated']).lower()}"]
+    if record["background"]:
+        task = record["background"]
+        lines.append(f"background outcome={task['outcome']} evidence={task['evidence']} run_effect={task['run_effect'] or '-'}")
+    for item in record["calls"]:
+        fields = [f"{name}={item[name] or 'unknown'}" for name in
+                  ("attempt_id", "decision_id", "operation", "state", "arguments", "result")]
+        fields.append(f"effect={item['effect'] or '-'}")
+        for name in ("settlement", "destination_class", "external_read", "outbound_disclosure",
+                     "late_observation", "late_result", "subrun_id", "prior_refusal_id", "argument_digest_changed"):
+            value = item[name]
+            if value is not None:
+                fields.append(f"{name}={str(value).lower() if isinstance(value, bool) else value}")
+        if item["multiple_refusals"]:
+            fields.append("multiple_refusals=true")
+        if item["operation"] == "start_subrun" and not item["subrun_id"]:
+            fields.append("subrun_id=unknown")
+        if item["operation"] in ("web_search", "web_fetch") and not item["destination_class"]:
+            fields.append("destination_class=unknown")
+        lines.append(f"call {item['position']}/{item['call_position']} {item['tool_call_id']} " + " ".join(fields))
+    return "\n".join(lines)
+
+
 def steps(record):
     lines = [f"run_steps {record['project_id']}/{record['run_id']} {record['run_kind']} {record['state']} "
              f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
@@ -141,6 +168,8 @@ def main(arguments):
         arguments = arguments[:-2]
     if len(arguments) in (5, 6) and arguments[2] == "steps":
         fields = dict(run_id=arguments[4], after=int(arguments[5]) if len(arguments) == 6 else None)
+    elif len(arguments) in (5, 6) and arguments[2] == "calls":
+        fields = dict(run_id=arguments[4], after=arguments[5] if len(arguments) == 6 else None)
     elif len(arguments) == 5 and arguments[2] == "summary":
         fields = dict(run_id=arguments[4])
     elif len(arguments) == 6 and arguments[2] == "compare":
@@ -150,7 +179,7 @@ def main(arguments):
                       symptom=arguments[6], after=arguments[7] if len(arguments) == 8 else None)
     else:
         sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | "
-                 "steps PROJECT RUN [AFTER] [--gateway-log FILE] | "
+                 "calls PROJECT RUN [AFTER] | steps PROJECT RUN [AFTER] [--gateway-log FILE] | "
                  "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
     os.chdir(directory)
@@ -170,7 +199,7 @@ def main(arguments):
             record = json.loads(response.readline())
     if gateway_log:
         gateway_times(record, gateway_log)
-    render = {"summary": summary, "steps": steps, "find": page, "compare": comparison}[operation]
+    render = {"summary": summary, "calls": calls, "steps": steps, "find": page, "compare": comparison}[operation]
     if operation == "find":
         record["from"] = utc(record.pop("from_us"))
         record["until"] = utc(record.pop("until_us"))
