@@ -1,7 +1,9 @@
-//! A Project command that waits for a lock can delay any new Memory request. A queued Run
+//! A Project command that waits for a lock can delay a new background request. A queued Run
 //! of the author can delay the next request between two RunSteps (ADR 0094).
 
-use storyos_application::{BackgroundWork, ClaimedAgentRun, CompleteAgentRunError};
+use storyos_application::{
+    BackgroundWork, ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError,
+};
 use storyos_core::{AgentRunKind, ModelAdapter};
 
 use super::PostgresProjectReader;
@@ -16,7 +18,7 @@ impl PostgresProjectReader {
         claim: &ClaimedAgentRun,
         position: u64,
         adapters: &[ModelAdapter],
-    ) -> Result<bool, CompleteAgentRunError> {
+    ) -> Result<Option<CompleteAgentRun>, CompleteAgentRunError> {
         let background = {
             let client = self
                 .connect()
@@ -36,21 +38,27 @@ impl PostgresProjectReader {
                 .await
                 .map_err(complete_unavailable)?;
             if !background.defers_request(position, queued) {
-                return Ok(false);
+                return Ok(None);
             }
             background
         };
 
         self.give_back(claim).await?;
-        match background {
-            BackgroundWork::DeferredForCommand => tracing::info!(
-                parent: None, "Worker Memory request deferred for a command lock wait"
-            ),
-            BackgroundWork::Ready => tracing::info!(
-                parent: None, "Worker Memory request deferred for a queued author Run"
-            ),
-        }
-        Ok(true)
+        let result = match background {
+            BackgroundWork::DeferredForCommand => {
+                tracing::info!(
+                    parent: None, "Worker background request deferred for a command lock wait"
+                );
+                CompleteAgentRun::DeferredForCommand
+            }
+            BackgroundWork::Ready => {
+                tracing::info!(
+                    parent: None, "Worker background request deferred for a queued author Run"
+                );
+                CompleteAgentRun::DeferredForAuthorRun
+            }
+        };
+        Ok(Some(result))
     }
 
     /// The next claim continues at the same RunStep.

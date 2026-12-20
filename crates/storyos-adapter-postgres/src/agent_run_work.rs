@@ -404,6 +404,11 @@ pub(crate) async fn update_run(
         )
         .await
         .map_err(complete_unavailable)?;
+    // Only a Worker that gives back its claim writes "queued". Its decision
+    // transaction released the row lock before this update.
+    if status == "queued" && updated == 0 {
+        return Err(CompleteAgentRunError::StaleFence);
+    }
     // A capture or a pass that the Run ends before an output call settled gets its outcome in the
     // same transaction (ADR 0094, ADR 0101). A stale fence changes nothing.
     if updated == 1 {

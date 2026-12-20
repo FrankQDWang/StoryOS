@@ -264,10 +264,18 @@ async fn step<
             archive_export_claim(store, &claim, Retry::EachFailure).await,
             Ok(_) | Err(CompleteArchiveExportError::StaleFence)
         ),
-        Ok(NextWork::AgentRun(claim)) => matches!(
-            agent_run_claim(store, destination, &claim, Retry::EachFailure).await,
-            Ok(_) | Err(CompleteAgentRunError::StaleFence)
-        ),
+        Ok(NextWork::AgentRun(claim)) => {
+            match agent_run_claim(store, destination, &claim, Retry::EachFailure).await {
+                Ok(result) => {
+                    background.observe_run(result);
+                    true
+                }
+                Err(CompleteAgentRunError::StaleFence) => true,
+                Err(
+                    CompleteAgentRunError::Contended(_) | CompleteAgentRunError::Unavailable(_),
+                ) => false,
+            }
+        }
         Ok(NextWork::MemoryWork) => true,
         Ok(NextWork::Deferred) => false,
         Ok(NextWork::None) => {

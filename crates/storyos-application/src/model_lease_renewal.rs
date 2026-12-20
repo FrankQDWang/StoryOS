@@ -3,11 +3,13 @@
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::diagnostics::RunReference;
 use crate::model_gateway_ports::{GatewayClock, ModelDispatchStore};
-use crate::{ClaimedAgentRun, DiagnosticField, DiagnosticId, DispatchClaim, SqlState};
+use crate::{
+    ClaimedAgentRun, DiagnosticField, DiagnosticId, DispatchClaim, ElapsedMicros, SqlState,
+};
 
 /// The delay before the next renewal after a renewal failed. A failed renewal reports no delay.
 const FAILED_RENEWAL_DELAY: Duration = Duration::from_secs(/*secs*/ 1);
@@ -87,12 +89,14 @@ async fn renew_once(
     claim: &ClaimedAgentRun,
     reference: RunReference<'_>,
 ) -> Option<Duration> {
+    let started = Instant::now();
     match store.renew_agent_run_lease(claim).await {
         Ok(delay) => delay,
         Err(error) => {
             tracing::warn!(
                 run_id = DiagnosticId(&claim.run_id).diagnostic(),
                 model_attempt_id = reference.diagnostic(),
+                elapsed_us = ElapsedMicros(started.elapsed()).diagnostic(),
                 reason = error.diagnostic(),
                 sql_state = SqlState(&error).diagnostic(),
                 "Run Lease renewal failed"
