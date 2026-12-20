@@ -1,13 +1,11 @@
-//! The Skills that a Run used, for the Run read (ADR 0089). This module reads the
-//! Skill selection of the first RunStep and the stored `load_skill` calls of the Run, and the
-//! Core rule `skill_uses` decides the entries.
+//! A Run can have a Skill selection before it has a ToolCall (ADR 0089).
+//! Each later RunStep keeps the selection of the first RunStep.
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_core::{SkillRequirement, SkillUse, StoredSkillLoad};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// Each later RunStep keeps the Skill selection of the first RunStep.
 pub(crate) async fn selection(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

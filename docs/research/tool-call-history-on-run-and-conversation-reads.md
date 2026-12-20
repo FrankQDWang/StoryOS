@@ -10,7 +10,7 @@ The [shared read](../../crates/storyos-adapter-postgres/src/agent_run_tool_uses.
 
 ## Comparison
 
-We kept the shared read of `2260ac1654fbcc1b6443d4fa7603b4000f43c91d`. It reduced the database work and the replies without changing the number of waits. The elapsed times overlapped. The change adds five lines in all to three production files. It needs no additional connection, stored copy, index or cache.
+We kept the shared read of `2260ac1654fbcc1b6443d4fa7603b4000f43c91d`. It reduced the database work and the replies without changing the number of waits. The elapsed times overlapped. The measured version added five lines in all to three production files. After the comparison we restored the order of error propagation and clarified the module descriptions. The query, filters and Core rules did not change. It needs no additional connection, stored copy, index or cache.
 
 ### Replies and waits
 

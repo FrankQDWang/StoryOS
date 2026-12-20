@@ -183,11 +183,14 @@ pub(super) async fn shown_reads(
     let subruns = own_failure(subruns)?;
     let last_proposed_edit = own_failure(last_proposed_edit)?;
     let research_artifacts = own_failure(research_artifacts)?;
+    let counted_answer = counted_answer?;
+    let call_results = call_results?;
+    let selection = selection?;
     let calls = calls?;
     Ok(ShownReads {
-        counted_answer: counted_answer?,
-        call_results: call_results?,
-        skill_uses: crate::agent_run_skill_uses::skill_uses(&selection?, &calls),
+        counted_answer,
+        call_results,
+        skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
         plan: crate::agent_run_tool_uses::plan(&calls),
         subruns: subruns?,

@@ -1,14 +1,12 @@
-//! The Tool Uses of a Run, for the Run read (ADR 0119). This module reads the stored ToolCalls
-//! of the Run, and the Core rule `tool_uses` decides the entries. It also reads the stored
-//! `update_plan` calls, and the Core rule `run_plan` decides the plan (ADR 0103).
+//! The Run and Conversation reads share one ordered list of ToolCalls per Run for
+//! Tool Uses, Skill Uses and the plan (ADRs 0119, 0089 and 0103).
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState, ToolUse};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// The Run and Conversation reads share one ordered list per Run. The Tool Use revisions
-/// already include `load_skill`, which also supplies the Skill Uses.
+/// The Tool Use revisions already include `load_skill`.
 pub(crate) async fn shown_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -37,7 +35,6 @@ pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<ToolUse> {
     storyos_core::tool_uses(&calls)
 }
 
-/// The plan of the Run from its stored `update_plan` calls (ADR 0103).
 pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>> {
     let calls: Vec<storyos_core::StoredPlanCall<'_>> = stored
         .iter()
@@ -50,7 +47,6 @@ pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>>
     storyos_core::run_plan(&calls)
 }
 
-/// One stored ToolCall of a Run, for a read of the Tool uses of the Run.
 pub(crate) struct StoredCall {
     /// The RunStep of the call and its position in the RunStep.
     pub(crate) decision_position: u64,
