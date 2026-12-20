@@ -1,5 +1,5 @@
 //! The Attempt evidence is only in the read of one Model Attempt (ADR 0113). Test
-//! prefixes `d2a` and `328`.
+//! prefixes `d2a` and `a9e`.
 
 use storyos_application::{
     AgentRunEvidence, AgentRunReadSelection, AgentRunReadStore, AgentRunRecord,
@@ -120,7 +120,7 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
 async fn trace_candidates_keep_the_source_and_omit_the_settlement_of_a_damaged_capture() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _, source) = project(&store, &admin, "328").await;
+    let (scope, _, source) = project(&store, &admin, "a9e").await;
     let storyos_application::MemoryCaptureSource::Conversation {
         first_run_id,
         last_run_id,
