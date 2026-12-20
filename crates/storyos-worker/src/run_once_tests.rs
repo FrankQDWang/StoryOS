@@ -70,6 +70,7 @@ struct Work {
     /// The due schedule rows of background Memory work.
     schedule_rows: u64,
     command_waiting: bool,
+    defer_once: Option<CompleteAgentRun>,
     wait_after_vector: bool,
     /// The text of the one Chapter with index work, and the passages with a row.
     index: Option<(ChapterPassageSource, Vec<PassageVectorKey>)>,
@@ -100,6 +101,7 @@ impl Default for Work {
         Self {
             schedule_rows: 1,
             command_waiting: false,
+            defer_once: None,
             wait_after_vector: false,
             index: None,
             index_claimed: false,
@@ -435,6 +437,9 @@ impl ModelDispatchStore for RaceStore {
         if *failures > 0 {
             *failures -= 1;
             return Err((self.completion_failure)());
+        }
+        if let Some(result) = self.work.lock().unwrap().defer_once.take() {
+            return Ok(NextDispatchWork::Settled(result));
         }
         self.settled.lock().unwrap().push(claim.clone());
         Ok(NextDispatchWork::Settled(CompleteAgentRun::Settled))
