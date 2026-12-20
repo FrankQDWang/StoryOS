@@ -19,6 +19,14 @@ pub enum AgentRunStatus {
 }
 
 impl AgentRunStatus {
+    /// A terminal Run cannot take another steering input.
+    pub fn terminal(self) -> bool {
+        match self {
+            Self::Completed | Self::Refused | Self::Cancelled => true,
+            Self::Queued | Self::Claimed | Self::Waiting | Self::Paused => false,
+        }
+    }
+
     /// Parses one durable AgentRun status token.
     pub fn parse(status: &str) -> Option<Self> {
         Some(match status {
@@ -137,21 +145,10 @@ pub fn classify_steer_agent_run(
     lifecycle: AgentRunStatus,
     reader: SteeringReader,
 ) -> TransitionOutcome<Infallible, SteerAgentRunNoEffect, SteerAgentRunConflict, Infallible> {
-    match lifecycle {
-        AgentRunStatus::Queued
-        | AgentRunStatus::Claimed
-        | AgentRunStatus::Waiting
-        | AgentRunStatus::Paused => match reader {
-            SteeringReader::OrdinaryRunStep => {
-                TransitionOutcome::NoEffect(SteerAgentRunNoEffect::SteeringRetained)
-            }
-            SteeringReader::NoOrdinaryRunStep => {
-                TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun)
-            }
-        },
-        AgentRunStatus::Completed | AgentRunStatus::Refused | AgentRunStatus::Cancelled => {
-            TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun)
-        }
+    if lifecycle.terminal() || reader == SteeringReader::NoOrdinaryRunStep {
+        TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun)
+    } else {
+        TransitionOutcome::NoEffect(SteerAgentRunNoEffect::SteeringRetained)
     }
 }
 

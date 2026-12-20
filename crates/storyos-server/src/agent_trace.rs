@@ -12,6 +12,18 @@ use serde_json::{Value, json};
 use storyos_adapter_postgres::{AgentTraceCandidate, AgentTraceSelection};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{Mutex, Semaphore};
+
+#[path = "agent_trace_follow.rs"]
+mod follow;
+
+const LOCAL_TIMEOUT: Duration = Duration::from_secs(15);
+
+struct Reader {
+    state: Arc<ServerState>,
+    checkout: Mutex<()>,
+    followers: Arc<Semaphore>,
+}
 
 use crate::create_agent_run::admit_agent_run_read;
 use crate::{ServerConfig, ServerState, WebAssetSet, canonical_uuid, project_reader};
@@ -34,6 +46,11 @@ pub fn router_with_agent_trace(
     let router = crate::web_host::web_router(Arc::clone(&state), assets);
     tokio::spawn(async move {
         // Only one local read can compete with the author for the pool.
+        let reader = Arc::new(Reader {
+            state,
+            checkout: Mutex::new(()),
+            followers: Arc::new(Semaphore::new(4)),
+        });
         let mut waiting = false;
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -45,7 +62,7 @@ pub fn router_with_agent_trace(
                 continue;
             };
             waiting = false;
-            let _ = tokio::time::timeout(Duration::from_secs(15), answer(&state, stream)).await;
+            let _ = tokio::time::timeout(LOCAL_TIMEOUT, answer(&reader, stream)).await;
         }
     });
     router
@@ -63,6 +80,9 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
 enum Operation {
+    Follow {
+        run_id: String,
+    },
     Item {
         run_id: String,
         source: String,
@@ -121,27 +141,41 @@ impl Symptom {
 }
 
 // A refusal closes the stream without any bytes, including for a missing Run.
-async fn answer(state: &ServerState, mut stream: UnixStream) -> Option<()> {
+async fn answer(reader: &Arc<Reader>, mut stream: UnixStream) -> Option<()> {
     let size = stream.read_u16().await.ok()?;
     let mut bytes = vec![0; usize::from(size)];
     stream.read_exact(&mut bytes).await.ok()?;
-    let request = serde_json::from_slice(&bytes).ok()?;
+    let request: Request = serde_json::from_slice(&bytes).ok()?;
+    let (headers, project_id) = source(&request)?;
+    if let Operation::Follow { run_id } = request.operation {
+        let run_id = canonical_uuid(&run_id).ok()?;
+        let permit = Arc::clone(&reader.followers).try_acquire_owned().ok()?;
+        let reader = Arc::clone(reader);
+        tokio::spawn(async move {
+            let _slot = permit;
+            follow::send(&reader, stream, headers, project_id, run_id).await;
+        });
+        return Some(());
+    }
     let mut extra = [0];
     let record = tokio::select! {
         _ = stream.read(&mut extra) => return None,
-        value = read(state, request) => value?,
+        value = async {
+            let _read = reader.checkout.lock().await;
+            read(&reader.state, headers, project_id, request.operation).await
+        } => value?,
     };
     let mut line = serde_json::to_vec(&record).ok()?;
     line.push(b'\n');
     stream.write_all(&line).await.ok()
 }
 
-async fn read(state: &ServerState, request: Request) -> Option<Value> {
+fn source(request: &Request) -> Option<(HeaderMap, String)> {
     let Request {
         origin,
         session,
         project_id,
-        operation,
+        ..
     } = request;
     let mut headers = HeaderMap::new();
     let (_, host) = origin.split_once("://")?;
@@ -151,13 +185,22 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         header::COOKIE,
         format!("storyos_session={session}").parse().ok()?,
     );
-    if crate::session_cookie(&headers)? != session {
+    if crate::session_cookie(&headers)? != *session {
         return None;
     }
-    let project_id = canonical_uuid(&project_id).ok()?;
+    Some((headers, canonical_uuid(project_id).ok()?))
+}
+
+async fn read(
+    state: &ServerState,
+    headers: HeaderMap,
+    project_id: String,
+    operation: Operation,
+) -> Option<Value> {
     let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
     let reader = project_reader(state).await.ok()?;
     let run_id = match operation {
+        Operation::Follow { .. } => return None,
         Operation::Item {
             run_id,
             source,

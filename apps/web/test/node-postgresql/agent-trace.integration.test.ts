@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { closedSpans, diagnosticLines } from "../support/diagnostic-canary.ts";
-import { checkSummary, commandResult, output } from "../support/agent-trace.ts";
+import { checkSummary, commandResult, openFollow, output } from "../support/agent-trace.ts";
 import { message, run as admit } from "../support/agent-run-http.ts";
 import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer, runWorker,
   runRequest, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
@@ -124,6 +124,9 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       return response.effect.run_id;
     };
     const quietLast = await start("SCRIPT:never_finish_quietly");
+    const closed = await openFollow(directory, story, quietLast);
+    await closed.stop();
+    check(quietLast, "author", "queued", "pending", "pending");
     const completed = await settleRun(baseUrl, story, quietLast);
     assert.deepEqual([completed.status, completed.results], ["completed", []]);
     check(quietLast, "author", "completed", "no_result", "available");
@@ -147,6 +150,11 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.ok(childLines.includes("subrun_id=" + child.subrun_id) && childLines.includes("next=" + children.next));
     const childSteps = steps(child.subrun_id);
     assert.deepEqual([childSteps.run_kind, childSteps.inputs, childSteps.attempts[0].role], ["subrun", [], "decision"]);
+    const tail = read("follow", quietLast);
+    assert.deepEqual([tail.kind, tail.snapshot, tail.terminal, tail.attempts.length, tail.calls.length,
+      tail.gaps], ["run_progress", "initial", true, 4, 4, ["earlier_steps", "earlier_calls"]]);
+    assert.deepEqual(steps(quietLast, tail.steps_after).attempts, tail.attempts);
+    assert.deepEqual(calls(quietLast, tail.calls_after).calls, tail.calls);
     const firstPage = steps(quietLast);
     const secondPage = steps(quietLast, firstPage.next);
     const positions = (items: { position: string }[]) => items.map((item) => item.position);
@@ -244,13 +252,30 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       await mcp.close();
     }
     const proposed = await start("Revise these passages in the narrator voice. SCRIPT:propose_refused_once");
+    const jsonFollow = await openFollow(directory, story, proposed);
+    const textFollow = await openFollow(directory, story, proposed, "--text");
+    check(proposed, "author", "queued", "pending", "pending");
     await settleRun(baseUrl, story, proposed);
+    const snapshots = (await jsonFollow.done()).map((line) => JSON.parse(line));
+    const progress = await textFollow.done();
     check(proposed, "author", "completed", "answer_recorded", "available", null, ["proposal"]);
 
     const [refusal, correction] = calls(proposed).calls;
     assert.deepEqual([refusal.state, refusal.effect, refusal.result, correction.state, correction.prior_refusal_id,
       correction.argument_digest_changed, correction.effect, correction.attempt_id],
     ["refused", null, "stored", "settled", refusal.tool_call_id, true, "proposal", steps(proposed).attempts[1].attempt_id]);
+    const last = snapshots.at(-1);
+    assert.deepEqual([snapshots[0].state, snapshots[0].snapshot, last.state, last.terminal],
+      ["queued", "initial", "completed", true]);
+    assert.ok(snapshots.every((item) => item.run_id === proposed && item.project_id === projectId
+      && item.kind === "run_progress" && !("content" in item)));
+    assert.deepEqual(last.attempts, steps(proposed).attempts);
+    assert.deepEqual(last.calls, calls(proposed).calls);
+    assert.match(progress[0]!, /state=queued .*snapshot=initial/);
+    assert.ok(progress.some((line) => line.includes("state=completed terminal=true")));
+    assert.ok(progress.some((line) => line.startsWith("step ") && line.includes(correction.attempt_id)));
+    assert.ok(progress.some((line) => line.startsWith("call ") && line.includes(correction.tool_call_id)
+      && line.includes("result=stored effect=proposal")));
     const callLines = output(directory, story, "calls", proposed, "--text");
     assert.ok(callLines.includes("prior_refusal_id=" + refusal.tool_call_id) && callLines.includes("effect=proposal"));
     assert.doesNotMatch(callLines, /call_propose_edit|Kept the narrator voice|unread_block.*Chapter/);
@@ -299,6 +324,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       runRequest(other.chapterIds[0] ?? "", other.key(), "Private request"));
     if (otherRun.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     for (const result of [
+      commandResult(directory, story, "follow", [otherRun.effect.run_id]),
+      commandResult(directory, story, "follow", [proposed], { session: "session-b" }),
       commandResult(directory, story, "item", [otherRun.effect.run_id, "initial"]),
       commandResult(directory, story, "item", [proposed, "steering", steeringId]),
       commandResult(directory, story, "item", [proposed, "request", model]),

@@ -6,6 +6,19 @@ use crate::{
     IntentPassOutcome, ToolAttemptSettlement, ToolCallState, ToolOperation,
 };
 
+impl AgentRunKind {
+    /// Only an author Run can resume after it pauses or waits for a decision.
+    pub fn trace_finished(self, state: AgentRunStatus) -> bool {
+        match self {
+            Self::Author => state.terminal(),
+            Self::Subrun => !crate::subrun_works(state),
+            Self::MemoryCapture | Self::MemoryConsolidation | Self::IntentPass => {
+                !matches!(state, AgentRunStatus::Queued | AgentRunStatus::Claimed)
+            }
+        }
+    }
+}
+
 /// The private sources on a page. Each read must still establish the current access to its source.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum AgentTraceAccess {
@@ -312,15 +325,10 @@ impl AgentTraceTask {
             background_label(kind, label)
                 .map(|value| (value, "available"))
                 .unwrap_or(missing)
+        } else if kind.trace_finished(state) {
+            missing
         } else {
-            match state {
-                AgentRunStatus::Queued | AgentRunStatus::Claimed => ("pending", "pending"),
-                AgentRunStatus::Completed
-                | AgentRunStatus::Cancelled
-                | AgentRunStatus::Refused
-                | AgentRunStatus::Waiting
-                | AgentRunStatus::Paused => missing,
-            }
+            ("pending", "pending")
         };
         Self {
             outcome,

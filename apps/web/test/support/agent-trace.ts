@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 
 import type { TestStory } from "./http-harness.ts";
@@ -36,4 +37,30 @@ export function checkSummary(directory: string, story: TestStory, run: string, k
   assert.equal(text,
     `run ${projectId}/${run} ${kind} ${state} task=${task} evidence=${evidence} parent=${parentId ?? "-"}`
     + (results.length ? ` results=${results.join(",")}` : "") + "\n");
+}
+
+/** Open the real command before the Worker starts. Keep reading until both pipes close. */
+export async function openFollow(directory: string, story: TestStory, run: string, ...flags: string[]) {
+  const child = spawn("python3", [command, directory, story.baseUrl, "follow", story.projectId, run, ...flags],
+    { timeout: 60_000 });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+  child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+  const end = once(child, "close");
+  const first = once(child.stdout, "data");
+  child.stdin.end(story.session);
+  await Promise.race([first, end]);
+  assert.ok(stdout.includes(run), "expected an initial snapshot");
+  return {
+    async stop() {
+      child.kill();
+      await end;
+    },
+    async done() {
+      assert.deepEqual(await end, [0, null]);
+      assert.equal(stderr, "");
+      assert.doesNotMatch(stdout, /private|session-a|SCRIPT:|Kept the narrator voice/i);
+      return stdout.trimEnd().split("\n");
+    },
+  };
 }

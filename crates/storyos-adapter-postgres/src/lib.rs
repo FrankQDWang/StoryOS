@@ -281,7 +281,8 @@ use storyos_application::{
 
 pub use create_agent_run::{
     AgentTraceAttempt, AgentTraceCall, AgentTraceCalls, AgentTraceCandidate, AgentTraceContent,
-    AgentTraceItem, AgentTraceSelection, AgentTraceSteps, AgentTraceSummary, TurnRequest,
+    AgentTraceItem, AgentTraceProgress, AgentTraceSelection, AgentTraceSteps, AgentTraceSummary,
+    TurnRequest,
 };
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
 pub use listener_connection::{

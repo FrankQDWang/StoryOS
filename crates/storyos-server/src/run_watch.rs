@@ -20,7 +20,7 @@ use super::subrun::read_subrun;
 use super::*;
 
 /// The time after the last event of a watch at which the Server reads the Run again.
-const QUIET_WATCH: Duration = Duration::from_secs(15);
+pub(super) const QUIET_WATCH: Duration = Duration::from_secs(15);
 
 pub(super) async fn watch_agent_run(
     State(state): State<Arc<ServerState>>,
@@ -103,6 +103,13 @@ pub(super) struct WatchRegistration {
     watches: Arc<RunWatches>,
     id: u64,
     signal: Arc<Notify>,
+}
+
+#[cfg(unix)]
+impl WatchRegistration {
+    pub(super) async fn notified(&self) {
+        self.signal.notified().await;
+    }
 }
 
 impl Drop for WatchRegistration {

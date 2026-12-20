@@ -32,6 +32,9 @@ pub use agent_trace_calls::{AgentTraceCall, AgentTraceCalls};
 #[path = "agent_trace_item.rs"]
 mod agent_trace_item;
 pub use agent_trace_item::{AgentTraceContent, AgentTraceItem};
+#[path = "agent_trace_progress.rs"]
+mod agent_trace_progress;
+pub use agent_trace_progress::AgentTraceProgress;
 #[path = "agent_trace_steps.rs"]
 mod agent_trace_steps;
 pub use agent_trace_steps::{AgentTraceAttempt, AgentTraceSteps};
