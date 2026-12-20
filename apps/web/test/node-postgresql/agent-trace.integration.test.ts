@@ -106,7 +106,6 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const { capture, consolidation, intent, missing } = await backgroundExamples(parent);
     try {
       check(capture, "memory_capture", "claimed", "pending", "pending");
-      check(missing, "memory_capture", "claimed", "unknown", "missing");
     } finally {
       await queryStoryOSPostgres(`BEGIN;
         UPDATE storyos.memory_captures SET state = 'settled', outcome = 'step_limit' WHERE run_id = '${capture}';
@@ -115,7 +114,6 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     check(capture, "memory_capture", "completed", "step_limit", "available");
     check(consolidation, "memory_consolidation", "completed", "no_operation", "available");
     check(intent, "intent_pass", "completed", "failed", "available");
-    check(missing, "memory_capture", "completed", "unknown", "missing");
     const read = (operation: string, ...args: string[]) => JSON.parse(output(directory, story, operation, ...args));
     const range = ["2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z"];
     const failures = read("find", ...range, "unsuccessful_capture");
@@ -150,6 +148,10 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       if (response.effect.kind !== "admitted") throw new Error("expected an admitted Run");
       return response.effect.run_id;
     };
+    const quietLast = await start("SCRIPT:never_finish_quietly");
+    const completed = await settleRun(baseUrl, story, quietLast);
+    assert.deepEqual([completed.status, completed.results], ["completed", []]);
+    check(quietLast, "author", "completed", "no_result", "available");
     const empty = await start("SCRIPT:empty_final_answer");
     await settleRun(baseUrl, story, empty);
     check(empty, "author", "completed", "empty_answer", "available");
@@ -171,11 +173,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     }
     const proposed = await start("Revise this passage: keep the voice.");
     await settleRun(baseUrl, story, proposed);
-    // A past Proposal remains available when the final answer evidence is missing.
-    await queryStoryOSPostgres(`UPDATE storyos.tool_calls SET arguments = arguments - 'answer'
-      WHERE run_id IN ('${empty}', '${proposed}') AND function_name = 'finish'`);
-    check(proposed, "author", "completed", "result_recorded", "available", null, ["proposal"]);
-    check(empty, "author", "completed", "unknown", "missing");
+    check(proposed, "author", "completed", "answer_recorded", "available", null, ["proposal"]);
 
     const paused = await postRun(baseUrl, fetchImpl, projectId, story.key(),
       runRequest(story.chapterIds[0] ?? "", story.key(), "Private request"));

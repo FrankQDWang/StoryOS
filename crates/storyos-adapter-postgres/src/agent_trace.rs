@@ -34,6 +34,8 @@ async fn summary(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Result<Option<AgentTraceSummary>, CreateAgentRunError> {
+    // A quiet last RunStep settles with a continuation and no Decision (ADR 0111).
+    // A missing Attempt, a cut response or a damaged finish argument proves no such end.
     let Some(row) = client
         .query_opt(
             concat!(
@@ -52,6 +54,16 @@ async fn summary(
                 ") AS counted WHERE counted.answer ~ ",
                 crate::agent_run_final_answer::blank_answer_pattern!(),
                 " LIMIT 1)) END AS answer_bytes,
+                        CASE WHEN run.run_kind = 'author' AND run.status = 'completed' AND EXISTS (
+                          SELECT 1 FROM storyos.model_attempts AS attempt
+                           WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
+                                 (run.owner_user_id, run.project_id, run.run_id)
+                             AND attempt.decision_position = run.active_decision_position
+                             AND attempt.attempt_role IN ('decision', 'successor')
+                             AND attempt.dispatch_state = 'settled'
+                             AND attempt.continuation_binding_id IS NOT NULL
+                             AND attempt.decision_id IS NULL AND attempt.payload -> 'decision' = 'null'::jsonb
+                        ) THEN run.active_decision_position::text END AS bound_step_without_decision,
                         run.run_kind = 'author' AND EXISTS (
                           SELECT 1 FROM storyos.tool_calls AS call
                           JOIN storyos.model_attempts AS attempt
@@ -111,6 +123,11 @@ async fn summary(
         answer_bytes: row
             .get::<_, Option<i32>>("answer_bytes")
             .map(|bytes| bytes as usize),
+        bound_step_without_decision: row
+            .get::<_, Option<&str>>("bound_step_without_decision")
+            .map(str::parse)
+            .transpose()
+            .map_err(agent_run_parse_error)?,
         request_too_long: row.get("too_long"),
         has_proposal: row.get("has_proposal"),
         has_research_artifact: row.get("has_research_artifact"),

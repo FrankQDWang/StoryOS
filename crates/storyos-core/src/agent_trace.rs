@@ -10,6 +10,8 @@ pub struct AgentTraceFacts<'a> {
     pub kind: AgentRunKind,
     pub state: AgentRunStatus,
     pub answer_bytes: Option<usize>,
+    /// The active step of a settled response with a continuation and no Decision.
+    pub bound_step_without_decision: Option<u64>,
     pub request_too_long: bool,
     pub has_proposal: bool,
     pub has_research_artifact: bool,
@@ -51,6 +53,13 @@ impl AgentTraceFacts<'_> {
                     Some(0) => available("empty_answer"),
                     Some(_) => available("answer_recorded"),
                     None if !result_kinds.is_empty() => available("result_recorded"),
+                    None if self.bound_step_without_decision.is_some_and(|position| {
+                        position < self.kind.max_run_steps()
+                            && self.kind.finish_rule_limit(position) == crate::FinishRuleLimit::Last
+                    }) =>
+                    {
+                        available("no_result")
+                    }
                     None => missing,
                 },
             },
@@ -137,3 +146,7 @@ fn background_label(kind: AgentRunKind, stored: &str) -> Option<&'static str> {
     };
     labels.iter().copied().find(|label| *label == stored)
 }
+
+#[cfg(test)]
+#[path = "agent_trace_tests.rs"]
+mod tests;

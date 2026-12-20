@@ -95,6 +95,13 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
     for (prefixes, message, expected_steps, expected_results) in cases {
         let (scope, _, _, run_id) =
             tool_loop_run(&store, &admin, prefixes, message, None, false).await;
+        let damaged_answer = match message {
+            "SCRIPT:empty_final_answer" => Some(("unknown", "missing")),
+            "Revise these passages in the narrator voice." => {
+                Some(("result_recorded", "available"))
+            }
+            _ => None,
+        };
         let steps = steps(&admin, &run_id).await;
         let record = store
             .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
@@ -119,6 +126,26 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
         for pair in steps.windows(2) {
             assert_eq!((&pair[1][3], pair[0][2].is_string()), (&pair[0][2], true));
         }
+        // Missing finish evidence is different from a known end with no answer. An earlier
+        // Proposal still has its own record.
+        let Some(expected) = damaged_answer else {
+            continue;
+        };
+        admin
+            .execute(
+                "UPDATE storyos.tool_calls SET arguments = arguments - 'answer'
+              WHERE run_id = $1::text::uuid AND function_name = 'finish'",
+                &[&run_id],
+            )
+            .await
+            .unwrap();
+        let task = store
+            .agent_trace_summary(&scope, &run_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .task;
+        assert_eq!((task.outcome, task.evidence), expected);
     }
 }
 
@@ -467,6 +494,14 @@ async fn a_recovered_response_of_the_last_run_step_executes_no_call() {
             other => panic!("{message}: {other:?}"),
         };
 
+        if quiet {
+            let summary = store
+                .agent_trace_summary(&scope, &run_id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(summary.task.outcome, "no_result");
+        }
         // The `finish` call of the recovered response of RunStep 24 has no ToolCall, and no
         // RunStep 25 opens. A response with no text completes the Run with no result.
         assert_eq!(
