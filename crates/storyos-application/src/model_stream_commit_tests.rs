@@ -267,26 +267,27 @@ async fn a_contended_commit_runs_again_and_the_stream_continues() {
 
 #[tokio::test]
 async fn exhausted_retries_keep_the_events_for_the_next_commit() {
-    // Both the events and the reference exhaust their retries. The next interval has
-    // no new event, but it still has to commit the pending values together.
-    let store = ScriptedStore::new(&[Append::Contended; 6]);
+    // More events follow a deferred reference. A quiet interval must commit all of them.
+    let store = ScriptedStore::new(&[Append::Contended; 9]);
     let stream = ScriptedStream::new(vec![
         Batch::Events(&["a", "b"]),
         Batch::Reference("resp_1"),
-        Batch::Events(&[]),
         Batch::Events(&["c"]),
+        Batch::Events(&[]),
+        Batch::Events(&["d"]),
     ]);
     let clock = RecordedClock::default();
 
     run(&store, &stream, &clock).await;
 
-    assert_eq!(stream.controls(), vec![StreamControl::Continue; 4]);
+    assert_eq!(clock.waits(), 6);
+    assert_eq!(stream.controls(), vec![StreamControl::Continue; 5]);
     assert_eq!(
         store.steps(),
         vec![
-            append(&["a", "b"], Some("resp_1")),
+            append(&["a", "b", "c"], Some("resp_1")),
             COMMITTED,
-            append(&["c"], None),
+            append(&["d"], None),
             COMMITTED,
             unknown()
         ]
@@ -295,16 +296,17 @@ async fn exhausted_retries_keep_the_events_for_the_next_commit() {
 
 #[tokio::test]
 async fn the_last_deferred_events_commit_before_the_observation() {
-    let store = ScriptedStore::new(&[Append::Contended; 3]);
-    let stream = ScriptedStream::new(vec![Batch::Events(&["a"])]);
+    let store = ScriptedStore::new(&[Append::Contended; 6]);
+    let stream = ScriptedStream::new(vec![Batch::Reference("resp_2"), Batch::Events(&["a"])]);
     let clock = RecordedClock::default();
 
     run(&store, &stream, &clock).await;
 
-    assert_eq!(stream.controls(), vec![StreamControl::Continue]);
+    assert_eq!(clock.waits(), 4);
+    assert_eq!(stream.controls(), vec![StreamControl::Continue; 2]);
     assert_eq!(
         store.steps(),
-        vec![append(&["a"], None), COMMITTED, unknown()]
+        vec![append(&["a"], Some("resp_2")), COMMITTED, unknown()]
     );
 }
 
@@ -319,6 +321,7 @@ async fn contention_that_continues_stops_the_stream() {
     let mut controls = vec![StreamControl::Continue; 4];
     controls.push(StreamControl::Stop);
     assert_eq!(stream.controls(), controls);
+    assert_eq!(clock.waits(), 10);
     assert_eq!(store.steps(), vec![unknown()]);
 }
 
