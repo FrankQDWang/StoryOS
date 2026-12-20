@@ -126,6 +126,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     check(quietLast, "author", "completed", "no_result", "available");
     const steps = (run: string, ...args: string[]) => read("steps", run, ...args);
     const calls = (run: string, ...args: string[]) => read("calls", run, ...args);
+    assert.deepEqual(calls(consolidation).background, { outcome: "no_operation", evidence: "available", run_effect: null });
+    assert.match(output(directory, story, "calls", consolidation, "--text"), /outcome=no_operation evidence=available run_effect=-/);
     const children = calls(parent);
     assert.deepEqual([children.kind, children.truncated, children.next], ["tool_calls", true, children.calls[3].tool_call_id]);
     assert.deepEqual(children.calls.map((item: { position: string; call_position: number; subrun_id: string }) =>
@@ -134,6 +136,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const [blocked, end] = continued.calls;
     assert.deepEqual([continued.after, continued.next, blocked.call_position, blocked.state, blocked.subrun_id,
       end.position, end.operation], [children.next, null, 4, "refused", null, "1", "finish"]);
+    const continuedText = output(directory, story, "calls", parent, children.next, "--text");
+    assert.match(continuedText, /state=refused .*effect=- .*subrun_id=unknown/);
     const childCalls = calls(child.subrun_id);
     assert.deepEqual([childCalls.parent_run_id, childCalls.parent_tool_call_id], [parent, children.calls[0].tool_call_id]);
     const childLines = output(directory, story, "calls", parent, "--text");

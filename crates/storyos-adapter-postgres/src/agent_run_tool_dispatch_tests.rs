@@ -188,6 +188,20 @@ async fn each_authority_change_before_the_claim_refuses_with_its_reason_and_send
             .await
             .unwrap();
         completed.unwrap();
+        let page = store
+            .agent_trace_calls(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let search = &page.calls[0].tool;
+        assert_eq!(
+            (search.destination_class(), search.result(), search.effect()),
+            (
+                Some(storyos_core::ToolCallClass::NotAttempted),
+                "unavailable",
+                None
+            )
+        );
         let facts = tool_facts(&admin, &run_id).await;
         observed.push((
             facts["tool_call"].clone(),

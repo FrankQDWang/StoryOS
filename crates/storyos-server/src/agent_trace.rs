@@ -240,6 +240,9 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 "kind": "tool_calls", "project_id": project_id, "run_id": run_id, "run_kind": page.kind.name(),
                 "parent_run_id": page.parent_run_id, "parent_tool_call_id": page.parent_tool_call_id,
                 "after": after, "next": page.next, "truncated": page.next.is_some(),
+                "background": page.background.as_ref().map(|task| json!({
+                    "outcome": task.outcome, "evidence": task.evidence, "run_effect": task.background_effect(page.kind),
+                })),
                 "calls": page.calls.iter().map(tool_call).collect::<Vec<_>>(),
             }));
         }

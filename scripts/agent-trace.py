@@ -61,9 +61,13 @@ def calls(record):
              f"parent_run_id={record['parent_run_id'] or '-'} parent_tool_call_id={record['parent_tool_call_id'] or '-'} "
              f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
              f"truncated={str(record['truncated']).lower()}"]
+    if record["background"]:
+        task = record["background"]
+        lines.append(f"background outcome={task['outcome']} evidence={task['evidence']} run_effect={task['run_effect'] or '-'}")
     for item in record["calls"]:
         fields = [f"{name}={item[name] or 'unknown'}" for name in
-                  ("attempt_id", "decision_id", "operation", "state", "arguments", "result", "effect")]
+                  ("attempt_id", "decision_id", "operation", "state", "arguments", "result")]
+        fields.append(f"effect={item['effect'] or '-'}")
         for name in ("settlement", "destination_class", "external_read", "outbound_disclosure",
                      "late_observation", "late_result", "subrun_id", "prior_refusal_id", "argument_digest_changed"):
             value = item[name]

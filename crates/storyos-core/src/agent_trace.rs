@@ -15,8 +15,10 @@ pub struct AgentTraceTool {
     pub external_read: Option<EffectOutcome>,
     pub outbound_disclosure: Option<EffectOutcome>,
     pub result_bytes: Option<i32>,
+    pub refusal_without_result: bool,
     pub late_result: bool,
     pub proposal: bool,
+    pub revised: bool,
     pub artifact: bool,
     pub subrun: bool,
 }
@@ -45,12 +47,28 @@ impl AgentTraceTool {
 
     /// The class of a Destination Attempt (ADR 0086). Host Tools have no such Attempt.
     pub fn destination_class(&self) -> Option<crate::ToolCallClass> {
-        crate::tool_call_class(self.state, Some(self.settlement?), self.late)
+        if self.settlement.is_none()
+            && !(matches!(
+                self.operation,
+                Some(ToolOperation::WebSearch | ToolOperation::WebFetch)
+            ) && matches!(
+                self.state,
+                ToolCallState::Refused | ToolCallState::AwaitingApproval
+            ))
+        {
+            return None;
+        }
+        crate::tool_call_class(self.state, self.settlement, self.late)
     }
 
     pub fn result(&self) -> &'static str {
         match self.state {
             ToolCallState::Pending | ToolCallState::Dispatched => "pending",
+            ToolCallState::Refused
+                if self.result_bytes.is_none() && self.refusal_without_result =>
+            {
+                "unavailable"
+            }
             ToolCallState::Settled | ToolCallState::Refused => match self.result_bytes {
                 None => "missing",
                 Some(0) => "empty",
@@ -72,6 +90,7 @@ impl AgentTraceTool {
             return None;
         }
         match self.operation? {
+            ToolOperation::ProposeEdit if self.revised => Some("proposal_revision"),
             ToolOperation::ProposeEdit => self.proposal.then_some("proposal"),
             ToolOperation::SubmitResearch => self.artifact.then_some("research_artifact"),
             ToolOperation::WriteMemory => Some("memory_write"),
@@ -226,6 +245,22 @@ impl AgentTraceFacts<'_> {
 }
 
 impl AgentTraceTask {
+    /// These writes have a capture or pass as their cause. They identify no individual ToolCall.
+    pub fn background_effect(&self, kind: AgentRunKind) -> Option<&'static str> {
+        match kind {
+            AgentRunKind::MemoryCapture => (self.outcome
+                == CaptureOutcome::ObservationsRecorded.label())
+            .then_some("memory_observations"),
+            AgentRunKind::MemoryConsolidation => {
+                (self.outcome == ConsolidationOutcome::Applied.label()).then_some("memory_write")
+            }
+            AgentRunKind::IntentPass => {
+                (self.outcome == IntentPassOutcome::Recorded.label()).then_some("character_intent")
+            }
+            AgentRunKind::Author | AgentRunKind::Subrun => None,
+        }
+    }
+
     /// The summary and the search use the same allowed outcomes and the same evidence of a gap.
     pub fn background(
         kind: AgentRunKind,
