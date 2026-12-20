@@ -111,6 +111,7 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
         ),
         (&original.attempt_id, "payload #- '{decision,call_ids}'"),
         (&retrieval.attempt_id, restricted),
+        (&retrieval.attempt_id, "payload - 'wire'"),
         (
             &retrieval.attempt_id,
             "jsonb_set(payload, '{produced_binding}', jsonb_build_object('covered_copy_restricted',true))",

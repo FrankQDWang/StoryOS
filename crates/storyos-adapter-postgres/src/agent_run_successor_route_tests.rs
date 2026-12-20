@@ -159,9 +159,20 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
     assert_eq!(late.observation.as_deref(), Some("complete_selected"));
     assert_eq!(late.output.items, Some(1));
     assert!(read(late, OutputText(0)).await.is_none());
+    // The first Retrieve did not supply this stream item.
+    let deleted = admin
+        .execute(
+            "DELETE FROM storyos.context_assembly_manifests
+              WHERE run_id = $1::text::uuid AND manifest_role = 'retrieval'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    assert_eq!(deleted, 1);
+    assert_eq!(read(original, OutputText(0)).await.as_ref(), Some(&partial));
     admin.execute("UPDATE storyos.model_attempts SET payload = payload || '{\"covered_copy_restricted\":true}'
         WHERE model_attempt_id = $1::text::uuid", &[&original.attempt_id]).await.unwrap();
-    assert!(read(late, OutputText(0)).await.is_none());
+    assert!(read(original, OutputText(0)).await.is_none());
     assert!(read(successor, Request).await.is_none());
     admin
         .execute(
@@ -183,7 +194,6 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
         )
         .await
         .unwrap();
-    assert!(read(late, OutputText(0)).await.is_none());
     let damaged = store
         .agent_trace_steps(scope, &run_id, /*after*/ None)
         .await

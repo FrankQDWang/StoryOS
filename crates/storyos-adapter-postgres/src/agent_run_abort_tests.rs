@@ -166,18 +166,27 @@ async fn a_refused_abort_keeps_the_fenced_retrieval_of_the_late_result() {
     let [original, late] = page.attempts.as_slice() else {
         panic!("expected the original and its Retrieve")
     };
-    assert_eq!(page.state, storyos_core::AgentRunStatus::Cancelled);
-    assert_eq!(original.retrieval.as_deref(), Some("evidence_only"));
-    assert_eq!(late.related_attempt_id.as_ref(), Some(&original.attempt_id));
-    assert_eq!(late.output.items, Some(1));
     assert_eq!(
-        original.usage,
-        ModelUsage::Reported {
-            input_tokens: 40,
-            output_tokens: 12
-        }
+        (
+            page.state,
+            original.retrieval.as_deref(),
+            late.related_attempt_id.as_ref(),
+            late.output.items,
+            original.usage,
+            late.usage
+        ),
+        (
+            storyos_core::AgentRunStatus::Cancelled,
+            Some("evidence_only"),
+            Some(&original.attempt_id),
+            Some(1),
+            ModelUsage::Reported {
+                input_tokens: 40,
+                output_tokens: 12
+            },
+            ModelUsage::Unknown
+        )
     );
-    assert_eq!(late.usage, ModelUsage::Unknown);
     let item = store
         .agent_trace_item(
             &claim.project_scope,
