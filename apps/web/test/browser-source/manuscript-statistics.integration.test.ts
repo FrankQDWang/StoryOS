@@ -26,7 +26,8 @@ async function mountPanel(answers: Record<string, () => Response | Promise<Respo
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    const request = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const request = `${method} ${url.pathname}${url.search}`;
     const answer = answers[request];
     if (answer === undefined) {
       unexpected.push(request);
@@ -45,7 +46,8 @@ async function mountPanel(answers: Record<string, () => Response | Promise<Respo
     root.render(createElement(ManuscriptStatisticsPanel, { projectId: PROJECT, baseUrl: location.origin, fetchImpl,
       currentChapterId: CHAPTER, openTree: true, ...props }));
   });
-  return { show, requests, unexpected, host };
+  const watermark = () => host.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-watermark");
+  return { show, requests, unexpected, host, watermark };
 }
 
 it("reads the statistics one time for an open and its first tree, and again for a later tree of the open", async () => {
@@ -147,8 +149,7 @@ it("starts one fresh read for a burst even when the earlier read fails", async (
   // The Server returns 503 when the required watermark is not ready.
   await first.finish(jsonResponse({ schema_id: "storyos.problem.v1", code: "projection_not_ready",
     message: "The required statistics projection watermark is not ready." }, 503));
-  await expect.poll(() => panel.host.querySelector("[data-statistics-watermark]")?.getAttribute("data-statistics-watermark"))
-    .toBe("12");
+  await expect.poll(panel.watermark).toBe("12");
   expect({ during, count, unexpected: panel.unexpected }).toEqual({ during: 1, count: 2, unexpected: [] });
 });
 
@@ -161,9 +162,21 @@ it("opens another Project at once and discards a delayed response and its pendin
   const props = { open: {}, treeRevision: "3" };
   for (const saveState of ["saved", "saving", "saved"]) await panel.show({ ...props, saveState });
   await panel.show({ open: {}, projectId, currentChapterId, treeRevision: "2", saveState: "saved" });
-  const watermark = () => panel.host.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-watermark");
-  await expect.poll(watermark).toBe("5");
+  await expect.poll(panel.watermark).toBe("5");
   await first.finish(ready("21"));
-  expect({ after: watermark(), requests: panel.requests, unexpected: panel.unexpected })
+  expect({ after: panel.watermark(), requests: panel.requests, unexpected: panel.unexpected })
     .toEqual({ after: "5", requests: [STATISTICS, other], unexpected: [] });
+});
+
+it("keeps the newer watermark when a later tree answers before the old read", async () => {
+  const first = delayedRead();
+  let count = 0;
+  const panel = await mountPanel({ [STATISTICS]: () => ++count === 1 ? first.pending : ready("12") });
+  const open = {};
+  await panel.show({ open, saveState: "saved", treeRevision: "3" });
+  await panel.show({ open, saveState: "saved", treeRevision: "4", openTree: false });
+  await expect.poll(panel.watermark).toBe("12");
+  await first.finish(ready("8"));
+  expect({ after: panel.watermark(), count, unexpected: panel.unexpected })
+    .toEqual({ after: "12", count: 2, unexpected: [] });
 });
