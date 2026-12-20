@@ -436,20 +436,7 @@ pub(crate) fn create_body(
         body["previous_response_id"] = serde_json::json!(reference);
     }
     if !request.tool_exposure.is_empty() {
-        body["tools"] = request
-            .tool_exposure
-            .declarations()
-            .into_iter()
-            .map(|declaration| {
-                serde_json::json!({
-                    "type": "function",
-                    "name": declaration.name,
-                    "description": declaration.description,
-                    "parameters": declaration.parameters,
-                    "strict": true,
-                })
-            })
-            .collect();
+        body["tools"] = crate::strict_tools(&request.tool_exposure);
         body["tool_choice"] = serde_json::json!(request.tool_choice.as_str());
     }
     storyos_core::canonical_json(&body)
