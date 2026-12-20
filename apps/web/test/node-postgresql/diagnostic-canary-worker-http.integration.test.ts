@@ -271,7 +271,9 @@ test.each(["info", "warn"])("the retry of a failed claim and a failed Retrieve k
     "Host-fake advice", "fc_finish", "used_memory", ...recovery.canaries]);
 });
 
-test.each(["info", "warn"])("control conflicts and Subrun failures keep only verified IDs at %s", async (level) => {
+const renewalDelayMs = 20;
+
+test.each(["info", "warn"])("control conflicts and Subrun failures keep verified IDs and durations at %s", async (level) => {
   await drainLeftoverWork();
   const applicationName = canary("database").replaceAll("-", "_");
   const databaseUrl = canaryDatabaseUrl(applicationName);
@@ -286,6 +288,7 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
   const secrets = [script, title, message, storeError, USER_A, applicationName, databaseUrl, credential,
     "Host-fake advice", "fc_finish", "used_memory"];
   let worker = "";
+  let workerMicros = 0;
   let runId = "";
   let childId = "";
   let attemptId = "";
@@ -299,7 +302,7 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
     const run = await postRun(baseUrl, fetchImpl, projectId, createKey, request);
     if (run.effect.kind !== "admitted") throw new Error("the parent must admit");
     runId = run.effect.run_id;
-    worker = await failSubrun(projectId, storeError, level, databaseUrl, credential);
+    ({ worker, workerMicros } = await failSubrun(projectId, storeError, level, databaseUrl, credential));
     const parent = await getAgentRun({ baseUrl, projectId, fetchImpl, runId });
     const child = parent.subruns?.[0];
     assert.equal(parent.status, "completed");
@@ -365,11 +368,22 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
     ["Worker attempt failed", childId, undefined],
     ["Run Lease renewal failed", childId, attemptId],
     ["Model Stream Event append deferred", childId, attemptId],
+    ["Model Stream Event append failed", childId, attemptId],
   ]);
+  // The renewal precedes the stream. Jitter can only add to the two retry delays.
+  const retryWaitMs = 20 + 40;
+  let totalMicros = 0;
+  for (const [index, warning] of warnings.slice(1).entries()) {
+    const elapsed = warning.fields.elapsed_us;
+    const minimumMs = index === 0 ? renewalDelayMs : retryWaitMs;
+    assert.ok(typeof elapsed === "number" && elapsed >= minimumMs * 1000);
+    totalMicros += elapsed;
+  }
+  assert.ok(totalMicros <= workerMicros);
   if (level === "warn") assert.ok(lines.every((line) => line.span === undefined && line.level === "WARN"));
 });
 
-// Fail the first dispatch claim of the child, then a renewal and the three tries of its first stream commit.
+// Fail the first dispatch claim of the child, then a renewal, the stream commit and its final retry.
 async function failSubrun(projectId: string, storeError: string, level: string, databaseUrl: string, credential: string) {
   await queryStoryOSPostgres(`
     CREATE SEQUENCE storyos.child_dispatch;
@@ -380,6 +394,9 @@ async function failSubrun(projectId: string, storeError: string, level: string, 
     BEGIN
       IF EXISTS (SELECT 1 FROM storyos.subrun_requests WHERE subrun_run_id = NEW.run_id)
          AND nextval(TG_ARGV[0]::regclass) <= TG_ARGV[1]::int THEN
+        IF TG_NAME = 'child_renewal' THEN
+          PERFORM pg_sleep(${renewalDelayMs} / 1000.0);
+        END IF;
         RAISE EXCEPTION '${storeError}' USING ERRCODE = '40001';
       END IF;
       RETURN NEW;
@@ -392,11 +409,13 @@ async function failSubrun(projectId: string, storeError: string, level: string, 
       EXECUTE FUNCTION storyos.fail_child_step('storyos.child_renewal', '1');
     CREATE TRIGGER child_stream BEFORE UPDATE OF payload ON storyos.model_attempts
       FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid AND NEW.decision_id IS NULL)
-      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '3');`);
+      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '6');`);
   try {
-    return await runWorker(["--once"], { databaseUrl, extraEnv: {
+    const started = performance.now();
+    const worker = await runWorker(["--once"], { databaseUrl, extraEnv: {
       STORYOS_LOG: level, STORYOS_AGENT_PLAN_API_KEY: credential,
     } });
+    return { worker, workerMicros: (performance.now() - started) * 1000 };
   } finally {
     await queryStoryOSPostgres(`
       DROP TRIGGER child_dispatch ON storyos.model_attempts;
