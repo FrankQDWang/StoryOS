@@ -267,17 +267,20 @@ async fn a_contended_commit_runs_again_and_the_stream_continues() {
 
 #[tokio::test]
 async fn exhausted_retries_keep_the_events_for_the_next_commit() {
-    let store = ScriptedStore::new(&[Append::Contended; 3]);
+    // Both the events and the reference exhaust their retries. The next interval has
+    // no new event, but it still has to commit the pending values together.
+    let store = ScriptedStore::new(&[Append::Contended; 6]);
     let stream = ScriptedStream::new(vec![
         Batch::Events(&["a", "b"]),
         Batch::Reference("resp_1"),
+        Batch::Events(&[]),
         Batch::Events(&["c"]),
     ]);
     let clock = RecordedClock::default();
 
     run(&store, &stream, &clock).await;
 
-    assert_eq!(stream.controls(), vec![StreamControl::Continue; 3]);
+    assert_eq!(stream.controls(), vec![StreamControl::Continue; 4]);
     assert_eq!(
         store.steps(),
         vec![
