@@ -141,8 +141,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         StreamControl::Stop
     }
 
-    /// Measure the immediate attempts and the waits between them as one commit.
-    /// A later commit of deferred events starts its own interval.
+    /// One commit includes its immediate retries and their waits, up to success or failure.
     async fn try_commit(
         &self,
         events: &[NativeStreamItem],

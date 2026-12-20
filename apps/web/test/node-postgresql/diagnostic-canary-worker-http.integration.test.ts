@@ -271,7 +271,7 @@ test.each(["info", "warn"])("the retry of a failed claim and a failed Retrieve k
     "Host-fake advice", "fc_finish", "used_memory", ...recovery.canaries]);
 });
 
-const renewalDelayMs = 20;
+const holdMs = { renewal: 20, deferred: 50, final: 250 };
 
 test.each(["info", "warn"])("control conflicts and Subrun failures keep verified IDs and durations at %s", async (level) => {
   await drainLeftoverWork();
@@ -288,7 +288,6 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
   const secrets = [script, title, message, storeError, USER_A, applicationName, databaseUrl, credential,
     "Host-fake advice", "fc_finish", "used_memory"];
   let worker = "";
-  let workerMicros = 0;
   let runId = "";
   let childId = "";
   let attemptId = "";
@@ -302,7 +301,7 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
     const run = await postRun(baseUrl, fetchImpl, projectId, createKey, request);
     if (run.effect.kind !== "admitted") throw new Error("the parent must admit");
     runId = run.effect.run_id;
-    ({ worker, workerMicros } = await failSubrun(projectId, storeError, level, databaseUrl, credential));
+    worker = await failSubrun(projectId, storeError, level, databaseUrl, credential);
     const parent = await getAgentRun({ baseUrl, projectId, fetchImpl, runId });
     const child = parent.subruns?.[0];
     assert.equal(parent.status, "completed");
@@ -370,20 +369,20 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
     ["Model Stream Event append deferred", childId, attemptId],
     ["Model Stream Event append failed", childId, attemptId],
   ]);
-  // The renewal precedes the stream. Jitter can only add to the two retry delays.
-  const retryWaitMs = 20 + 40;
-  let totalMicros = 0;
-  for (const [index, warning] of warnings.slice(1).entries()) {
-    const elapsed = warning.fields.elapsed_us;
-    const minimumMs = index === 0 ? renewalDelayMs : retryWaitMs;
-    assert.ok(typeof elapsed === "number" && elapsed >= minimumMs * 1000);
-    totalMicros += elapsed;
+  // Each operation starts after the previous warning. Date.parse discards fractions of a millisecond.
+  const times = warnings.map((line) => {
+    assert.ok("timestamp" in line && typeof line.timestamp === "string");
+    return Date.parse(line.timestamp);
+  });
+  for (const [index, minimum] of [holdMs.renewal, holdMs.deferred, holdMs.final].entries()) {
+    const elapsed = warnings[index + 1]!.fields.elapsed_us;
+    const windowMs = times[index + 1]! - times[index]! + 1;
+    assert.ok(typeof elapsed === "number" && elapsed >= minimum * 1000 && elapsed <= windowMs * 1000);
   }
-  assert.ok(totalMicros <= workerMicros);
   if (level === "warn") assert.ok(lines.every((line) => line.span === undefined && line.level === "WARN"));
 });
 
-// Fail the first dispatch claim of the child, then a renewal, the stream commit and its final retry.
+// Fail all three attempts of the deferred commit and all three of the final commit.
 async function failSubrun(projectId: string, storeError: string, level: string, databaseUrl: string, credential: string) {
   await queryStoryOSPostgres(`
     CREATE SEQUENCE storyos.child_dispatch;
@@ -395,7 +394,13 @@ async function failSubrun(projectId: string, storeError: string, level: string, 
       IF EXISTS (SELECT 1 FROM storyos.subrun_requests WHERE subrun_run_id = NEW.run_id)
          AND nextval(TG_ARGV[0]::regclass) <= TG_ARGV[1]::int THEN
         IF TG_NAME = 'child_renewal' THEN
-          PERFORM pg_sleep(${renewalDelayMs} / 1000.0);
+          PERFORM pg_sleep(${holdMs.renewal} / 1000.0);
+        ELSIF TG_NAME = 'child_stream' THEN
+          CASE currval('storyos.child_stream')
+            WHEN 1 THEN PERFORM pg_sleep(${holdMs.deferred} / 1000.0);
+            WHEN 4 THEN PERFORM pg_sleep(${holdMs.final} / 1000.0);
+            ELSE NULL;
+          END CASE;
         END IF;
         RAISE EXCEPTION '${storeError}' USING ERRCODE = '40001';
       END IF;
@@ -411,11 +416,9 @@ async function failSubrun(projectId: string, storeError: string, level: string, 
       FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid AND NEW.decision_id IS NULL)
       EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '6');`);
   try {
-    const started = performance.now();
-    const worker = await runWorker(["--once"], { databaseUrl, extraEnv: {
+    return await runWorker(["--once"], { databaseUrl, extraEnv: {
       STORYOS_LOG: level, STORYOS_AGENT_PLAN_API_KEY: credential,
     } });
-    return { worker, workerMicros: (performance.now() - started) * 1000 };
   } finally {
     await queryStoryOSPostgres(`
       DROP TRIGGER child_dispatch ON storyos.model_attempts;
