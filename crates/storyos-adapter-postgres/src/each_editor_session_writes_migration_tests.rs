@@ -204,4 +204,69 @@ async fn migration_0003_drops_the_writer_and_keeps_the_rows_of_the_past_and_thei
     for reason in kinds("acceptance_refusals", "reason") {
         crate::acceptance_refusal::parse_reason(&reason).unwrap();
     }
+
+    // A supported spec in the Step Snapshot identifies the Tool of an earlier Host.
+    let run_id = only(&tables, "agent_runs")["run_id"].as_str().unwrap();
+    let summary = store
+        .agent_trace_summary(&scope, run_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.task.result_kinds, ["proposal"]);
+    let calls = async || {
+        store
+            .agent_trace_calls(&scope, run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap()
+            .calls
+    };
+    let past = calls().await;
+    assert_eq!(
+        past[0].tool.operation,
+        Some(storyos_core::ToolOperation::ProposeEdit)
+    );
+    assert_eq!(past[0].tool.effect(), Some("proposal"));
+    // This release does not support the recorded finish spec.
+    assert!(past[1].tool.operation.is_none());
+    let id = past[0].attempt_id.as_ref().unwrap();
+    let saved: String = admin
+        .query_one(
+            "SELECT payload::text FROM storyos.model_attempts
+        WHERE model_attempt_id = $1::text::uuid",
+            &[id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    for damage in [
+        "jsonb_set(payload, '{decision,selected}', 'false')",
+        "jsonb_set(payload, '{tool_call_batch,kind}', to_jsonb('invalid'::text))",
+        "payload - 'step_snapshot'",
+    ] {
+        admin
+            .execute(
+                &format!(
+                    "UPDATE storyos.model_attempts SET payload = {damage}
+            WHERE model_attempt_id = $1::text::uuid"
+                ),
+                &[id],
+            )
+            .await
+            .unwrap();
+        let damaged = calls().await;
+        assert!(
+            damaged[0].tool.operation.is_none() && damaged[0].tool.effect().is_none(),
+            "{damage}"
+        );
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = $2::text::jsonb
+            WHERE model_attempt_id = $1::text::uuid",
+                &[id, &saved],
+            )
+            .await
+            .unwrap();
+        assert_eq!(calls().await[0].tool.effect(), Some("proposal"));
+    }
 }

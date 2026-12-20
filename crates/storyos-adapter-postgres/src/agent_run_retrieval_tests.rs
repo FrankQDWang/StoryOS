@@ -11,8 +11,12 @@ use crate::shared_tests::model_gateway::claim_run;
 /// The stored complete response that a Retrieve reads: one complete `finish` call whose answer is
 /// "Keep it." (ADR 0111).
 pub(crate) fn stored_finish(reference: &str) -> String {
+    retrieved_finish(reference, "completed")
+}
+
+fn retrieved_finish(reference: &str, status: &str) -> String {
     let body = format!(
-        r#"{{"id":"{reference}","status":"completed","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\",\"used_memory\":[]}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
+        r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\",\"used_memory\":[]}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
     );
     format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -70,6 +74,89 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
         )
     );
 
+    // A recovered finish supplies its answer to a ToolCall on the original Attempt.
+    let calls = store
+        .agent_trace_calls(&claim.project_scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let call = &calls.calls[0];
+    let item = async |source| {
+        store
+            .agent_trace_item(&claim.project_scope, &run_id, &call.tool_call_id, source)
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+    };
+    use crate::AgentTraceItem::{Arguments, Result as ToolResult};
+    let arguments = item(Arguments).await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&arguments).unwrap()["answer"],
+        "Keep it."
+    );
+    let result = item(ToolResult).await.unwrap();
+    let restricted = "jsonb_set(payload, '{covered_copy_restricted}', 'true')";
+    for (id, damage) in [
+        (&original.attempt_id, restricted),
+        (
+            &original.attempt_id,
+            "jsonb_set(payload, '{response_reference}', to_jsonb('other'::text))",
+        ),
+        (&original.attempt_id, "payload - 'response_reference'"),
+        (&original.attempt_id, "payload - 'items'"),
+        (&original.attempt_id, "payload - 'wire'"),
+        (
+            &original.attempt_id,
+            "payload - 'original_result_retrieval'",
+        ),
+        (&original.attempt_id, "payload #- '{decision,call_ids}'"),
+        (&retrieval.attempt_id, restricted),
+        (
+            &retrieval.attempt_id,
+            "jsonb_set(payload, '{produced_binding}', jsonb_build_object('covered_copy_restricted',true))",
+        ),
+        (
+            &retrieval.attempt_id,
+            "payload #- '{evidence,0,availability}'",
+        ),
+        (
+            &retrieval.attempt_id,
+            "jsonb_set(payload, '{original_model_attempt_id}', to_jsonb(gen_random_uuid()))",
+        ),
+        (&retrieval.attempt_id, "payload #- '{items,0,arguments}'"),
+    ] {
+        let payload: String = admin.query_one(
+            "SELECT payload::text FROM storyos.model_attempts WHERE model_attempt_id = $1::text::uuid",
+            &[id],
+        ).await.unwrap().get(0);
+        admin
+            .execute(
+                &format!(
+                    "UPDATE storyos.model_attempts SET payload = {damage}
+            WHERE model_attempt_id = $1::text::uuid"
+                ),
+                &[id],
+            )
+            .await
+            .unwrap();
+        assert!(item(Arguments).await.is_none(), "{damage}");
+        if id == &original.attempt_id && damage == restricted {
+            assert!(item(ToolResult).await.is_none());
+        } else {
+            assert_eq!(item(ToolResult).await.as_ref(), Some(&result));
+        }
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = $2::text::jsonb
+            WHERE model_attempt_id = $1::text::uuid",
+                &[id, &payload],
+            )
+            .await
+            .unwrap();
+        assert_eq!(item(Arguments).await.as_ref(), Some(&arguments));
+    }
+
     assert_eq!(
         (
             crashed
@@ -95,6 +182,14 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
             ],
         )
     );
+    admin
+        .execute(
+            "DELETE FROM storyos.model_attempts WHERE model_attempt_id = $1::text::uuid",
+            &[&retrieval.attempt_id],
+        )
+        .await
+        .unwrap();
+    assert!(item(Arguments).await.is_none());
 }
 
 #[tokio::test]
@@ -138,4 +233,35 @@ async fn a_route_that_is_no_longer_admitted_keeps_the_result_unknown_and_sends_n
             vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned()],
         )
     );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_complete_function_item_does_not_complete_a_retrieved_partial_response() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let reply = retrieved_finish("resp_c42", "incomplete");
+    let (base, served) = destination(vec![broken_stream("resp_c42"), reply]).await;
+    let (scope, run_id) = real_run(&store, &admin, "c42", &base).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    assert_eq!(served.await.unwrap().len(), 2);
+    let page = store
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, retrieval] = page.attempts.as_slice() else {
+        panic!("expected the original and its Retrieve")
+    };
+    assert_eq!(
+        retrieval.related_attempt_id.as_ref(),
+        Some(&original.attempt_id)
+    );
+    for attempt in [original, retrieval] {
+        assert!(attempt.output.complete_items);
+        assert_eq!(attempt.output.state(), "partial", "{}", attempt.role);
+    }
 }

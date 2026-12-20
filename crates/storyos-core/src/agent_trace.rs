@@ -95,6 +95,15 @@ impl AgentTraceTool {
         (operation.function_name() == name).then_some(operation)
     }
 
+    /// A Step Snapshot pins the earlier Host Registration. Show only a supported ToolSpec.
+    pub fn recorded_host_operation(spec: &str, name: &str) -> Option<ToolOperation> {
+        let tool = crate::HOST_TOOL_REGISTRATION
+            .tools
+            .iter()
+            .find(|tool| tool.revision == spec)?;
+        (tool.operation.function_name() == name).then_some(tool.operation)
+    }
+
     /// A read with a result. A late observation does not give another read to the Run.
     pub fn confirmed_read(&self) -> Option<ToolOperation> {
         if self.state != ToolCallState::Settled || self.result_bytes.is_none() {

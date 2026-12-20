@@ -17,6 +17,10 @@ def call_findings(source):
     refused = {}
     for call in calls.values():
         operation = call["operation"]
+        if call["state"] == "settled" and call["result"] == "missing":
+            yield finding("missing_call_result", source, call,
+                          "The result can be missing even when the Host confirmed an effect.",
+                          operation=operation, state=call["state"], result=call["result"], effect=call["effect"])
         if call["state"] == "refused":
             first = refused.setdefault(operation, call)
             if first is not call:

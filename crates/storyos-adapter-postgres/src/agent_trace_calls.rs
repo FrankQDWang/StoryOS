@@ -34,10 +34,49 @@ pub struct AgentTraceCalls {
     pub next: Option<String>,
 }
 
+// A call belongs to the selected Tool request in a valid batch.
+macro_rules! selected_batch {
+    () => {
+        "p.decision->>'decision_id' = call.decision_id::text AND p.decision->>'kind' = 'tool_request'
+          AND p.decision->'selected' = 'true'::jsonb
+          AND p.decision->'call_ids'->>call.call_position = call.call_id
+          AND p.tool_call_batch->>'kind' = 'valid' AND p.tool_call_batch->'call_ids' = p.decision->'call_ids'"
+    };
+}
+pub(super) use selected_batch;
+
+// Read a Step Snapshot only for an earlier Host Registration. A successor uses the
+// original Step Snapshot of the same Model Invocation.
+macro_rules! historical_host {
+    () => {
+        concat!("CASE WHEN call.registration_id = $6 AND call.tool_registration_revision <> $7::text::uuid
+          THEN EXISTS (
+             SELECT 1 FROM storyos.model_attempts AS original
+              CROSS JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(model.payload) = 'object' THEN model.payload END)
+                AS p(decision jsonb, tool_call_batch jsonb, items jsonb, step_snapshot jsonb, predecessor_model_attempt_id text)
+              WHERE (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
+                     original.model_invocation_id) = (model.owner_user_id, model.project_id, model.run_id,
+                     model.decision_position, model.model_invocation_id)
+                AND original.attempt_role = 'decision'
+                AND (model.model_attempt_id = original.model_attempt_id
+                    OR p.predecessor_model_attempt_id = original.model_attempt_id::text)
+                AND ", super::agent_trace_calls::selected_batch!(), "
+                AND p.items @> jsonb_build_array(jsonb_build_object(
+                    'role', 'tool', 'state', 'complete', 'call_id', call.call_id, 'name', call.function_name))
+                AND (CASE WHEN model.attempt_role = 'decision' THEN p.step_snapshot ELSE original.payload->'step_snapshot' END)
+                    #> '{tool_exposure,tools}' @> jsonb_build_array(jsonb_build_object(
+                    'name', call.function_name, 'registration_id', call.registration_id,
+                    'registration_revision', call.tool_registration_revision::text,
+                    'spec_revision', call.tool_spec_revision)))
+          ELSE false END")
+    };
+}
+pub(super) use historical_host;
+
 // The calls page and a private Subrun read must prove the same parent and initiating call.
 macro_rules! subruns {
     () => {
-        "WITH subruns AS MATERIALIZED (
+        concat!("WITH subruns AS MATERIALIZED (
         SELECT link.owner_user_id, link.project_id, link.parent_run_id, link.parent_tool_call_id, link.subrun_run_id
           FROM storyos.subrun_requests AS link
           JOIN storyos.agent_runs AS parent
@@ -46,31 +85,20 @@ macro_rules! subruns {
           JOIN storyos.agent_runs AS child
             ON (child.owner_user_id, child.project_id, child.run_id) =
                (link.owner_user_id, link.project_id, link.subrun_run_id) AND child.run_kind = 'subrun'
-          JOIN storyos.tool_calls AS initiator
-            ON (initiator.owner_user_id, initiator.project_id, initiator.run_id, initiator.tool_call_id) =
+          JOIN storyos.tool_calls AS call
+            ON (call.owner_user_id, call.project_id, call.run_id, call.tool_call_id) =
                (link.owner_user_id, link.project_id, link.parent_run_id, link.parent_tool_call_id)
-           AND (initiator.registration_id, initiator.tool_spec_revision, initiator.function_name) = ($6, $8, $9)
-          JOIN storyos.model_attempts AS cause
-            ON (cause.owner_user_id, cause.project_id, cause.run_id, cause.model_attempt_id,
-                cause.decision_id, cause.decision_position) =
-               (initiator.owner_user_id, initiator.project_id, initiator.run_id, initiator.model_attempt_id,
-                initiator.decision_id, initiator.decision_position)
-           AND cause.attempt_role IN ('decision','successor')
+           AND (call.registration_id, call.tool_spec_revision, call.function_name) = ($6, $8, $9)
+          JOIN storyos.model_attempts AS model
+            ON (model.owner_user_id, model.project_id, model.run_id, model.model_attempt_id,
+                model.decision_id, model.decision_position) =
+               (call.owner_user_id, call.project_id, call.run_id, call.model_attempt_id,
+                call.decision_id, call.decision_position)
+           AND model.attempt_role IN ('decision','successor')
          WHERE (link.owner_user_id, link.project_id) = ($1::text::uuid, $2::text::uuid)
            AND (link.parent_run_id = $3::text::uuid OR link.subrun_run_id = $3::text::uuid)
-           AND (initiator.tool_registration_revision = $7::text::uuid OR EXISTS (
-             SELECT 1 FROM storyos.model_attempts AS original
-              WHERE (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
-                     original.model_invocation_id) = (cause.owner_user_id, cause.project_id, cause.run_id,
-                     cause.decision_position, cause.model_invocation_id)
-                AND original.attempt_role = 'decision'
-                AND (cause.model_attempt_id = original.model_attempt_id
-                    OR cause.payload->>'predecessor_model_attempt_id' = original.model_attempt_id::text)
-                AND original.payload #> '{step_snapshot,tool_exposure,tools}' @> jsonb_build_array(jsonb_build_object(
-                    'name', initiator.function_name, 'registration_id', initiator.registration_id,
-                    'registration_revision', initiator.tool_registration_revision::text,
-                    'spec_revision', initiator.tool_spec_revision))))
-    )"
+           AND (call.tool_registration_revision = $7::text::uuid OR ", super::agent_trace_calls::historical_host!(), ")
+    )")
     };
 }
 pub(super) use subruns;
@@ -120,7 +148,8 @@ const CALLS: &str = concat!(
            run.parent_run_id, run.parent_tool_call_id, (SELECT count(*) FROM page) > $5 AS truncated,
            call.tool_call_id::text, call.decision_position::text, call.call_position, call.state,
            call.registration_id, call.tool_registration_revision::text, call.tool_spec_revision,
-           CASE WHEN call.registration_id IS NOT NULL THEN call.function_name END AS function_name,
+           CASE WHEN model.model_attempt_id IS NOT NULL AND call.registration_id IS NOT NULL
+                THEN call.function_name END AS function_name, ", historical_host!(), " AS historical_host,
            jsonb_typeof(call.arguments) IN ('object','string') AS arguments, call.result_bytes,
            COALESCE(call.refusal IN ('run_step_limit','run_completed','run_cancelled') OR
                     (call.registration_id <> $6 AND jsonb_typeof(call.arguments) = 'object'), false) AS refusal_without_result,
@@ -343,10 +372,15 @@ pub(super) async fn calls(
 }
 
 fn operation(row: &tokio_postgres::Row) -> Option<ToolOperation> {
+    let spec = row.get::<_, Option<&str>>("tool_spec_revision")?;
+    let name = row.get::<_, Option<&str>>("function_name")?;
+    if row.get("historical_host") {
+        return AgentTraceTool::recorded_host_operation(spec, name);
+    }
     AgentTraceTool::registered_operation(
         row.get::<_, Option<&str>>("registration_id")?,
         row.get::<_, Option<&str>>("tool_registration_revision")?,
-        row.get::<_, Option<&str>>("tool_spec_revision")?,
-        row.get::<_, Option<&str>>("function_name")?,
+        spec,
+        name,
     )
 }

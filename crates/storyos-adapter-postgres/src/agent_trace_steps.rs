@@ -138,7 +138,15 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
        COALESCE(p.observed_after_cancellation = 'true'::jsonb, false) AS observed_after_cancellation,
        COALESCE(output.complete, false) AS complete_items,
        COALESCE(output.partial OR p.result = 'incomplete'
-            OR (p.tool_call_batch->>'kind' = 'invalid' AND p.tool_call_batch->>'refusal' = $6), false) AS incomplete,
+            OR (p.tool_call_batch->>'kind' = 'invalid' AND p.tool_call_batch->>'refusal' = $6)
+            -- The selected response keeps its batch refusal on the original Attempt only.
+            OR CASE WHEN a.attempt_role = 'retrieval' AND p.result IN ('complete_selected','complete_function_request')
+                THEN related.payload #>> '{original_result_retrieval,retrieval_attempt_id}' = a.model_attempt_id::text
+                 AND related.payload #>> '{original_result_retrieval,original_model_attempt_id}' = related.model_attempt_id::text
+                 AND related.payload #>> '{original_result_retrieval,disposition}' = 'settled'
+                 AND related.payload #>> '{original_result_retrieval,response_reference_id}' = p.response_reference_id
+                 AND related.payload #>> '{tool_call_batch,kind}' = 'invalid'
+                 AND related.payload #>> '{tool_call_batch,refusal}' = $6 END, false) AS incomplete,
        COALESCE(a.decision_id IS NOT NULL OR a.continuation_binding_id IS NOT NULL
             OR p.observation = 'terminal' OR p.result IN ('complete_selected', 'complete_function_request'),
             false) AS confirmed,
@@ -152,7 +160,7 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
        (run.owner_user_id, run.project_id, run.run_id, step.decision_position)
   LEFT JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(a.payload) = 'object' THEN a.payload END) AS p(
       wire jsonb, items jsonb, usage jsonb, original_result_retrieval jsonb, unknown_create_successor jsonb,
-      predecessor_model_attempt_id text, original_model_attempt_id text,
+      predecessor_model_attempt_id text, original_model_attempt_id text, response_reference_id text,
       continuation jsonb, unconfirmed_stream_items jsonb, observed_items jsonb, observed_after_cancellation jsonb,
       rejection jsonb, submission text, observation text, result text, tool_call_batch jsonb) ON true
   LEFT JOIN LATERAL (
