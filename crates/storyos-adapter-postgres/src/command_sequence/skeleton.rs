@@ -119,7 +119,10 @@ pub(super) async fn begin_command_transaction(
     envelope: &ProjectCommandEnvelope,
 ) -> Result<PostgresProjectCommandTransaction, ProjectCommandError> {
     store
-        .begin_serializable_project_command_transaction(&envelope.project_scope)
+        .project_transaction(
+            &envelope.project_scope,
+            crate::project_command_transaction::TransactionKind::AuthorCommand,
+        )
         .await
         .map_err(challenge_problem)
 }

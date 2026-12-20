@@ -78,7 +78,8 @@ async fn wait_for_row_lock_of(
             let waiting = monitor
                 .query_opt(
                     "SELECT activity.pid FROM pg_catalog.pg_stat_activity AS activity
-                      WHERE activity.application_name = $1 AND activity.wait_event_type = 'Lock'
+                      WHERE activity.application_name = 'storyos_command:' || $1::text
+                        AND activity.wait_event_type = 'Lock'
                         AND pg_catalog.pg_blocking_pids(activity.pid) = ARRAY[$2::int]
                         AND EXISTS (
                           SELECT 1 FROM pg_catalog.pg_locks AS lock
@@ -103,7 +104,8 @@ async fn wait_for_row_lock_of(
         .query(
             "SELECT state, wait_event_type, wait_event, left(query, 160),
                     pg_catalog.pg_blocking_pids(pid)
-               FROM pg_catalog.pg_stat_activity WHERE application_name = $1",
+               FROM pg_catalog.pg_stat_activity
+              WHERE application_name IN ($1, 'storyos_command:' || $1::text)",
             &[&application_name],
         )
         .await
