@@ -230,14 +230,15 @@ async function scenario(page, baseUrl) {
     await end();
     const write = async () => {
       const start = now();
+      observation?.begin(start);
       await page.keyboard.insertText("风。");
       await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.endsWith("风。"), editor);
       const input = now() - start;
       await installed(before);
-      return { input, save: now() - start };
+      return { input, save: now() - start, intervals: observation?.end() };
     };
     const submitted = page.waitForRequest((r) => r.url().endsWith("/manuscript/author-edits"));
-    const [{ input, save }] = await Promise.all([write(), burst(), submitted.then(() => burst())]);
+    const [{ input, save, intervals }] = await Promise.all([write(), burst(), submitted.then(() => burst())]);
     assert.ok((await stored()).body === texts[0] + "风。");
     const after = await revision();
     const reverse = async () => {
@@ -258,7 +259,7 @@ async function scenario(page, baseUrl) {
     await page.locator(current(0)).click();
     await ready(0, texts[0]);
     assert.ok((await stored()).body === texts[0]);
-    return { input, save, undo, change };
+    return { input, save, intervals, undo, change };
   };
   await withChallengeBudget(projectId, async () => { result.quiet = await measure(writing); });
   if (conversation) {
@@ -358,7 +359,7 @@ async function scenario(page, baseUrl) {
 }
 
 const baseline = await counters();
-let server, worker, browser, control;
+let server, worker, browser, control, observation;
 try {
   await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   const runtime = new URL(database);
@@ -394,11 +395,16 @@ try {
   });
   cdp.on("Network.loadingFinished", ({ requestId }) => pending.delete(requestId));
   cdp.on("Network.loadingFailed", ({ requestId }) => pending.delete(requestId));
+  if (control && process.argv[5] === "intervals") {
+    const { observeSaves } = await import("./measure-writing-save.mjs");
+    observation = await observeSaves(page, server, traffic);
+  }
   result.total = await measure(() => scenario(page, server.baseUrl));
   assert.equal(worker.exitCode, null);
   result.hostAfter = host();
-  if (control) result[mode] = await control.finish(worker, startWorker);
+  if (control && !observation) result[mode] = await control.finish(worker, startWorker);
 } finally {
+  observation?.close();
   await browser?.close();
   if (worker?.kill()) await once(worker, "exit");
   try {
