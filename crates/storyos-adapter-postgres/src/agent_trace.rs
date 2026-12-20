@@ -37,10 +37,7 @@ async fn summary(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Result<Option<AgentTraceSummary>, CreateAgentRunError> {
-    // A quiet last RunStep settles with a continuation and no Decision (ADR 0111).
-    // A missing Attempt, a cut response or a damaged finish argument proves no such end.
-    // agent_run_write_memory writes the version before it settles the Host call with its
-    // result, in one transaction. The result proves a write, not the current state of an entry.
+    // The Host writes the Memory version before it settles the call in the same transaction.
     let Some(row) = client
         .query_opt(
             concat!(
@@ -69,36 +66,50 @@ async fn summary(
                              AND attempt.continuation_binding_id IS NOT NULL
                              AND attempt.decision_id IS NULL AND attempt.payload -> 'decision' = 'null'::jsonb
                         ) THEN run.active_decision_position::text END AS bound_step_without_decision,
-                        run.run_kind = 'author' AND EXISTS (
-                          SELECT 1 FROM storyos.tool_calls AS call
-                          JOIN storyos.model_attempts AS attempt
-                            ON (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.model_attempt_id) =
-                               (call.owner_user_id, call.project_id, call.run_id, call.model_attempt_id)
-                          JOIN storyos.proposals AS proposal
-                            ON (proposal.owner_user_id, proposal.project_id, proposal.proposal_id) =
-                               (call.owner_user_id, call.project_id, (attempt.payload #>> '{proposed_edit,proposal_id}')::uuid)
-                           AND (proposal.source_run_id, proposal.source_decision_id) = (call.run_id, call.decision_id)
-                         WHERE (call.owner_user_id, call.project_id, call.run_id) =
-                               (run.owner_user_id, run.project_id, run.run_id)
-                           AND call.state = 'settled' AND call.function_name = 'propose_edit') AS has_proposal,
-                        run.run_kind = 'author' AND EXISTS (
-                          SELECT 1 FROM storyos.tool_calls AS call
-                          JOIN storyos.research_artifacts AS artifact
-                            ON (artifact.owner_user_id, artifact.project_id, artifact.decision_id) =
-                               (call.owner_user_id, call.project_id, call.decision_id)
-                           AND (artifact.run_id, artifact.model_attempt_id) = (call.run_id, call.model_attempt_id)
-                         WHERE (call.owner_user_id, call.project_id, call.run_id) =
-                               (run.owner_user_id, run.project_id, run.run_id)
-                           AND call.state = 'settled' AND call.function_name = 'submit_research') AS has_research_artifact,
-                        run.run_kind = 'author' AND EXISTS (
-                          SELECT 1 FROM storyos.tool_calls AS call
-                           WHERE (call.owner_user_id, call.project_id, call.run_id) =
-                                 (run.owner_user_id, run.project_id, run.run_id)
-                             AND call.state = 'settled' AND call.registration_id = $4
-                             AND call.tool_spec_revision = $5 AND call.function_name = $6
-                             AND call.result_bytes > 0) AS has_memory_write
+                        effect.has_proposal, effect.has_research_artifact,
+                        effect.has_memory_write, effect.missing_result
                    FROM storyos.agent_runs AS run
                    JOIN storyos.projects USING (owner_user_id, project_id)
+                  CROSS JOIN LATERAL (
+                     SELECT count(proposal_id) > 0 AS has_proposal,
+                            count(artifact_id) > 0 AS has_research_artifact,
+                            count(*) FILTER (WHERE memory_write) > 0 AS has_memory_write,
+                            count(*) FILTER (WHERE COALESCE(result_bytes, 0) = 0 OR
+                                (proposal_id IS NULL AND artifact_id IS NULL AND NOT memory_write)) > 0
+                                AS missing_result
+                       FROM (
+                         SELECT call.result_bytes, proposal.proposal_id,
+                                artifact.research_artifact_id AS artifact_id,
+                                call.registration_id = $4 AND call.tool_spec_revision = $5
+                                    AND call.function_name = $6 AS memory_write
+                           FROM storyos.tool_calls AS call
+                           LEFT JOIN LATERAL (
+                             SELECT proposal.proposal_id FROM storyos.model_attempts AS attempt
+                               JOIN storyos.proposals AS proposal
+                                 ON (proposal.owner_user_id, proposal.project_id) = (call.owner_user_id, call.project_id)
+                                AND (proposal.source_run_id, proposal.source_decision_id) = (call.run_id, call.decision_id)
+                                AND proposal.proposal_id = CASE WHEN
+                                    pg_input_is_valid(attempt.payload #>> '{proposed_edit,proposal_id}', 'uuid')
+                                    THEN (attempt.payload #>> '{proposed_edit,proposal_id}')::uuid END
+                              WHERE call.function_name = 'propose_edit'
+                                AND (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.model_attempt_id) =
+                                    (call.owner_user_id, call.project_id, call.run_id, call.model_attempt_id)
+                              LIMIT 1
+                           ) AS proposal ON true
+                           LEFT JOIN LATERAL (
+                             SELECT artifact.research_artifact_id FROM storyos.research_artifacts AS artifact
+                              WHERE call.function_name = 'submit_research'
+                                AND (artifact.owner_user_id, artifact.project_id, artifact.decision_id) =
+                                    (call.owner_user_id, call.project_id, call.decision_id)
+                                AND (artifact.run_id, artifact.model_attempt_id) = (call.run_id, call.model_attempt_id)
+                              LIMIT 1
+                           ) AS artifact ON true
+                          WHERE run.run_kind = 'author' AND call.state = 'settled'
+                            AND (call.owner_user_id, call.project_id, call.run_id) =
+                                (run.owner_user_id, run.project_id, run.run_id)
+                            AND call.function_name IN ('propose_edit', 'submit_research', $6)
+                       ) AS linked
+                  ) AS effect
                    LEFT JOIN storyos.memory_captures AS capture USING (owner_user_id, project_id, run_id)
                    LEFT JOIN storyos.memory_consolidation_passes AS consolidation USING (owner_user_id, project_id, run_id)
                    LEFT JOIN storyos.intent_passes AS intent USING (owner_user_id, project_id, run_id)
@@ -111,9 +122,14 @@ async fn summary(
                     AND current_user = 'storyos_runtime' AND session_user = current_user
                     AND row_security_active('storyos.agent_runs')",
             ),
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &run_id,
-              &HOST_TOOL_REGISTRATION.id, &WRITE_MEMORY_TOOL_SPEC.revision,
-              &WRITE_MEMORY_TOOL_SPEC.operation.function_name()],
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+                &HOST_TOOL_REGISTRATION.id,
+                &WRITE_MEMORY_TOOL_SPEC.revision,
+                &WRITE_MEMORY_TOOL_SPEC.operation.function_name(),
+            ],
         )
         .await
         .map_err(agent_run_database_error)?
@@ -146,6 +162,7 @@ async fn summary(
         has_proposal: row.get("has_proposal"),
         has_research_artifact: row.get("has_research_artifact"),
         has_memory_write: row.get("has_memory_write"),
+        missing_result: row.get("missing_result"),
         has_background_record,
         background_outcome,
     };

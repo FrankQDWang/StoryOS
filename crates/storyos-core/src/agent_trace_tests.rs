@@ -10,6 +10,7 @@ fn author() -> AgentTraceFacts<'static> {
         has_proposal: false,
         has_research_artifact: false,
         has_memory_write: false,
+        missing_result: false,
         has_background_record: false,
         background_outcome: None,
     }
@@ -31,16 +32,20 @@ fn a_bound_step_without_a_decision_proves_no_result_only_at_the_limit() {
         .task();
         assert_eq!((task.outcome, task.evidence), expected);
     }
-    let task = AgentTraceFacts {
-        has_proposal: true,
-        bound_step_without_decision: Some(limit - 1),
-        ..author()
+    for (has_proposal, missing_result, outcome, evidence) in [
+        (true, false, "result_recorded", "available"),
+        (true, true, "result_recorded", "missing"),
+        (false, true, "unknown", "missing"),
+    ] {
+        let task = AgentTraceFacts {
+            bound_step_without_decision: Some(limit - 1),
+            has_proposal,
+            missing_result,
+            ..author()
+        }
+        .task();
+        assert_eq!((task.outcome, task.evidence), (outcome, evidence));
     }
-    .task();
-    assert_eq!(
-        (task.outcome, task.result_kinds),
-        ("result_recorded", vec!["proposal"])
-    );
 }
 
 #[test]

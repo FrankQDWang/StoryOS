@@ -171,25 +171,6 @@ async fn each_settled_write_is_a_result_at_the_position_of_its_call() {
         AgentRunDecisionInspect::Advisory { .. }
     ));
     assert_eq!(attempt.unwrap().results, None);
-    let trace = async || {
-        store
-            .agent_trace_summary(&scope, &later)
-            .await
-            .unwrap()
-            .unwrap()
-            .task
-    };
-    assert_eq!(trace().await.result_kinds, ["memory_write"]);
-    // The settlement alone cannot supply missing result evidence.
-    admin
-        .execute(
-            "UPDATE storyos.tool_calls SET result_text = NULL, result_digest = NULL, result_bytes = NULL
-              WHERE run_id = $1::text::uuid AND function_name = 'write_memory'",
-            &[&later],
-        )
-        .await
-        .unwrap();
-    assert!(trace().await.result_kinds.is_empty());
 }
 
 /// The author cancels the Run after its `create` settled: the entry is stored, so the Run read
@@ -235,6 +216,35 @@ async fn a_run_cancelled_after_a_settled_write_gives_the_write() {
         .unwrap()
         .get(/*idx*/ 0);
 
+    // Removing the Tool result does not remove the version that the Run read gives below.
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET result_text = NULL, result_digest = NULL, result_bytes = NULL
+              WHERE run_id = $1::text::uuid AND function_name = 'write_memory'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    let summary = store
+        .agent_trace_summary(&scope, &run_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let task = summary.task;
+    assert_eq!(
+        (
+            summary.state,
+            task.outcome,
+            task.evidence,
+            task.result_kinds
+        ),
+        (
+            storyos_core::AgentRunStatus::Cancelled,
+            "cancelled",
+            "missing",
+            vec!["memory_write"]
+        )
+    );
     assert_eq!(
         (
             status.as_str(),
