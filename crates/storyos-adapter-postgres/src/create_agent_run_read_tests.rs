@@ -5,7 +5,7 @@ use storyos_application::{
     AgentRunEvidence, AgentRunReadSelection, AgentRunReadStore, AgentRunRecord,
     EvidenceAvailability, ProjectScope,
 };
-use storyos_core::DeploymentDestination;
+use storyos_core::{AgentRunStatus, DeploymentDestination};
 
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -224,4 +224,35 @@ async fn trace_candidates_keep_the_source_and_omit_the_settlement_of_a_damaged_c
         ),
         (Some(first_run_id), Some(last_run_id))
     );
+    let trace = async || {
+        let summary = reader
+            .agent_trace_summary(&scope, &capture.run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        (summary.state, summary.task.outcome, summary.task.evidence)
+    };
+    let missing = (AgentRunStatus::Completed, "unknown", "missing");
+    assert_eq!(trace().await, missing);
+    admin
+        .execute(
+            "DELETE FROM storyos.memory_captures WHERE run_id = $1::text::uuid",
+            &[&capture.run_id],
+        )
+        .await
+        .unwrap();
+    for (status, state) in [
+        ("claimed", AgentRunStatus::Claimed),
+        ("completed", AgentRunStatus::Completed),
+    ] {
+        admin
+            .execute(
+                "UPDATE storyos.agent_runs SET status = $2::text WHERE run_id = $1::text::uuid",
+                &[&capture.run_id, &status],
+            )
+            .await
+            .unwrap();
+        assert_eq!(trace().await, (state, "unknown", "missing"));
+    }
+    assert!(!String::from_utf8_lossy(&answers.lock().unwrap()).contains(marker));
 }
