@@ -9,7 +9,7 @@ use storyos_core::NativeStreamItem;
 use super::PostgresProjectReader;
 use crate::agent_run_work::{
     CreateAdmission, RunPhaseRow, WorkPhase, admit_create, complete_unavailable, hold_if_requested,
-    load_run_phase, load_work_phase, settle_one_phase, update_run,
+    load_run_phase, load_work_phase, lock_stream_run, settle_one_phase, update_run,
 };
 use crate::model_attempt_items::merge_items;
 use crate::update_project_assistance::read_assistance_record;
@@ -238,7 +238,7 @@ impl ModelDispatchStore for PostgresProjectReader {
             .await
             .map_err(complete_unavailable)?;
         let appended = async {
-            let run = match load_run_phase(&transaction.client, claim).await {
+            let run = match lock_stream_run(&transaction.client, claim).await {
                 Err(CompleteAgentRunError::StaleFence) => return Ok(Some(StreamStop::StaleFence)),
                 loaded => loaded?,
             };
@@ -263,7 +263,7 @@ impl ModelDispatchStore for PostgresProjectReader {
             let Some(target) = target else {
                 return Ok(Some(StreamStop::StaleFence));
             };
-            if run.status == "cancelled" {
+            if run.cancelled {
                 return Ok(Some(StreamStop::Cancelled(CommittedCancellation {
                     route: crate::model_registration::request_route(&transaction.client, claim)
                         .await?,
@@ -272,7 +272,7 @@ impl ModelDispatchStore for PostgresProjectReader {
                     abort_attempt: RequestAttempt::New,
                 })));
             }
-            if run.settled() {
+            if run.settled {
                 return Ok(Some(StreamStop::StaleFence));
             }
             let committed_items =
