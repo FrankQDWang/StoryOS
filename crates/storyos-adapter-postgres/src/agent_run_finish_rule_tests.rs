@@ -62,6 +62,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Help with this passage.",
             json!([["tool_request", required]]),
             json!([answer]),
+            None,
         ),
         // Criterion 3: a `propose_edit` response, then the `finish` response.
         (
@@ -69,6 +70,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Revise these passages in the narrator voice. SCRIPT:propose_alone",
             json!([["tool_request", required], ["tool_request", required]]),
             json!(["proposal", answer]),
+            None,
         ),
         // Criterion 4: a `propose_edit` call and a `finish` call in one response.
         (
@@ -76,6 +78,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Revise these passages in the narrator voice.",
             json!([["tool_request", required]]),
             json!(["proposal", answer]),
+            Some(("result_recorded", "available")),
         ),
         // Criterion 6: an empty answer.
         (
@@ -83,6 +86,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "SCRIPT:empty_final_answer",
             json!([["tool_request", required]]),
             json!([]),
+            Some(("unknown", "missing")),
         ),
         // Criterion 7: a text with no function call, then the `finish` response.
         (
@@ -90,9 +94,10 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "SCRIPT:text_first",
             json!([[null, required], ["tool_request", required]]),
             json!([answer]),
+            None,
         ),
     ];
-    for (prefixes, message, expected_steps, expected_results) in cases {
+    for (prefixes, message, expected_steps, expected_results, damaged_answer) in cases {
         let (scope, _, _, run_id) =
             tool_loop_run(&store, &admin, prefixes, message, None, false).await;
         let steps = steps(&admin, &run_id).await;
@@ -119,6 +124,26 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
         for pair in steps.windows(2) {
             assert_eq!((&pair[1][3], pair[0][2].is_string()), (&pair[0][2], true));
         }
+        // Missing finish evidence is different from a known end with no answer. An earlier
+        // Proposal still has its own record.
+        let Some(expected) = damaged_answer else {
+            continue;
+        };
+        admin
+            .execute(
+                "UPDATE storyos.tool_calls SET arguments = arguments - 'answer'
+              WHERE run_id = $1::text::uuid AND function_name = 'finish'",
+                &[&run_id],
+            )
+            .await
+            .unwrap();
+        let task = store
+            .agent_trace_summary(&scope, &run_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .task;
+        assert_eq!((task.outcome, task.evidence), expected);
     }
 }
 
@@ -467,6 +492,48 @@ async fn a_recovered_response_of_the_last_run_step_executes_no_call() {
             other => panic!("{message}: {other:?}"),
         };
 
+        if quiet {
+            let trace = async || {
+                let summary = store
+                    .agent_trace_summary(&scope, &run_id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                (summary.state, summary.task.outcome, summary.task.evidence)
+            };
+            let completed = AgentRunStatus::Completed;
+            assert_eq!(trace().await, (completed, "no_result", "available"));
+            if retrieved {
+                admin
+                    .execute(
+                        "UPDATE storyos.model_attempts SET continuation_binding_id = NULL
+                          WHERE run_id = $1::text::uuid AND decision_position = $2::text::numeric",
+                        &[
+                            &run_id,
+                            &(storyos_core::AgentRunKind::Author.max_run_steps() - 1).to_string(),
+                        ],
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(trace().await, (completed, "unknown", "missing"));
+            } else {
+                // Give an earlier settled call the identity of a Tool with a missing result link.
+                for spec in [
+                    storyos_core::PROPOSE_EDIT_TOOL_SPEC,
+                    storyos_core::SUBMIT_RESEARCH_TOOL_SPEC,
+                ] {
+                    admin
+                        .execute(
+                            "UPDATE storyos.tool_calls SET function_name = $2, tool_spec_revision = $3
+                              WHERE run_id = $1::text::uuid AND decision_position = 0 AND state = 'settled'",
+                            &[&run_id, &spec.operation.function_name(), &spec.revision],
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(trace().await, (completed, "unknown", "missing"));
+                }
+            }
+        }
         // The `finish` call of the recovered response of RunStep 24 has no ToolCall, and no
         // RunStep 25 opens. A response with no text completes the Run with no result.
         assert_eq!(
