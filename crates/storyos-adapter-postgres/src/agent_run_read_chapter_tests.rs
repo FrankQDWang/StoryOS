@@ -253,6 +253,20 @@ async fn a_full_input_after_an_expired_reference_sends_each_read_output_again() 
     let run_id = admitted(&store, &scope, &chapter_a, "178", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
+    let page = store
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [_, rejected, rebuilt] = page.attempts.as_slice() else {
+        panic!("expected a full request after the rejection");
+    };
+    assert_eq!(
+        (rejected.role.as_str(), rebuilt.position, rebuilt.rebuilt),
+        ("rejected_create", 1, Some(true))
+    );
+    assert_eq!(rebuilt.rebuilt_after.as_ref(), Some(&rejected.attempt_id));
+
     let revision = read_head(&admin, &chapter_a).await;
     let text = read_text(1, ("Chapter A", &chapter_a, &revision), &["Rain."]);
     let read = json!([
@@ -276,6 +290,31 @@ async fn a_full_input_after_an_expired_reference_sends_each_read_output_again() 
             [["data_only", "ok"]],
             [["manuscript_read_result", ids[0], "exact_required"]]
         ])
+    );
+
+    // A rejection at the same position is insufficient without its binding.
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts
+                SET payload = payload #- '{continuation,prior_continuation_binding_id}'
+              WHERE model_attempt_id = $1::text::uuid",
+            &[&rejected.attempt_id],
+        )
+        .await
+        .unwrap();
+    let gap = store
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let unlinked = gap
+        .attempts
+        .iter()
+        .find(|item| item.attempt_id == rebuilt.attempt_id)
+        .unwrap();
+    assert_eq!(
+        (unlinked.rebuilt, unlinked.rebuilt_after.as_ref()),
+        (None, None)
     );
 }
 

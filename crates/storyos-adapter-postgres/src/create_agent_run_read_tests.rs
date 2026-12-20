@@ -139,7 +139,7 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
                      dispatch_state, payload, attempt_role, decision_position)
              SELECT owner_user_id, project_id, run_id, gen_random_uuid(), gen_random_uuid(),
                     gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-                    gen_random_uuid(), conversation_id, decision_id, continuation_binding_id,
+                    model_invocation_id, conversation_id, decision_id, continuation_binding_id,
                     dispatch_state,
                     jsonb_set(jsonb_set(jsonb_set(payload, '{evidence,0,content}', to_jsonb($2::text)),
                         '{wire,serialized_payload}', to_jsonb($3::text)),
@@ -156,6 +156,44 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
     assert_eq!(current, expected);
     let (attempt, attempt_sent) = read(&reader, &answers, run, selection).await;
     let evidence = attempt.model.unwrap().evidence.unwrap();
+
+    // A Decision can be durable while its continuation still waits.
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts SET dispatch_state='uncertain', continuation_binding_id=NULL
+              WHERE run_id=$1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    answers.lock().unwrap().clear();
+    let page = reader
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, successor] = page.attempts.as_slice() else {
+        panic!("expected two Attempts")
+    };
+    // A shared Invocation and position cannot replace the missing predecessor link.
+    assert_eq!(original.invocation_id, successor.invocation_id);
+    assert!(original.decision_id.is_some());
+    assert_eq!(
+        (original.dispatch.as_str(), original.output.state()),
+        ("uncertain", "stored")
+    );
+    assert_eq!(
+        (
+            original.request,
+            successor.request,
+            successor.related_attempt_id.as_ref()
+        ),
+        (true, true, None)
+    );
+    let replies = answers.lock().unwrap();
+    for marker in [SENT, WIRE, SUCCESSOR_SENT, SUCCESSOR_WIRE] {
+        assert!(!String::from_utf8_lossy(&replies).contains(marker));
+    }
 
     assert_eq!(current.model.unwrap().evidence, None);
     assert_eq!(

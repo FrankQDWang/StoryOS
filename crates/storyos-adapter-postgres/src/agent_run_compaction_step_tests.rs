@@ -22,7 +22,7 @@ async fn the_first_run_step_with_a_prior_response_installs_the_summary_and_the_r
     // request.
     let cases = [(["660", "661"], false, 1), (["662", "663"], true, 0)];
     for (prefixes, same_conversation, position) in cases {
-        let (scope, _, _, run_id) =
+        let (scope, _, first, run_id) =
             tool_loop_run(&store, &admin, prefixes, &message, None, same_conversation).await;
         let record = store
             .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
@@ -42,6 +42,48 @@ async fn the_first_run_step_with_a_prior_response_installs_the_summary_and_the_r
             &[&run_id],
         )
         .await;
+        let page = store
+            .agent_trace_steps(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let [stored] = record.compactions.as_slice() else {
+            panic!("expected the installed compaction");
+        };
+        let find = |id: &str| {
+            page.attempts
+                .iter()
+                .find(|item| item.attempt_id == id)
+                .unwrap()
+        };
+        let summary = find(&stored.producer_model_attempt_id);
+        let later = find(stored.installed_model_attempt_id.as_ref().unwrap());
+        assert_eq!(
+            (summary.position, later.position),
+            (position as u64, position as u64)
+        );
+        assert_eq!(
+            summary.prior_attempt_id.as_ref(),
+            Some(&stored.prior_model_attempt_id)
+        );
+        assert_eq!(
+            summary.prior_run_id.as_ref(),
+            Some(if same_conversation { &first } else { &run_id })
+        );
+        assert_eq!(
+            (
+                summary.role.as_str(),
+                summary.compaction.as_deref(),
+                later.role.as_str(),
+                later.installed_from.as_ref()
+            ),
+            (
+                "compaction",
+                Some("installed"),
+                "decision",
+                Some(&summary.attempt_id)
+            ),
+        );
         let steps = steps(&admin, &run_id).await;
         // The later request sends no prior response, and the RunStep after it continues it.
         let prior: Vec<_> = steps

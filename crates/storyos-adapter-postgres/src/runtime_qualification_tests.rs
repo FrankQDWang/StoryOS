@@ -475,7 +475,9 @@ impl ModelProviderAdapter for LateResponseAgentPlan<'_> {
             .unwrap();
         Observation::Terminal(ModelResponse {
             state: storyos_core::StreamItemState::Complete,
-            items: Vec::new(),
+            items: vec![crate::shared_tests::agent_run_finish_rule::text_item(
+                "Late reply.",
+            )],
             usage: ModelUsage::Reported {
                 input_tokens: 300,
                 output_tokens: 20,
@@ -501,6 +503,16 @@ async fn a_response_after_cancellation_keeps_its_usage_and_cache_use_and_supplie
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let _settled =
         complete_agent_run(&store, &adapter, &NoContractFaults, &RuntimeClock, &claim).await;
+    let page = store
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let output = &page.attempts[0].output;
+    assert_eq!(
+        (output.state(), output.items, output.observed_items),
+        ("observed_after_cancellation", Some(0), Some(1))
+    );
     let row = admin
         .query_one(
             "SELECT run.status, attempt.decision_id::text, attempt.payload->>'usage',
