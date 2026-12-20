@@ -6,17 +6,24 @@ No live call needed correction. The trial gives no estimate of the correction ra
 
 ## Question and controls
 
-[Issue 2444](https://github.com/FrankQDWang/StoryOS/issues/2444) concerns an earlier failure.
-An edit put `summary` inside a change. The [current parameters](../../crates/storyos-core/src/propose_edit.rs)
+[Issue 2444](https://github.com/FrankQDWang/StoryOS/issues/2444) concerns a private Run trace observed on 2026-12-20.
+The failure was a refusal of malformed `propose_edit` arguments. The call put `summary` inside a change
+and omitted it at the top level. The [current parameters](../../crates/storyos-core/src/propose_edit.rs)
 require one `summary` beside `changes`. A change takes only `block_id`, `candidate_text` and `explanation`.
 A past refusal does not predict the behavior of the live model today.
 
 I forced the two forms through the packaged Worker with the host fake on two new disposable databases.
 Each case had the same fictional text, target position, replacement and explanation.
-With the summary inside the change, the first ToolCall failed at intake with `intake_malformed`.
-The Host ignored the `finish` of that response. The next response called `finish` without a new edit.
-The Run completed with no Proposal. With the summary at the top level, the first call settled
-and the Proposal had the intended candidate and a Validation Receipt. The two additional rehearsals checked setup only.
+The [fictional reproduction](https://github.com/FrankQDWang/StoryOS/blob/6c1bd9e5cfd254aea0e4163cfceaea1b685d0ff1/docs/research/2444-proposal-edit-2026-12-20/evidence/rehearsal/misplaced/tool-calls.json)
+put the summary in the same wrong location. The Host refused the edit at intake with `intake_malformed`.
+It settled the `finish` call in that response but kept the Run open and withheld the answer.
+The [next request](https://github.com/FrankQDWang/StoryOS/blob/6c1bd9e5cfd254aea0e4163cfceaea1b685d0ff1/docs/research/2444-proposal-edit-2026-12-20/evidence/rehearsal/misplaced/M2.json)
+told the model to correct the refused call and then call `finish` again.
+The fake called only `finish`. The Run completed with no Proposal despite the opportunity to correct the edit.
+With the summary at the top level, the first edit call settled and the Proposal had the intended candidate
+and a Validation Receipt. The other two [rehearsals](https://github.com/FrankQDWang/StoryOS/tree/6c1bd9e5cfd254aea0e4163cfceaea1b685d0ff1/docs/research/2444-proposal-edit-2026-12-20/evidence/rehearsal)
+checked setup only. S1A used the single edit goal alone. M1B used the multiple edit goal with the example.
+The fake called only `finish` in each. None of these four rehearsals contributes to the live correction rate.
 
 ## Matched live Runs
 
