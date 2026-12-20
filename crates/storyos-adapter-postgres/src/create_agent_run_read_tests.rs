@@ -12,7 +12,7 @@ use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::message_counting_proxy::{Answers, recording_proxy};
-use crate::shared_tests::model_gateway::queued_run;
+use crate::shared_tests::model_gateway::{Admission, queued_run};
 
 // A distinct marker for each request copy, so a leak names its source.
 const SENT: &str = "Decision evidence d2a";
@@ -20,34 +20,8 @@ const WIRE: &str = "Decision request d2a";
 const SUCCESSOR_SENT: &str = "Successor evidence d2a";
 const SUCCESSOR_WIRE: &str = "Successor request d2a";
 
-/// Count all replies and their DataRow messages on a warm connection. Count the Attempt
-/// payload fields separately. Both marked rows have a nonempty set of Joinable Blocks.
-fn result_bytes(mut replies: &[u8]) -> (usize, usize, Vec<usize>) {
-    let mut rows = 0;
-    let mut payloads = Vec::new();
-    let total = replies.len();
-    while !replies.is_empty() {
-        let size = u32::from_be_bytes(replies[1..5].try_into().unwrap()) as usize + 1;
-        if replies[0] == b'D' {
-            rows += size;
-            let mut fields = &replies[7..size];
-            while !fields.is_empty() {
-                let length = i32::from_be_bytes(fields[..4].try_into().unwrap());
-                fields = &fields[4..];
-                if let Ok(length) = usize::try_from(length) {
-                    let (field, rest) = fields.split_at(length);
-                    if String::from_utf8_lossy(field).contains("joinable_block_ids") {
-                        payloads.push(length);
-                    }
-                    fields = rest;
-                }
-            }
-        }
-        replies = &replies[size..];
-    }
-    (total, rows, payloads)
-}
-
+/// The four flags show which markers the database sent. Each pair gives evidence first,
+/// then the serialized request. The decision pair comes before the successor pair.
 async fn read(
     reader: &PostgresProjectReader,
     answers: &Answers,
@@ -63,10 +37,6 @@ async fn read(
     let replies = answers.lock().unwrap();
     let response = String::from_utf8_lossy(&replies);
     let sent = [SENT, WIRE, SUCCESSOR_SENT, SUCCESSOR_WIRE].map(|mark| response.contains(mark));
-    println!(
-        "Database bytes (all, rows, payloads) {:?}, markers {sent:?}",
-        result_bytes(&replies)
-    );
     (record, sent)
 }
 
@@ -78,8 +48,10 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
     let (scope, _, run_id) =
         queued_run(&store, "d2a", DeploymentDestination::HostFakeToolLoop).await;
     complete(&store, &admin, &scope, &run_id).await;
-    let (proxy_url, _, answers) =
-        recording_proxy(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap());
+    let (proxy_url, _, answers) = recording_proxy(
+        &std::env::var("STORYOS_TEST_DATABASE_URL")
+            .expect("run through scripts/verify-project-scope.sh"),
+    );
     let reader = PostgresProjectReader::new(proxy_url);
     let run = (&scope, run_id.as_str());
     let mut expected = reader
@@ -122,12 +94,11 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
     assert_eq!(original.model, expected.model);
     assert_eq!(original.context, expected.context);
 
-    // Keep the original request size and shape except for the marker. Give the wire a
-    // Joinable Block to detect removal of the entire wire from the ordinary read.
-    let marked = |marker| request.replace("Help with this passage.", marker);
+    let marked = |marker| request.replace(Admission::default().message, marker);
     let wire = marked(WIRE);
     let sent = marked(SENT);
     assert!(wire.contains(WIRE));
+    // A Joinable Block detects removal of the entire wire from the ordinary read.
     let block = uuid::Uuid::now_v7().to_string();
     expected.context.joinable_block_ids = vec![block.clone()];
     // The two recovery markers make the Run read run their statements, and their values keep the
@@ -187,11 +158,11 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
 
     assert_eq!(current.model.unwrap().evidence, None);
     assert_eq!(
-        (direct_sent, current_sent, &attempt_sent[2..]),
-        ([false; 4], [false; 4], [false; 2].as_slice()),
+        (direct_sent, current_sent, attempt_sent),
+        ([false; 4], [false; 4], [true, true, false, false]),
     );
     assert_eq!(
-        (evidence.first(), evidence.len(), attempt_sent[0]),
+        (evidence.first(), evidence.len()),
         (
             Some(&AgentRunEvidence::SentContent {
                 attempt_id,
@@ -199,7 +170,6 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
                 content: sent,
             }),
             usize::try_from(stored).unwrap(),
-            true
         )
     );
 }

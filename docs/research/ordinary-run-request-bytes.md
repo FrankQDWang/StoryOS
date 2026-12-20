@@ -4,7 +4,7 @@
 
 ## Repeat
 
-The integration base was `d41e91e074835035f13dae8d61a25ee66f6516fe`. Both query files were unchanged from `a4b7fb1fc8b72b2570318349aaa45fd865303a28`. Use the same [test](../../crates/storyos-adapter-postgres/src/create_agent_run_read_tests.rs) at `e6c608815718bb241a8240a7fc972d7fa3c7256c` for the original queries and at `507c629ace1c2953d5a2e419e2f1d991eaeb362e` for the change. On 2026-12-20 each run used a new local PostgreSQL 17.12 database and the fake Tool loop. The storage executable came from the release package of the base tree `0ce72d41e8ba9545c881cb5381d5080c955a083a`.
+The integration base was `d41e91e074835035f13dae8d61a25ee66f6516fe`. Both query files were unchanged from `a4b7fb1fc8b72b2570318349aaa45fd865303a28`. We first measured the original queries at `e6c608815718bb241a8240a7fc972d7fa3c7256c` and the change at `507c629ace1c2953d5a2e419e2f1d991eaeb362e`. Use the current [test](../../crates/storyos-adapter-postgres/src/create_agent_run_read_tests.rs) for both versions. For the original queries, remove only `#- '{wire,serialized_payload}'` in the two reads in a disposable checkout. On 2026-12-20 each run used a new local PostgreSQL 17.12 database and the fake Tool loop. The storage executable came from the release package of the base tree `0ce72d41e8ba9545c881cb5381d5080c955a083a`.
 
 ```sh
 scripts/dev-postgres.sh with cargo test -p storyos-adapter-postgres --lib --all-features -- \
@@ -20,11 +20,52 @@ NEW.payload := jsonb_set(NEW.payload, '{wire,serialized_payload}',
     to_jsonb((NEW.payload #>> '{wire,serialized_payload}') || repeat(' ', 65536)));
 ```
 
-4. The [recorder](../../crates/storyos-adapter-postgres/src/shared_tests/message_counting_proxy.rs) keeps each database reply before it reaches the driver. Clear its buffer before each read. Count the complete replies, the DataRow messages including framing, and the text fields that contain the Joinable Block list. The three printed lines give the direct Run, Run with a successor, and selected Model Attempt with a successor. The marker order is decision evidence, decision request, successor evidence, successor request. The test with the original queries fails at the marker check. The original decision marker from the serialized request crosses the direct read. With a successor, both serialized markers cross the Run read. Neither evidence marker crosses either ordinary read.
+4. The [recorder](../../crates/storyos-adapter-postgres/src/shared_tests/message_counting_proxy.rs) keeps each database reply before it reaches the driver. The test clears the buffer before each read and checks the four markers in order. The order is decision evidence, decision request, successor evidence, successor request. The original queries fail the marker check. The serialized decision marker crosses the direct read. With a successor, both serialized markers cross the Run read. Neither evidence marker crosses either ordinary read.
+
+## Optional byte count
+
+The regular test checks content only. For a measurement, add the function below to the test file in the disposable checkout. In `read`, before `(record, sent)`, add `println!("Database bytes {:?}, markers {sent:?}", result_bytes(&replies));` and repeat the command. Discard an incomplete sample that gives `None`. Record only counts and marker flags. The lines give the direct Run, Run with a successor, and selected Model Attempt with a successor. Each tuple gives all reply bytes, DataRow bytes with framing, and the sizes of the text fields that contain the Joinable Block list.
+
+```rust
+fn result_bytes(mut replies: &[u8]) -> Option<(usize, usize, Vec<usize>)> {
+    let total = replies.len();
+    let mut rows = 0;
+    let mut payloads = Vec::new();
+    while !replies.is_empty() {
+        let (&kind, data) = replies.split_first()?;
+        let size = u32::from_be_bytes(*data.first_chunk()?) as usize;
+        let (message, rest) = data.split_at_checked(size)?;
+        replies = rest;
+        let body = message.get(4..)?;
+        if kind != b'D' {
+            continue;
+        }
+        rows += size + 1;
+        let (count, mut fields) = body.split_first_chunk()?;
+        for _ in 0..u16::from_be_bytes(*count) {
+            let (length, data) = fields.split_first_chunk()?;
+            fields = data;
+            let length = i32::from_be_bytes(*length);
+            if length == -1 {
+                continue;
+            }
+            let (value, rest) = fields.split_at_checked(length.try_into().ok()?)?;
+            fields = rest;
+            if String::from_utf8_lossy(value).contains("joinable_block_ids") {
+                payloads.push(length as usize);
+            }
+        }
+        if !fields.is_empty() {
+            return None;
+        }
+    }
+    Some((total, rows, payloads))
+}
+```
 
 ## Measured bytes
 
-Three fresh runs per case and version gave the same counts. All columns give bytes. Each arrow goes from the original value to the changed value. The decision and successor fields are part of the DataRow messages, which are part of the replies.
+Three fresh runs per case and version gave the same counts. One more run of each case with the optional counter reproduced all counts. The counter rejected each truncated prefix of a test DataRow with a null field and a text field. All columns give bytes. Each arrow goes from the original value to the changed value. The decision and successor fields are part of the DataRow messages, which are part of the replies.
 
 | Input and read | All replies | DataRow messages | Decision field | Successor field |
 | --- | ---: | ---: | ---: | ---: |

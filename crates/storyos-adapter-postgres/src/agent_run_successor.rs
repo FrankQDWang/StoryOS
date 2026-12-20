@@ -341,7 +341,7 @@ pub(crate) async fn load_unknown_create_successor(
     }))
 }
 
-/// The selected Decision of the successor at `decision_position`, the shown position.
+/// The selected successor at the shown position, without `evidence` or `wire.serialized_payload`.
 pub(crate) async fn load_successor_selection(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
