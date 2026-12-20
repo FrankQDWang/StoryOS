@@ -93,7 +93,7 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
        CASE WHEN (recovery.model_attempt_id IS NOT NULL AND prior.model_attempt_id IS NOT NULL)
               OR rejected.model_attempt_id IS NOT NULL
             THEN true END AS rebuilt,
-       rejected.model_attempt_id::text AS rebuilt_after,
+       rejected.model_attempt_id AS rebuilt_after,
        COALESCE(p.unknown_create_successor->'late_evidence_applied' = 'true'::jsonb, false) AS late_evidence,
        CASE WHEN p.rejection IS NOT NULL THEN 'rejected'
             WHEN p.submission = 'not_submitted' THEN 'not_submitted'
@@ -146,6 +146,11 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
        (a.owner_user_id, a.project_id, a.run_id, a.model_attempt_id) AND recovery.disposition = 'rebuilt'
    AND recovery.model_invocation_id = a.model_invocation_id AND recovery.conversation_id = run.conversation_id
    AND a.attempt_role = 'decision' AND a.conversation_id = recovery.conversation_id
+   AND recovery.predecessor_continuation_binding_id::text = p.continuation->>'known_prior_continuation_binding_id'
+   AND NOT EXISTS (
+       SELECT 1 FROM storyos.model_attempts AS earlier
+        WHERE (earlier.owner_user_id, earlier.project_id, earlier.run_id) = (a.owner_user_id, a.project_id, a.run_id)
+          AND earlier.attempt_role = 'decision' AND earlier.decision_position < a.decision_position)
   LEFT JOIN storyos.model_attempts AS prior
     ON prior.attempt_role IN ('decision','successor')
    AND (prior.owner_user_id, prior.project_id, prior.model_attempt_id) =
@@ -166,22 +171,36 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
                   AND origin.run_kind = 'author'
                   AND ((prior.run_id = a.run_id AND prior.decision_position < a.decision_position)
                     OR (prior.run_id <> a.run_id AND origin.status = 'completed')))
-  LEFT JOIN storyos.model_attempts AS rejected
-    ON a.attempt_role = 'decision' AND p.continuation->>'input_mapping' = 'full'
-   AND p.continuation->>'prior_continuation_binding_id' IS NULL
-   AND (rejected.owner_user_id, rejected.project_id, rejected.run_id, rejected.decision_position) =
-       (a.owner_user_id, a.project_id, a.run_id, a.decision_position)
-   AND rejected.attempt_role = 'rejected_create' AND rejected.dispatch_state = 'settled'
-   AND rejected.model_invocation_id <> a.model_invocation_id
-   AND rejected.payload #>> '{continuation,prior_continuation_binding_id}' =
-       p.continuation->>'known_prior_continuation_binding_id'
-   AND ((prior.run_id = recovery.predecessor_run_id
-         AND prior.continuation_binding_id::text = p.continuation->>'known_prior_continuation_binding_id')
-     OR EXISTS (SELECT 1 FROM storyos.model_attempts AS bound
-                WHERE (bound.owner_user_id, bound.project_id, bound.run_id) = (a.owner_user_id, a.project_id, a.run_id)
-                  AND bound.decision_position < a.decision_position AND bound.attempt_role IN ('decision','successor')
-                  AND bound.continuation_binding_id::text = p.continuation->>'known_prior_continuation_binding_id'
-                  AND bound.payload #>> '{produced_binding,reference_condition}' IN ('confirmed_expired','confirmed_unusable')))
+  LEFT JOIN LATERAL (
+    -- Steering can open one new position before dispatch. A step with that input sends its request first.
+    SELECT min(refused.model_attempt_id::text) AS model_attempt_id
+      FROM storyos.model_attempts AS refused
+     WHERE a.attempt_role = 'decision' AND a.conversation_id = run.conversation_id
+       AND p.continuation->>'input_mapping' = 'full'
+       AND p.continuation->>'prior_continuation_binding_id' IS NULL
+       AND (refused.owner_user_id, refused.project_id, refused.run_id, refused.conversation_id) =
+           (a.owner_user_id, a.project_id, a.run_id, run.conversation_id)
+       AND refused.attempt_role = 'rejected_create' AND refused.dispatch_state = 'settled'
+       AND refused.decision_position BETWEEN a.decision_position - 1 AND a.decision_position
+       AND refused.model_invocation_id <> a.model_invocation_id
+       AND refused.payload #>> '{continuation,prior_continuation_binding_id}' =
+           p.continuation->>'known_prior_continuation_binding_id'
+       AND NOT EXISTS (
+           SELECT 1 FROM storyos.model_attempts AS intervening
+            WHERE (intervening.owner_user_id, intervening.project_id, intervening.run_id) =
+                  (a.owner_user_id, a.project_id, a.run_id)
+              AND intervening.attempt_role = 'decision'
+              AND intervening.decision_position = refused.decision_position
+              AND intervening.decision_position < a.decision_position)
+       AND (prior.run_id = recovery.predecessor_run_id OR EXISTS (
+           SELECT 1 FROM storyos.model_attempts AS bound
+            WHERE (bound.owner_user_id, bound.project_id, bound.run_id) = (a.owner_user_id, a.project_id, a.run_id)
+              AND bound.conversation_id = run.conversation_id AND bound.decision_position < a.decision_position
+              AND bound.attempt_role IN ('decision','successor')
+              AND bound.continuation_binding_id::text = p.continuation->>'known_prior_continuation_binding_id'
+              AND bound.payload #>> '{produced_binding,reference_condition}' IN ('confirmed_expired','confirmed_unusable')))
+    HAVING count(*) = 1
+  ) AS rejected ON true
   LEFT JOIN storyos.model_attempts AS related
     ON (related.owner_user_id, related.project_id, related.run_id, related.decision_position,
         related.model_invocation_id) =
@@ -264,7 +283,7 @@ async fn steps(
     let created: Option<&str> = run.get("created_at_position");
     let mut steering = Vec::new();
     if initial {
-        // Steering can precede the first request but must follow creation of the Run.
+        // Steering locks an existing Run before it appends the next Project Activity.
         let rows = client.query(
             "WITH retained AS MATERIALIZED (
                 SELECT input.owner_user_id, input.project_id, input.receipt_id,

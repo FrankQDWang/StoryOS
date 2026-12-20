@@ -174,12 +174,14 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const links = final.unknown_create_successor;
     if (links.kind !== "present") throw new Error("expected a successor");
     const page = steps(recovered);
-    const [original, , successor] = page.attempts;
+    const [original, , successor, late] = page.attempts;
     assert.deepEqual(page.attempts.map((item: { role: string }) => item.role),
       ["decision", "retrieval", "successor", "late_retrieval"]);
     assert.deepEqual([page.kind, page.project_id, page.run_id, original.attempt_id, successor.attempt_id],
       ["run_steps", projectId, recovered, links.predecessor_model_attempt_id, links.successor_model_attempt_id]);
     assert.deepEqual([original.duration_us, original.cost, original.gateway_elapsed_us], [null, null, null]);
+    assert.deepEqual([original.retrieval, original.late_evidence, original.usage, late.related_attempt_id],
+      ["kept_unknown", true, { kind: "reported", input_tokens: 0, output_tokens: 0 }, original.attempt_id]);
     const diagnostic = join(root, "dispatch.jsonl");
     const create = closedSpans(diagnosticLines(logged), "dispatch")
       .find((line) => line.span?.model_attempt_id === original.attempt_id && line.span?.request_kind === "create");
@@ -198,6 +200,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
         const line = rendered.split("\n").find((row) => row.includes(" " + item.attempt_id + " invocation="));
         assert.ok(line?.endsWith("gateway_elapsed_us=" + (item.gateway_elapsed_us ?? "unknown")));
         if (item.related_attempt_id) assert.ok(line?.includes("related_attempt_id=" + item.related_attempt_id));
+        if (item.retrieval) assert.ok(line?.includes("retrieval=" + item.retrieval));
+        assert.equal(line?.includes(" late_evidence "), item.late_evidence);
         const usage = item.usage;
         assert.ok(line?.includes("usage=" + (usage.kind === "unknown" ? "unknown"
           : usage.kind + ":" + usage.input_tokens + "/" + usage.output_tokens)));

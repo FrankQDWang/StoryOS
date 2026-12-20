@@ -16,6 +16,7 @@ use storyos_core::{
 use crate::shared_tests::agent_run_finish_rule::{
     calls, complete, conversation_of, steps, tool_loop_run,
 };
+use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_steer_agent_run::{STEER_AGENT_RUN, steering};
 use crate::shared_tests::command_sequence_support::{issued, stores};
@@ -192,98 +193,116 @@ async fn the_next_run_of_the_conversation_continues_from_the_response_with_the_f
 async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // Steering before dispatch puts the first request at position 1.
-    let message = "Help with this passage. SCRIPT:reference-expires";
-    let (scope, chapter_id, first, second) =
-        tool_loop_run(&store, &admin, ["8f1", "8f2"], message, None, true).await;
-    let third = Admission {
-        message: "SCRIPT:text_first",
-        conversation: conversation_of("8f1"),
-        ..Default::default()
-    }
-    .admit(&store, &scope, &chapter_id, "8f3")
-    .await;
-    let input = steering(&admin, &third, /*characters*/ 1).await;
-    let call = issued(&store, &scope, 0x8f3f, &STEER_AGENT_RUN, input).await;
-    store
-        .steer_agent_run(&call.envelope, &call.input)
-        .await
-        .unwrap();
-    complete(&store, &admin, &scope, &third).await;
+    for ([a, b, c], suffix, request, rejected_at) in [
+        (["8f4", "8f5", "8f6"], 0x8f6f, 2, 0),
+        (["8f1", "8f2", "8f3"], 0x8f3f, 1, 1),
+    ] {
+        // The destination lost the reference of the finish response of the second Run.
+        let message = "Help with this passage. SCRIPT:reference-expires";
+        let (scope, chapter_id, first, second) =
+            tool_loop_run(&store, &admin, [a, b], message, None, true).await;
+        let third = Admission {
+            message: "SCRIPT:text_first",
+            conversation: conversation_of(a),
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, c)
+        .await;
+        // Steering can precede the rejection or come between the rejection and the new dispatch.
+        let input = steering(&admin, &third, /*characters*/ 1).await;
+        let call = issued(&store, &scope, suffix, &STEER_AGENT_RUN, input).await;
+        let author = AuthorAt::new(
+            &store,
+            Moment::BeforeRequest(request),
+            AuthorAction::Steer(vec![call]),
+        );
+        settle(&store, &admin, &scope, &third, &author)
+            .await
+            .unwrap();
 
-    let record = store
-        .read_agent_run(&scope, &third, &AgentRunReadSelection::Current)
-        .await
-        .unwrap()
-        .unwrap();
-    let trace = async || {
-        store
-            .agent_trace_steps(&scope, &third, /*after*/ None)
+        // The first full request rebuilds the reference. The next request continues its response.
+        let record = store
+            .read_agent_run(&scope, &third, &AgentRunReadSelection::Current)
             .await
             .unwrap()
+            .unwrap();
+        let trace = async || {
+            store
+                .agent_trace_steps(&scope, &third, /*after*/ None)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let page = trace().await;
+        let [rejected, rebuilt, later] = page.attempts.as_slice() else {
+            panic!("expected the full input and a continuation");
+        };
+        let prior = store
+            .agent_trace_steps(&scope, &second, /*after*/ None)
+            .await
             .unwrap()
-    };
-    let page = trace().await;
-    let [rejected, rebuilt, later] = page.attempts.as_slice() else {
-        panic!("expected the full input and a continuation");
-    };
-    let prior = store
-        .agent_trace_steps(&scope, &second, /*after*/ None)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (
-            rebuilt.position,
-            rebuilt.prior_run_id.as_ref(),
-            rebuilt.prior_attempt_id.as_ref(),
-            rebuilt.rebuilt_after.as_ref(),
-            rebuilt.rebuilt,
-            later.rebuilt
-        ),
-        (
-            1,
-            Some(&second),
-            Some(&prior.attempts[0].attempt_id),
-            Some(&rejected.attempt_id),
-            Some(true),
-            None
-        )
-    );
-    let recoveries: Vec<String> = admin
-        .query(
-            "SELECT disposition FROM storyos.context_reference_recoveries
-              WHERE successor_run_id = $1::text::uuid",
-            &[&third],
-        )
-        .await
-        .unwrap()
-        .iter()
-        .map(|row| row.get(0))
-        .collect();
-    assert_eq!(
-        (record.status, recoveries, steps(&admin, &third).await.len()),
-        (AgentRunStatus::Completed, vec!["rebuilt".to_owned()], 2)
-    );
-    // A different response in this Conversation cannot supply the recorded binding.
-    admin.execute(
-        "UPDATE storyos.context_reference_recoveries
-            SET predecessor_run_id = $1::text::uuid, predecessor_model_attempt_id =
-                (SELECT model_attempt_id FROM storyos.model_attempts WHERE run_id = $1::text::uuid AND attempt_role = 'decision')
-          WHERE successor_run_id = $2::text::uuid",
-        &[&first, &third],
-    ).await.unwrap();
-    let damaged = trace().await;
-    let attempt = &damaged.attempts[1];
-    assert_eq!(
-        (
-            &attempt.prior_run_id,
-            &attempt.prior_attempt_id,
-            attempt.rebuilt,
-            &attempt.rebuilt_after
-        ),
-        (&None, &None, None, &None)
-    );
+            .unwrap();
+        assert_eq!(
+            (
+                rejected.position,
+                rebuilt.position,
+                rebuilt.prior_run_id.as_ref(),
+                rebuilt.prior_attempt_id.as_ref(),
+                rebuilt.rebuilt_after.as_ref(),
+                rebuilt.rebuilt,
+                later.rebuilt
+            ),
+            (
+                rejected_at,
+                1,
+                Some(&second),
+                Some(&prior.attempts[0].attempt_id),
+                Some(&rejected.attempt_id),
+                Some(true),
+                None
+            )
+        );
+        let recoveries: Vec<String> = admin
+            .query(
+                "SELECT disposition FROM storyos.context_reference_recoveries
+                  WHERE successor_run_id = $1::text::uuid",
+                &[&third],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(
+            (record.status, recoveries, steps(&admin, &third).await.len()),
+            (AgentRunStatus::Completed, vec!["rebuilt".to_owned()], 2)
+        );
+        // The recovery alone can name another valid response in this Conversation.
+        admin
+            .execute(
+                "UPDATE storyos.context_reference_recoveries
+                    SET predecessor_run_id = other.run_id,
+                        predecessor_model_attempt_id = other.model_attempt_id,
+                        predecessor_continuation_binding_id = other.continuation_binding_id
+                   FROM storyos.model_attempts AS other
+                  WHERE other.run_id = $1::text::uuid AND other.attempt_role = 'decision'
+                    AND successor_run_id = $2::text::uuid",
+                &[&first, &third],
+            )
+            .await
+            .unwrap();
+        let damaged = trace().await;
+        let attempt = &damaged.attempts[1];
+        assert_eq!(
+            (
+                attempt.prior_run_id.as_ref(),
+                attempt.prior_attempt_id.as_ref(),
+                attempt.rebuilt,
+                attempt.rebuilt_after.as_ref()
+            ),
+            (None, None, None, None)
+        );
+    }
 }
 
 /// The function output of the call `call_id` that the request of RunStep 1 sent.
