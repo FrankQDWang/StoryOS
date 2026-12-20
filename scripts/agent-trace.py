@@ -144,11 +144,11 @@ def gateway_times(record, path):
                 span = event.get("span", {})
                 attempt = span.get("model_attempt_id")
                 if (span.get("name") != "dispatch" or span.get("project_id") != record["project_id"]
-                        or span.get("run_id") != record["run_id"] or attempt not in expected):
+                        or span.get("run_id") != record["run_id"] or attempt not in expected
+                        or span.get("request_kind") != expected[attempt]):
                     continue
                 elapsed = span.get("elapsed_us")
-                valid = (attempt not in times and span.get("request_kind") == expected[attempt]
-                         and type(elapsed) is int and 0 <= elapsed < 2**64)
+                valid = attempt not in times and type(elapsed) is int and 0 <= elapsed < 2**64
                 times[attempt] = elapsed if valid else None
     except (OSError, ValueError, TypeError, AttributeError, RecursionError):
         return

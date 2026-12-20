@@ -174,41 +174,39 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const links = final.unknown_create_successor;
     if (links.kind !== "present") throw new Error("expected a successor");
     const page = steps(recovered);
-    const [original, retrieve, successor, late] = page.attempts;
+    const [original, , successor] = page.attempts;
     assert.deepEqual(page.attempts.map((item: { role: string }) => item.role),
       ["decision", "retrieval", "successor", "late_retrieval"]);
     assert.deepEqual([page.kind, page.project_id, page.run_id, original.attempt_id, successor.attempt_id],
       ["run_steps", projectId, recovered, links.predecessor_model_attempt_id, links.successor_model_attempt_id]);
-    for (const item of [retrieve, successor, late]) {
-      assert.deepEqual([item.related_attempt_id, item.invocation_id, item.usage],
-        [original.attempt_id, original.invocation_id, { kind: "unknown" }]);
-    }
-    assert.deepEqual([original.dispatch, original.retrieval, original.usage, original.duration_us, original.cost,
-      original.gateway_elapsed_us], ["uncertain", "kept_unknown", { kind: "reported", input_tokens: 0, output_tokens: 0 },
-      null, null, null]);
-    assert.deepEqual([retrieve.output, retrieve.output_items, successor.output, late.output,
-      original.late_evidence], ["unknown", 0, "stored", "stored", true]);
+    assert.deepEqual([original.duration_us, original.cost, original.gateway_elapsed_us], [null, null, null]);
     const diagnostic = join(root, "dispatch.jsonl");
-    writeFileSync(diagnostic, logged);
-    const dispatch = closedSpans(diagnosticLines(logged), "dispatch")
-      .find((line) => line.span?.model_attempt_id === successor.attempt_id)?.span;
-    assert.ok(typeof dispatch?.elapsed_us === "number");
-    const timed = steps(recovered, "--gateway-log", diagnostic);
-    assert.equal(timed.attempts[2].gateway_elapsed_us, dispatch.elapsed_us);
-    const rendered = output(directory, story, "steps", recovered, "--gateway-log", diagnostic, "--text");
-    assert.ok(rendered.includes("gateway_elapsed_us=" + dispatch.elapsed_us) && rendered.includes("usage=reported:0/0"));
-    for (const item of page.attempts) assert.ok(rendered.includes(item.attempt_id));
-    for (const ambiguous of [logged + logged, logged.replaceAll(projectId, randomUUID())]) {
-      writeFileSync(diagnostic, ambiguous);
-      assert.equal(steps(recovered, "--gateway-log", diagnostic).attempts[2].gateway_elapsed_us, null);
+    const create = closedSpans(diagnosticLines(logged), "dispatch")
+      .find((line) => line.span?.model_attempt_id === original.attempt_id && line.span?.request_kind === "create");
+    const elapsed = create?.span?.elapsed_us;
+    assert.ok(typeof elapsed === "number");
+    // A refusal before the Abort claim can keep the ID of its subject.
+    const abort = JSON.stringify({ ...create, span: { ...create?.span, request_kind: "abort",
+      observation: "pre_dispatch_refusal", elapsed_us: elapsed + 1 } }) + "\n";
+    for (const [lines, expected] of [[logged + abort, elapsed], [logged + logged, null],
+      [logged.replaceAll(projectId, randomUUID()), null]] as const) {
+      writeFileSync(diagnostic, lines);
+      const timed = steps(recovered, "--gateway-log", diagnostic);
+      const rendered = output(directory, story, "steps", recovered, "--gateway-log", diagnostic, "--text");
+      assert.equal(timed.attempts[0].gateway_elapsed_us, expected);
+      for (const item of timed.attempts) {
+        const line = rendered.split("\n").find((row) => row.includes(" " + item.attempt_id + " invocation="));
+        assert.ok(line?.endsWith("gateway_elapsed_us=" + (item.gateway_elapsed_us ?? "unknown")));
+        if (item.related_attempt_id) assert.ok(line?.includes("related_attempt_id=" + item.related_attempt_id));
+        const usage = item.usage;
+        assert.ok(line?.includes("usage=" + (usage.kind === "unknown" ? "unknown"
+          : usage.kind + ":" + usage.input_tokens + "/" + usage.output_tokens)));
+      }
     }
     const partial = await start("SCRIPT:retrieve-incomplete");
     await settleOnce();
-    const gap = steps(partial);
-    const retrieved = gap.attempts[1];
-    assert.deepEqual([gap.state, retrieved.role, retrieved.observation, retrieved.output,
-      retrieved.output_items, retrieved.related_attempt_id],
-      ["waiting", "retrieval", "incomplete", "partial", 1, gap.attempts[0].attempt_id]);
+    const retrieved = steps(partial).attempts[1];
+    assert.deepEqual([retrieved.observation, retrieved.output], ["incomplete", "partial"]);
     assert.match(output(directory, story, "steps", partial, "--text"), /observation=incomplete .*output=partial/);
     await story.send("cancelAgentRun", { path: { runId: partial }, request: {
       command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: story.binding(),

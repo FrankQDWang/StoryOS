@@ -338,6 +338,30 @@ async fn an_incomplete_response_with_a_complete_function_call_derives_no_tool_ca
             vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned()],
         )
     );
+    let trace = async || {
+        store
+            .agent_trace_steps(&claim.project_scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let page = trace().await;
+    let output = &page.attempts[0].output;
+    assert_eq!(
+        (output.items, output.complete_items, output.state()),
+        (Some(2), true, "partial")
+    );
+    for (field, expected) in [("tool_call_batch", "unconfirmed"), ("items", "missing")] {
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = payload - $2::text
+                        WHERE run_id = $1::text::uuid",
+                &[&run_id, &field],
+            )
+            .await
+            .unwrap();
+        assert_eq!(trace().await.attempts[0].output.state(), expected);
+    }
 }
 
 /// Runs one real Create whose response requests `web_search` with `call_id` and `arguments`, and

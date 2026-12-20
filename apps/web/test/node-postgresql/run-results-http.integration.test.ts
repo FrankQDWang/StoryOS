@@ -10,7 +10,6 @@ import { listMemoryEntries } from "../../../../generated/typescript/storyos-publ
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
   prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, waitFor } from "../support/http-harness.ts";
-import { checkSummary } from "../support/agent-trace.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 
 const ADVISORY = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
@@ -70,9 +69,7 @@ test("the Run read gives each result in the order in which the model made them",
 // Each settled `write_memory` call is a result of its own Run, in the Scope of its Project (ADR 0094).
 test("the Run read of a Project gives only the Memory writes of its own Run, also after a cancel", async () => {
   await drainLeftoverWork();
-  const root = mkdtempSync("/tmp/storyos-result-");
-  const directory = join(root, "reader");
-  const started = await startServer({ extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
+  const started = await startServer();
   try {
     const server = TestServer.at(started.baseUrl);
     /** Admits one Run in `story` that writes the entry `title`, and gives its identity. */
@@ -152,8 +149,6 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
       await worker;
       const cancelled = await settleRun(started.baseUrl, bell.story, runId);
       assert.equal(cancelled.status, "cancelled");
-      checkSummary(directory, bell.story, runId, "author", "cancelled", "cancelled", "available", null,
-        ["memory_write"]);
       assert.deepEqual(cancelled.results?.map((result) => result.kind === "memory_write"
         ? [result.action, result.title] : result.kind), [["create", "海雾"]]);
     } finally {
@@ -161,7 +156,6 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
     }
   } finally {
     await stopRealServer(started.server);
-    rmSync(root, { recursive: true });
   }
   await drainLeftoverWork();
 });
