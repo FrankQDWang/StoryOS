@@ -65,28 +65,51 @@ impl AgentTraceFacts<'_> {
             AgentRunKind::MemoryCapture
             | AgentRunKind::MemoryConsolidation
             | AgentRunKind::IntentPass => {
-                if !self.has_background_record {
-                    missing
-                } else if let Some(label) = self.background_outcome {
-                    background_label(self.kind, label)
-                        .map(available)
-                        .unwrap_or(missing)
-                } else {
-                    match self.state {
-                        AgentRunStatus::Queued | AgentRunStatus::Claimed => pending,
-                        AgentRunStatus::Completed
-                        | AgentRunStatus::Cancelled
-                        | AgentRunStatus::Refused
-                        | AgentRunStatus::Waiting
-                        | AgentRunStatus::Paused => missing,
-                    }
-                }
+                return AgentTraceTask::background(
+                    self.kind,
+                    self.state,
+                    self.has_background_record,
+                    self.background_outcome,
+                );
             }
         };
         AgentTraceTask {
             outcome,
             evidence,
             result_kinds,
+        }
+    }
+}
+
+impl AgentTraceTask {
+    /// The summary and the search use the same allowed outcomes and the same evidence of a gap.
+    pub fn background(
+        kind: AgentRunKind,
+        state: AgentRunStatus,
+        has_record: bool,
+        stored: Option<&str>,
+    ) -> Self {
+        let missing = ("unknown", "missing");
+        let (outcome, evidence) = if !has_record {
+            missing
+        } else if let Some(label) = stored {
+            background_label(kind, label)
+                .map(|value| (value, "available"))
+                .unwrap_or(missing)
+        } else {
+            match state {
+                AgentRunStatus::Queued | AgentRunStatus::Claimed => ("pending", "pending"),
+                AgentRunStatus::Completed
+                | AgentRunStatus::Cancelled
+                | AgentRunStatus::Refused
+                | AgentRunStatus::Waiting
+                | AgentRunStatus::Paused => missing,
+            }
+        };
+        Self {
+            outcome,
+            evidence,
+            result_kinds: Vec::new(),
         }
     }
 }
