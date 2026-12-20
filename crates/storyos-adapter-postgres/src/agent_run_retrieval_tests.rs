@@ -42,6 +42,34 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
         .await
         .unwrap();
 
+    let page = store
+        .agent_trace_steps(&claim.project_scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, retrieval] = page.attempts.as_slice() else {
+        panic!("expected the original request and its Retrieve");
+    };
+    assert_eq!(
+        (
+            original.role.as_str(),
+            original.usage,
+            retrieval.role.as_str(),
+            retrieval.usage,
+            retrieval.related_attempt_id.as_ref()
+        ),
+        (
+            "decision",
+            storyos_application::ModelUsage::Reported {
+                input_tokens: 40,
+                output_tokens: 4
+            },
+            "retrieval",
+            storyos_application::ModelUsage::Unknown,
+            Some(&original.attempt_id)
+        )
+    );
+
     assert_eq!(
         (
             crashed

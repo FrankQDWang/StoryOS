@@ -37,6 +37,39 @@ A counted blank answer gives `empty_answer`. A completed Run with a recorded eff
 
 Each invocation checks the current session, the Origin, the Host and the Project Scope. A summary requires the selected Run in that Project. A Subrun also requires the stored request of its parent. Each command uses a read-only transaction. It sends no transcript and keeps no copy. A refusal gives no record. The local listener handles one request at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
 
+## Read the Model Attempts of one Run
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" steps "$project" "$run" < "$SESSION_FILE"
+```
+
+The first page gives the initial message and each retained steering input of an author Run by reference. The initial input uses the Run ID. It has no recorded position and gives `null`, or `-` in text. A steering input uses its own ID and the position of the RunStep that can read it. A retained input alone does not prove that the model received it.
+
+The first page searches Project Activity after the creation of this Run. An old Run can have many later events in its Project. If the creation event is missing, `creation_activity=false` and the search covers the Project. The number of steps per page does not limit the cost of this search.
+
+One JSON line gives up to four positions with recorded Model Attempts. The first RunStep has position zero. A step can have no Attempt yet. When `truncated` is true, pass `next` after the Run ID. Each page checks access again and uses a new snapshot. To see later work at the same position, read that page again.
+
+The position orders the steps. Within a step, the role groups the Attempts for display. Only a stored link shows a cause. Neither row order nor ID order gives the time of an Attempt.
+
+- The Project, Run and `attempt_id` together identify the request and the output. `request=stored` means that the record has a serialized request. The command gives no private content.
+- `output_items` counts the items of the Attempt. A provisional item or an incomplete Retrieve can give `partial`. A committed Decision can have complete items and an uncertain dispatch. An empty list alone gives no proof of an empty response. A missing list gives `missing`.
+- `unconfirmed_items` counts the separate stream items that the response did not confirm. `observed_items` counts the separate response items after cancellation. A null count means that the list is absent. An observation after cancellation gives no Decision.
+- A Retrieve or Abort identifies its subject with `related_attempt_id`. A successor uses this field for the earlier Attempt of the same Invocation. A missing link stays unknown. `retrieval` gives the recorded disposition on the original Attempt. `late_evidence` marks a later reconciliation of its usage. A later reconciliation and an observation after cancellation are separate records.
+- `rebuilt=true` requires a recovery record or a full input after a confirmed reference rejection in the same Run. When the Attempt has a matching rejection, `rebuilt_after` identifies the rejected Attempt. A recovery record can also identify the prior Run and Attempt. Without proof the rebuild stays unknown.
+- `compaction` gives the state of the summary. Its `prior_run_id` and `prior_attempt_id` identify the source in this Conversation. `installed_from` links a request to the summary Attempt that supplied its context.
+- Count the usage of each distinct Attempt once. The original Attempt holds its recovered usage. The Retrieve does not report those tokens again. The short form gives the input and output counts in that order. A reported zero differs from unknown usage. The records have no total duration or cost for an Attempt.
+
+### Check a gateway observation
+
+Give a local file of the JSON Lines that the Worker wrote on standard error. The file is optional. The command reads it locally after the Server returns the page. The Server receives no log or file name.
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" steps "$project" "$run" \
+  --gateway-log "$worker_log" --text < "$SESSION_FILE"
+```
+
+`gateway_elapsed_us` gives the elapsed microseconds of one recorded Model Gateway dispatch. This span includes work around the exchange. It does not give the full duration of the Attempt. The command accepts one close event for the Project, Run, Attempt and request kind in the given file. A missing, ambiguous or invalid observation leaves this time unknown. A retry can give more than one event for an Attempt. The command does not add their times or use the log to fill in usage. Use a regular file of complete lines up to 65,536 bytes each.
+
 ## Find Runs by time and symptom
 
 Give the Project, the first UTC time to include, the first UTC time to exclude and a symptom. Use `Z` and up to six digits after the decimal point. For example, find Memory captures that failed or reached the step limit.

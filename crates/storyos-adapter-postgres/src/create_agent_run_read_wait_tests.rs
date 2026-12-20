@@ -61,10 +61,10 @@ async fn the_read_of_a_completed_run_with_an_answer_and_no_tool_call_waits_6_tim
         sent,
         (
             SentMessages {
-                round_trips: 22,
+                round_trips: 20,
                 simple_queries: 2,
                 parsed: Vec::new(),
-                executes: 20,
+                executes: 18,
             },
             6
         )
@@ -95,10 +95,10 @@ async fn the_read_of_a_run_with_a_suggestion_and_tool_calls_waits_6_times() {
         sent,
         (
             SentMessages {
-                round_trips: 24,
+                round_trips: 22,
                 simple_queries: 2,
                 parsed: Vec::new(),
-                executes: 22,
+                executes: 20,
             },
             6
         )

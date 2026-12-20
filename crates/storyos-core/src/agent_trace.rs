@@ -5,6 +5,36 @@ use crate::{
     AgentRunKind, AgentRunStatus, CaptureOutcome, ConsolidationOutcome, IntentPassOutcome,
 };
 
+/// Three independent records of output. Only a confirmed response can prove an empty output.
+pub struct AgentTraceOutput {
+    pub items: Option<i32>,
+    pub unconfirmed_items: Option<i32>,
+    pub observed_items: Option<i32>,
+    pub observed_after_cancellation: bool,
+    pub complete_items: bool,
+    pub incomplete: bool,
+    pub confirmed: bool,
+}
+
+impl AgentTraceOutput {
+    /// A committed Decision can precede the settlement of its dispatch.
+    pub fn state(&self) -> &'static str {
+        match self.items {
+            None => "missing",
+            Some(_) if self.incomplete => "partial",
+            Some(0) if self.observed_after_cancellation && self.observed_items.is_some() => {
+                "observed_after_cancellation"
+            }
+            Some(0) if self.unconfirmed_items.is_some_and(|count| count > 0) => "unconfirmed",
+            Some(0) if self.confirmed => "empty",
+            Some(0) => "unknown",
+            Some(_) if !self.complete_items => "unknown",
+            Some(_) if self.confirmed => "stored",
+            Some(_) => "unconfirmed",
+        }
+    }
+}
+
 /// The evidence of a Run. A counted blank answer has zero bytes. A missing answer has no size.
 pub struct AgentTraceFacts<'a> {
     pub kind: AgentRunKind,
