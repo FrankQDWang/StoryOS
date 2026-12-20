@@ -138,12 +138,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = match settings.agent_trace_dir.as_deref() {
         None => storyos_server::router_with_web(config, assets),
         #[cfg(unix)]
-        Some(directory) => or_exit(
-            storyos_server::router_with_agent_trace(config, assets, directory),
-            "agent_trace",
-        ),
+        Some(directory) => storyos_server::router_with_agent_trace(config, assets, directory),
         #[cfg(not(unix))]
-        Some(_) => return Err("Agent Trace needs a Unix socket".into()),
+        Some(_) => {
+            tracing::warn!("the Agent Trace listener is unavailable");
+            storyos_server::router_with_web(config, assets)
+        }
     };
     println!("STORYOS_SERVER_URL={printed_server_url}");
     or_exit(io::stdout().flush(), "startup_line");

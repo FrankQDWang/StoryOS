@@ -1,13 +1,26 @@
 # Read an Agent Trace
 
-Use the local developer command on a Unix host. Start the Server with `STORYOS_AGENT_TRACE_DIR` set to a new directory in a private location. The Server creates the directory with mode `0700`. It refuses an existing path. Without this setting the Server has no Agent Trace listener. This option adds no Web route.
+Use the local developer command on Unix. The Server holds the current Client Session Bindings in memory. A private Unix socket lets the command use those bindings and the Server connection pool. This option adds no Web route. Without `STORYOS_AGENT_TRACE_DIR`, the Server has no Agent Trace listener.
 
-Use the same operating system account as the Server. Supply the exact Origin of the Server and the handle of a current Client Session Binding on standard input. Keep the handle in a private file or pipe. Do not put it in the argument list. A Project ID and a Run ID select records only.
+## Start the reader
 
-For example, on a disposable instance with a test session:
+Use a disposable instance with its usual Server settings. In the Server shell, select a new directory under a private temporary directory. The Server creates the last directory with mode `0700`. For example, run these commands from the release package directory.
 
 ```sh
-python3 scripts/agent-trace.py "$STORYOS_AGENT_TRACE_DIR" http://127.0.0.1:3000 summary \
+trace_root=$(mktemp -d)
+export STORYOS_AGENT_TRACE_DIR="$trace_root/trace"
+printf '%s\n' "$STORYOS_AGENT_TRACE_DIR"
+./storyos-server --web-root web
+```
+
+In a second shell, use the same operating system account. Set `trace_dir` to the path that the first shell printed. Use the exact Origin that the Server printed. The command derives the Host from that Origin. Supply the handle of a current Client Session Binding on standard input through a private file or pipe. Keep the handle off the command line. A Project ID and a Run ID select records only.
+
+## Read one summary
+
+Run the command from the repository. This example uses test IDs and the path of a private test session file.
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" http://127.0.0.1:3000 summary \
   018f0000-0000-7001-8000-000000000002 018f0000-0000-7001-8000-000000000003 \
   --text < "$SESSION_FILE"
 ```
@@ -18,6 +31,10 @@ run 018f0000-0000-7001-8000-000000000002/018f0000-0000-7001-8000-000000000003 me
 
 Omit `--text` for JSON Lines. The Run completed, but the Memory capture reached its step limit. `available` refers to the task outcome only. A recorded answer does not prove the quality of a result. `pending` means that the Run still has work. `missing` means that the reader cannot establish an outcome. The Project ID also applies to the parent Run ID of a Subrun.
 
-Each invocation checks the current session, the Origin, the Host, the Project Scope, and the Run. It reads one summary in a read-only transaction on the Server pool. It sends no transcript and keeps no copy. A refusal gives no record. The local listener handles one request at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
+Each invocation checks the current session, the Origin, the Host, the Project Scope, and the Run. It reads one summary in a read-only transaction. It sends no transcript and keeps no copy. A refusal gives no record. The local listener handles one request at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
 
-To disable the command, stop the Server and start it without `STORYOS_AGENT_TRACE_DIR`. Remove the old socket and its directory after the Server stops.
+## Recover the reader
+
+If the directory exists or the socket cannot start, the Server logs a warning and continues to serve the author. It leaves the existing path alone. A listener that cannot accept a connection waits and tries again.
+
+To restore the reader at the next start of the local Server, choose a new directory in the Server shell. Leave the production settings unchanged. To disable it, unset `STORYOS_AGENT_TRACE_DIR` before the next start. Remove only the socket and directory of your test after that Server stops.

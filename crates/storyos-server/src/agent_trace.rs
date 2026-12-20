@@ -20,18 +20,34 @@ pub fn router_with_agent_trace(
     config: ServerConfig,
     assets: WebAssetSet,
     directory: &Path,
-) -> std::io::Result<Router> {
-    std::fs::DirBuilder::new().mode(0o700).create(directory)?;
-    let listener = UnixListener::bind(directory.join("reader"))?;
+) -> Router {
+    let listener = std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(directory)
+        .and_then(|()| UnixListener::bind(directory.join("reader")));
+    let Ok(listener) = listener else {
+        tracing::warn!("the Agent Trace listener is unavailable");
+        return crate::router_with_web(config, assets);
+    };
     let state = Arc::new(ServerState::new(config));
     let router = crate::web_host::web_router(Arc::clone(&state), assets);
     tokio::spawn(async move {
         // Only one local read can compete with the author for the pool.
-        while let Ok((stream, _)) = listener.accept().await {
+        let mut waiting = false;
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                if !waiting {
+                    tracing::warn!("the Agent Trace listener cannot accept a connection");
+                    waiting = true;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            };
+            waiting = false;
             let _ = tokio::time::timeout(Duration::from_secs(15), answer(&state, stream)).await;
         }
     });
-    Ok(router)
+    router
 }
 
 #[derive(Deserialize)]
@@ -83,7 +99,11 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
     let run_id = canonical_uuid(&run_id).ok()?;
     let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
     let reader = project_reader(state).await.ok()?;
-    let run = reader.agent_trace_summary(&scope, &run_id).await.ok()??;
+    let run = reader
+        .agent_trace_summary(&scope, &run_id)
+        .await
+        .map_err(crate::create_agent_run::agent_run_read_error)
+        .ok()??;
     Some(json!({
         "kind": "run",
         "project_id": project_id,

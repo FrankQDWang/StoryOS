@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
@@ -114,20 +115,51 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     } });
     check(paused.effect.run_id, "author", "paused", "pending", "pending");
 
+    const other = await createStory(TestServer.at(baseUrl), { title: "Other Project", assistance: true });
+    const otherRun = await postRun(baseUrl, other.fetchImpl, other.projectId, other.key(),
+      runRequest(other.chapterIds[0] ?? "", other.key(), "Private request"));
+    if (otherRun.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     for (const result of [
+      trace(otherRun.effect.run_id),
       trace(parent, { session: "session-a;extra" }), trace(parent, { session: "" }), trace(parent, { session: USER_A }), trace(parent, { session: "session-b" }),
       trace(parent, { session: "private credential", args: ["--text"] }), trace(parent, { project: PROJECT_A }),
       trace(parent, { origin: "https://invalid.example" }), trace(randomUUID()), trace("private provider error"),
     ]) {
       assert.deepEqual([result.status, result.stdout, result.stderr], [1, "", "Agent Trace unavailable.\n"]);
     }
-    const forged = trace(parent, { session: "", args: ["--owner", USER_A] });
+    const forged = trace(parent, { args: ["--owner", USER_A] });
     assert.equal(forged.status, 1);
     assert.equal(forged.stdout, "");
-    assert.doesNotMatch(forged.stderr + started.stderr(), /private|session-a|SCRIPT:start_subrun/i);
+    assert.doesNotMatch(forged.stderr, /private|session-a|SCRIPT:start_subrun/i);
   } finally {
     await stopStoryOSServer(started.server);
+    if (started.server.stderr?.closed === false) await once(started.server.stderr, "close");
     rmSync(root, { recursive: true });
     await drainLeftoverWork();
+  }
+  assert.doesNotMatch(started.stderr(), /private|session-a|SCRIPT:start_subrun/i);
+});
+
+test("a previous Agent Trace directory does not stop writing after a Server restart", async () => {
+  const root = mkdtempSync("/tmp/storyos-trace-");
+  const directory = join(root, "reader");
+  const options = { extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } };
+  try {
+    const first = await startServer(options);
+    await stopStoryOSServer(first.server);
+    const socket = join(directory, "reader");
+    const previous = statSync(socket).ino;
+    const restarted = await startServer(options);
+    try {
+      await createStory(TestServer.at(restarted.baseUrl), { title: "After restart" });
+      assert.equal(statSync(socket).ino, previous);
+    } finally {
+      await stopStoryOSServer(restarted.server);
+      if (restarted.server.stderr?.closed === false) await once(restarted.server.stderr, "close");
+    }
+    assert.match(restarted.stderr(), /Agent Trace listener is unavailable/);
+    assert.equal(restarted.stderr().includes(root), false);
+  } finally {
+    rmSync(root, { recursive: true });
   }
 });
