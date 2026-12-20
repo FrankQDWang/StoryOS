@@ -158,8 +158,8 @@ async fn the_read_of_a_conversation_with_2_runs_and_with_8_runs_waits_6_times() 
 }
 
 /// A Conversation with a Run of each kind of shown data: a Proposal with its ToolCalls, a Skill
-/// that the author selected, a manuscript search, a plan, and a Subrun. Each Run of the
-/// Conversation read has the shown data of its Run read.
+/// that the author selected, a Skill load and a refusal, manuscript calls, a plan and a Subrun.
+/// Each Run of the Conversation read has the shown data of its Run read.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_read() {
@@ -171,12 +171,23 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     let conversation_id = conversation(&admin, &first).await;
     let (_, block) = head(&admin, &chapter_id).await;
     let skill = fixture("dialogue-style-guide");
-    let selected = (set(vec![skill.clone()]), vec![skill.reference()]);
+    let selected = (
+        set(vec![skill.clone(), fixture("internal-comms")]),
+        vec![skill.reference()],
+    );
     let proposal = format!("{REVISE} SCRIPT:propose_block {block}");
     let admissions = [
         ("f11", proposal.as_str(), Default::default()),
-        ("f12", "Help with this passage.", selected),
-        ("f13", "SCRIPT:search_manuscript Lin", Default::default()),
+        (
+            "f12",
+            "SCRIPT:load_skill internal-comms,no-such-skill",
+            selected,
+        ),
+        (
+            "f13",
+            "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1\nSCRIPT:search_manuscript Fog",
+            Default::default(),
+        ),
         ("f14", UPDATE_PLAN_SCRIPT, Default::default()),
         ("f15", START_SUBRUN_SCRIPT, Default::default()),
     ];
@@ -211,7 +222,10 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     let shown = (read.newest_first.into_iter())
         .map(|run| (run.run_id, run.shown))
         .collect::<Vec<_>>();
-    // The Runs whose shown data has a Proposal, a Skill, a manuscript use, a plan, and a Subrun.
+    // A settled Skill load gives both a Skill Use and a Tool Use. Its refusal gives neither.
+    let skills = &shown.iter().find(|(id, _)| id == &runs[2]).unwrap().1;
+    assert_eq!((skills.skill_uses.len(), skills.tool_uses.len()), (2, 1));
+    // The Runs with a Proposal, a Skill, a Tool Use, a plan, and a Subrun.
     let with = |has: fn(&AgentRunShown) -> bool| {
         (shown.iter())
             .filter(|(_, run)| has(run))
@@ -235,7 +249,13 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
         (shown, kinds),
         (
             run_reads(&store, &scope, &runs).await,
-            [1, 2, 3, 4, 5].map(|at| vec![runs[at].clone()]),
+            [
+                vec![runs[1].clone()],
+                vec![runs[2].clone()],
+                vec![runs[3].clone(), runs[2].clone()],
+                vec![runs[4].clone()],
+                vec![runs[5].clone()],
+            ],
         )
     );
 }

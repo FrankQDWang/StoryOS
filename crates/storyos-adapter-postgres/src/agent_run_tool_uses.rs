@@ -7,15 +7,25 @@ use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCal
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// The Tool Uses of the Run `run_id`.
-pub(crate) async fn load(
+/// The Run and Conversation reads share one ordered list per Run. The Tool Use revisions
+/// already include `load_skill`, which also supplies the Skill Uses.
+pub(crate) async fn shown_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-) -> Result<Vec<ToolUse>, CreateAgentRunError> {
-    let stored = stored_calls(client, scope, run_id, &TOOL_USE_REVISIONS).await?;
+) -> Result<Vec<StoredCall>, CreateAgentRunError> {
+    let revisions = [
+        TOOL_USE_REVISIONS.as_slice(),
+        &[storyos_core::UPDATE_PLAN_TOOL_SPEC.revision],
+    ]
+    .concat();
+    stored_calls(client, scope, run_id, &revisions).await
+}
+
+pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<ToolUse> {
     let calls: Vec<StoredManuscriptCall<'_>> = stored
         .iter()
+        .filter(|call| TOOL_USE_REVISIONS.contains(&call.tool_spec_revision.as_str()))
         .map(|call| StoredManuscriptCall {
             tool_spec_revision: &call.tool_spec_revision,
             state: call.state,
@@ -24,24 +34,20 @@ pub(crate) async fn load(
             memory_entry_id: call.memory_entry_id.as_deref(),
         })
         .collect();
-    Ok(storyos_core::tool_uses(&calls))
+    storyos_core::tool_uses(&calls)
 }
 
-/// The plan of the Run `run_id` from its stored `update_plan` calls (ADR 0103).
-pub(crate) async fn load_plan(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<Option<Vec<storyos_core::PlanStep>>, CreateAgentRunError> {
-    let revisions = [storyos_core::UPDATE_PLAN_TOOL_SPEC.revision];
-    let stored = stored_calls(client, scope, run_id, &revisions).await?;
-    let calls: Vec<storyos_core::StoredPlanCall<'_>> = (stored.iter())
+/// The plan of the Run from its stored `update_plan` calls (ADR 0103).
+pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>> {
+    let calls: Vec<storyos_core::StoredPlanCall<'_>> = stored
+        .iter()
+        .filter(|call| call.tool_spec_revision == storyos_core::UPDATE_PLAN_TOOL_SPEC.revision)
         .map(|call| storyos_core::StoredPlanCall {
             state: call.state,
             arguments: &call.arguments,
         })
         .collect();
-    Ok(storyos_core::run_plan(&calls))
+    storyos_core::run_plan(&calls)
 }
 
 /// One stored ToolCall of a Run, for a read of the Tool uses of the Run.
