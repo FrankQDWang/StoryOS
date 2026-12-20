@@ -55,7 +55,9 @@ impl ModelProviderAdapter for CancelledStream<'_> {
         if retrieve {
             return Observation::Terminal(ModelResponse {
                 state: storyos_core::StreamItemState::Complete,
-                items: Vec::new(),
+                items: vec![crate::shared_tests::agent_run_finish_rule::text_item(
+                    "Late answer.",
+                )],
                 usage: ModelUsage::Reported {
                     input_tokens: 40,
                     output_tokens: 12,
@@ -156,6 +158,23 @@ async fn a_refused_abort_keeps_the_fenced_retrieval_of_the_late_result() {
             Some("decision,retrieval".to_owned()),
         )
     );
+    let page = store
+        .agent_trace_steps(&claim.project_scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let late = &page.attempts[1];
+    let item = store
+        .agent_trace_item(
+            &claim.project_scope,
+            &run_id,
+            &late.attempt_id,
+            crate::AgentTraceItem::OutputText(0),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(item.content.as_deref(), Some("Late answer."));
 }
 
 #[tokio::test]

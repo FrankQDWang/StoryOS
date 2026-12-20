@@ -7,7 +7,8 @@ use storyos_core::{
 };
 
 use crate::shared_tests::agent_run_retrieval::{
-    adapter, broken_stream, destination, real_run, recovery, research_run,
+    adapter, broken_stream, complete_plan, destination, http_reply, real_run, recovery,
+    research_run,
 };
 use crate::shared_tests::agent_run_tool_exposure::{
     ARGUMENTS, QuarantineBeforeClaim, call, finish_stream, function_call_stream, host_exposure,
@@ -22,10 +23,7 @@ fn stored_function_call(reference: &str, arguments: &str) -> String {
         json!({"id": reference, "status": "completed", "output": [call(arguments, "completed")],
         "usage": {"input_tokens": 90, "output_tokens": 30}})
         .to_string();
-    format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
+    http_reply(&body)
 }
 
 /// The Exposure of the research Tool and the Host Tools on the current Agent Plan Registration,
@@ -369,10 +367,7 @@ async fn a_recovered_search_keeps_the_default_of_its_omitted_result_count() {
     ])
     .await;
     let (scope, run_id) = research_run(&store, &admin, "c43", &base).await;
-    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
-    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
-        .await
-        .unwrap();
+    complete_plan(&store, &admin, &scope, &run_id).await;
     assert_eq!(served.await.unwrap().len(), 3);
     let page = store
         .agent_trace_calls(&scope, &run_id, /*after*/ None)
@@ -380,6 +375,7 @@ async fn a_recovered_search_keeps_the_default_of_its_omitted_result_count() {
         .unwrap()
         .unwrap();
     let call = &page.calls[0];
+    assert_eq!(call.tool.result(), "unavailable");
     let read = async || {
         store
             .agent_trace_item(
@@ -403,6 +399,74 @@ async fn a_recovered_search_keeps_the_default_of_its_omitted_result_count() {
             "UPDATE storyos.tool_calls SET arguments = jsonb_set(arguments, '{result_count}', '2')
         WHERE tool_call_id = $1::text::uuid",
             &[&call.tool_call_id],
+        )
+        .await
+        .unwrap();
+    assert!(read().await.is_none());
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_recovered_refusal_gives_the_stored_replacement_for_a_null_character() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let raw = "{\"query\":\"tide\\\\\u{0}tables\",\"result_count\":null}";
+    let (base, served) = destination(vec![
+        broken_stream("resp_c4f"),
+        stored_function_call("resp_c4f", raw),
+        finish_stream("resp_c4fb"),
+    ])
+    .await;
+    let (scope, run_id) = research_run(&store, &admin, "c4f", &base).await;
+    complete_plan(&store, &admin, &scope, &run_id).await;
+    assert_eq!(served.await.unwrap().len(), 3);
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let call = &page.calls[0];
+    let read = async || {
+        store
+            .agent_trace_item(
+                &scope,
+                &run_id,
+                &call.tool_call_id,
+                crate::AgentTraceItem::Arguments,
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+    };
+    assert_eq!(
+        read().await.as_deref(),
+        Some("{\"query\":\"tide\\\\\u{fffd}tables\",\"result_count\":null}")
+    );
+
+    // The literal replacement has the same stored form and a different original digest.
+    let id = &call.tool_call_id;
+    let original: String = admin.query_one(
+        "SELECT argument_digest::text FROM storyos.tool_calls WHERE tool_call_id=$1::text::uuid", &[id]
+    ).await.unwrap().get(0);
+    let other = format!(
+        "sha256:{}",
+        storyos_core::hex_sha256(read().await.unwrap().as_bytes())
+    );
+    let change = async |digest: &str| {
+        admin.execute(
+        "UPDATE storyos.tool_calls SET argument_digest=$2 WHERE tool_call_id=$1::text::uuid",
+        &[id, &digest]).await.unwrap()
+    };
+    change(&other).await;
+    assert!(read().await.is_none());
+    change(&original).await;
+    assert!(read().await.is_some());
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts SET payload = payload #- '{items,0,escaped_fields}'
+        WHERE run_id = $1::text::uuid AND attempt_role = 'retrieval'",
+            &[&run_id],
         )
         .await
         .unwrap();

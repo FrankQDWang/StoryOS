@@ -300,7 +300,7 @@ pub(crate) fn evidence_values(
         "kind": "provider_report",
         "attempt_id": attempt_id,
         "availability": "current",
-        "report": "host_fake_no_provider_usage"
+        "report": crate::provider_evidence::FAKE_REPORT
     }));
     values.push(serde_json::json!({
         "kind": "provider_opaque",

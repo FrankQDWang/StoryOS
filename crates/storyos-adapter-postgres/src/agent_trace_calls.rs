@@ -45,8 +45,7 @@ macro_rules! selected_batch {
 }
 pub(super) use selected_batch;
 
-// Read a Step Snapshot only for an earlier Host Registration. A successor uses the
-// original Step Snapshot of the same Model Invocation.
+// A successor uses the Step Snapshot of the original Attempt of the same Model Invocation.
 macro_rules! historical_host {
     () => {
         concat!("CASE WHEN call.registration_id = $6 AND call.tool_registration_revision <> $7::text::uuid
@@ -183,8 +182,10 @@ const CALLS: &str = concat!(
     super::agent_trace::effect_links!(),
     " LEFT JOIN LATERAL (
         WITH refused AS MATERIALIZED (
-          SELECT old.tool_call_id::text AS tool_call_id, old.model_attempt_id::text AS model_attempt_id,
-                 old.decision_id::text AS decision_id, old.call_id, old.argument_digest
+          SELECT old.owner_user_id, old.project_id, old.run_id, old.tool_call_id, old.model_attempt_id,
+                 old.decision_id, old.call_id, old.decision_position, old.call_position, old.function_name,
+                 old.registration_id, old.tool_registration_revision, old.tool_spec_revision,
+                 old.argument_digest <> call.argument_digest AS digest_changed
             FROM storyos.tool_calls AS old
            WHERE (old.owner_user_id, old.project_id, old.run_id) = (call.owner_user_id, call.project_id, call.run_id)
              AND old.decision_position < call.decision_position
@@ -200,16 +201,27 @@ const CALLS: &str = concat!(
                  (model.owner_user_id, model.project_id, model.run_id, model.decision_position,
                   model.destination_context_manifest_id)
              AND context.manifest_role IN ('decision','later_request','successor')
+        ), matched AS MATERIALIZED (
+          -- Only a refusal in this context needs a check of the earlier Step Snapshot.
+          SELECT old.* FROM sources
+           CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(items) = 'array' THEN items END) AS item
+            JOIN refused AS old
+              ON (item->>'tool_call_id', item->>'model_attempt_id', item->>'decision_id', item->>'call_id') =
+                 (old.tool_call_id::text, old.model_attempt_id::text, old.decision_id::text, old.call_id)
+           WHERE item->>'state' = 'rejected'
         )
-        SELECT CASE WHEN count(DISTINCT old.tool_call_id) = 1 THEN min(old.tool_call_id) END AS prior_refusal_id,
-               CASE WHEN count(DISTINCT old.tool_call_id) = 1 THEN bool_or(old.argument_digest <> call.argument_digest) END AS argument_digest_changed,
-               count(DISTINCT old.tool_call_id) > 1 AS multiple_refusals
-          FROM sources
-         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(items) = 'array' THEN items END) AS item
-          JOIN refused AS old
-            ON (item->>'tool_call_id', item->>'model_attempt_id', item->>'decision_id', item->>'call_id') =
-               (old.tool_call_id, old.model_attempt_id, old.decision_id, old.call_id)
-         WHERE item->>'state' = 'rejected'
+        -- Here call and model identify the earlier refusal and its Attempt.
+        SELECT CASE WHEN count(DISTINCT call.tool_call_id) = 1 THEN min(call.tool_call_id::text) END AS prior_refusal_id,
+               CASE WHEN count(DISTINCT call.tool_call_id) = 1 THEN bool_or(call.digest_changed) END AS argument_digest_changed,
+               count(DISTINCT call.tool_call_id) > 1 AS multiple_refusals
+          FROM matched AS call
+          JOIN storyos.model_attempts AS model
+            ON (model.owner_user_id, model.project_id, model.run_id, model.decision_position,
+                model.model_attempt_id, model.decision_id) = (call.owner_user_id, call.project_id, call.run_id,
+                call.decision_position, call.model_attempt_id, call.decision_id)
+           AND model.attempt_role IN ('decision','successor')
+         WHERE call.registration_id <> $6 OR call.tool_registration_revision = $7::text::uuid
+            OR ", historical_host!(), "
       ) AS previous ON true
      ORDER BY entry.decision_position, entry.call_position, entry.tool_call_id"
 );

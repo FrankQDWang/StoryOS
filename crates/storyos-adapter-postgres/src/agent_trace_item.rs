@@ -79,6 +79,7 @@ impl PostgresProjectReader {
                         &field,
                         &full,
                         &kinds(AgentTraceAccess::SubrunText),
+                        &crate::provider_evidence::FAKE_REPORT,
                     ],
                 )
                 .await
@@ -122,19 +123,28 @@ impl PostgresProjectReader {
     }
 }
 
-// The two copies permit the read. Compare the arguments of this one call in their stored
-// form. An omitted optional field can have a default in that form.
+// The same argument can have different stored forms on the Attempt and the ToolCall.
 fn recovered_arguments(evidence: &str) -> Option<String> {
     let record: serde_json::Value = serde_json::from_str(evidence).ok()?;
-    let spec = storyos_core::tool_spec(record["spec"].as_str()?)?;
-    let raw: serde_json::Value = serde_json::from_str(record["raw"].as_str()?).ok()?;
+    let field = crate::model_attempt_items::stored_item(&record).arguments?;
+    let original = field.original();
     let stored = record["stored"].as_str()?;
+    let value = serde_json::from_str::<serde_json::Value>(stored).ok()?;
+    if let serde_json::Value::String(text) = value {
+        return storyos_core::RefusedToolCall::matches_stored_text(
+            &original,
+            &text,
+            record["digest"].as_str()?,
+        )
+        .then_some(text);
+    }
+    let spec = storyos_core::tool_spec(record["spec"].as_str()?)?;
+    let raw: serde_json::Value = serde_json::from_str(&original).ok()?;
     if !raw.is_object() || spec.operation.function_name() != record["name"].as_str()? {
         return None;
     }
     let arguments = spec.intake(&raw).ok()?.arguments();
-    (arguments == serde_json::from_str::<serde_json::Value>(stored).ok()?)
-        .then(|| stored.to_owned())
+    (arguments == value).then(|| stored.to_owned())
 }
 
 const INITIAL: &str = "SELECT run.author_message
@@ -235,17 +245,40 @@ const EXCHANGE: &str = concat!(
           AND origin.recovery->>'retrieval_attempt_id' = retrieved.model_attempt_id::text
           AND origin.recovery->>'response_reference_id' = origin.recovery->>'reference_id'
           AND origin.recovery->>'response_reference_id' = retrieved.payload->>'response_reference_id'
+          -- Only a selected result releases the original reservation at recovery.
+          AND origin.recovery->'reservation_released' = to_jsonb(origin.recovery->>'disposition' = 'settled')
+          AND origin.recovery->'supplies_decision' = to_jsonb(origin.decision_id IS NOT NULL)
+          AND origin.recovery->'supplies_tool_call' = to_jsonb(origin.decision_kind IS NOT DISTINCT FROM 'tool_request')
           AND (origin.recovery->>'disposition' <> 'settled'
-               OR origin.response_reference = origin.recovery->>'reference_id')
-          AND origin.recovery->>'disposition' IN ('settled','kept_unknown','evidence_only')
+               OR (origin.response_reference = origin.recovery->>'reference_id'
+                 -- Only settlement adds the stored_reference of the received response.
+                 AND CASE origin.network_io
+                   WHEN 'false'::jsonb THEN origin.evidence @> jsonb_build_array(jsonb_build_object(
+                       'kind','provider_report','attempt_id',origin.id::text,'availability','current','report',$14::text))
+                   WHEN 'true'::jsonb THEN (
+                       SELECT count(*) FROM jsonb_array_elements(
+                          CASE WHEN jsonb_typeof(origin.evidence) = 'array' THEN origin.evidence END) AS proof
+                        WHERE proof @> jsonb_build_object('kind','stored_reference','attempt_id',origin.id::text,
+                            'availability','current','reference_id',origin.response_reference))
+                       -- A manifest or prior binding with the same ID needs its own entry.
+                       = 1 + (manifest.context_assembly_manifest_id::text = origin.response_reference)::int
+                         + CASE jsonb_typeof(origin.prior_binding)
+                             WHEN 'null' THEN 0
+                             WHEN 'string' THEN (origin.prior_binding = to_jsonb(origin.response_reference))::int END
+                   END))
+          AND (origin.recovery->>'disposition' = 'settled' OR (
+              origin.decision_id IS NULL AND origin.decision_kind IS NULL
+              AND origin.recovery->'advances_continuation' = 'false'::jsonb
+              AND (origin.recovery->>'disposition' = 'kept_unknown'
+                   OR (origin.recovery->>'disposition' = 'evidence_only' AND run.status = 'cancelled'
+                       AND retrieved.payload->>'result' IN ('complete_selected','complete_function_request')))))
           AND retrieved.payload #>> '{evidence,0,attempt_id}' = retrieved.model_attempt_id::text
           AND retrieved.payload #>> '{evidence,0,reference_id}' = origin.recovery->>'reference_id'
           AND retrieved.payload->>'original_model_attempt_id' = origin.id::text
           AND retrieved.payload->>'operation' = 'retrieve_original_result'
           AND retrieved.model_invocation_id = attempt.model_invocation_id
           AND retrieved.conversation_id IS NOT DISTINCT FROM run.conversation_id) IS NOT TRUE THEN NULL
-      -- A recovered call belongs to the original Decision. Its arguments also come from the Retrieve.
-      -- The result of the Tool has its own source.
+      -- The Retrieve supplies the arguments. The Tool supplies its own result.
       WHEN recovered.arguments AND (origin.recovery->>'disposition' = 'settled'
           AND origin.recovery->'supplies_decision' = 'true'::jsonb
           AND origin.recovery->'supplies_tool_call' = 'true'::jsonb
@@ -311,17 +344,19 @@ const EXCHANGE: &str = concat!(
             AND selected.entry->>'role' = 'tool' AND selected.entry->>'state' = 'complete'
             AND selected.entry->>'native_type' = 'function_call'
             AND jsonb_typeof(selected.entry->'arguments') = 'string')
-          THEN CASE WHEN jsonb_typeof(call.arguments) = 'string'
-                     AND min(selected.entry->>'arguments') = call.arguments #>> '{}' THEN call.arguments #>> '{}'
-                    WHEN jsonb_typeof(call.arguments) = 'object'
-                    THEN jsonb_build_object('spec', call.tool_spec_revision, 'name', call.function_name,
-                        'raw', min(selected.entry->>'arguments'), 'stored', call.arguments::text)::text END END
+          AND (jsonb_typeof(call.arguments) = 'object'
+            OR (jsonb_typeof(call.arguments) = 'string' AND call.state = 'refused'))
+          THEN jsonb_build_object('spec', call.tool_spec_revision, 'name', call.function_name,
+              'arguments', min(selected.entry->>'arguments'), 'stored', call.arguments::text,
+              'digest', CASE WHEN jsonb_typeof(call.arguments) = 'string' THEN call.argument_digest END,
+              'escaped_fields', CASE WHEN bool_or(jsonb_typeof(selected.entry->'escaped_fields') = 'array'
+                AND selected.entry->'escaped_fields' ? 'arguments') THEN jsonb_build_array('arguments') END)::text END
           FROM selected CROSS JOIN source)
       WHEN $10 = 'arguments' AND jsonb_typeof(call.arguments) IN ('object','string')
         THEN call.arguments #>> '{}'
       WHEN $10 = 'result' AND call.state IN ('settled','refused')
         AND call.result_bytes = octet_length(call.result_text) THEN call.result_text END,
-        recovered.arguments AND jsonb_typeof(call.arguments) = 'object' AS typed_arguments
+        recovered.arguments AS recovered_arguments
       FROM storyos.agent_runs AS run
       JOIN storyos.projects USING (owner_user_id, project_id)
       LEFT JOIN storyos.tool_calls AS call ON $10 IN ('arguments','result')
@@ -336,6 +371,7 @@ const EXCHANGE: &str = concat!(
             AND (attempt.decision_id, attempt.decision_position) = (call.decision_id, call.decision_position)))
       LEFT JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(attempt.payload) = 'object' THEN attempt.payload END)
         AS p(wire jsonb, items jsonb, evidence jsonb, covered_copy_restricted jsonb, produced_binding jsonb,
+             execution_profile jsonb, continuation jsonb,
              original_model_attempt_id text, response_reference_id text, response_reference text, operation text, rejection text, assembly_manifest_id text,
              original_result_retrieval jsonb, unknown_create_successor jsonb, decision jsonb, tool_call_batch jsonb) ON true
       LEFT JOIN storyos.model_attempts AS original ON attempt.attempt_role IN ('successor','retrieval','late_retrieval')
@@ -345,6 +381,14 @@ const EXCHANGE: &str = concat!(
        AND original.conversation_id IS NOT DISTINCT FROM run.conversation_id AND original.attempt_role = 'decision'
       CROSS JOIN LATERAL (
           SELECT COALESCE(original.model_attempt_id, attempt.model_attempt_id) AS id,
+            CASE WHEN original.model_attempt_id IS NULL THEN attempt.decision_id ELSE original.decision_id END AS decision_id,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.decision->>'kind'
+                 ELSE original.payload #>> '{decision,kind}' END AS decision_kind,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.execution_profile->'network_io'
+                 ELSE original.payload #> '{execution_profile,network_io}' END AS network_io,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.continuation->'known_prior_continuation_binding_id'
+                 ELSE original.payload #> '{continuation,known_prior_continuation_binding_id}' END AS prior_binding,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.evidence ELSE original.payload->'evidence' END AS evidence,
             CASE WHEN original.model_attempt_id IS NULL THEN p.response_reference
                  ELSE original.payload->>'response_reference' END AS response_reference,
             CASE WHEN original.model_attempt_id IS NULL THEN p.original_result_retrieval
