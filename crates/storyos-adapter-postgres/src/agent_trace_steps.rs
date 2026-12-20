@@ -56,6 +56,30 @@ impl PostgresProjectReader {
     }
 }
 
+// Use exactly the same retained IDs on the page and on a later private read.
+macro_rules! steering {
+    ($start:literal) => {
+        concat!("WITH retained AS MATERIALIZED (
+                SELECT input.owner_user_id, input.project_id, input.receipt_id, input.project_activity_position,
+                       input.payload->>'input_position' AS position, input.payload->>'steering_input_id' AS input_id
+                  FROM storyos.project_activity_event_payloads AS input
+                  JOIN storyos.agent_runs AS run USING (owner_user_id, project_id)
+                 WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                   AND input.project_activity_position > COALESCE(", $start, ", 0)
+                   AND input.event_kind = 'agent_run_steering_retained'
+                   AND input.payload->>'run_id' = run.run_id::text
+                   AND input.payload->>'conversation_id' = run.conversation_id::text)
+             SELECT retained.owner_user_id, retained.project_id, retained.position,
+                    retained.project_activity_position, receipt.author_command_admission_id::text AS id
+               FROM retained
+               JOIN storyos.domain_receipts AS receipt USING (owner_user_id, project_id, receipt_id)
+              WHERE retained.input_id = receipt.author_command_admission_id::text
+              AND receipt.command_kind = $6
+              ORDER BY retained.position::numeric, retained.project_activity_position LIMIT $4")
+    };
+}
+pub(super) use steering;
+
 // Each role is unique at a position. Limit the positions before any access to Attempt payloads.
 const PAGE_SIZE: i64 = 4;
 const ATTEMPTS: &str = "WITH selected AS MATERIALIZED (
@@ -285,30 +309,24 @@ async fn steps(
     let mut steering = Vec::new();
     if initial {
         // Steering locks an existing Run before it appends the next Project Activity.
-        let rows = client.query(
-            "WITH retained AS MATERIALIZED (
-                SELECT input.owner_user_id, input.project_id, input.receipt_id,
-                       input.payload->>'input_position' AS position, input.payload->>'steering_input_id' AS input_id
-                  FROM storyos.project_activity_event_payloads AS input
-                  JOIN storyos.agent_runs AS run USING (owner_user_id, project_id)
-                 WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                   AND input.project_activity_position > COALESCE($5::text::numeric, 0)
-                   AND input.event_kind = 'agent_run_steering_retained'
-                   AND input.payload->>'run_id' = run.run_id::text
-                   AND input.payload->>'conversation_id' = run.conversation_id::text)
-             SELECT retained.position, receipt.author_command_admission_id::text
-               FROM retained
-               JOIN storyos.domain_receipts AS receipt USING (owner_user_id, project_id, receipt_id)
-              WHERE retained.input_id = receipt.author_command_admission_id::text
-              ORDER BY retained.position::numeric LIMIT $4",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-                &(kind.max_run_steps() as i64),
-                &created,
-            ],
-        ).await.map_err(agent_run_database_error)?;
+        let rows = client
+            .query(
+                concat!(
+                    "SELECT position, id FROM (",
+                    steering!("$5::text::numeric"),
+                    ") AS inputs ORDER BY position::numeric"
+                ),
+                &[
+                    &scope.owner_user_id.as_ref(),
+                    &scope.project_id.as_ref(),
+                    &run_id,
+                    &(kind.max_run_steps() as i64),
+                    &created,
+                    &storyos_contracts::CommandKind::SteerAgentRun.as_str(),
+                ],
+            )
+            .await
+            .map_err(agent_run_database_error)?;
         for row in rows {
             let position = row
                 .get::<_, &str>(0)

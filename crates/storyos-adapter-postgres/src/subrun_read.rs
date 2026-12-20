@@ -12,6 +12,18 @@ use storyos_core::{
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 use crate::subrun::{subrun_end, subrun_end_columns};
 
+// A private read of one text must use the same selection as the Subrun panel.
+macro_rules! text_entry {
+    () => {
+        "attempt.attempt_role IN ('decision', 'successor')
+                AND attempt.dispatch_state = 'settled'
+                AND attempt.payload->'items' @> '[{\"native_type\": \"function_call\"}]'
+                AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'advisory'
+                AND item->>'role' = 'assistant' AND item->>'text' <> ''"
+    };
+}
+pub(crate) use text_entry;
+
 /// The Subrun Requests of the Run `run_id` in the order of their calls, or `None` when the Run
 /// has none. A refused `start_subrun` call has no Subrun Request.
 pub(crate) async fn load_entries(
@@ -120,11 +132,9 @@ pub(crate) async fn read(
                     jsonb_array_elements(attempt.payload->'items') WITH ORDINALITY AS entry(item, place)
               WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
                 AND attempt.run_id = $3::text::uuid
-                AND attempt.attempt_role IN ('decision', 'successor')
-                AND attempt.dispatch_state = 'settled'
-                AND attempt.payload->'items' @> '[{\"native_type\": \"function_call\"}]'
-                AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'advisory'
-                AND item->>'role' = 'assistant' AND item->>'text' <> ''
+                AND ",
+            text_entry!(),
+            "
               ORDER BY attempt.decision_position, attempt.model_attempt_id, entry.place"
             ),
             &ids,

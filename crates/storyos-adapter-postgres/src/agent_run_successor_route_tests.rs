@@ -130,6 +130,55 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
             ],
         )
     );
+
+    let scope = &claim.project_scope;
+    let steps = store
+        .agent_trace_steps(scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, _, successor, late] = steps.attempts.as_slice() else {
+        panic!("expected four Attempts")
+    };
+    let read = async |attempt: &crate::AgentTraceAttempt, item| {
+        store
+            .agent_trace_item(scope, &run_id, &attempt.attempt_id, item)
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+    };
+    use crate::AgentTraceItem::{OutputText, Request};
+    let request = read(original, Request).await.unwrap();
+    assert_eq!(read(successor, Request).await, Some(request));
+    // The late Retrieve keeps a new observation. It does not replace the partial stream.
+    let partial = read(original, OutputText(0)).await.unwrap();
+    assert_ne!(read(late, OutputText(0)).await.unwrap(), partial);
+    admin.execute("UPDATE storyos.model_attempts SET payload = payload || '{\"covered_copy_restricted\":true}'
+        WHERE model_attempt_id = $1::text::uuid", &[&original.attempt_id]).await.unwrap();
+    assert!(read(late, OutputText(0)).await.is_none());
+    assert!(read(successor, Request).await.is_none());
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts SET payload = payload - 'covered_copy_restricted'
+        WHERE model_attempt_id = $1::text::uuid",
+            &[&original.attempt_id],
+        )
+        .await
+        .unwrap();
+    admin.execute("UPDATE storyos.model_attempts SET payload = payload || '{\"covered_copy_restricted\":true}'
+        WHERE model_attempt_id = $1::text::uuid", &[&successor.attempt_id]).await.unwrap();
+    assert!(read(original, Request).await.is_none());
+    assert_eq!(read(original, OutputText(0)).await, Some(partial));
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts SET model_invocation_id = gen_random_uuid()
+        WHERE model_attempt_id = $1::text::uuid",
+            &[&late.attempt_id],
+        )
+        .await
+        .unwrap();
+    assert!(read(late, OutputText(0)).await.is_none());
 }
 
 #[tokio::test]

@@ -11,7 +11,10 @@ export function commandResult(directory: string, story: TestStory, operation: st
   const result = spawnSync("python3", [command, directory, options.origin ?? story.baseUrl, operation,
     options.project ?? story.projectId, ...args], { input: options.session ?? story.session,
     encoding: "utf8", timeout: 20_000 });
-  assert.doesNotMatch(result.stdout + result.stderr, /private|session-a|session-new|SCRIPT:start_subrun/i);
+  assert.doesNotMatch(result.stderr, /private|session-a|session-new|SCRIPT:start_subrun/i);
+  if (operation !== "item" || result.status !== 0) {
+    assert.doesNotMatch(result.stdout, /private|session-a|session-new|SCRIPT:start_subrun/i);
+  }
   return result;
 }
 
