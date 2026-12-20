@@ -224,7 +224,7 @@ type DisplayedWithdrawControl = {
   markBusy: (proposalId: string) => void;
   markIdle: () => void;
   /** The end of a call that ended by the cancel of its wait. */
-  cancelled?: (() => void) | undefined;
+  endAfterCancel?: (() => void) | undefined;
   report: (proposalId: string, message: string) => void;
   refresh: () => void;
   /** A resolved Withdrawal closed this Proposal. Its Operations do not show from the reads before it (#1979). */
@@ -297,7 +297,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       input.refresh();
     } finally {
       if (input.wait?.cancelled !== true) input.markIdle();
-      else input.cancelled?.();
+      else input.endAfterCancel?.();
     }
   })();
 }
@@ -329,7 +329,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
       input.refresh();
     } finally {
       if (input.wait?.cancelled !== true) input.markIdle();
-      else input.cancelled?.();
+      else input.endAfterCancel?.();
     }
   })();
 }

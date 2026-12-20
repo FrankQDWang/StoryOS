@@ -668,7 +668,8 @@ export function BlockProposalDisplay({
       item.manuscript_block_id === blockId) ?? pending[0]!).operation_id));
   });
   // A closed Proposal has no candidate, also before the open list arrives: a superseded Operation stays pending (ADR 0139).
-  // A hidden Proposal has no candidate from the click, and `openCandidates` keeps it until the read of the outcome.
+  // A hidden Proposal has no candidate from the start of the request of the 重新生成, and `openCandidates` keeps it
+  // until the read of the outcome.
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
     : proposal.closure !== "open" || replacedAway(replaced, proposal) ? []
@@ -1135,7 +1136,7 @@ export function BlockProposalDisplay({
   const withdrawCall = (proposalId: string) => {
     const opened = openWait(proposalId);
     return { ...withdrawControl, wait: opened.wait, markIdle: () => { opened.close(); finishDecision(); },
-      cancelled: endCall };
+      endAfterCancel: endCall };
   };
   const withdrawDisplayed = (target: {
     proposalId: string; operationId: string; revisionId: string; text: string;
@@ -1224,8 +1225,8 @@ export function BlockProposalDisplay({
             ? undefined : decisionMessages[locator.proposalId]}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
           refusedClick={refusedClicks[locator.proposalId]}
-          // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
           acceptanceChecked={acceptanceChecked}
+          // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
           retryDisabled={accepting !== undefined || replacedIds.includes(locator.proposalId)}
           waiting={waitingId === locator.proposalId}
           onRetryPending={() => retryPending(locator.proposalId)}

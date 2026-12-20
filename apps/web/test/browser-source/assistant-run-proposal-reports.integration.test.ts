@@ -285,7 +285,9 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
       server.starts.push(String(init?.body));
       for (const proposal of server.version.closes) closed.add(proposal.proposalId);
       return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: agentRunFixture.conversation_id,
-        effect: { ...createFixture.effect, run_id: VERSION, conversation_id: agentRunFixture.conversation_id } }, 202);
+        effect: { ...createFixture.effect, run_id: VERSION, conversation_id: agentRunFixture.conversation_id,
+          // As the Server (crates/storyos-server/src/create_agent_run.rs), the admission names each Proposal it closed.
+          closed_proposal_ids: server.version.closes.map((proposal) => proposal.proposalId) } }, 202);
     }
     if (name === `GET ${P}/agent-runs/${VERSION}` && server.version !== undefined) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: VERSION,

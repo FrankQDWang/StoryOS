@@ -168,8 +168,9 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
 });
 
 // A superseded Operation stays pending (ADR 0139), so the closure alone takes a candidate away, also before the open
-// Proposal list answers. A 重新生成 takes the candidates of the versions of its turn away from its click (#2407). The
-// request record of the panel is the one owner of the replaced versions; the test gives a fake record.
+// Proposal list answers. A 重新生成 takes the candidates of the versions of its turn away from the start of its
+// request (#2407, #2425). The request record of the panel is the one owner of the replaced versions; the test gives a
+// fake record.
 /**
  * A fake Server that answers only the exact requests of the test: the open Proposal list and the read of `proposal`,
  * each with the value of `server` at the request, and the Command Challenge and Author Edit of the input, which it

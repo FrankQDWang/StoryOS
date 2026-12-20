@@ -841,6 +841,66 @@ it("opens the Current Chapter of the Project read after another tab switched the
       unexpected: server.log.unexpected }).toEqual({ ...expected, stored: LATER_SESSION, unexpected: [] });
   });
 
+// #2425: a send that waits for a decision passes the reopen of the decision, which runs inside the call. When another
+// tab moved the Current Chapter, the page shows Chapter B after the reopen. The message waited on Chapter A, so it does
+// not go with Chapter B: the wait ends with no send. A message goes back into the input, and a 重新生成 says that it did
+// not go.
+it.each([{ send: "a message" }, { send: "a 重新生成" }])("ends the wait of $send for a refused Acceptance with no send "
+  + "when the reopen shows the Chapter of another tab", async ({ send }) => {
+    const again = send === "a 重新生成";
+    const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), ...again ? [CONVERSATION_READ, RUN_READ, SOURCES_READ] : []],
+    commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, switchAfterAcceptance: true, assistant: "available" });
+    // The body of each command that starts a Run. The test needs only the Chapter of the send.
+    const starts: string[] = [];
+    const serve = server.fetchImpl;
+    server.fetchImpl = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (init?.method === "POST" && url.pathname === `${P}/anti-forgery-challenges`
+        && (JSON.parse(String(init.body)) as { route_template?: string }).route_template?.endsWith("/agent-runs")) {
+        return jsonResponse({ nonce: "b".repeat(64), expires_at: new Date(Date.now() + 60_000).toISOString(),
+          limit_profile_revision: server.scenario.profile.limit_profile_revision });
+      }
+      if (init?.method === "POST" && url.pathname === `${P}/agent-runs`) {
+        starts.push(String(init.body));
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+          message: "The Project store is unavailable." }, 503);
+      }
+      return serve(input, init);
+    };
+    const workspace = await openWorkspace(server, again ? `?conversation=${CONVERSATION}` : "");
+    const control = () => workspace.root.querySelector<HTMLButtonElement>(
+      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
+    const message = () => workspace.root.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+    const regenerate = () => workspace.root.querySelector<HTMLButtonElement>(
+      '[data-assistant-current-run] [data-answer-actions] [aria-label="重新生成"]');
+    const statuses = () => [...workspace.root.querySelectorAll("[role=status]")].map((line) => line.textContent);
+    await expect.poll(() => control()?.disabled).toBe(false);
+    if (again) await expect.poll(() => regenerate()?.disabled).toBe(false);
+    await expect.poll(server.inFlight).toEqual([]);
+    server.hold([ACCEPTANCE]);
+    control()!.click();
+    await expect.poll(server.inFlight).toEqual([ACCEPTANCE]);
+    if (again) {
+      await userEvent.click(regenerate()!);
+      await expect.poll(() => workspace.root.querySelector("[data-assistant-current-run] [data-version-counter]")
+        ?.textContent).toBe("2/2");
+    } else {
+      typeMessage(message(), "Help.");
+      message().focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => message().value).toBe("");
+    }
+    server.hold([]);
+    server.release();
+
+    await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+    await expect.poll(server.inFlight).toEqual([]);
+    if (again) await expect.poll(statuses).toContain("没能重新生成，请稍后再试。");
+    else await expect.poll(() => message().value).toBe("Help.");
+    expect({ starts, unexpected: server.log.unexpected }).toEqual({ starts: [], unexpected: [] });
+  });
+
 /** The button of Chapter B in the contents. */
 const chapterB = (root: HTMLElement) => root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`);
 /** The reads of the open of Chapter A, and of a switch to Chapter B. */

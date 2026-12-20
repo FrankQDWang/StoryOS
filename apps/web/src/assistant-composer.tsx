@@ -39,7 +39,8 @@ type ConversationSelection = { runId?: string; conversationId?: string; conversa
 /** `read`: the keys of the draft references that the message sends. The send reads them at its start (ADR 0106). */
 type WaitingSend = { text: string; references: SentReferences; read: readonly string[]; skills: SentSkills | undefined;
   chosen: string | undefined; selection: ConversationSelection | undefined; selected: () => boolean;
-  release: () => void; regenerate?: true };
+  /** The Chapter of the page at the press. */
+  chapterId: string | undefined; release: () => void; regenerate?: true };
 
 /** What a send took from the composer at its start: the draft and its Skills. A 重新生成 took nothing. */
 type TakenSend = { draft: string; skills: readonly SkillPackageReference[] } | { regenerate: true };
@@ -351,7 +352,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     } });
     if (release === undefined) return false;
     setWaiting({ text, references, read, skills: sent, chosen, selection: current, selected: onRunControl().selected,
-      release });
+      chapterId: context?.chapterId, release });
     take(draftText, references, sent, card);
     return true;
   };
@@ -447,7 +448,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
         } });
       if (release === undefined) return false;
       setWaiting({ text: "", references: NO_REFERENCES, read: [], skills: undefined, chosen, selection: current,
-        selected: onRunControl().selected, release, regenerate: true });
+        selected: onRunControl().selected, chapterId: context.chapterId, release, regenerate: true });
       taken.current = { regenerate: true };
       return true;
     }
@@ -525,7 +526,8 @@ export function AssistantComposer({ context, available, sending, starting = fals
     return { ...sentReferences(found), keys };
   };
   // At the end of the save, the waiting message goes with the new context. When the save ends in a problem, another
-  // reason blocks a send, or the author selected another Conversation, the wait ends with no send, and the message
+  // reason blocks a send, the author selected another Conversation, or the page shows another Chapter than at the press
+  // (a reopen after a decision can show the Chapter of another tab, #2425), the wait ends with no send, and the message
   // goes back into the input with no sentence.
   useEffect(() => {
     if (waiting === undefined) return;
@@ -533,10 +535,11 @@ export function AssistantComposer({ context, available, sending, starting = fals
     // sends nothing.
     if (taken.current === undefined) return;
     const selected = waiting.selected() && sameSelection(waiting.selection, current);
-    if (context?.canSubmit !== true && canWait && selected) return;
+    const sameChapter = context?.chapterId === waiting.chapterId;
+    if (context?.canSubmit !== true && canWait && selected && sameChapter) return;
     setWaiting(undefined);
     const again = waiting.regenerate === true;
-    if (context?.canSubmit === true && !active && selected && onSend({ message: waiting.text, onAdmitted: admitted,
+    if (context?.canSubmit === true && !active && selected && sameChapter && onSend({ message: waiting.text, onAdmitted: admitted,
       references: again ? NO_REFERENCES : referencesAtSend(waiting), onRecorded: again ? undefined : recorded,
       selected: waiting.skills, onReturned: giveBack, held: { chosen: waiting.chosen },
       ...(again ? { regenerate: true } : {}) })) return;
@@ -544,7 +547,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     giveBack();
     // A message goes back into the input with no sentence. A 重新生成 has nothing to give back, so it says so.
     if (again && selected) onStatus(REGENERATE_FAILED_SENTENCE);
-  }, [waiting, context?.canSubmit, canWait, active, current]);
+  }, [waiting, context?.canSubmit, context?.chapterId, canWait, active, current]);
 
   const shownEntries = draft.entries.filter((entry) => !hiddenKeys.includes(entry.key));
   const chipKeys = [...shownEntries.map((entry) => entry.key), ...picker.selected.map((skill) => `$${skill.name}`)];

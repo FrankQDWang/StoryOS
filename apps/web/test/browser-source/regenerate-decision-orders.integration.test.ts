@@ -23,7 +23,7 @@ const REFUSED = { kind: "refused", reason: "not_eligible" };
 const twoOperations = (workspace: EditorReadyState): Proposal => {
   const base = candidateFor(workspace);
   const [first] = base.operations;
-  return { ...base, bundle_policy: "independent", operations: [{ ...first!, manuscript_block_id: BLOCK },
+  return { ...base, bundle_policy: "none", operations: [{ ...first!, manuscript_block_id: BLOCK },
     { ...first!, operation_id: SECOND, manuscript_block_id: SECOND_BLOCK, candidate_text: "Second." }] } as Proposal;
 };
 
@@ -193,6 +193,34 @@ it("removes the references of both Operations that a 重新生成 closed after a
       });
   });
 
+// Order 3 of #2425 with the retry of the card: it takes the candidate of its Operation away at the click. The retry
+// of one Operation waits, the author presses 重新生成, the Server refuses the retry and then admits the 重新生成: the
+// references of both Operations go.
+it("removes the references of both Operations that a 重新生成 closed after a refused card retry of an Accept",
+  async () => {
+    await withOrder(true, [accepted("lost"), accepted("lost"), accepted(REFUSED)], { holdAnswers: true },
+      async ({ fake, record, run, kept, card, click }) => {
+        await click("accept");
+        const cardRetry = () => [...card()?.querySelectorAll<HTMLButtonElement>("button") ?? []]
+          .find((button) => button.textContent === "重试接受");
+        await expect.poll(() => cardRetry()?.disabled).toBe(false);
+        await act(async () => { cardRetry()!.click(); });
+        await expect.poll(fake.heldAnswers).toBe(1);
+        const atClick = { first: card() !== null, second: card(SECOND) !== null };
+        await record.set(WAITING(run));
+        fake.releaseAnswers();
+        await readAfterCommand(fake, "refused");
+        const refused = { first: card() !== null, second: card(SECOND) !== null, kept: kept() };
+        await record.set(CLICKED(run));
+        await expect.poll(() => [card(), card(SECOND)]).toEqual([null, null]);
+        fake.supersede();
+        await record.set(ADMITTED(run));
+        await expect.poll(kept).toEqual([]);
+        expect({ atClick, refused }).toEqual({ atClick: { first: false, second: true },
+          refused: { first: true, second: true, kept: [FIRST, SECOND] } });
+      });
+  });
+
 // Order 4 of #2425: a retry of a Rejection whose answer was lost, with a 重新生成 that waits for it. The retry
 // resolves, and the Server refuses the 重新生成: the other candidate shows again with its reference, and the reference of
 // the rejected candidate goes.
@@ -252,8 +280,16 @@ it.each([
     planned: rejected(REFUSED) },
   { name: "withdraw at a cancelled 429", control: "withdraw", challenges: ["429 1" as const], held: 0,
     planned: withdrawn({ kind: "resolved" }) },
-] as const)("ends the decision call only at the end of the call: $name", async ({ control, challenges, held,
-  planned }) => {
+  // A retry asks a Challenge only when its stored command has none: the first Challenge has no answer.
+  { name: "重试接受 at a cancelled 429", control: "accept", challenges: ["lost", "429 1"] as const, held: 0,
+    planned: accepted(REFUSED), retried: true },
+  { name: "重试拒绝 at a cancelled 429", control: "reject", challenges: ["lost", "429 1"] as const, held: 0,
+    planned: rejected(REFUSED), retried: true },
+  { name: "重试撤回 at a cancelled 429", control: "withdraw", challenges: ["lost", "429 1"] as const, held: 0,
+    planned: withdrawn({ kind: "resolved" }), retried: true },
+] as { name: string; control: "accept" | "reject" | "withdraw"; challenges: ("429 1" | "lost")[]; held: number;
+  planned: Planned; retried?: true }[])("ends the decision call only at the end of the call: $name", async ({ control,
+  challenges, held, planned, retried }) => {
   const test = await openBlocksWorkspace();
   const proposal = control === "withdraw" ? withdrawable(candidateFor(test.workspace)) : candidateFor(test.workspace);
   const fake = server(test.workspace, proposal, [planned], [], [...challenges], { holdDecisions: true });
@@ -276,8 +312,14 @@ it.each([
       const button = () => tab.host.querySelector<HTMLButtonElement>(`button[data-proposal-${control}]`);
       await expect.poll(() => button()?.disabled).toBe(false);
       await act(async () => { button()!.click(); });
+      if (retried === true) {
+        const retry = () => [...tab.host.querySelectorAll<HTMLButtonElement>("[data-proposal-decision] button")]
+          .find((item) => item.textContent?.startsWith("重试") === true);
+        await expect.poll(() => ({ calls, disabled: retry()?.disabled })).toEqual({ calls: 0, disabled: false });
+        await act(async () => { retry()!.click(); });
+      }
       await expect.poll(() => ({ challenges: fake.challengeKeys.length, held: fake.held() }))
-        .toEqual({ challenges: 1, held });
+        .toEqual({ challenges: retried === true ? 2 : 1, held });
       const clicked = calls;
       mounted = false;
       await tab.unmount();
