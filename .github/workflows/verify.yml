@@ -53,3 +53,58 @@ jobs:
       # The checkout is the merge commit of the pull request, so its first parent is the base.
       - name: Run make check-fast
         run: make check-fast BASE=HEAD^1
+
+  comparison:
+    if: github.event.pull_request.number == 2475 && github.head_ref == 'codex/2449-verify' && github.base_ref == 'codex/optimization-2426'
+    name: Checkout depth ${{ matrix.depth }} sample ${{ matrix.sample }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+        depth: [0, 2]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ matrix.depth }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          shared-key: verify
+          save-if: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          # The pnpm step comes after this one, so this action cannot find pnpm for its cache.
+          package-manager-cache: false
+
+      - name: Enable pnpm
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.21.0 --activate
+          test "$(pnpm --version)" = "11.21.0"
+
+      # make check-fast runs the Web source guards, and the guards need ripgrep.
+      - name: Install ripgrep
+        run: command -v rg >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep; }
+
+      # The checkout is the merge commit of the pull request, so its first parent is the base.
+      - name: Run make check-fast
+        run: make check-fast BASE=HEAD^1
+
+      - name: Compare the merge inputs
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD HEAD^1 HEAD^2 HEAD^{tree}
+          git rev-parse --is-shallow-repository
+          git diff --name-only HEAD^1 --
