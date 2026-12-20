@@ -71,7 +71,7 @@ def dump_identity(dump):
                 stdin=source, stderr=subprocess.DEVNULL, timeout=60)
         rows = data.decode().splitlines()
         start, = [i for i, line in enumerate(rows) if line.startswith("COPY storyos.storage_activation_proofs (")]
-        header = re.fullmatch(r"COPY storyos\.storage_activation_proofs \(([a-z_, ]+)\) FROM stdin;", rows[start])
+        header = re.fullmatch(r"COPY storyos\.storage_activation_proofs \(([a-z0-9_, ]+)\) FROM stdin;", rows[start])
         if header is None or rows[start + 2] != r"\.":
             return None
         fields = header[1].split(", ")
