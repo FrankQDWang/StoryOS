@@ -1,5 +1,6 @@
 // Verification: {"phase":"http-main","after":["apps/web/test/node-postgresql/diagnostic-canary-http.integration.test.ts"]}
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { test } from "vitest";
 
 import {
@@ -47,6 +48,7 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     databaseUrl,
     extraEnv: { STORYOS_LOG: "debug" },
   });
+  const closed = once(server, "close");
   let workerStderr = "";
   let recovery: Awaited<ReturnType<typeof recover>>;
   let readInterval = 0;
@@ -137,6 +139,7 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     recovery = await recover(baseUrl, fetchImpl, projectId, chapter.effect.chapter_id, databaseUrl);
   } finally {
     await stopRealServer(server);
+    await closed;
   }
   assertNoCanary(workerStderr + recovery.output + serverStderr(), [
     title, message, applicationName, databaseUrl, USER_A, id("05"), id("07"), id("19"),
@@ -248,15 +251,40 @@ async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: stri
   return { output, canaries };
 }
 
+test.each(["info", "warn"])("the retry of a failed claim and a failed Retrieve keeps safe IDs at %s", async (level) => {
+  await drainLeftoverWork();
+  const applicationName = canary("database").replaceAll("-", "_");
+  const databaseUrl = canaryDatabaseUrl(applicationName);
+  const title = canary("title");
+  const { baseUrl, server, stderr } = await startServer({ databaseUrl, extraEnv: { STORYOS_LOG: level } });
+  const closed = once(server, "close");
+  let recovery: Awaited<ReturnType<typeof recover>>;
+  try {
+    const story = await createStory(TestServer.at(baseUrl), { title, assistance: true });
+    recovery = await recover(baseUrl, story.fetchImpl, story.projectId, story.chapterIds[0]!, databaseUrl, level);
+  } finally {
+    await stopRealServer(server);
+    await closed;
+  }
+  diagnosticLines(stderr());
+  assertNoCanary(stderr() + recovery.output, [title, applicationName, databaseUrl, USER_A, id("07"),
+    "Host-fake advice", "fc_finish", "used_memory", ...recovery.canaries]);
+});
+
 test.each(["info", "warn"])("control conflicts and Subrun failures keep only verified IDs at %s", async (level) => {
   await drainLeftoverWork();
-  const started = await startServer({ extraEnv: { STORYOS_LOG: level } });
+  const applicationName = canary("database").replaceAll("-", "_");
+  const databaseUrl = canaryDatabaseUrl(applicationName);
+  const started = await startServer({ databaseUrl, extraEnv: { STORYOS_LOG: level } });
+  const closed = once(started.server, "close");
   const { baseUrl } = started;
   const script = "SCRIPT:start_subrun";
   const title = canary("private-title");
   const message = canary("steering");
   const storeError = canary("store-error");
-  const secrets = [script, title, message, storeError, USER_A];
+  const credential = canary("credential");
+  const secrets = [script, title, message, storeError, USER_A, applicationName, databaseUrl, credential,
+    "Host-fake advice", "fc_finish", "used_memory"];
   let worker = "";
   let runId = "";
   let childId = "";
@@ -266,10 +294,12 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
     const story = await createStory(TestServer.at(baseUrl), { title, assistance: true });
     const { projectId, fetchImpl } = story;
     const request = runRequest(story.chapterIds[0]!, story.key(), script);
-    const run = await postRun(baseUrl, fetchImpl, projectId, story.key(), request);
+    const createKey = story.key();
+    secrets.push(createKey);
+    const run = await postRun(baseUrl, fetchImpl, projectId, createKey, request);
     if (run.effect.kind !== "admitted") throw new Error("the parent must admit");
     runId = run.effect.run_id;
-    worker = await failSubrun(projectId, storeError, level);
+    worker = await failSubrun(projectId, storeError, level, databaseUrl, credential);
     const parent = await getAgentRun({ baseUrl, projectId, fetchImpl, runId });
     const child = parent.subruns?.[0];
     assert.equal(parent.status, "completed");
@@ -304,9 +334,11 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
     expected.set(paused.response.correlation_id, [runId, undefined]);
     for (const target of [missing, childId]) {
       const binding = story.binding();
-      await assert.rejects(story.send("pauseAgentRun", { path: { runId: target }, request: {
+      const refusal = await story.challenge("pauseAgentRun", { path: { runId: target }, request: {
         ...pause, pause_agent_run_input: binding,
-      } }), (e) => requireStoryOSProtocolError(e).status === 404);
+      } });
+      secrets.push(refusal.key, refusal.nonce);
+      await assert.rejects(refusal.send(), (e) => requireStoryOSProtocolError(e).status === 404);
       expected.set(binding.correlation_id, [undefined]);
     }
     const alias = await story.send("pauseAgentRun", { path, key: runId, request: {
@@ -314,16 +346,15 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
     } });
     assert.equal(alias.response.effect.kind, "conflicted");
     expected.set(alias.response.correlation_id, [undefined]);
-    if (level === "warn") {
-      const recovery = await recover(baseUrl, fetchImpl, projectId, story.chapterIds[0]!,
-        process.env.STORYOS_TEST_DATABASE_URL!, level);
-      assertNoCanary(recovery.output, recovery.canaries);
-    }
+    secrets.push(alias.command.nonce);
   } finally {
     await stopRealServer(started.server);
+    await closed;
   }
   assertNoCanary(worker + started.stderr(), secrets);
-  const requests = closedSpans(diagnosticLines(started.stderr()), "request_span");
+  const serverLines = diagnosticLines(started.stderr());
+  assert.deepEqual(serverLines.filter((line) => line.level === "WARN" || line.level === "ERROR"), []);
+  const requests = closedSpans(serverLines, "request_span");
   for (const [correlation, ids] of expected) {
     assert.deepEqual(requests.filter((line) => line.span?.correlation_id === correlation)
       .map((line) => line.span?.run_id), level === "warn" ? [] : ids);
@@ -339,7 +370,7 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep only ver
 });
 
 // Fail the first dispatch claim of the child, then a renewal and the three tries of its first stream commit.
-async function failSubrun(projectId: string, storeError: string, level: string) {
+async function failSubrun(projectId: string, storeError: string, level: string, databaseUrl: string, credential: string) {
   await queryStoryOSPostgres(`
     CREATE SEQUENCE storyos.child_dispatch;
     CREATE SEQUENCE storyos.child_renewal;
@@ -363,7 +394,9 @@ async function failSubrun(projectId: string, storeError: string, level: string) 
       FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid AND NEW.decision_id IS NULL)
       EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '3');`);
   try {
-    return await runWorker(["--once"], { extraEnv: { STORYOS_LOG: level } });
+    return await runWorker(["--once"], { databaseUrl, extraEnv: {
+      STORYOS_LOG: level, STORYOS_AGENT_PLAN_API_KEY: credential,
+    } });
   } finally {
     await queryStoryOSPostgres(`
       DROP TRIGGER child_dispatch ON storyos.model_attempts;

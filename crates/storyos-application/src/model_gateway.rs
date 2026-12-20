@@ -1,5 +1,6 @@
 //! The Model Gateway: the only owner of the dispatch order for model destination requests.
 
+use crate::diagnostics::RunReference;
 use crate::model_gateway_ports::{
     CommittedCancellation, ContractFaultObserver, ContractFaultPoint, CreatePurpose,
     DestinationRequest, DispatchRecord, GatewayClock, ModelDispatchStore, ModelProviderAdapter,
@@ -75,7 +76,7 @@ pub async fn complete_agent_run_with_destinations(
     };
     run(store, adapter, tools, &embeddings, observer, clock, claim)
         .await
-        .map_err(|error| error.at_claim(claim, None))
+        .map_err(|error| error.at_claim(claim, RunReference::RunOnly))
 }
 
 async fn run(
@@ -166,7 +167,7 @@ async fn run_subrun(
     match renew_or_drop(store, clock, claim, subrun_work).await {
         Some(result) => result
             .map(|_settled| ())
-            .map_err(|error| error.at_claim(&subrun, None)),
+            .map_err(|error| error.at_claim(&subrun, RunReference::RunOnly)),
         None => Err(CompleteAgentRunError::StaleFence),
     }
 }
@@ -205,7 +206,7 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
         if let RequestAttempt::Claimed(dispatch) = request.attempt() {
             tracing::Span::current().record(
                 "model_attempt_id",
-                DiagnosticId(&dispatch.model_attempt_id).diagnostic(),
+                RunReference::Dispatched(dispatch).diagnostic(),
             );
         }
         let result = self.send(request).await;
@@ -242,9 +243,13 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                         },
                     )
                     .await
-                    .map_err(|error| match request.attempt() {
-                        RequestAttempt::Claimed(dispatch) => error.at_claim(claim, Some(dispatch)),
-                        RequestAttempt::New => error,
+                    .map_err(|error| {
+                        let reference = RunReference::refused(&request);
+                        if matches!(request.attempt(), RequestAttempt::New) {
+                            tracing::Span::current()
+                                .record("model_attempt_id", reference.diagnostic());
+                        }
+                        error.at_claim(claim, reference)
                     })?;
                 tracing::Span::current().record("outcome", "recorded");
                 return Ok(None);
@@ -263,7 +268,7 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                 };
                 tracing::Span::current().record(
                     "model_attempt_id",
-                    DiagnosticId(&dispatch.model_attempt_id).diagnostic(),
+                    RunReference::Dispatched(&dispatch).diagnostic(),
                 );
                 observer.reached(ContractFaultPoint::DispatchClaimed).await;
                 dispatch
@@ -284,7 +289,7 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                 },
             )
             .await
-            .map_err(|error| error.at_claim(claim, Some(&dispatch)))?;
+            .map_err(|error| error.at_claim(claim, RunReference::Dispatched(&dispatch)))?;
         tracing::Span::current().record("outcome", "recorded");
         if let DestinationRequest::Create(create) = &request
             && create.purpose == CreatePurpose::CompactionSummary

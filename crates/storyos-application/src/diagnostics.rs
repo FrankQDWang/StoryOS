@@ -119,11 +119,45 @@ impl Error for RunFailure {
     }
 }
 
+/// The closest known Model Attempt of a Run. An Abort refusal updates the cancelled
+/// Attempt, even when the route cannot dispatch an Abort (ADR 0057).
+#[derive(Clone, Copy)]
+pub(crate) enum RunReference<'a> {
+    RunOnly,
+    Dispatched(&'a crate::DispatchClaim),
+    AbortTarget(&'a crate::model_gateway_ports::AbortTicket),
+}
+
+impl<'a> RunReference<'a> {
+    pub(crate) fn refused(request: &'a crate::DestinationRequest) -> Self {
+        match (request, request.attempt()) {
+            (crate::DestinationRequest::Abort(abort), _) => Self::AbortTarget(&abort.ticket),
+            (_, crate::RequestAttempt::Claimed(dispatch)) => Self::Dispatched(dispatch),
+            (_, crate::RequestAttempt::New) => Self::RunOnly,
+        }
+    }
+}
+
+impl DiagnosticField for RunReference<'_> {
+    type Value<'a>
+        = Option<&'a str>
+    where
+        Self: 'a;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        match self {
+            Self::RunOnly => None,
+            Self::Dispatched(dispatch) => Some(&dispatch.model_attempt_id),
+            Self::AbortTarget(ticket) => Some(ticket.model_attempt_id()),
+        }
+    }
+}
+
 impl crate::CompleteAgentRunError {
     pub(crate) fn at_claim(
         self,
         claim: &crate::ClaimedAgentRun,
-        dispatch: Option<&crate::DispatchClaim>,
+        reference: RunReference<'_>,
     ) -> Self {
         let context = |source: Box<dyn Error + Send + Sync>| -> Box<dyn Error + Send + Sync> {
             if source.is::<RunFailure>() {
@@ -131,7 +165,7 @@ impl crate::CompleteAgentRunError {
             }
             Box::new(RunFailure {
                 run_id: claim.run_id.clone(),
-                model_attempt_id: dispatch.map(|d| d.model_attempt_id.clone()),
+                model_attempt_id: reference.diagnostic().map(str::to_owned),
                 source,
             })
         };

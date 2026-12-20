@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use storyos_core::NativeStreamItem;
 
+use crate::diagnostics::RunReference;
 use crate::model_gateway_ports::{
     CommittedCancellation, ContractFaultObserver, ContractFaultPoint, DispatchClaim, GatewayClock,
     ModelDispatchStore, ModelStreamSink, ResponseReference, StreamControl, StreamStop,
@@ -97,7 +98,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
                 self.deferred += 1;
                 tracing::warn!(
                     run_id = DiagnosticId(&self.claim.run_id).diagnostic(),
-                    model_attempt_id = DiagnosticId(&self.dispatch.model_attempt_id).diagnostic(),
+                    model_attempt_id = RunReference::Dispatched(self.dispatch).diagnostic(),
                     reason = error.diagnostic(),
                     sql_state = SqlState(&error).diagnostic(),
                     "Model Stream Event append deferred"
@@ -172,7 +173,7 @@ impl<S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock> ModelStre
 fn append_failed(claim: &ClaimedAgentRun, dispatch: &DispatchClaim, error: &CompleteAgentRunError) {
     tracing::warn!(
         run_id = DiagnosticId(&claim.run_id).diagnostic(),
-        model_attempt_id = DiagnosticId(&dispatch.model_attempt_id).diagnostic(),
+        model_attempt_id = RunReference::Dispatched(dispatch).diagnostic(),
         reason = error.diagnostic(),
         sql_state = SqlState(error).diagnostic(),
         "Model Stream Event append failed"
