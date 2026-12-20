@@ -5,11 +5,11 @@ use std::time::Duration;
 use storyos_core::{ModelAdapter, NativeStreamItem, StreamItemRole, StreamItemState};
 
 use crate::model_gateway_ports::{
-    ContractFaultObserver, ContractFaultPoint, DestinationRequest, DispatchClaim, DispatchRecord,
-    GatewayClock, ModelDispatchStore, ModelProviderAdapter, ModelStreamSink, NextDispatchWork,
-    Observation, PreDispatchRefusal, PreparedRequest, ReferenceRetrieval, ReportedBinding,
-    RequestAttempt, RequestRoute, ResponseReference, RetrievePurpose, RetrieveRequest,
-    StreamControl, StreamStop, WirePayloadProjection,
+    CommittedCancellation, ContractFaultObserver, ContractFaultPoint, DestinationRequest,
+    DispatchClaim, DispatchRecord, GatewayClock, ModelDispatchStore, ModelProviderAdapter,
+    ModelStreamSink, NextDispatchWork, Observation, PreDispatchRefusal, PreparedRequest,
+    ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestRoute, ResponseReference,
+    RetrievePurpose, RetrieveRequest, StreamControl, StreamStop, WirePayloadProjection,
 };
 use crate::{
     ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, ProjectId, ProjectScope, UserId,
@@ -25,6 +25,7 @@ enum Step {
     },
     Reached(ContractFaultPoint),
     Record(Observation),
+    RefusedAbort(String),
 }
 
 /// The result of one append transaction.
@@ -32,6 +33,7 @@ enum Step {
 enum Append {
     Committed,
     Contended,
+    Cancelled,
     Unavailable,
 }
 
@@ -85,7 +87,7 @@ impl ModelDispatchStore for ScriptedStore {
     async fn append_model_stream_events(
         &self,
         _claim: &ClaimedAgentRun,
-        _dispatch: &DispatchClaim,
+        dispatch: &DispatchClaim,
         events: &[NativeStreamItem],
         reference: Option<&ResponseReference>,
     ) -> Result<Option<StreamStop>, CompleteAgentRunError> {
@@ -104,6 +106,12 @@ impl ModelDispatchStore for ScriptedStore {
                 });
                 Ok(None)
             }
+            Append::Cancelled => Ok(Some(StreamStop::Cancelled(CommittedCancellation {
+                model_attempt_id: dispatch.model_attempt_id.clone(),
+                response_reference: None,
+                abort_attempt: RequestAttempt::New,
+                route: retrieve().route,
+            }))),
             Append::Contended => Err(CompleteAgentRunError::Contended(error())),
             Append::Unavailable => Err(CompleteAgentRunError::Unavailable(error())),
         }
@@ -121,9 +129,15 @@ impl ModelDispatchStore for ScriptedStore {
         _claim: &ClaimedAgentRun,
         record: DispatchRecord<'_>,
     ) -> Result<(), CompleteAgentRunError> {
-        if let DispatchRecord::Exchange { observation, .. } = record {
-            self.steps.lock().unwrap().push(Step::Record(observation));
-        }
+        let step = match record {
+            DispatchRecord::Exchange { observation, .. } => Step::Record(observation),
+            DispatchRecord::Refusal {
+                request: DestinationRequest::Abort(abort),
+                refusal: PreDispatchRefusal::UnsupportedRequest,
+            } => Step::RefusedAbort(abort.ticket.model_attempt_id().to_owned()),
+            DispatchRecord::Refusal { .. } => unreachable!("only an Abort is refused"),
+        };
+        self.steps.lock().unwrap().push(step);
         Ok(())
     }
 }
@@ -164,8 +178,11 @@ impl ModelProviderAdapter for ScriptedStream {
 
     async fn prepare(
         &self,
-        _request: &DestinationRequest,
+        request: &DestinationRequest,
     ) -> Result<PreparedRequest<()>, PreDispatchRefusal> {
+        if !matches!(request, DestinationRequest::Retrieve(_)) {
+            return Err(PreDispatchRefusal::UnsupportedRequest);
+        }
         Ok(PreparedRequest {
             projection: WirePayloadProjection {
                 execution_profile: "test".to_owned(),
@@ -307,6 +324,44 @@ async fn the_last_deferred_events_commit_before_the_observation() {
     assert_eq!(
         store.steps(),
         vec![append(&["a"], Some("resp_2")), COMMITTED, unknown()]
+    );
+}
+
+#[tokio::test]
+async fn cancellation_stops_the_stream_without_a_final_retry_of_deferred_items() {
+    let mut appends = vec![Append::Committed];
+    appends.extend([Append::Contended; 6]);
+    appends.push(Append::Cancelled);
+    let store = ScriptedStore::new(&appends);
+    let stream = ScriptedStream::new(vec![
+        Batch::Events(&["a"]),
+        Batch::Events(&["b"]),
+        Batch::Reference("resp_3"),
+        Batch::Events(&["c"]),
+        Batch::Events(&["d"]),
+    ]);
+    let clock = RecordedClock::default();
+
+    run(&store, &stream, &clock).await;
+
+    assert_eq!(clock.waits(), 4);
+    assert_eq!(
+        stream.controls(),
+        [
+            StreamControl::Continue,
+            StreamControl::Continue,
+            StreamControl::Continue,
+            StreamControl::Stop
+        ]
+    );
+    assert_eq!(
+        store.steps(),
+        [
+            append(&["a"], None),
+            COMMITTED,
+            unknown(),
+            Step::RefusedAbort("attempt".to_owned())
+        ]
     );
 }
 
