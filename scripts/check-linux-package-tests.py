@@ -8,6 +8,7 @@ Each test makes a package of shell scripts in the place of the three binaries, s
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import signal
 import subprocess
@@ -21,10 +22,30 @@ ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], tex
 SPEC = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package-release.py")
 PACKAGE_RELEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PACKAGE_RELEASE)
+DIGEST = "sha256:" + "0" * 64
+TEST_IDENTITY = {
+    "catalog_id": "storyos.persistence.release-1", "catalog_checksum": DIGEST,
+    "migration_chain_id": "storyos.persistence.bootstrap.release-1.v3", "migration_chain_digest": DIGEST,
+    "database_schema_identity": DIGEST, "active_schema_version": "storyos.persistence.release-1.v3",
+    "public_release": "storyos.public.release.1", "route_catalog_id": "storyos.public.route-catalog.release-1.v1",
+    "route_catalog_sha256": DIGEST,
+}
+
+
+def storage(activate="echo STORYOS_STORAGE_ACTIVATION=Active", read=f"echo '{json.dumps(TEST_IDENTITY)}'"):
+    return f"""if [ "$#" -eq 1 ] && [ "$1" = --print-identity ]; then
+  {read}
+elif [ "$#" -eq 0 ] && [ -n "$STORYOS_STORAGE_ADMIN_URL" ]; then
+  {activate}
+else
+  exit 2
+fi"""
+
+
 PASSING = {
     "storyos-server": "exit 0",
     "storyos-worker": "exit 0",
-    "storyos-storage": "echo STORYOS_STORAGE_ACTIVATION=Active",
+    "storyos-storage": storage(),
 }
 
 
@@ -37,16 +58,16 @@ def write_package(package, binaries):
 
 
 def check(binaries, limit=120):
-    """Return the printed lines and the refusal of the check, or None when the check passes."""
+    """Return the printed lines, any refusal and the identity of a passing package."""
     printed = io.StringIO()
     with tempfile.TemporaryDirectory(prefix="linux-package-", dir=ROOT / "target") as package:
         write_package(package, binaries)
         try:
             with contextlib.redirect_stdout(printed):
-                PACKAGE_RELEASE.check_linux_package(package, limit)
+                identity = PACKAGE_RELEASE.check_linux_package(package, limit)
         except SystemExit as refusal:
-            return printed.getvalue(), str(refusal)
-    return printed.getvalue(), None
+            return printed.getvalue(), str(refusal), None
+    return printed.getvalue(), None, identity
 
 
 def package_containers():
@@ -63,29 +84,38 @@ class CheckLinuxPackageTests(unittest.TestCase):
         self.assertEqual(package_containers(), self.containers_before)
 
     def test_a_package_that_passes_each_check_passes(self):
-        printed, refusal = check(PASSING)
+        printed, refusal, identity = check(PASSING)
         self.assertIsNone(refusal, printed)
         self.assertIn("The Linux package passed its checks", printed)
+        self.assertEqual(json.loads(identity), TEST_IDENTITY)
+
+    def test_a_failed_identity_read_stops_before_activation(self):
+        printed, refusal, _ = check({**PASSING, "storyos-storage": storage(read="exit 1")})
+        self.assertEqual(refusal, "docker run failed with the status 1")
+        self.assertNotIn("Running storyos-storage against a new database", printed)
 
     def test_each_failed_check_fails_the_command(self):
         failures = {
             "storyos-server": "exit 1",
             "storyos-worker": "exit 1",
-            "storyos-storage": "echo 'storage activation refused' >&2; exit 1",
+            "storyos-storage": storage(activate="exit 1"),
         }
         for name, body in failures.items():
             with self.subTest(binary=name):
-                printed, refusal = check({**PASSING, name: body})
+                printed, refusal, _ = check({**PASSING, name: body})
                 self.assertIn("failed with the status 1", refusal)
                 self.assertNotIn("The Linux package passed its checks", printed)
+                if name == "storyos-storage":
+                    self.assertIn("Running storyos-storage against a new database", printed)
 
     def test_a_check_that_does_not_end_fails_the_command(self):
-        printed, refusal = check({**PASSING, "storyos-worker": "sleep 600"}, limit=5)
+        printed, refusal, _ = check({**PASSING, "storyos-worker": "sleep 600"}, limit=5)
         self.assertEqual(refusal, "docker run did not end in 5 s")
         self.assertNotIn("The Linux package passed its checks", printed)
 
     def test_a_storage_run_that_does_not_report_active_fails_the_command(self):
-        printed, refusal = check({**PASSING, "storyos-storage": "echo STORYOS_STORAGE_ACTIVATION=Refused"})
+        bad = storage(activate="echo STORYOS_STORAGE_ACTIVATION=Refused")
+        printed, refusal, _ = check({**PASSING, "storyos-storage": bad})
         self.assertEqual(refusal, "storyos-storage did not activate the database")
         self.assertNotIn("The Linux package passed its checks", printed)
 
