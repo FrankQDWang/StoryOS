@@ -9,6 +9,7 @@ use axum::Router;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use storyos_adapter_postgres::{AgentTraceCandidate, AgentTraceSelection};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
@@ -51,14 +52,57 @@ pub fn router_with_agent_trace(
 }
 
 #[derive(Deserialize)]
+struct Request {
+    origin: String,
+    session: String,
+    project_id: String,
+    #[serde(flatten)]
+    operation: Operation,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
-enum Request {
+enum Operation {
     Summary {
-        origin: String,
-        session: String,
-        project_id: String,
         run_id: String,
     },
+    Compare {
+        left: String,
+        right: String,
+    },
+    Find {
+        from_us: i64,
+        until_us: i64,
+        symptom: Symptom,
+        after: Option<String>,
+    },
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Symptom {
+    All,
+    Refused,
+    UnsuccessfulCapture,
+}
+
+impl Symptom {
+    // None means that the evidence cannot establish whether the symptom applies.
+    fn matches(&self, run: &AgentTraceCandidate) -> Option<bool> {
+        use storyos_core::{AgentRunStatus, CaptureOutcome};
+        match self {
+            Self::All => Some(true),
+            Self::Refused => Some(run.state == AgentRunStatus::Refused),
+            Self::UnsuccessfulCapture => match &run.capture {
+                None => Some(false),
+                Some(task) if task.evidence == "missing" => None,
+                Some(task) => Some(
+                    task.outcome == CaptureOutcome::StepLimit.label()
+                        || task.outcome == CaptureOutcome::Failed.label(),
+                ),
+            },
+        }
+    }
 }
 
 // A refusal closes the stream without any bytes, including for a missing Run.
@@ -78,11 +122,11 @@ async fn answer(state: &ServerState, mut stream: UnixStream) -> Option<()> {
 }
 
 async fn read(state: &ServerState, request: Request) -> Option<Value> {
-    let Request::Summary {
+    let Request {
         origin,
         session,
         project_id,
-        run_id,
+        operation,
     } = request;
     let mut headers = HeaderMap::new();
     let (_, host) = origin.split_once("://")?;
@@ -96,9 +140,88 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         return None;
     }
     let project_id = canonical_uuid(&project_id).ok()?;
-    let run_id = canonical_uuid(&run_id).ok()?;
     let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
     let reader = project_reader(state).await.ok()?;
+    let run_id = match operation {
+        Operation::Compare { left, right } => {
+            let left = canonical_uuid(&left).ok()?;
+            let right = canonical_uuid(&right).ok()?;
+            let runs = reader
+                .agent_trace_candidates(
+                    &scope,
+                    AgentTraceSelection::Pair {
+                        left: &left,
+                        right: &right,
+                    },
+                )
+                .await
+                .map_err(crate::create_agent_run::agent_run_read_error)
+                .ok()??;
+            let [a, b] = runs.as_slice() else { return None };
+            let (a, b) = if a.run_id == left { (a, b) } else { (b, a) };
+            return Some(json!({
+                "kind": "run_comparison", "project_id": project_id, "relation": relation(a, b),
+                "candidates": [candidate(a), candidate(b)],
+            }));
+        }
+        Operation::Find {
+            from_us,
+            until_us,
+            symptom,
+            after,
+        } => {
+            if from_us >= until_us {
+                return None;
+            }
+            let after = after.as_deref().map(canonical_uuid).transpose().ok()?;
+            let mut page = reader
+                .agent_trace_candidates(
+                    &scope,
+                    AgentTraceSelection::Page {
+                        after: after.as_deref(),
+                    },
+                )
+                .await
+                .map_err(crate::create_agent_run::agent_run_read_error)
+                .ok()??;
+            let next = if page.len() > AgentTraceSelection::PAGE_SIZE {
+                page.pop();
+                Some(page.last()?.run_id.clone())
+            } else {
+                None
+            };
+            let mut candidates = Vec::new();
+            let mut unknown_time = Vec::new();
+            let mut unknown_outcome = Vec::new();
+            for run in &page {
+                if run
+                    .time_us
+                    .is_some_and(|time| !(from_us..until_us).contains(&time))
+                {
+                    continue;
+                }
+                match symptom.matches(run) {
+                    None => unknown_outcome.push(candidate(run)),
+                    Some(false) => (),
+                    Some(true) if run.time_us.is_none() => unknown_time.push(candidate(run)),
+                    Some(true) => candidates.push(candidate(run)),
+                }
+            }
+            let incomplete = after.is_some()
+                || next.is_some()
+                || !unknown_time.is_empty()
+                || !unknown_outcome.is_empty();
+            return Some(json!({
+                "kind": "run_candidates", "project_id": project_id, "symptom": symptom,
+                "from_us": from_us, "until_us": until_us, "after": after, "next": next,
+                "scanned": page.len(), "truncated": next.is_some(),
+                "coverage": if incomplete { "incomplete" } else { "complete" },
+                "matches_on_page": match candidates.len() {0 => "none", 1 => "one", _ => "multiple"},
+                "candidates": candidates, "unknown_time": unknown_time, "unknown_outcome": unknown_outcome,
+            }));
+        }
+        Operation::Summary { run_id } => canonical_uuid(&run_id).ok()?,
+    };
     let run = reader
         .agent_trace_summary(&scope, &run_id)
         .await
@@ -118,4 +241,54 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         record["result_kinds"] = json!(run.task.result_kinds);
     }
     Some(record)
+}
+
+fn candidate(run: &AgentTraceCandidate) -> Value {
+    let mut record = json!({
+        "run_id": run.run_id,
+        "run_kind": run.kind.name(),
+        "state": storyos_application::wire_agent_run_status(run.state),
+        "conversation_id": run.conversation_id,
+        "predecessor_run_id": run.predecessor_run_id,
+        "version_of_run_id": run.version_of_run_id,
+        "parent_run_id": run.parent_run_id,
+        "capture_outcome": run.capture.as_ref().map(|capture| capture.outcome),
+        "time_kind": run.time_kind,
+        "time_us": run.time_us,
+        "interval": "unknown",
+    });
+    if let (Some(first), Some(last)) = (&run.first_source_run_id, &run.last_source_run_id) {
+        record["first_source_run_id"] = json!(first);
+        record["last_source_run_id"] = json!(last);
+    }
+    record
+}
+
+// Each link in a comparison is explicit. Two neighbours on a page need not be related.
+fn relation(left: &AgentTraceCandidate, right: &AgentTraceCandidate) -> &'static str {
+    if left.conversation_id.is_some()
+        && left.conversation_id == right.conversation_id
+        && left.version_of_run_id.as_ref().unwrap_or(&left.run_id)
+            == right.version_of_run_id.as_ref().unwrap_or(&right.run_id)
+    {
+        return "versions_of_turn";
+    }
+    for (from, to) in [(left, right), (right, left)] {
+        if from.first_source_run_id.as_ref() == Some(&to.run_id)
+            || from.last_source_run_id.as_ref() == Some(&to.run_id)
+        {
+            return "capture_source";
+        }
+        if from.parent_run_id.as_ref() == Some(&to.run_id) {
+            return "parent_and_subrun";
+        }
+        if from.predecessor_run_id.as_ref() == Some(&to.run_id) {
+            return if from.conversation_id == to.conversation_id {
+                "predecessor"
+            } else {
+                "branch_point"
+            };
+        }
+    }
+    "no_direct_link"
 }

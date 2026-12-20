@@ -14,7 +14,7 @@ pub(super) async fn mark_edit(admin: &Client, scope: &ProjectScope, chapter_id: 
 async fn a_later_edit_keeps_its_quiet_time_after_a_deferred_index_claim_expires() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    let chapter = chapter(&store, &admin, ["30b", "30c"], "30d", &texts()).await;
+    let chapter = chapter(&store, &admin, ["a9b", "a9c"], "a9d", &texts()).await;
     let scope = &chapter.scope;
     park_other_work(&admin, scope).await;
     wake(&admin, scope).await;

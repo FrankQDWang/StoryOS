@@ -25,7 +25,7 @@ use super::*;
 
 #[path = "agent_trace.rs"]
 mod agent_trace;
-pub use agent_trace::AgentTraceSummary;
+pub use agent_trace::{AgentTraceCandidate, AgentTraceSelection, AgentTraceSummary};
 #[path = "create_agent_run_assembled.rs"]
 mod assembled;
 #[path = "create_agent_run_context.rs"]

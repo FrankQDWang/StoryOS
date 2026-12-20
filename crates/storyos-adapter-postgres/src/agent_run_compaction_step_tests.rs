@@ -126,7 +126,11 @@ async fn a_later_run_step_compacts_while_the_tool_results_of_the_prior_response_
                                 FROM jsonb_array_elements(
                                   payload #> '{{operation_requirement,tool_results}}') AS source))
                       FROM storyos.context_assembly_manifests
-                     WHERE run_id = $1::text::uuid AND manifest_role = 'compaction'))::text",
+                     WHERE run_id = $1::text::uuid AND manifest_role = 'compaction'),
+                   (SELECT NOT (payload ? 'evidence')
+                      FROM storyos.model_attempts
+                     WHERE run_id = $1::text::uuid AND attempt_role = 'compaction'
+                       AND decision_position = 1))::text",
             sent("compaction"),
             sent("decision")
         ),
@@ -174,6 +178,8 @@ async fn a_later_run_step_compacts_while_the_tool_results_of_the_prior_response_
             stored.as_array().unwrap().len(),
             row[3].clone(),
             row[4].clone(),
+            // The summary request has only its serialized copy, with no second copy in the evidence.
+            row[5].clone(),
             record.status,
             matches!(record.decision, AgentRunDecisionInspect::Advisory { ref text, .. }
                 if text == ADVISORY_TEXT),
@@ -184,6 +190,7 @@ async fn a_later_run_step_compacts_while_the_tool_results_of_the_prior_response_
             2,
             json!("installed"),
             json!([summary_items, summary_calls]),
+            json!(true),
             AgentRunStatus::Completed,
             true,
         )

@@ -12,13 +12,13 @@ use storyos_application::{AgentRunWorkStore, BackgroundWork};
 async fn a_command_lock_wait_keeps_the_capture_queued_but_permits_the_author_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, gate) = stores().await;
-    let (scope, chapter, source) = project(&store, &gate, "308").await;
+    let (scope, chapter, source) = project(&store, &gate, "a98").await;
     let capture = start(&store, &scope, &source, "A capture.").await.unwrap();
     let author = Admission::default()
-        .admit(&store, &scope, &chapter, "309")
+        .admit(&store, &scope, &chapter, "a99")
         .await;
     let command = Admission::default()
-        .issued(&store, &scope, &chapter, "30a")
+        .issued(&store, &scope, &chapter, "a9a")
         .await;
 
     gate.batch_execute("BEGIN").await.unwrap();
