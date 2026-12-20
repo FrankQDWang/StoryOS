@@ -2,7 +2,7 @@
 //! commit keeps them for the next commit in place of a stop.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use storyos_core::NativeStreamItem;
 
@@ -11,7 +11,9 @@ use crate::model_gateway_ports::{
     CommittedCancellation, ContractFaultObserver, ContractFaultPoint, DispatchClaim, GatewayClock,
     ModelDispatchStore, ModelStreamSink, ResponseReference, StreamControl, StreamStop,
 };
-use crate::{ClaimedAgentRun, CompleteAgentRunError, DiagnosticField, DiagnosticId, SqlState};
+use crate::{
+    ClaimedAgentRun, CompleteAgentRunError, DiagnosticField, DiagnosticId, ElapsedMicros, SqlState,
+};
 
 /// The transactions of one commit before the sink defers its events to the next commit.
 const COMMIT_ATTEMPTS: u32 = 3;
@@ -73,7 +75,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
             }
             Ok(Some(StreamStop::StaleFence)) => {}
             Ok(Some(StreamStop::Cancelled(cancellation))) => self.cancellation = Some(cancellation),
-            Err(error) => append_failed(self.claim, self.dispatch, &error),
+            Err((error, elapsed)) => append_failed(self.claim, self.dispatch, &error, elapsed),
         }
         self.cancellation
     }
@@ -104,7 +106,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
                     .await;
                 return StreamControl::Continue;
             }
-            Err(error @ CompleteAgentRunError::Contended(_))
+            Err((error @ CompleteAgentRunError::Contended(_), elapsed))
                 if self.deferred < DEFERRED_COMMITS =>
             {
                 if self.pending.is_empty() {
@@ -117,6 +119,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
                 tracing::warn!(
                     run_id = DiagnosticId(&self.claim.run_id).diagnostic(),
                     model_attempt_id = RunReference::Dispatched(self.dispatch).diagnostic(),
+                    elapsed_us = ElapsedMicros(elapsed).diagnostic(),
                     reason = error.diagnostic(),
                     sql_state = SqlState(&error).diagnostic(),
                     "Model Stream Event append deferred"
@@ -124,8 +127,8 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
                 return StreamControl::Continue;
             }
             Ok(Some(stop)) => Some(stop),
-            Err(error) => {
-                append_failed(self.claim, self.dispatch, &error);
+            Err((error, elapsed)) => {
+                append_failed(self.claim, self.dispatch, &error, elapsed);
                 None
             }
         };
@@ -138,12 +141,13 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         StreamControl::Stop
     }
 
-    /// A contended transaction runs again, after a delay, until the attempts end.
+    /// One commit includes its immediate retries and their waits, up to success or failure.
     async fn try_commit(
         &self,
         events: &[NativeStreamItem],
         reference: Option<&ResponseReference>,
-    ) -> Result<Option<StreamStop>, CompleteAgentRunError> {
+    ) -> Result<Option<StreamStop>, (CompleteAgentRunError, Duration)> {
+        let started = Instant::now();
         let mut attempt = 1;
         loop {
             match self
@@ -155,7 +159,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
                     self.clock.wait(self.retry_delay(attempt)).await;
                     attempt += 1;
                 }
-                result => return result,
+                result => return result.map_err(|error| (error, started.elapsed())),
             }
         }
     }
@@ -181,10 +185,16 @@ impl<S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock> ModelStre
     }
 }
 
-fn append_failed(claim: &ClaimedAgentRun, dispatch: &DispatchClaim, error: &CompleteAgentRunError) {
+fn append_failed(
+    claim: &ClaimedAgentRun,
+    dispatch: &DispatchClaim,
+    error: &CompleteAgentRunError,
+    elapsed: Duration,
+) {
     tracing::warn!(
         run_id = DiagnosticId(&claim.run_id).diagnostic(),
         model_attempt_id = RunReference::Dispatched(dispatch).diagnostic(),
+        elapsed_us = ElapsedMicros(elapsed).diagnostic(),
         reason = error.diagnostic(),
         sql_state = SqlState(error).diagnostic(),
         "Model Stream Event append failed"
