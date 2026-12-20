@@ -293,6 +293,13 @@ async fn a_settled_create_stays_when_the_author_cancels_the_run_later() {
     .await
     .unwrap();
 
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.calls[0].tool.effect(), Some("memory_write"));
+
     let created = "The Host created the Memory entry 1 with the title \"铜铃\".";
     let status = calls(&admin, &run_id).await;
     assert_eq!(

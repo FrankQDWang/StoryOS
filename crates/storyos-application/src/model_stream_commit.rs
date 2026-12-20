@@ -27,7 +27,7 @@ pub(crate) struct GatewaySink<'a, S, O, C> {
     claim: &'a ClaimedAgentRun,
     dispatch: &'a DispatchClaim,
     cancellation: Option<CommittedCancellation>,
-    /// The events and the reference that are not durable yet, in stream order.
+    /// A deferred batch must survive the return to the caller.
     pending: Vec<NativeStreamItem>,
     pending_reference: Option<ResponseReference>,
     deferred: u64,
@@ -62,7 +62,10 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         if self.pending.is_empty() && self.pending_reference.is_none() {
             return self.cancellation;
         }
-        match self.commit_pending().await {
+        match self
+            .try_commit(&self.pending, self.pending_reference.as_ref())
+            .await
+        {
             Ok(None) => {
                 self.observer
                     .reached(ContractFaultPoint::StreamCommitted)
@@ -80,12 +83,21 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         events: &[NativeStreamItem],
         reference: Option<&ResponseReference>,
     ) -> StreamControl {
-        self.pending.extend_from_slice(events);
-        if let Some(reference) = reference {
-            self.pending_reference = Some(reference.clone());
-        }
-        let stop = match self.commit_pending().await {
+        // The caller keeps the batch through immediate retries. The store needs
+        // one ordered slice when earlier events also wait for a commit.
+        let batch = if self.pending.is_empty() {
+            events
+        } else {
+            self.pending.extend_from_slice(events);
+            &self.pending
+        };
+        let result = self
+            .try_commit(batch, reference.or(self.pending_reference.as_ref()))
+            .await;
+        let stop = match result {
             Ok(None) => {
+                self.pending.clear();
+                self.pending_reference = None;
                 self.deferred = 0;
                 self.observer
                     .reached(ContractFaultPoint::StreamCommitted)
@@ -95,6 +107,12 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
             Err(error @ CompleteAgentRunError::Contended(_))
                 if self.deferred < DEFERRED_COMMITS =>
             {
+                if self.pending.is_empty() {
+                    self.pending.extend_from_slice(events);
+                }
+                if let Some(reference) = reference {
+                    self.pending_reference = Some(reference.clone());
+                }
                 self.deferred += 1;
                 tracing::warn!(
                     run_id = DiagnosticId(&self.claim.run_id).diagnostic(),
@@ -120,26 +138,19 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         StreamControl::Stop
     }
 
-    /// Commits all pending values in one transaction. A contended transaction runs again, after a
-    /// delay, until the attempts end.
-    async fn commit_pending(&mut self) -> Result<Option<StreamStop>, CompleteAgentRunError> {
+    /// A contended transaction runs again, after a delay, until the attempts end.
+    async fn try_commit(
+        &self,
+        events: &[NativeStreamItem],
+        reference: Option<&ResponseReference>,
+    ) -> Result<Option<StreamStop>, CompleteAgentRunError> {
         let mut attempt = 1;
         loop {
             match self
                 .store
-                .append_model_stream_events(
-                    self.claim,
-                    self.dispatch,
-                    &self.pending,
-                    self.pending_reference.as_ref(),
-                )
+                .append_model_stream_events(self.claim, self.dispatch, events, reference)
                 .await
             {
-                Ok(None) => {
-                    self.pending.clear();
-                    self.pending_reference = None;
-                    return Ok(None);
-                }
                 Err(CompleteAgentRunError::Contended(_)) if attempt < COMMIT_ATTEMPTS => {
                     self.clock.wait(self.retry_delay(attempt)).await;
                     attempt += 1;

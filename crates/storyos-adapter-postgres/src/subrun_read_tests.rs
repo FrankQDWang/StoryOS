@@ -264,6 +264,67 @@ async fn the_record_of_a_subrun_answers_only_for_a_subrun_of_the_project() {
         ),
         (true, None, None, None)
     );
+
+    assert!(
+        store
+            .agent_trace_calls(&other, &subrun, /*after*/ None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // A Host Tool Registration of a previous release can still own a Subrun.
+    let earlier = uuid::Uuid::now_v7().to_string();
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET tool_registration_revision = $2::text::uuid
+          WHERE run_id = $1::text::uuid AND function_name = 'start_subrun'",
+            &[&run_id, &earlier],
+        )
+        .await
+        .unwrap();
+    let parent_calls = async || {
+        store
+            .agent_trace_calls(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert!(parent_calls().await.calls[0].subrun_id.is_none());
+    admin.execute(
+        "UPDATE storyos.model_attempts SET payload = jsonb_set(payload, '{step_snapshot,tool_exposure,tools}',
+            replace((payload #> '{step_snapshot,tool_exposure,tools}')::text, $2, $3)::jsonb)
+          WHERE run_id = $1::text::uuid AND decision_position = 0 AND attempt_role = 'decision'",
+        &[&run_id, &storyos_core::HOST_TOOL_REGISTRATION.revision, &earlier],
+    ).await.unwrap();
+    let parent = parent_calls().await;
+    assert_eq!(parent.calls[0].subrun_id.as_ref(), Some(&subrun));
+    let child = store
+        .agent_trace_calls(&scope, &subrun, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        child.parent_tool_call_id.as_ref(),
+        Some(&parent.calls[0].tool_call_id)
+    );
+    // A Subrun Request must name the parent of its own ToolCall.
+    admin.execute(
+        "UPDATE storyos.subrun_requests SET parent_run_id = $2::text::uuid WHERE subrun_run_id = $1::text::uuid",
+        &[&subrun, &background],
+    ).await.unwrap();
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(page.calls.iter().all(|call| call.subrun_id.is_none()));
+    assert!(
+        store
+            .agent_trace_calls(&scope, &subrun, /*after*/ None)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 /// Item 2 of #1836: on the Agent Plan Registration, a text that the Subrun writes among its

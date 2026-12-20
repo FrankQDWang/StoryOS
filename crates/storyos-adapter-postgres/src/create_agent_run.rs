@@ -26,6 +26,9 @@ use super::*;
 #[path = "agent_trace.rs"]
 mod agent_trace;
 pub use agent_trace::{AgentTraceCandidate, AgentTraceSelection, AgentTraceSummary};
+#[path = "agent_trace_calls.rs"]
+mod agent_trace_calls;
+pub use agent_trace_calls::{AgentTraceCall, AgentTraceCalls};
 #[path = "agent_trace_steps.rs"]
 mod agent_trace_steps;
 pub use agent_trace_steps::{AgentTraceAttempt, AgentTraceSteps};

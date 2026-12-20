@@ -6,12 +6,13 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT};
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, CancelAgentRunInput, CompleteAgentRunError,
-    ContractFaultObserver, ContractFaultPoint, NoContractFaults, PauseAgentRunInput, ProjectScope,
+    AgentRunReadSelection, AgentRunReadStore, CancelAgentRunInput, ClaimedAgentRun,
+    CompleteAgentRunError, ContractFaultObserver, ContractFaultPoint, DispatchClaim,
+    ModelDispatchStore, NoContractFaults, PauseAgentRunInput, ProjectScope, StreamStop,
     complete_agent_run,
 };
 
-use super::tests::{parent, records, scripted, start, stopped_end, subrun_calls, subruns};
+use super::tests::{parent, records, scripted, start, subrun_calls, subrun_states, subruns};
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_steering::{cancellation, steering};
@@ -223,43 +224,153 @@ async fn a_pause_of_the_parent_continues_the_same_subrun_after_the_steering_inpu
     );
 }
 
-/// Items 2 and 7 of #436: when another Worker takes the parent over after a lost lease while its
-/// fourth Subrun works, the work of the earlier claim stops, and the next claim of the parent
-/// continues the same fourth Subrun. The limit of 4 Subrun Requests
-/// does not refuse the call that has its Subrun Request, and the call settles with the answer.
+/// Expire the parent lease at the first dispatch of the fourth Subrun.
+struct AtDispatch<'a> {
+    store: &'a PostgresProjectReader,
+    admin: &'a Client,
+    parent: &'a ClaimedAgentRun,
+    reached: std::sync::Mutex<usize>,
+    takeover: std::sync::Mutex<Option<ClaimedAgentRun>>,
+}
+
+impl AtDispatch<'_> {
+    async fn quiet_commit(&self, claim: &ClaimedAgentRun) -> Option<StreamStop> {
+        let row = self
+            .admin
+            .query_one(
+                "SELECT attempt.model_attempt_id::text
+               FROM storyos.agent_runs AS run
+               JOIN storyos.model_attempts AS attempt USING (owner_user_id, project_id, run_id)
+              WHERE run.run_id = $1::text::uuid AND run.status = 'claimed'
+                AND attempt.attempt_role = 'decision'
+                AND attempt.decision_position = run.active_decision_position",
+                &[&claim.run_id],
+            )
+            .await
+            .unwrap();
+        let dispatch = DispatchClaim {
+            model_attempt_id: row.get(0),
+        };
+        self.store
+            .append_model_stream_events(claim, &dispatch, &[], /*reference*/ None)
+            .await
+            .unwrap()
+    }
+}
+
+impl ContractFaultObserver for AtDispatch<'_> {
+    async fn reached(&self, point: ContractFaultPoint) {
+        if point != ContractFaultPoint::DispatchClaimed {
+            return;
+        }
+        let count = {
+            let mut reached = self.reached.lock().unwrap();
+            *reached += 1;
+            *reached
+        };
+        // The parent makes one request. Each of the first three Subruns makes two.
+        if count != 8 {
+            return;
+        }
+        let row = self
+            .admin
+            .query_one(
+                "SELECT child.run_id::text, child.fence_token
+               FROM storyos.subrun_requests AS request
+               JOIN storyos.agent_runs AS child
+                 ON (child.owner_user_id, child.project_id, child.run_id) =
+                    (request.owner_user_id, request.project_id, request.subrun_run_id)
+              WHERE request.parent_run_id = $1::text::uuid AND child.status = 'claimed'",
+                &[&self.parent.run_id],
+            )
+            .await
+            .unwrap();
+        let child = ClaimedAgentRun {
+            project_scope: self.parent.project_scope.clone(),
+            run_id: row.get(0),
+            fence_token: row.get(1),
+        };
+        // The parent has a Decision. Its Subrun still accepts an empty batch until the
+        // parent lease expires. Check the same child fence before the next claim.
+        assert_eq!(
+            self.quiet_commit(self.parent).await,
+            Some(StreamStop::StaleFence)
+        );
+        assert_eq!(self.quiet_commit(&child).await, None);
+        self.admin.execute(
+            "UPDATE storyos.agent_runs SET lease_expires_at = clock_timestamp() - interval '1 second'
+              WHERE run_id = $1::text::uuid",
+            &[&self.parent.run_id],
+        ).await.unwrap();
+        assert_eq!(
+            self.quiet_commit(&child).await,
+            Some(StreamStop::StaleFence)
+        );
+        let takeover = claim_in_project(self.store, &self.parent.project_scope)
+            .await
+            .unwrap();
+        assert_eq!(takeover.run_id, self.parent.run_id);
+        *self.takeover.lock().unwrap() = Some(takeover);
+    }
+}
+
+/// The old Subrun must stop even at a quiet interval. The next Worker continues the same
+/// fourth Subrun. The limit of four Subrun Requests must not refuse that existing request.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_lost_lease_of_the_parent_continues_the_same_fourth_subrun() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The parent claims its first request, and each of the first three Subruns claims two: its
-    // read and its `finish` call (ADR 0111).
-    let script = "SCRIPT:start_subrun 4";
-    let end = stopped_end(&store, &admin, ["764", "765"], script, 8).await;
+    let (scope, run_id) = scripted(&store, &admin, "764", "765", "SCRIPT:start_subrun 4").await;
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    let observer = AtDispatch {
+        store: &store,
+        admin: &admin,
+        parent: &claim,
+        reached: std::sync::Mutex::default(),
+        takeover: std::sync::Mutex::default(),
+    };
+    let stopped = complete_agent_run(&store, &FakeDestination, &observer, &RuntimeClock, &claim);
+    assert!(matches!(
+        stopped.await,
+        Err(CompleteAgentRunError::StaleFence)
+    ));
+    let before = subruns(&admin, &run_id).await;
+    let states = subrun_states(&admin, &run_id).await;
+    let takeover = observer.takeover.into_inner().unwrap().unwrap();
+    let end = complete_agent_run(
+        &store,
+        &FakeDestination,
+        &NoContractFaults,
+        &RuntimeClock,
+        &takeover,
+    );
+    Box::pin(end).await.unwrap();
+    assert_eq!(subruns(&admin, &run_id).await, before);
     // The fake destination answers the brief of each Subrun with its advice text.
     let answer = storyos_core::ADVISORY_TEXT;
 
-    // The work of the fourth Subrun stopped after its first claim, and the next claim of the
-    // parent continued the same Subrun.
     assert_eq!(
-        end,
-        json!([
-            true,
-            [
+        (
+            states,
+            subrun_calls(&admin, &run_id).await,
+            records(&admin, &run_id).await[1].clone()
+        ),
+        (
+            json!([
                 ["completed", 2],
                 ["completed", 2],
                 ["completed", 2],
                 ["claimed", 1]
-            ],
-            true,
-            [
+            ]),
+            json!([
                 ["settled", null, answer],
                 ["settled", null, answer],
                 ["settled", null, answer],
                 ["settled", null, answer]
-            ],
-            "completed"
-        ])
+            ]),
+            json!("completed"),
+        )
     );
 }
 
