@@ -3,7 +3,7 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    DiagnosticField, DiagnosticId, ProjectCommandEnvelope, ProjectCommandError,
+    CommandCorrelation, DiagnosticField, ProjectCommandEnvelope, ProjectCommandError,
     ProjectCommandSettlement,
 };
 use storyos_core::TransitionOutcome;
@@ -142,7 +142,7 @@ pub(crate) struct LockedProject {
     project_id = envelope.project_scope.project_id.diagnostic(),
     command_id = tracing::field::Empty,
     author_command_admission_id = tracing::field::Empty,
-    correlation_id = DiagnosticId(&envelope.correlation_id).diagnostic(),
+    correlation_id = CommandCorrelation::from(envelope).diagnostic(),
     outcome = tracing::field::Empty,
 ))]
 pub(crate) async fn settle_project_command<C: ProjectCommand>(

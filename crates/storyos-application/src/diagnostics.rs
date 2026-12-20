@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::sync::OnceLock;
 
-/// A safe identifier, a static category, or a counter that a `tracing` field may record.
+/// A safe identifier, a static category, a counter, or an elapsed time in microseconds.
 ///
 /// The value never derives from author text, a prompt, a payload, or a secret.
 pub trait DiagnosticField {
@@ -19,6 +19,17 @@ impl DiagnosticField for &'static str {
 
     fn diagnostic(&self) -> Self::Value<'_> {
         self
+    }
+}
+
+/// The elapsed time of one operation in microseconds.
+pub struct ElapsedMicros(pub std::time::Duration);
+
+impl DiagnosticField for ElapsedMicros {
+    type Value<'a> = u64;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        u64::try_from(self.0.as_micros()).unwrap_or(u64::MAX)
     }
 }
 
@@ -73,6 +84,35 @@ impl DiagnosticField for DiagnosticId<'_> {
 
     fn diagnostic(&self) -> Self::Value<'_> {
         self.0
+    }
+}
+
+/// A validated correlation ID that can also be the idempotency key.
+pub struct CommandCorrelation<'a> {
+    pub id: &'a str,
+    pub idempotency_key: &'a str,
+}
+
+impl<'a> From<&'a crate::ProjectCommandEnvelope> for CommandCorrelation<'a> {
+    fn from(envelope: &'a crate::ProjectCommandEnvelope) -> Self {
+        Self {
+            id: &envelope.correlation_id,
+            idempotency_key: &envelope.challenge_binding.idempotency_key,
+        }
+    }
+}
+
+impl DiagnosticField for CommandCorrelation<'_> {
+    type Value<'b>
+        = Option<&'b str>
+    where
+        Self: 'b;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        // The key is a canonical UUID. Omit other UUID forms because they can encode the same key.
+        (self.id.len() == self.idempotency_key.len()
+            && !self.id.eq_ignore_ascii_case(self.idempotency_key))
+        .then_some(self.id)
     }
 }
 
