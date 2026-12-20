@@ -114,8 +114,8 @@ pub use agent_run_control::{
     SteeringRetained,
 };
 pub use agent_run_work::{
-    AgentRunWorkStore, ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError,
-    claim_next_agent_run,
+    AgentRunClaim, AgentRunWorkStore, BackgroundWork, ClaimedAgentRun, CompleteAgentRun,
+    CompleteAgentRunError, claim_next_agent_run,
 };
 pub use chapter_query::{ChapterQueryFacts, ChapterQueryReader, OpenChapter, open_chapter};
 pub use create_agent_run::{

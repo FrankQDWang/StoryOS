@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use storyos_application::{
-    AgentRunWorkStore, ClaimedAgentRun, ClaimedArchiveExport, ClaimedExportWork,
+    AgentRunWorkStore, BackgroundWork, ClaimedAgentRun, ClaimedArchiveExport, ClaimedExportWork,
     ClaimedPassageIndex, ClaimedReadableExport, CompleteAgentRun, CompleteAgentRunError,
     CompleteArchiveExport, CompleteArchiveExportError, CompleteReadableExport,
     CompleteReadableExportError, ContractFaultObserver, DiagnosticField, DiagnosticId,
@@ -17,6 +17,11 @@ use storyos_application::{
     complete_agent_run_with_destinations, complete_archive_export, complete_readable_export,
     step_passage_index_work,
 };
+
+mod background;
+mod retry;
+use background::Background;
+use retry::{Retry, retry};
 
 const ATTEMPTS: u64 = 4;
 const SERIALIZATION_FAILURE: &str = "40001";
@@ -93,9 +98,9 @@ async fn turns<
     destination: &ModelDestination<A, O, T, E>,
     mut wake: mpsc::Receiver<W>,
 ) {
-    let mut index = None;
+    let mut background = Background::default();
     loop {
-        if !step(store, destination, &mut index).await {
+        if !step(store, destination, &mut background).await {
             idle_wait(&mut wake).await;
         }
     }
@@ -123,7 +128,8 @@ pub async fn run_once<
     store: &impl WorkerStore,
     destination: &ModelDestination<A, O, T, E>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    match claim_next_work::<A>(store, Retry::SerializationFailure).await? {
+    let mut background = Background::default();
+    match claim_next_work::<A>(store, Retry::SerializationFailure, &mut background).await? {
         NextWork::Export(ClaimedExportWork::Readable(claim)) => {
             readable_export_claim(store, &claim, Retry::SerializationFailure).await?;
             Ok(())
@@ -138,12 +144,15 @@ pub async fn run_once<
                 Err(error) => Err(error.into()),
             }
         }
-        NextWork::MemoryWork => Ok(()),
+        NextWork::MemoryWork | NextWork::Deferred => Ok(()),
         NextWork::None => {
-            let mut index = None;
-            passage_index_step(store, &destination.embeddings, &mut index).await?;
-            while index.is_some() {
-                passage_index_step(store, &destination.embeddings, &mut index).await?;
+            passage_index_step(store, &destination.embeddings, &mut background.index).await?;
+            while background.index.is_some() {
+                background.observe(store.background_work().await?);
+                if background.index.is_none() {
+                    break;
+                }
+                passage_index_step(store, &destination.embeddings, &mut background.index).await?;
             }
             Ok(())
         }
@@ -156,6 +165,7 @@ enum NextWork {
     Export(ClaimedExportWork),
     AgentRun(ClaimedAgentRun),
     MemoryWork,
+    Deferred,
     None,
 }
 
@@ -164,14 +174,20 @@ enum NextWork {
 async fn claim_next_work<A: ModelProviderAdapter>(
     store: &impl WorkerStore,
     retry: Retry,
+    background: &mut Background,
 ) -> Result<NextWork, ProjectReadError> {
     let export = || claim_next_export_work(store);
     if let Some(claim) = claim_with("claim_next_export_work", retry, export).await? {
         return Ok(NextWork::Export(claim));
     }
     let run = || claim_next_agent_run(store, A::ADAPTERS);
-    if let Some(claim) = claim_with("claim_next_agent_run", retry, run).await? {
+    let next = claim_with("claim_next_agent_run", retry, run).await?;
+    background.observe(next.background);
+    if let Some(claim) = next.run {
         return Ok(NextWork::AgentRun(claim));
+    }
+    if next.background == BackgroundWork::DeferredForCommand {
+        return Ok(NextWork::Deferred);
     }
     let memory = || memory_work_claim(store);
     Ok(if claim_with("memory_work_claim", retry, memory).await? {
@@ -220,7 +236,9 @@ where
 pub async fn claim_only<A: ModelProviderAdapter, E: EmbeddingProviderAdapter>(
     store: &impl WorkerStore,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if let NextWork::None = claim_next_work::<A>(store, Retry::EachFailure).await? {
+    if let NextWork::None =
+        claim_next_work::<A>(store, Retry::EachFailure, &mut Background::default()).await?
+    {
         claim_index::<E>(store).await?;
     }
     Ok(())
@@ -234,9 +252,10 @@ async fn step<
 >(
     store: &impl WorkerStore,
     destination: &ModelDestination<A, O, T, E>,
-    index: &mut Option<ClaimedPassageIndex>,
+    background: &mut Background,
 ) -> bool {
-    match claim_next_work::<A>(store, Retry::EachFailure).await {
+    let next = claim_next_work::<A>(store, Retry::EachFailure, background).await;
+    match next {
         Ok(NextWork::Export(ClaimedExportWork::Readable(claim))) => matches!(
             readable_export_claim(store, &claim, Retry::EachFailure).await,
             Ok(_) | Err(CompleteReadableExportError::StaleFence)
@@ -250,9 +269,12 @@ async fn step<
             Ok(_) | Err(CompleteAgentRunError::StaleFence)
         ),
         Ok(NextWork::MemoryWork) => true,
-        Ok(NextWork::None) => passage_index_step(store, &destination.embeddings, index)
-            .await
-            .unwrap_or(false),
+        Ok(NextWork::Deferred) => false,
+        Ok(NextWork::None) => {
+            passage_index_step(store, &destination.embeddings, &mut background.index)
+                .await
+                .unwrap_or(false)
+        }
         Err(_) => false,
     }
 }
@@ -268,9 +290,9 @@ async fn claim_index<E: EmbeddingProviderAdapter>(
 
 /// The index work comes after each other claim, also after a schedule row of background Memory
 /// work (ADR 0095). The step does the next step of the held claim, or it claims the next
-/// work and does its first step. The claim stays held while its steps write rows, so each turn of
-/// the loop sends at most one embedding request, and the next turn claims the other work first.
-/// Returns whether it did a step.
+/// work and does its first step. Each step sends at most one embedding request. A command lock
+/// wait between steps drops the local claim and leaves the lease to expire. Otherwise the next
+/// turn claims other work first and then continues the held claim. Returns whether it did a step.
 async fn passage_index_step<E: EmbeddingProviderAdapter>(
     store: &impl WorkerStore,
     embeddings: &E,
@@ -434,63 +456,6 @@ struct RuntimeClock;
 impl GatewayClock for RuntimeClock {
     async fn wait(&self, delay: Duration) {
         tokio::time::sleep(delay).await;
-    }
-}
-
-/// The failed completions that the Worker runs again, for at most `ATTEMPTS` attempts.
-#[derive(Clone, Copy)]
-enum Retry {
-    /// The loop runs each failed completion again.
-    EachFailure,
-    /// `run_once` runs only a serialization failure again, so that it settles a contended claim as
-    /// the loop does.
-    SerializationFailure,
-}
-
-/// Runs the completion until it succeeds, the fence is stale, or the policy stops the attempts.
-/// Records the attempt and the outcome on the current claim span.
-async fn retry<T, E, F>(
-    policy: Retry,
-    mut complete: impl FnMut() -> F,
-    stale: impl Fn(&E) -> bool,
-) -> Result<T, E>
-where
-    T: DiagnosticField,
-    E: DiagnosticField + std::error::Error + 'static,
-    F: Future<Output = Result<T, E>>,
-{
-    let started = Instant::now();
-    let mut attempt = 1;
-    loop {
-        tracing::Span::current().record("attempt", attempt.diagnostic());
-        let attempt_start = Instant::now();
-        let result = complete().await;
-        match &result {
-            Ok(completed) => {
-                tracing::Span::current().record("outcome", completed.diagnostic());
-            }
-            Err(error) => {
-                if !stale(error) {
-                    tracing::warn!(
-                        attempt = attempt.diagnostic(),
-                        elapsed_us = ElapsedMicros(attempt_start.elapsed()).diagnostic(),
-                        reason = error.diagnostic(),
-                        sql_state = SqlState(error).diagnostic(),
-                        "Worker attempt failed"
-                    );
-                    let retry = matches!(policy, Retry::EachFailure)
-                        || SqlState(error).diagnostic().as_deref() == Some(SERIALIZATION_FAILURE);
-                    if attempt < ATTEMPTS && retry {
-                        attempt += 1;
-                        continue;
-                    }
-                }
-                tracing::Span::current().record("outcome", error.diagnostic());
-            }
-        }
-        tracing::Span::current()
-            .record("elapsed_us", ElapsedMicros(started.elapsed()).diagnostic());
-        return result;
     }
 }
 

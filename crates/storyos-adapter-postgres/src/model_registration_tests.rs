@@ -42,11 +42,13 @@ async fn fake_worker_skips_an_agent_plan_run_that_only_the_agent_plan_worker_cla
         .claim_next_agent_run(FakeDestination::ADAPTERS)
         .await
         .unwrap()
+        .run
         .unwrap();
     let agent_plan_claim = store
         .claim_next_agent_run(UnreachableAgentPlan::ADAPTERS)
         .await
         .unwrap()
+        .run
         .unwrap();
     assert_eq!(
         (&fake_claim.run_id, &agent_plan_claim.run_id),
