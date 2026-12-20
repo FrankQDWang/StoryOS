@@ -146,9 +146,9 @@ it("starts one fresh read for a burst even when the earlier read fails", async (
     await panel.show({ ...props, saveState: "saved" });
   }
   const during = count;
-  // The Server returns 503 when the required watermark is not ready.
-  await first.finish(jsonResponse({ schema_id: "storyos.problem.v1", code: "projection_not_ready",
-    message: "The required statistics projection watermark is not ready." }, 503));
+  // The statistics read maps a store fault to service_unavailable.
+  await first.finish(jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+    message: "The Project store is unavailable." }, 503));
   await expect.poll(panel.watermark).toBe("12");
   expect({ during, count, unexpected: panel.unexpected }).toEqual({ during: 1, count: 2, unexpected: [] });
 });
