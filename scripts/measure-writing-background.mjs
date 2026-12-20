@@ -69,11 +69,18 @@ async function holdCommand(baseUrl, { projectId, fetchImpl }) {
       AND state = 'active' AND wait_event_type = 'Lock'`) === "1", "The Server did not wait.");
     return async () => {
       await release();
-      const result = await blocked;
+      // The long Serializable transaction can conflict with the work that ran during the wait.
+      let retries = 0;
+      const result = await blocked.catch((error) => {
+        if (error.status !== 503 || JSON.parse(error.responseBody).code !== "project_store_unavailable") throw error;
+        ++retries;
+        return rename();
+      });
       assert.equal(result.effect.kind, "authoritative_applied");
       assert.deepEqual((await rename()).effect, result.effect);
       assert.equal(await sql(`SELECT count(*) FROM storyos.domain_receipts
         WHERE project_id = '${projectId}' AND idempotency_key = '${key}'`), "1");
+      return retries;
     };
   } catch (error) {
     await release();
@@ -160,8 +167,8 @@ export async function setup(baseUrl, mode) {
     if (mode === "control") {
       assert.deepEqual(during, empty);
       assert.deepEqual(current, full);
-      await unlock();
-      return { initial, during, current };
+      const retries = await unlock();
+      return { initial, during, current, retries };
     }
     assert.deepEqual(during, initial);
     assert.ok(await marker() === marked);
@@ -175,11 +182,11 @@ export async function setup(baseUrl, mode) {
     await until(() => events.deferred === 2, "The next Worker did not defer.");
     assert.deepEqual(await state(), initial);
     assert.ok(await marker() === marked);
-    let delay, catchUp;
+    let delay, catchUp, retries;
     await withOtherWait(async () => {
       const end = performance.now();
       delay = Math.round(end - started);
-      await unlock();
+      retries = await unlock();
       await until(() => events.resumed === 1, "The Worker did not resume.");
       await until(async () => (await captures()).settled === 3 && (await state()).index === 0,
         "The Worker did not catch up.");
@@ -191,7 +198,7 @@ export async function setup(baseUrl, mode) {
     assert.deepEqual(completed, full);
     assert.deepEqual(events, { deferred: 2, resumed: 1 });
     await recovered();
-    return { initial, during, current, delay, catchUp, after, completed, events };
+    return { initial, during, current, delay, catchUp, after, completed, events, retries };
   }
   return { watch, unlock, finish };
 }
