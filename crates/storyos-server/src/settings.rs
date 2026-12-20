@@ -20,6 +20,7 @@ const KEYS: &[&str] = &[
     "database_max_connections",
     "test_allow_multiple_bootstrap_sessions",
     "skills_dir",
+    "agent_trace_dir",
 ];
 
 /// The `STORYOS_` settings of the Server. Each secret is a `SecretString`.
@@ -44,6 +45,8 @@ pub struct ServerSettings {
     pub test_allow_multiple_bootstrap_sessions: Option<String>,
     /// The Skill directory of the deployment (ADR 0089). An absent value gives no Skill.
     pub skills_dir: Option<std::path::PathBuf>,
+    /// A new private directory for the local Agent Trace socket. Absent disables it.
+    pub agent_trace_dir: Option<std::path::PathBuf>,
 }
 
 impl ServerSettings {
