@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 
 import {
-  getStatistics,
   StoryOSProtocolError,
   type GetStatisticsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
-import type { ProjectReads } from "./project-reads.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "./local-edit-journal.ts";
+import { startStatisticsRead, type ProjectReads } from "./project-reads.ts";
+
+type Reading = { cancel: () => void; refresh?: () => Promise<void>; idle?: ReturnType<typeof setTimeout> };
+
+function stop(request: Reading | undefined) {
+  if (!request) return;
+  clearTimeout(request.idle);
+  request.cancel();
+}
 
 type StatisticsOutcome =
   | { kind: "ready"; page: GetStatisticsResponse }
@@ -49,50 +57,75 @@ export function ManuscriptStatisticsPanel({
   /** The reads of the open. The first read of the open uses its statistics read (#1937). */
   reads?: ProjectReads | undefined;
 }) {
-  const [outcome, setOutcome] = useState<StatisticsOutcome | undefined>(undefined);
+  const [answer, setAnswer] = useState<{ projectId: string; outcome: StatisticsOutcome }>();
+  const outcome = answer?.projectId === projectId ? answer.outcome : undefined;
   const shownCount = useShownChapterCharacterCount();
-  // The open, the Chapter, the tree revision, and the save state of the last read, and `saving` when a save started
-  // after it. Only the latest read sets the outcome.
-  const last = useRef<{ open: unknown; chapterId: string; treeRevision: string | undefined; saveState: string;
-    saving: boolean; sequence: number }>(undefined);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
+  const last = useRef<{ projectId: string; open: unknown; chapterId: string; treeRevision: string | undefined;
+    saveState: string; saving: boolean }>(undefined);
+  const reading = useRef<Reading>(undefined);
+  useEffect(() => () => {
+    stop(reading.current);
+    reading.current = undefined;
+    last.current = undefined;
   }, []);
 
   useEffect(() => {
-    const early = reads?.take("statistics");
+    const early = reads?.takeStatistics();
     const earlier = last.current;
+    const sameChapter = earlier !== undefined && earlier.projectId === projectId
+      && earlier.open === open && earlier.chapterId === currentChapterId;
     if (saveState === "saving") {
-      if (earlier !== undefined) last.current = { ...earlier, saving: true };
+      early?.cancel();
+      if (sameChapter) clearTimeout(reading.current?.idle);
+      else {
+        stop(reading.current);
+        reading.current = undefined;
+      }
+      last.current = sameChapter ? { ...earlier, saving: true } : undefined;
       return;
     }
-    // The read does not wait for the tree read, so the first tree of an open does not start a second read. A later
-    // tree of the same open, for example after a new Chapter, and each change of the save state read again.
-    // A later tree with the same revision changes only `openTree`, and reads nothing again.
-    if (earlier !== undefined && earlier.open === open && earlier.chapterId === currentChapterId
-      && earlier.saveState === saveState && !earlier.saving && (earlier.treeRevision === treeRevision
-        || earlier.treeRevision === undefined && treeRevision !== undefined && openTree)) {
+    // The open starts its statistics and tree reads together. Its first tree needs no second read.
+    const sameTree = sameChapter && (earlier.treeRevision === treeRevision
+      || earlier.treeRevision === undefined && treeRevision !== undefined && openTree);
+    if (sameTree && earlier.saveState === saveState && !earlier.saving) {
       last.current = { ...earlier, treeRevision };
       return;
     }
-    const sequence = (earlier?.sequence ?? 0) + 1;
-    last.current = { open, chapterId: currentChapterId, treeRevision, saveState, saving: false, sequence };
-    const current = () => mounted.current && last.current?.sequence === sequence;
-    void (async () => {
+    last.current = { projectId, open, chapterId: currentChapterId, treeRevision, saveState, saving: false };
+
+    const read = async () => {
+      const { page, cancel } = early ?? startStatisticsRead({ baseUrl, projectId, fetchImpl });
+      const request: Reading = { cancel };
+      reading.current = request;
+      let result: StatisticsOutcome;
       try {
-        const page = await (early ?? getStatistics({ baseUrl, projectId, fetchImpl }));
-        if (current()) setOutcome({ kind: "ready", page });
+        result = { kind: "ready", page: await page };
       } catch (error) {
-        if (!current()) return;
-        setOutcome(
-          problemCode(error) === "projection_not_ready"
-            ? { kind: "projection_not_ready" }
-            : { kind: "unavailable" },
-        );
+        result = problemCode(error) === "projection_not_ready"
+          ? { kind: "projection_not_ready" }
+          : { kind: "unavailable" };
       }
-    })();
+      if (reading.current !== request) return;
+      clearTimeout(request.idle);
+      reading.current = undefined;
+      if (request.refresh === undefined) setAnswer({ projectId, outcome: result });
+      else if (!last.current?.saving) void request.refresh();
+    };
+
+    const current = reading.current;
+    if (!sameTree || !current) {
+      stop(current);
+      void read();
+      return;
+    }
+    // Keep the latest save. After a full edit batch gap with no new edits, it need not wait for the obsolete read.
+    current.refresh = read;
+    clearTimeout(current.idle);
+    current.idle = setTimeout(() => {
+      if (reading.current !== current || last.current?.saving) return;
+      current.cancel();
+      void read();
+    }, AUTHOR_EDIT_BATCH_IDLE_MS);
   }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, treeRevision, openTree, open]);
 
   // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.
