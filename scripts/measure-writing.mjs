@@ -18,7 +18,11 @@ import { createChapter, digestCreateChapter, createVolume, digestCreateVolume, g
 const { chromium } = createRequire(new URL("../apps/web/package.json", import.meta.url))("playwright");
 const release = join(process.cwd(), "target/release-package");
 const { source_commit, source_tree } = JSON.parse(readFileSync(join(release, "web/manifest.json")));
-assert.deepEqual(execFileSync("git", ["rev-parse", "HEAD", "HEAD^{tree}"], { encoding: "utf8" }).trim().split("\n"),
+const source = process.argv[3] ?? "HEAD";
+assert.match(source, /^(HEAD|[0-9a-f]{40})$/);
+execFileSync("git", ["diff", "--exit-code", "--quiet", source, "--", "apps", "generated", "crates", "scripts/dev-postgres.sh",
+  "scripts/lib/controlled-postgres.sh", "pnpm-lock.yaml"]);
+assert.deepEqual(execFileSync("git", ["rev-parse", source, source + "^{tree}"], { encoding: "utf8" }).trim().split("\n"),
   [source_commit, source_tree], "Build the release package of this commit.");
 assert.match(process.env.STORYOS_TEST_POSTGRES_CONTAINER, /^storyos-check-[a-f0-9]+-\d+$/);
 const database = new URL(process.env.STORYOS_TEST_DATABASE_URL);
@@ -39,7 +43,20 @@ const editor = '[data-manuscript-editor][contenteditable="true"]';
 const saved = '[data-save-state="saved"][data-unsettled-intent-count="0"][data-arrival-no-open-suggestion=""]';
 
 // As in the store recording proxy, count bytes before delivery. Keep only counts for both processes.
-const traffic = { toDatabase: 0, fromDatabase: 0, toPage: 0 };
+const traffic = { toDatabase: 0, fromDatabase: 0, toPage: 0, statistics: 0 };
+const pending = new Set();
+
+async function settleStatistics(page, texts) {
+  const count = texts.reduce((sum, text) => sum + text.length, 0);
+  await page.locator(`[data-statistics-lag="0"][data-statistics-manuscript-characters="${count}"]`
+    + `[data-statistics-chapter-characters="${texts[0].length}"]`).waitFor({ state: "attached" });
+  const start = now();
+  while (pending.size > 0) {
+    assert.ok(now() - start < 15000, "The statistics reads did not finish.");
+    await wait(20);
+  }
+}
+
 const proxy = createServer((client) => {
   const backend = connect(Number(database.port), database.hostname);
   const close = () => { backend.destroy(); client.destroy(); };
@@ -66,10 +83,13 @@ async function resources() {
   const usage = {};
   for (const line of stdout.trim().split("\n")) {
     const [pid, rss, cpu] = line.trim().split(/\s+/);
-    const seconds = cpu.split(":").reduce((sum, field) => sum * 60 + Number(field), 0);
+    const elapsed = /^(\d+):([0-5]\d)\.(\d{2})$/.exec(cpu);
+    assert.ok(elapsed, "The measurement needs macOS ps time in minutes:seconds.hundredths.");
+    const cpuMs = Number(elapsed[1]) * 60000 + Number(elapsed[2]) * 1000 + Number(elapsed[3]) * 10;
     const name = Number(pid) === worker.pid ? "worker" : "server";
-    usage[name] = { rssKiB: Number(rss), cpuMs: Math.round(seconds * 1000) };
+    usage[name] = { rssKiB: Number(rss), cpuMs };
   }
+  assert.ok(usage.server && usage.worker, "An application process stopped during measurement.");
   return usage;
 }
 
@@ -89,7 +109,7 @@ async function measure(action) {
   };
   const sampling = sample();
   try {
-    const times = await action();
+    const times = await Promise.race([action(), sampling]);
     const elapsed = now() - start;
     const bytes = difference(traffic, previous);
     const after = await resources();
@@ -198,8 +218,10 @@ async function scenario(page, baseUrl) {
   }
   result.originalRuns = originalRuns;
   result.path = path;
+  await settleStatistics(page, texts);
   result.seedRelationBytes = (await counters()).relationBytes - baseline.relationBytes;
 
+  const startTraffic = { ...traffic };
   const writing = async (burst = async () => {}) => {
     const before = await revision();
     await end();
@@ -280,6 +302,9 @@ async function scenario(page, baseUrl) {
     await withChallengeBudget(projectId, async () => { result.recovered = await measure(writing); });
   }
 
+  await settleStatistics(page, texts);
+  result.writing = difference(traffic, startTraffic);
+
   // The Local Edit Journal has the record before the client requests this Command Challenge.
   const previous = await revision();
   const route = "**/anti-forgery-challenges";
@@ -299,6 +324,7 @@ async function scenario(page, baseUrl) {
   await installed(previous);
   await ready(0, texts[0]);
   result.recover = now() - reload;
+  await settleStatistics(page, texts);
   const recovered = await stored();
   assert.ok(recovered.body === texts[0]);
   await page.reload();
@@ -315,6 +341,7 @@ async function scenario(page, baseUrl) {
   const expected = "# Volume A" + titles.map((title, i) => "\n\n## " + title + "\n\n　　" + texts[i]).join("") + "\n";
   assert.ok(bytes.equals(Buffer.from(expected)), "The readable export differs from the manuscript.");
   result.exportBytes = bytes.length;
+  await settleStatistics(page, texts);
   if (profile !== "manual") {
     assert.equal(await sql(`SELECT count(*) FROM storyos.agent_runs
       WHERE project_id = '${projectId}' AND status = 'cancelled'`), "1");
@@ -337,7 +364,7 @@ try {
     STORYOS_DATABASE_URL: databaseUrl, ...(profile === "manual" ? {} : { STORYOS_MODEL_DESTINATION: "host_fake" }),
     STORYOS_DATABASE_MAX_CONNECTIONS: "4", STORYOS_TEST_FAKE_STREAM_HOLD_PATH: hold,
   }, stdio: "ignore" });
-  browser = await chromium.launch({ channel: "chrome" });
+  browser = await chromium.launch({ channel: "chrome", timeout: 30000 });
   result.chrome = browser.version();
   const launchTimeout = setTimeout(() => browser.close(), 30000).unref();
   const page = await browser.newPage({ viewport: { width: 1487, height: 1058 } });
@@ -346,7 +373,16 @@ try {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
   cdp.on("Network.dataReceived", (data) => { traffic.toPage += data.dataLength; });
-  await scenario(page, server.baseUrl);
+  cdp.on("Network.requestWillBeSent", ({ type, request, requestId }) => {
+    if (type === "Document") pending.clear();
+    if (new URL(request.url).pathname.endsWith("/manuscript/statistics")) {
+      pending.add(requestId);
+      ++traffic.statistics;
+    }
+  });
+  cdp.on("Network.loadingFinished", ({ requestId }) => pending.delete(requestId));
+  cdp.on("Network.loadingFailed", ({ requestId }) => pending.delete(requestId));
+  result.total = await measure(() => scenario(page, server.baseUrl));
   assert.equal(worker.exitCode, null);
   result.hostAfter = host();
 } finally {
