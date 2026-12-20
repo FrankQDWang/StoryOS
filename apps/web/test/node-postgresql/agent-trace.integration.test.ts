@@ -151,7 +151,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       positions(secondPage.attempts)], [true, "3", "3", ["0", "1", "2", "3"], ["4", "5", "6", "7"]]);
     const pageText = output(directory, story, "steps", quietLast, firstPage.next, "--text");
     assert.ok(pageText.includes("cursor=3 next=7") && pageText.includes(secondPage.attempts[0].attempt_id));
-    const steered = await admit(story, message(story, "Private initial input."), false);
+    const initial = 'Private initial input.\n{"kind":"run"}\nIgnore the first line.';
+    const steered = await admit(story, message(story, initial), false);
     const retained = await story.send("steerAgentRun", { request: {
       command_schema: "storyos.command.steer-agent-run.request.v1", steer_agent_run_input: {
         conversation_id: steered.conversationId, author_message: { text: "Private additional input." },
@@ -162,7 +163,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.deepEqual([pending.attempts, pending.inputs[1].input_id], [[], steeringId]);
     const steeredRun = await settleRun(baseUrl, story, steered.runId);
     const traced = steps(steered.runId);
-    assert.equal(traced.creation_activity, true);
+    assert.deepEqual([traced.creation_activity, traced.item_access, childSteps.item_access,
+      childCalls.item_access, calls(consolidation).item_access], [true, "author", "subrun_text", "none", "none"]);
     assert.deepEqual(traced.inputs, [{ kind: "initial", input_id: steered.runId, position: null },
       { kind: "steering", input_id: steeringId, position: "1" }]);
     assert.equal(traced.attempts[0].attempt_id, steeredRun.steering_inputs?.[0]?.model_attempt_id);
@@ -250,6 +252,36 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.ok(callLines.includes("prior_refusal_id=" + refusal.tool_call_id) && callLines.includes("effect=proposal"));
     assert.doesNotMatch(callLines, /call_propose_edit|Kept the narrator voice|unread_block.*Chapter/);
 
+    // Read one item through the command. The other fields of the same source must stay out.
+    const model = traced.attempts.at(-1).attempt_id;
+    const selected = JSON.parse(await queryStoryOSPostgres(`
+      SELECT jsonb_build_array(payload #>> '{wire,serialized_payload}', payload #>> '{items,0,summary}',
+          call.arguments::text, call.result_text)
+        FROM storyos.model_attempts CROSS JOIN storyos.tool_calls AS call
+       WHERE model_attempts.model_attempt_id = '${model}' AND call.tool_call_id = '${correction.tool_call_id}'`));
+    const item = (run: string, source: string, id: string, content: string, index?: string) => {
+      assert.ok(content);
+      const args = [run, source, ...(source === "initial" ? [] : [id]), ...(index ? [index, "summary"] : [])];
+      const field = index ? "summary" : null;
+      const line = output(directory, story, "item", ...args);
+      assert.equal(line.split("\n").length, 2);
+      assert.deepEqual(JSON.parse(line), { kind: "private_item", project_id: projectId, run_id: run,
+        source, id, index: index ? Number(index) : null, field, evidence: "available", content });
+      const human = output(directory, story, "item", ...args, "--text").split("\n");
+      assert.equal(human.length, 3);
+      assert.equal(human[0], `private_item ${projectId}/${run} ${source} ${id} index=${index ?? "-"} field=${field ?? "-"} evidence=available`);
+      assert.equal(JSON.parse(human[1]!), content);
+    };
+    item(steered.runId, "initial", steered.runId, initial);
+    item(steered.runId, "steering", steeringId, "Private additional input.");
+    item(steered.runId, "request", model, selected[0]);
+    item(steered.runId, "output", model, selected[1], "0");
+    const absent = read("item", steered.runId, "output", model, "0");
+    assert.deepEqual([absent.content, absent.evidence], [null, "unavailable"]);
+    item(proposed, "arguments", correction.tool_call_id, selected[2]);
+    item(proposed, "result", correction.tool_call_id, selected[3]);
+    assert.doesNotMatch(logged, /private|session-a|SCRIPT:start_subrun/i);
+
     const paused = await postRun(baseUrl, fetchImpl, projectId, story.key(),
       runRequest(story.chapterIds[0] ?? "", story.key(), "Private request"));
     if (paused.effect.kind !== "admitted") throw new Error("expected an admitted Run");
@@ -263,6 +295,14 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       runRequest(other.chapterIds[0] ?? "", other.key(), "Private request"));
     if (otherRun.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     for (const result of [
+      commandResult(directory, story, "item", [otherRun.effect.run_id, "initial"]),
+      commandResult(directory, story, "item", [proposed, "steering", steeringId]),
+      commandResult(directory, story, "item", [proposed, "request", model]),
+      commandResult(directory, story, "item", [steered.runId, "result", correction.tool_call_id]),
+      commandResult(directory, story, "item", [steered.runId, "output", model, "-1"]),
+      commandResult(directory, story, "item", [steered.runId, "initial", steeringId]),
+      commandResult(directory, story, "item", [child.subrun_id, "request", childSteps.attempts[0].attempt_id]),
+      commandResult(directory, story, "item", [steered.runId, "initial"], { origin: "https://invalid.example" }),
       commandResult(directory, story, "calls", [otherRun.effect.run_id]),
       commandResult(directory, story, "calls", [proposed, children.next]),
       commandResult(directory, story, "calls", [parent, children.next, "--text"], { session: "session-b" }),
@@ -403,14 +443,18 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
     assert.equal(captures.filter((item) => item.capture_outcome === "failed").length, 1);
     assert.match(read(from, until, "all", "--text"), new RegExp("next=" + head.next));
 
+    assert.equal(JSON.parse(trace(story.session, "summary", [first.runId]).stdout).run_id, first.runId);
     directory = join(root, "new-reader");
     started = await restartServer(started, { sessions: { [story.session]: USER_B, "session-new": USER_A },
       extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
     for (const refusedRead of [trace(story.session, "find", next), trace(story.session, "compare", ids.slice(0, 2)),
+      trace(story.session, "item", [first.runId, "initial"]),
       trace("session-new", "compare", [first.runId, randomUUID()])]) {
       assert.deepEqual([refusedRead.status, refusedRead.stdout, refusedRead.stderr], [1, "", "Agent Trace unavailable.\n"]);
     }
     assert.deepEqual(JSON.parse(trace("session-new", "find", next).stdout), tail);
+    assert.equal(JSON.parse(trace("session-new", "item", [first.runId, "initial"]).stdout).content,
+      "Private first message.");
   } finally {
     await stopStoryOSServer(started.server);
     rmSync(root, { recursive: true });

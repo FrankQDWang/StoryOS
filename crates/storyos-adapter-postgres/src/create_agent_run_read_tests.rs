@@ -190,9 +190,43 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
         ),
         (true, true, None)
     );
-    let replies = answers.lock().unwrap();
-    for marker in [SENT, WIRE, SUCCESSOR_SENT, SUCCESSOR_WIRE] {
-        assert!(!String::from_utf8_lossy(&replies).contains(marker));
+    {
+        let replies = answers.lock().unwrap();
+        for marker in [SENT, WIRE, SUCCESSOR_SENT, SUCCESSOR_WIRE] {
+            assert!(!String::from_utf8_lossy(&replies).contains(marker));
+        }
+    }
+
+    let request = async || {
+        answers.lock().unwrap().clear();
+        let selected = reader
+            .agent_trace_item(&scope, &run_id, &attempt_id, crate::AgentTraceItem::Request)
+            .await
+            .unwrap()
+            .unwrap();
+        let replies = answers.lock().unwrap();
+        let reply = String::from_utf8_lossy(&replies);
+        let transferred =
+            [SENT, WIRE, SUCCESSOR_SENT, SUCCESSOR_WIRE].map(|mark| reply.contains(mark));
+        (selected.content, transferred)
+    };
+    assert_eq!(request().await, (Some(wire), [false, true, false, false]));
+    // Neither request copy can replace a missing or restricted source.
+    for damage in [
+        "jsonb_set(payload, '{evidence,0,availability}', '\"unknown\"')",
+        "jsonb_set(payload, '{evidence,0,availability}', '\"current\"') #- '{wire,serialized_payload}'",
+    ] {
+        admin
+            .execute(
+                &format!(
+                    "UPDATE storyos.model_attempts SET payload = {damage}
+           WHERE model_attempt_id = $1::text::uuid"
+                ),
+                &[&attempt_id],
+            )
+            .await
+            .unwrap();
+        assert_eq!(request().await, (None, [false; 4]));
     }
 
     assert_eq!(current.model.unwrap().evidence, None);

@@ -33,10 +33,10 @@ pub struct AgentTraceCalls {
     pub next: Option<String>,
 }
 
-// A cursor identifies a row of this Run. The last key only breaks a tie in damaged records.
-const PAGE_SIZE: i64 = 4;
-const CALLS: &str = concat!(
-    "WITH subruns AS MATERIALIZED (
+// The calls page and a private Subrun read must prove the same parent and initiating call.
+macro_rules! subruns {
+    () => {
+        "WITH subruns AS MATERIALIZED (
         SELECT link.owner_user_id, link.project_id, link.parent_run_id, link.parent_tool_call_id, link.subrun_run_id
           FROM storyos.subrun_requests AS link
           JOIN storyos.agent_runs AS parent
@@ -69,7 +69,16 @@ const CALLS: &str = concat!(
                     'name', initiator.function_name, 'registration_id', initiator.registration_id,
                     'registration_revision', initiator.tool_registration_revision::text,
                     'spec_revision', initiator.tool_spec_revision))))
-    ), selected AS MATERIALIZED (
+    )"
+    };
+}
+pub(super) use subruns;
+
+// A cursor identifies a row of this Run. The last key only breaks a tie in damaged records.
+const PAGE_SIZE: i64 = 4;
+const CALLS: &str = concat!(
+    subruns!(),
+    ", selected AS MATERIALIZED (
         SELECT run.owner_user_id, run.project_id, run.run_id, run.run_kind, run.status,
                CASE run.run_kind WHEN 'memory_capture' THEN capture.run_id
                     WHEN 'memory_consolidation' THEN pass.run_id WHEN 'intent_pass' THEN intent.run_id

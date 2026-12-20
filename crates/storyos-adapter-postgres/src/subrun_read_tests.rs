@@ -409,6 +409,49 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
     let subrun = subruns(&admin, &run_id).await.remove(0);
     let record = record(&store, &scope, &subrun).await.unwrap();
 
+    let page = store
+        .agent_trace_steps(&scope, &subrun, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let private = async |item| {
+        store
+            .agent_trace_item(&scope, &subrun, &page.attempts[0].attempt_id, item)
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        private(crate::AgentTraceItem::OutputText(0))
+            .await
+            .unwrap()
+            .content
+            .as_deref(),
+        Some(model_text)
+    );
+    assert!(
+        private(crate::AgentTraceItem::OutputText(1))
+            .await
+            .is_none()
+    );
+    assert!(
+        private(crate::AgentTraceItem::OutputSummary(0))
+            .await
+            .is_none()
+    );
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET tool_registration_revision = gen_random_uuid()
+          WHERE run_id = $1::text::uuid AND function_name = 'start_subrun'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    assert!(
+        private(crate::AgentTraceItem::OutputText(0))
+            .await
+            .is_none()
+    );
+
     assert_eq!(
         (record.steps[0].clone(), served.await.unwrap().len()),
         (

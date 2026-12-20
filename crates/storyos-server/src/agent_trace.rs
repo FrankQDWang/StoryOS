@@ -63,6 +63,13 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
 enum Operation {
+    Item {
+        run_id: String,
+        source: String,
+        id: Option<String>,
+        index: Option<u32>,
+        field: Option<String>,
+    },
     Calls {
         run_id: String,
         after: Option<String>,
@@ -151,6 +158,43 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
     let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
     let reader = project_reader(state).await.ok()?;
     let run_id = match operation {
+        Operation::Item {
+            run_id,
+            source,
+            id,
+            index,
+            field,
+        } => {
+            use storyos_adapter_postgres::AgentTraceItem;
+            let run_id = canonical_uuid(&run_id).ok()?;
+            let item = match (source.as_str(), id.is_some(), index, field.as_deref()) {
+                ("initial", false, None, None) => AgentTraceItem::Initial,
+                ("steering", true, None, None) => AgentTraceItem::Steering,
+                ("request", true, None, None) => AgentTraceItem::Request,
+                ("output", true, Some(i), Some("text")) => AgentTraceItem::OutputText(i),
+                ("output", true, Some(i), Some("summary")) => AgentTraceItem::OutputSummary(i),
+                ("output", true, Some(i), Some("refusal")) => AgentTraceItem::OutputRefusal(i),
+                ("arguments", true, None, None) => AgentTraceItem::Arguments,
+                ("result", true, None, None) => AgentTraceItem::Result,
+                _ => return None,
+            };
+            let id = canonical_uuid(id.as_deref().unwrap_or(&run_id)).ok()?;
+            let selected = reader
+                .agent_trace_item(&scope, &run_id, &id, item)
+                .await
+                .ok()??;
+            // A session can end while the reader waits for the pool.
+            if admit_agent_run_read(state, &headers, &project_id).ok()? != scope {
+                return None;
+            }
+            let mut record = json!({
+                "kind": "private_item", "project_id": project_id, "run_id": run_id,
+                "source": source, "id": id, "index": index, "field": field,
+                "evidence": if selected.content.is_some() { "available" } else { "unavailable" },
+            });
+            record["content"] = selected.content.map_or(Value::Null, Value::String);
+            return Some(record);
+        }
         Operation::Compare { left, right } => {
             let left = canonical_uuid(&left).ok()?;
             let right = canonical_uuid(&right).ok()?;
@@ -238,6 +282,7 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 .ok()??;
             return Some(json!({
                 "kind": "tool_calls", "project_id": project_id, "run_id": run_id, "run_kind": page.kind.name(),
+                "item_access": if page.kind == storyos_core::AgentRunKind::Author { "author" } else { "none" },
                 "parent_run_id": page.parent_run_id, "parent_tool_call_id": page.parent_tool_call_id,
                 "after": after, "next": page.next, "truncated": page.next.is_some(),
                 "background": page.background.as_ref().map(|task| json!({
@@ -264,6 +309,12 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
             }
             return Some(json!({
                 "kind": "run_steps", "project_id": project_id, "run_id": run_id,
+                "item_access": match page.kind {
+                    storyos_core::AgentRunKind::Author => "author",
+                    storyos_core::AgentRunKind::Subrun => "subrun_text",
+                    storyos_core::AgentRunKind::MemoryCapture | storyos_core::AgentRunKind::MemoryConsolidation
+                    | storyos_core::AgentRunKind::IntentPass => "none",
+                },
                 "run_kind": page.kind.name(), "state": storyos_application::wire_agent_run_status(page.state),
                 "after": after.map(|n| n.to_string()), "next": page.next.map(|n| n.to_string()),
                 "truncated": page.next.is_some(), "inputs": inputs,

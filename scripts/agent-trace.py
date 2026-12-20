@@ -56,11 +56,19 @@ def comparison(record):
             f"left {candidate(left)}\nright {candidate(right)}")
 
 
+def private_item(record):
+    index = record["index"] if record["index"] is not None else "-"
+    # A line of data cannot supply another record or a terminal control sequence.
+    return (f"private_item {record['project_id']}/{record['run_id']} {record['source']} {record['id']} "
+            f"index={index} field={record['field'] or '-'} evidence={record['evidence']}\n"
+            + json.dumps(record["content"]))
+
+
 def calls(record):
     lines = [f"tool_calls {record['project_id']}/{record['run_id']} {record['run_kind']} "
              f"parent_run_id={record['parent_run_id'] or '-'} parent_tool_call_id={record['parent_tool_call_id'] or '-'} "
              f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
-             f"truncated={str(record['truncated']).lower()}"]
+             f"truncated={str(record['truncated']).lower()} item_access={record.get('item_access', 'unknown')}"]
     if record["background"]:
         task = record["background"]
         lines.append(f"background outcome={task['outcome']} evidence={task['evidence']} run_effect={task['run_effect'] or '-'}")
@@ -86,7 +94,7 @@ def calls(record):
 def steps(record):
     lines = [f"run_steps {record['project_id']}/{record['run_id']} {record['run_kind']} {record['state']} "
              f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
-             f"truncated={str(record['truncated']).lower()}"]
+             f"truncated={str(record['truncated']).lower()} item_access={record.get('item_access', 'unknown')}"]
     if record["creation_activity"] is not None:
         lines[0] += f" creation_activity={str(record['creation_activity']).lower()}"
     for item in record["inputs"]:
@@ -166,7 +174,16 @@ def main(arguments):
     if len(arguments) >= 7 and arguments[2] == "steps" and arguments[-2] == "--gateway-log":
         gateway_log = os.path.abspath(arguments[-1])
         arguments = arguments[:-2]
-    if len(arguments) in (5, 6) and arguments[2] == "steps":
+    if arguments[2:3] == ["item"]:
+        if not 6 <= len(arguments) <= 9:
+            sys.exit("Agent Trace unavailable.")
+        fields = dict(run_id=arguments[4], source=arguments[5])
+        if len(arguments) >= 7:
+            fields["id"] = arguments[6]
+        if len(arguments) >= 8:
+            fields["index"] = int(arguments[7])
+            fields["field"] = arguments[8] if len(arguments) == 9 else "text"
+    elif len(arguments) in (5, 6) and arguments[2] == "steps":
         fields = dict(run_id=arguments[4], after=int(arguments[5]) if len(arguments) == 6 else None)
     elif len(arguments) in (5, 6) and arguments[2] == "calls":
         fields = dict(run_id=arguments[4], after=arguments[5] if len(arguments) == 6 else None)
@@ -179,6 +196,7 @@ def main(arguments):
                       symptom=arguments[6], after=arguments[7] if len(arguments) == 8 else None)
     else:
         sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | "
+                 "item PROJECT RUN SOURCE [ID [INDEX [FIELD]]] | "
                  "calls PROJECT RUN [AFTER] | steps PROJECT RUN [AFTER] [--gateway-log FILE] | "
                  "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
@@ -196,10 +214,13 @@ def main(arguments):
         client.connect("reader")
         client.sendall(len(request).to_bytes(2, "big") + request)
         with client.makefile("rb") as response:
-            record = json.loads(response.readline())
+            line = response.readline()
+            if not line.endswith(b"\n"):
+                sys.exit("Agent Trace unavailable.")
+            record = json.loads(line)
     if gateway_log:
         gateway_times(record, gateway_log)
-    render = {"summary": summary, "calls": calls, "steps": steps, "find": page, "compare": comparison}[operation]
+    render = {"item": private_item, "summary": summary, "calls": calls, "steps": steps, "find": page, "compare": comparison}[operation]
     if operation == "find":
         record["from"] = utc(record.pop("from_us"))
         record["until"] = utc(record.pop("until_us"))

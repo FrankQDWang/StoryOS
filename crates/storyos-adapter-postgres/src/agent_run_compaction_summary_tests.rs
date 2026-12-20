@@ -167,7 +167,10 @@ async fn a_streamed_agent_plan_summary_installs_for_the_later_decision_request()
                     record.installed_model_attempt_id = decision.model_attempt_id
                       AND record.installed_model_invocation_id = decision.model_invocation_id
                       AND record.installed_run_step_id IS NOT NULL,
-                    assembly.manifest_role, assembly.payload->'selected'->0->>'projection_mode'
+                    assembly.manifest_role, assembly.payload->'selected'->0->>'projection_mode',
+                    summary.owner_user_id::text, summary.project_id::text, summary.model_attempt_id::text,
+                    summary.payload #>> '{wire,serialized_payload}', summary.payload ? 'evidence',
+                    record.prior_model_attempt_id::text, decision.model_attempt_id::text
                FROM storyos.model_attempts AS summary
                JOIN storyos.model_attempts AS decision
                  ON decision.run_id = summary.run_id AND decision.attempt_role = 'decision'
@@ -182,6 +185,32 @@ async fn a_streamed_agent_plan_summary_installs_for_the_later_decision_request()
         )
         .await
         .unwrap();
+
+    // The summary has only the wire copy. Its source can become restricted after install.
+    let scope = ProjectScope::new(
+        storyos_application::UserId::new(later.get::<_, &str>(7)),
+        storyos_application::ProjectId::new(later.get::<_, &str>(8)),
+    );
+    let request = async |column: usize| {
+        store
+            .agent_trace_item(
+                &scope,
+                &run_id,
+                later.get(column),
+                crate::AgentTraceItem::Request,
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+    };
+    assert!(!later.get::<_, bool>(11));
+    assert_eq!(request(9).await.unwrap(), later.get::<_, &str>(10));
+    assert!(request(13).await.unwrap().contains(summary));
+    admin.execute(
+        "UPDATE storyos.model_attempts SET payload = jsonb_set(payload, '{produced_binding,covered_copy_restricted}', 'true')
+          WHERE model_attempt_id = $1::text::uuid", &[&later.get::<_, &str>(12)]).await.unwrap();
+    assert_eq!((request(9).await, request(13).await), (None, None));
 
     assert_eq!(
         (
