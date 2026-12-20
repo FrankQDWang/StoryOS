@@ -162,36 +162,37 @@ pub(super) async fn shown_reads(
     let (
         counted_answer,
         call_results,
-        skill_uses,
-        tool_uses,
-        plan,
+        selection,
+        calls,
         subruns,
         last_proposed_edit,
         research_artifacts,
     ) = tokio::join!(biased;
         crate::agent_run_final_answer::counted_answer(client, scope, run_id),
         crate::agent_run_results::call_results(client, scope, run_id),
-        crate::agent_run_skill_uses::load(client, scope, run_id),
-        crate::agent_run_tool_uses::load(client, scope, run_id),
-        crate::agent_run_tool_uses::load_plan(client, scope, run_id),
+        crate::agent_run_skill_uses::selection(client, scope, run_id),
+        crate::agent_run_tool_uses::shown_calls(client, scope, run_id),
         crate::subrun_read::load_entries(client, scope, run_id),
         crate::agent_run_propose_edit::last_proposed_edit(client, scope, run_id),
         crate::research_artifact_decision::research_artifacts(client, scope, run_id),
     );
     let counted_answer = own_failure(counted_answer)?;
     let call_results = own_failure(call_results)?;
-    let skill_uses = own_failure(skill_uses)?;
-    let tool_uses = own_failure(tool_uses)?;
-    let plan = own_failure(plan)?;
+    let selection = own_failure(selection)?;
+    let calls = own_failure(calls)?;
     let subruns = own_failure(subruns)?;
     let last_proposed_edit = own_failure(last_proposed_edit)?;
     let research_artifacts = own_failure(research_artifacts)?;
+    let counted_answer = counted_answer?;
+    let call_results = call_results?;
+    let selection = selection?;
+    let calls = calls?;
     Ok(ShownReads {
-        counted_answer: counted_answer?,
-        call_results: call_results?,
-        skill_uses: skill_uses?,
-        tool_uses: tool_uses?,
-        plan: plan?,
+        counted_answer,
+        call_results,
+        skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
+        tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
+        plan: crate::agent_run_tool_uses::plan(&calls),
         subruns: subruns?,
         last_proposed_edit: last_proposed_edit?,
         research_artifacts: research_artifacts?,
