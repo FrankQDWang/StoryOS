@@ -10,6 +10,15 @@ use crate::release1_author_edit::{
 };
 use crate::release1_operation_table::{OPERATION_TABLE, registered_operations};
 
+pub(super) type GeneratedFiles = std::collections::BTreeMap<&'static str, Vec<u8>>;
+
+/// Tests share the bytes of all generated files. Disk checks generate their own expected bytes.
+pub(super) fn all_generated_files() -> &'static GeneratedFiles {
+    static FILES: std::sync::LazyLock<GeneratedFiles> =
+        std::sync::LazyLock::new(|| super::generated_files().into_iter().collect());
+    &FILES
+}
+
 #[test]
 fn apply_author_edit_unknown_observation_cannot_disable_reconciliation() {
     let admitted = serde_json::json!({
@@ -69,9 +78,7 @@ fn apply_author_edit_unknown_observation_cannot_disable_reconciliation() {
 
 #[test]
 fn generated_openapi_file_references_resolve_from_the_openapi_directory() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = all_generated_files();
     let openapi =
         String::from_utf8(generated[OPENAPI_PATH].clone()).expect("OpenAPI must be UTF-8");
     let repo_root = super::super::repository_root();
@@ -123,9 +130,7 @@ fn generated_openapi_file_references_resolve_from_the_openapi_directory() {
 
 #[test]
 fn author_edit_response_v3_keeps_activity_only_on_the_applied_variant() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = all_generated_files();
     let profile = release1_protocol_profile();
     assert_eq!(
         profile.contract_revision,
@@ -339,9 +344,7 @@ fn changed_contract_graph_is_rejected() {
 
 #[test]
 fn every_registered_operation_matches_its_generated_wire() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = all_generated_files();
     let text = |path: &str| String::from_utf8(generated[path].clone()).expect("UTF-8 artifact");
     let openapi = text(OPENAPI_PATH);
     let client = text("generated/typescript/storyos-public-release-1/client.mjs");
@@ -530,14 +533,12 @@ fn every_registered_operation_matches_its_generated_wire() {
             "generated functions must follow the registry order"
         );
     }
-    assert_outcome_documents(&generated);
-    assert_activity_frame_documents(&generated);
-    assert_writer_free_documents(&generated);
-    assert_project_assistance_documents(&generated);
-    assert_receipt_sequence_documents(&generated);
+    assert_outcome_documents(generated);
+    assert_activity_frame_documents(generated);
+    assert_writer_free_documents(generated);
+    assert_project_assistance_documents(generated);
+    assert_receipt_sequence_documents(generated);
 }
-
-type GeneratedFiles = std::collections::BTreeMap<&'static str, Vec<u8>>;
 
 /// The generated path of each schema id.
 fn schema_paths() -> std::collections::BTreeMap<&'static str, &'static str> {
@@ -775,9 +776,7 @@ fn assert_writer_free_documents(generated: &GeneratedFiles) {
 
 #[test]
 fn the_generated_operations_constant_has_one_row_for_each_operation() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = all_generated_files();
     let text = |path: &str| String::from_utf8(generated[path].clone()).expect("UTF-8 artifact");
     let expected = registered_operations()
         .map(|registered| {
