@@ -2,15 +2,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { closedSpans, diagnosticLines } from "../support/diagnostic-canary.ts";
 import { checkSummary, commandResult, output } from "../support/agent-trace.ts";
 import { message, run as admit } from "../support/agent-run-http.ts";
-import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer,
+import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer, runWorker,
   runRequest, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
@@ -123,6 +124,58 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const completed = await settleRun(baseUrl, story, quietLast);
     assert.deepEqual([completed.status, completed.results], ["completed", []]);
     check(quietLast, "author", "completed", "no_result", "available");
+    const steps = (run: string, ...args: string[]) => read("steps", run, ...args);
+    const childSteps = steps(child.subrun_id);
+    assert.deepEqual([childSteps.run_kind, childSteps.inputs, childSteps.attempts[0].role], ["subrun", [], "decision"]);
+    const firstPage = steps(quietLast);
+    const secondPage = steps(quietLast, firstPage.next);
+    const positions = (items: { position: string }[]) => items.map((item) => item.position);
+    assert.deepEqual([firstPage.truncated, firstPage.next, secondPage.after, positions(firstPage.attempts),
+      positions(secondPage.attempts)], [true, "3", "3", ["0", "1", "2", "3"], ["4", "5", "6", "7"]]);
+    const pageText = output(directory, story, "steps", quietLast, firstPage.next, "--text");
+    assert.ok(pageText.includes("cursor=3 next=7") && pageText.includes(secondPage.attempts[0].attempt_id));
+    const steered = await admit(story, message(story, "Private initial input."), false);
+    const retained = await story.send("steerAgentRun", { request: {
+      command_schema: "storyos.command.steer-agent-run.request.v1", steer_agent_run_input: {
+        conversation_id: steered.conversationId, author_message: { text: "Private additional input." },
+        ...story.binding() } }, path: { runId: steered.runId } });
+    if (retained.response.effect.kind !== "retained") throw new Error("expected a retained input");
+    const steeringId = retained.response.effect.steering_input_id;
+    const steeredRun = await settleRun(baseUrl, story, steered.runId);
+    const traced = steps(steered.runId);
+    assert.deepEqual(traced.inputs, [{ kind: "initial", input_id: steered.runId, position: "0" },
+      { kind: "steering", input_id: steeringId, position: "1" }]);
+    assert.equal(traced.attempts[0].attempt_id, steeredRun.steering_inputs?.[0]?.model_attempt_id);
+    const recovered = await start("SCRIPT:successor-late");
+    const logged = await runWorker(["--once"], { extraEnv: { STORYOS_LOG: "debug" } });
+    const final = await inspectRun(baseUrl, story, recovered);
+    const links = final.unknown_create_successor;
+    if (links.kind !== "present") throw new Error("expected a successor");
+    const page = steps(recovered);
+    const [original, retrieve, successor, late] = page.attempts;
+    assert.deepEqual(page.attempts.map((item: { role: string }) => item.role),
+      ["decision", "retrieval", "successor", "late_retrieval"]);
+    assert.deepEqual([page.kind, page.project_id, page.run_id, original.attempt_id, successor.attempt_id],
+      ["run_steps", projectId, recovered, links.predecessor_model_attempt_id, links.successor_model_attempt_id]);
+    for (const item of [retrieve, successor, late]) {
+      assert.deepEqual([item.related_attempt_id, item.invocation_id, item.usage],
+        [original.attempt_id, original.invocation_id, { kind: "unknown" }]);
+    }
+    assert.deepEqual([original.dispatch, original.retrieval, original.usage, original.duration_us, original.cost,
+      original.gateway_elapsed_us], ["uncertain", "kept_unknown", { kind: "reported", input_tokens: 0, output_tokens: 0 },
+      null, null, null]);
+    const diagnostic = join(root, "dispatch.jsonl");
+    writeFileSync(diagnostic, logged);
+    const dispatch = closedSpans(diagnosticLines(logged), "dispatch")
+      .find((line) => line.span?.model_attempt_id === successor.attempt_id)?.span;
+    assert.ok(typeof dispatch?.elapsed_us === "number");
+    const timed = steps(recovered, "--gateway-log", diagnostic);
+    assert.equal(timed.attempts[2].gateway_elapsed_us, dispatch.elapsed_us);
+    const rendered = output(directory, story, "steps", recovered, "--gateway-log", diagnostic, "--text");
+    assert.ok(rendered.includes("gateway_elapsed_us=" + dispatch.elapsed_us) && rendered.includes("usage=reported:0/0"));
+    for (const item of page.attempts) assert.ok(rendered.includes(item.attempt_id));
+    writeFileSync(diagnostic, logged + logged);
+    assert.equal(steps(recovered, "--gateway-log", diagnostic).attempts[2].gateway_elapsed_us, null);
     const empty = await start("SCRIPT:empty_final_answer");
     await settleRun(baseUrl, story, empty);
     check(empty, "author", "completed", "empty_answer", "available");
@@ -159,6 +212,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       runRequest(other.chapterIds[0] ?? "", other.key(), "Private request"));
     if (otherRun.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     for (const result of [
+      commandResult(directory, story, "steps", [otherRun.effect.run_id, "--text"]),
+      commandResult(directory, story, "steps", [quietLast, firstPage.next], { session: "session-b" }),
       trace(otherRun.effect.run_id),
       trace(parent, { session: "session-a;extra" }), trace(parent, { session: "" }), trace(parent, { session: USER_A }), trace(parent, { session: "session-b" }),
       trace(parent, { session: "private credential", args: ["--text"] }), trace(parent, { project: PROJECT_A }),

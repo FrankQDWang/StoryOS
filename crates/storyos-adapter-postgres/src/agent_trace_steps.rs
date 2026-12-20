@@ -17,6 +17,11 @@ pub struct AgentTraceAttempt {
     pub observation: Option<String>,
     pub related_attempt_id: Option<String>,
     pub retrieval: Option<String>,
+    pub decision_id: Option<String>,
+    pub compaction: Option<String>,
+    pub installed_from: Option<String>,
+    pub rebuilt: bool,
+    pub late_evidence: bool,
     pub request: bool,
     pub output_items: Option<i32>,
     pub usage: ModelUsage,
@@ -26,6 +31,9 @@ pub struct AgentTraceAttempt {
 pub struct AgentTraceSteps {
     pub kind: AgentRunKind,
     pub state: AgentRunStatus,
+    pub initial: bool,
+    /// The position and identity of each retained steering input on the first page.
+    pub steering: Vec<(u64, String)>,
     pub attempts: Vec<AgentTraceAttempt>,
     pub next: Option<u64>,
 }
@@ -47,7 +55,8 @@ impl PostgresProjectReader {
 // Each role is unique at a position. Limit the positions before any access to Attempt payloads.
 const PAGE_SIZE: i64 = 4;
 const ATTEMPTS: &str = "WITH selected AS MATERIALIZED (
-    SELECT run.owner_user_id, run.project_id, run.run_id, run.run_kind, run.status
+    SELECT run.owner_user_id, run.project_id, run.run_id, run.run_kind, run.status,
+           run.author_message IS NOT NULL AS initial
       FROM storyos.agent_runs AS run
       JOIN storyos.projects USING (owner_user_id, project_id)
      WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
@@ -63,9 +72,13 @@ const ATTEMPTS: &str = "WITH selected AS MATERIALIZED (
      WHERE decision_position > COALESCE($4::text::numeric, -1)
      ORDER BY decision_position LIMIT $5::bigint + 1
 )
-SELECT run.run_kind, run.status, (SELECT count(*) FROM positions) > $5 AS truncated,
+SELECT run.run_kind, run.status, run.initial, (SELECT count(*) FROM positions) > $5 AS truncated,
        a.decision_position::text, a.attempt_role, a.model_attempt_id::text, a.model_invocation_id::text,
-       a.dispatch_state, related.model_attempt_id::text AS related,
+       a.dispatch_state, related.model_attempt_id::text AS related, a.decision_id::text,
+       CASE WHEN compact.producer_model_attempt_id = a.model_attempt_id THEN compact.install_state END AS compaction,
+       source.model_attempt_id::text AS installed_from,
+       recovery.model_attempt_id IS NOT NULL AS rebuilt,
+       COALESCE(p.unknown_create_successor->'late_evidence_applied' = 'true'::jsonb, false) AS late_evidence,
        CASE WHEN p.rejection IS NOT NULL THEN 'rejected'
             WHEN p.submission = 'not_submitted' THEN 'not_submitted'
             WHEN p.observation IN ('terminal', 'outcome_unknown', 'not_submitted', 'rejected') THEN p.observation
@@ -84,9 +97,20 @@ SELECT run.run_kind, run.status, (SELECT count(*) FROM positions) > $5 AS trunca
     ON (a.owner_user_id, a.project_id, a.run_id, a.decision_position) =
        (run.owner_user_id, run.project_id, run.run_id, step.decision_position)
   LEFT JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(a.payload) = 'object' THEN a.payload END) AS p(
-      wire jsonb, items jsonb, usage jsonb, original_result_retrieval jsonb,
+      wire jsonb, items jsonb, usage jsonb, original_result_retrieval jsonb, unknown_create_successor jsonb,
       predecessor_model_attempt_id text, original_model_attempt_id text,
       rejection jsonb, submission text, observation text, result text) ON true
+  LEFT JOIN storyos.active_context_compactions AS compact
+    ON (compact.owner_user_id, compact.project_id, compact.run_id, compact.decision_position) =
+       (a.owner_user_id, a.project_id, a.run_id, a.decision_position)
+  LEFT JOIN storyos.model_attempts AS source
+    ON compact.install_state = 'installed' AND compact.installed_model_attempt_id = a.model_attempt_id
+   AND (source.owner_user_id, source.project_id, source.run_id, source.decision_position, source.model_attempt_id) =
+       (a.owner_user_id, a.project_id, a.run_id, a.decision_position, compact.producer_model_attempt_id)
+   AND source.attempt_role = 'compaction'
+  LEFT JOIN storyos.context_reference_recoveries AS recovery
+    ON (recovery.owner_user_id, recovery.project_id, recovery.successor_run_id, recovery.model_attempt_id) =
+       (a.owner_user_id, a.project_id, a.run_id, a.model_attempt_id) AND recovery.disposition = 'rebuilt'
   LEFT JOIN storyos.model_attempts AS related
     ON (related.owner_user_id, related.project_id, related.run_id, related.decision_position,
         related.model_invocation_id) =
@@ -137,6 +161,11 @@ async fn steps(
             observation: row.get("observation"),
             related_attempt_id: row.get("related"),
             retrieval: row.get("retrieval"),
+            decision_id: row.get("decision_id"),
+            compaction: row.get("compaction"),
+            installed_from: row.get("installed_from"),
+            rebuilt: row.get("rebuilt"),
+            late_evidence: row.get("late_evidence"),
             request: row.get("request"),
             output_items: row.get("output_items"),
             usage: usage(row),
@@ -147,8 +176,41 @@ async fn steps(
     } else {
         None
     };
+    let kind = AgentRunKind::parse(run.get("run_kind")).ok_or_else(damaged)?;
+    let initial = after.is_none() && kind == AgentRunKind::Author && run.get("initial");
+    let mut steering = Vec::new();
+    if initial {
+        // A retained input can still wait for its RunStep. Its Activity owns the position.
+        let rows = client.query(
+            "SELECT input.payload->>'input_position', receipt.author_command_admission_id::text
+               FROM storyos.project_activity_event_payloads AS input
+               JOIN storyos.domain_receipts AS receipt USING (owner_user_id, project_id, receipt_id)
+               JOIN storyos.agent_runs AS run USING (owner_user_id, project_id)
+              WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                AND input.event_kind = 'agent_run_steering_retained'
+                AND input.payload->>'run_id' = run.run_id::text
+                AND input.payload->>'conversation_id' = run.conversation_id::text
+                AND input.payload->>'steering_input_id' = receipt.author_command_admission_id::text
+              ORDER BY (input.payload->>'input_position')::numeric LIMIT $4",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+                &(kind.max_run_steps() as i64),
+            ],
+        ).await.map_err(agent_run_database_error)?;
+        for row in rows {
+            let position = row
+                .get::<_, &str>(0)
+                .parse()
+                .map_err(agent_run_parse_error)?;
+            steering.push((position, row.get(1)));
+        }
+    }
     Ok(Some(AgentTraceSteps {
-        kind: AgentRunKind::parse(run.get("run_kind")).ok_or_else(damaged)?,
+        kind,
+        initial,
+        steering,
         state: AgentRunStatus::parse(run.get("status")).ok_or_else(damaged)?,
         attempts,
         next,

@@ -63,6 +63,10 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
 enum Operation {
+    Steps {
+        run_id: String,
+        after: Option<u64>,
+    },
     Summary {
         run_id: String,
     },
@@ -220,6 +224,30 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 "candidates": candidates, "unknown_time": unknown_time, "unknown_outcome": unknown_outcome,
             }));
         }
+        Operation::Steps { run_id, after } => {
+            let run_id = canonical_uuid(&run_id).ok()?;
+            let page = reader
+                .agent_trace_steps(&scope, &run_id, after)
+                .await
+                .map_err(crate::create_agent_run::agent_run_read_error)
+                .ok()??;
+            let mut inputs = Vec::new();
+            if page.initial {
+                inputs.push(json!({"kind": "initial", "position": "0", "input_id": run_id}));
+            }
+            for (position, id) in page.steering {
+                inputs.push(
+                    json!({"kind": "steering", "position": position.to_string(), "input_id": id}),
+                );
+            }
+            return Some(json!({
+                "kind": "run_steps", "project_id": project_id, "run_id": run_id,
+                "run_kind": page.kind.name(), "state": storyos_application::wire_agent_run_status(page.state),
+                "after": after.map(|n| n.to_string()), "next": page.next.map(|n| n.to_string()),
+                "truncated": page.next.is_some(), "inputs": inputs,
+                "attempts": page.attempts.iter().map(attempt).collect::<Vec<_>>(),
+            }));
+        }
         Operation::Summary { run_id } => canonical_uuid(&run_id).ok()?,
     };
     let run = reader
@@ -241,6 +269,36 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         record["result_kinds"] = json!(run.task.result_kinds);
     }
     Some(record)
+}
+
+fn attempt(item: &storyos_adapter_postgres::AgentTraceAttempt) -> Value {
+    use storyos_application::ModelUsage;
+    let usage = match item.usage {
+        ModelUsage::Reported {
+            input_tokens,
+            output_tokens,
+        } => {
+            json!({"kind":"reported", "input_tokens":input_tokens, "output_tokens":output_tokens})
+        }
+        ModelUsage::Estimated {
+            input_tokens,
+            output_tokens,
+        } => {
+            json!({"kind":"estimated", "input_tokens":input_tokens, "output_tokens":output_tokens})
+        }
+        ModelUsage::Unknown => json!({"kind":"unknown"}),
+    };
+    json!({
+        "kind": "model_attempt", "position": item.position.to_string(), "role": item.role,
+        "attempt_id": item.attempt_id, "invocation_id": item.invocation_id,
+        "dispatch": item.dispatch, "observation": item.observation, "decision_id": item.decision_id,
+        "related_attempt_id": item.related_attempt_id, "retrieval": item.retrieval,
+        "late_evidence": item.late_evidence, "rebuilt": item.rebuilt,
+        "compaction": item.compaction, "installed_from": item.installed_from,
+        "request": if item.request { "stored" } else { "missing" },
+        "output_items": item.output_items, "usage": usage, "cost": null, "duration_us": null,
+        "gateway_elapsed_us": null,
+    })
 }
 
 fn candidate(run: &AgentTraceCandidate) -> Value {

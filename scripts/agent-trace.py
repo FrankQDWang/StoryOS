@@ -56,13 +56,82 @@ def comparison(record):
             f"left {candidate(left)}\nright {candidate(right)}")
 
 
+def steps(record):
+    lines = [f"run_steps {record['project_id']}/{record['run_id']} {record['run_kind']} {record['state']} "
+             f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
+             f"truncated={str(record['truncated']).lower()}"]
+    for item in record["inputs"]:
+        lines.append(f"input {item['position']} {item['kind']} {item['input_id']}")
+    for item in record["attempts"]:
+        usage = item["usage"]
+        tokens = usage["kind"]
+        if tokens != "unknown":
+            tokens += f":{usage['input_tokens']}/{usage['output_tokens']}"
+        links = "".join(f" {name}={item[name]}" for name in (
+            "decision_id", "related_attempt_id", "retrieval", "compaction", "installed_from") if item[name])
+        flags = "".join(f" {name}" for name in ("rebuilt", "late_evidence") if item[name])
+        timing = item["gateway_elapsed_us"]
+        count = item["output_items"]
+        lines.append(f"step {item['position']} {item['role']} {item['attempt_id']} invocation={item['invocation_id']} "
+                     f"{item['dispatch']} observation={item['observation'] or 'unknown'}{links}{flags} "
+                     f"request={item['request']} output_items={count if count is not None else 'unknown'} "
+                     f"usage={tokens} cost=unknown duration_us=unknown "
+                     f"gateway_elapsed_us={timing if timing is not None else 'unknown'}")
+    return "\n".join(lines)
+
+
+def gateway_times(record, path):
+    """A dispatch span measures one gateway call, including work around the exchange."""
+    expected = {}
+    for item in record["attempts"]:
+        role = item["role"]
+        kind = ("retrieve" if role in ("retrieval", "late_retrieval") else
+                "abort" if role in ("abort", "successor_abort") else "create")
+        expected[item["attempt_id"]] = kind
+    times = {}
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                return
+            remaining = info.st_size
+            while remaining:
+                line = stream.readline(min(remaining, 65536))
+                if not line.endswith(b"\n"):
+                    return
+                remaining -= len(line)
+                event = json.loads(line)
+                if (event.get("target") != "storyos_application::model_gateway"
+                        or event.get("fields", {}).get("message") != "close"):
+                    continue
+                span = event.get("span", {})
+                attempt = span.get("model_attempt_id")
+                if (span.get("name") != "dispatch" or span.get("project_id") != record["project_id"]
+                        or span.get("run_id") != record["run_id"] or attempt not in expected):
+                    continue
+                elapsed = span.get("elapsed_us")
+                valid = (attempt not in times and span.get("request_kind") == expected[attempt]
+                         and type(elapsed) is int and 0 <= elapsed < 2**64)
+                times[attempt] = elapsed if valid else None
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        return
+    for item in record["attempts"]:
+        item["gateway_elapsed_us"] = times.get(item["attempt_id"])
+
+
 def main(arguments):
     text = arguments[-1:] == ["--text"]
     if text:
         arguments = arguments[:-1]
     if sys.stdin.isatty():
         sys.exit("Give a session on standard input.")
-    if len(arguments) == 5 and arguments[2] == "summary":
+    gateway_log = None
+    if len(arguments) >= 7 and arguments[2] == "steps" and arguments[-2] == "--gateway-log":
+        gateway_log = os.path.abspath(arguments[-1])
+        arguments = arguments[:-2]
+    if len(arguments) in (5, 6) and arguments[2] == "steps":
+        fields = dict(run_id=arguments[4], after=int(arguments[5]) if len(arguments) == 6 else None)
+    elif len(arguments) == 5 and arguments[2] == "summary":
         fields = dict(run_id=arguments[4])
     elif len(arguments) == 6 and arguments[2] == "compare":
         fields = dict(left=arguments[4], right=arguments[5])
@@ -71,6 +140,7 @@ def main(arguments):
                       symptom=arguments[6], after=arguments[7] if len(arguments) == 8 else None)
     else:
         sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | "
+                 "steps PROJECT RUN [AFTER] [--gateway-log FILE] | "
                  "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
     os.chdir(directory)
@@ -88,7 +158,9 @@ def main(arguments):
         client.sendall(len(request).to_bytes(2, "big") + request)
         with client.makefile("rb") as response:
             record = json.loads(response.readline())
-    render = {"summary": summary, "find": page, "compare": comparison}[operation]
+    if gateway_log:
+        gateway_times(record, gateway_log)
+    render = {"summary": summary, "steps": steps, "find": page, "compare": comparison}[operation]
     if operation == "find":
         record["from"] = utc(record.pop("from_us"))
         record["until"] = utc(record.pop("until_us"))
