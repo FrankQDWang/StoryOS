@@ -23,6 +23,9 @@ use crate::update_project_assistance::read_assistance_record;
 
 use super::*;
 
+#[path = "agent_trace.rs"]
+mod agent_trace;
+pub use agent_trace::AgentTraceSummary;
 #[path = "create_agent_run_assembled.rs"]
 mod assembled;
 #[path = "create_agent_run_context.rs"]

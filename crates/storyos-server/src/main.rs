@@ -134,18 +134,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         skills: std::sync::Arc::new(skills),
         run_watches: std::sync::Arc::default(),
     };
+    let run_watches = std::sync::Arc::clone(&config.run_watches);
+    let router = match settings.agent_trace_dir.as_deref() {
+        None => storyos_server::router_with_web(config, assets),
+        #[cfg(unix)]
+        Some(directory) => or_exit(
+            storyos_server::router_with_agent_trace(config, assets, directory),
+            "agent_trace",
+        ),
+        #[cfg(not(unix))]
+        Some(_) => return Err("Agent Trace needs a Unix socket".into()),
+    };
     println!("STORYOS_SERVER_URL={printed_server_url}");
     or_exit(io::stdout().flush(), "startup_line");
     // The one listener connection of the process: `storyos_run` for the Run Watches, and
     // `storyos_work` for the Worker when it runs in the process (ADR 0112).
     let (run_channel, run_signals) = ListenerChannel::coalesced(WakeChannel::Run);
     let mut channels = vec![run_channel];
-    tokio::spawn(storyos_server::signal_run_watches(
-        std::sync::Arc::clone(&config.run_watches),
-        run_signals,
-    ));
+    tokio::spawn(storyos_server::signal_run_watches(run_watches, run_signals));
     if settings.in_process_worker()
-        && let Some(database_url) = config.database_url.clone()
+        && let Some(database_url) = settings.database_url.as_ref()
     {
         let store = settings
             .worker_store(database_url.expose_secret())
@@ -171,17 +179,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         });
     }
-    if let Some(database_url) = config.database_url.as_ref() {
+    if let Some(database_url) = settings.database_url.as_ref() {
         storyos_adapter_postgres::start_listener_connection(
             database_url.expose_secret().to_owned(),
             channels,
             Liveness::Statements,
         );
     }
-    or_exit(
-        axum::serve(listener, storyos_server::router_with_web(config, assets)).await,
-        "serve",
-    );
+    or_exit(axum::serve(listener, router).await, "serve");
     Ok(())
 }
 
