@@ -53,8 +53,8 @@ async fn wait_for_lock_wait(admin: &Client, holder: i32) {
     }
 }
 
-/// The stream commit of one Run and the cancellation duties of another Run of the same Project
-/// overlap. Both commit (#1137).
+/// A quiet commit checks cancellation and the fence. With or without events it locks the
+/// Run before the Attempt. Real progress can overlap the cancellation duties of another Run.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_stream_commit_beside_the_work_of_another_run_commits() {
@@ -75,7 +75,7 @@ async fn a_stream_commit_beside_the_work_of_another_run_commits() {
     let current = cancelled(&admin, other.clone()).await;
     let quiet = async |claim: &ClaimedAgentRun| {
         store
-            .append_model_stream_events(claim, &other_dispatch, &[], None)
+            .append_model_stream_events(claim, &other_dispatch, &[], /*reference*/ None)
             .await
             .unwrap()
     };

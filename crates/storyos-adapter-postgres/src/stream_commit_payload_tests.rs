@@ -44,8 +44,8 @@ async fn stored_payload(admin: &Client, dispatch: &DispatchClaim) -> (String, se
     (row.get(0), serde_json::from_str(row.get(1)).unwrap())
 }
 
-/// Each stream commit changes only the items and the optional reference of the stored Attempt
-/// payload. An absent, null, or non-array item value merges as an empty array (#1247).
+/// Only a quiet batch with no pending reference and a stored item array leaves the row and
+/// the Run Watch alone. Progress and repair preserve the rest of the Attempt payload.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_stream_commit_keeps_the_attempt_payload_outside_its_items_and_reference() {
