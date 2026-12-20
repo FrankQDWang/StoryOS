@@ -87,6 +87,78 @@ impl DiagnosticField for DiagnosticId<'_> {
     }
 }
 
+impl DiagnosticField for Option<DiagnosticId<'_>> {
+    type Value<'b>
+        = Option<&'b str>
+    where
+        Self: 'b;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        self.as_ref().map(|id| id.0)
+    }
+}
+
+/// A failure can reach the Worker after the dispatch span closed, or with spans off.
+/// Keep the innermost claim on the error path and preserve the store error for SQLSTATE.
+#[derive(Debug)]
+struct RunFailure {
+    run_id: String,
+    model_attempt_id: Option<String>,
+    source: Box<dyn Error + Send + Sync>,
+}
+
+impl std::fmt::Display for RunFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AgentRun work failed")
+    }
+}
+
+impl Error for RunFailure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
+impl crate::CompleteAgentRunError {
+    pub(crate) fn at_claim(
+        self,
+        claim: &crate::ClaimedAgentRun,
+        dispatch: Option<&crate::DispatchClaim>,
+    ) -> Self {
+        let context = |source: Box<dyn Error + Send + Sync>| -> Box<dyn Error + Send + Sync> {
+            if source.is::<RunFailure>() {
+                return source;
+            }
+            Box::new(RunFailure {
+                run_id: claim.run_id.clone(),
+                model_attempt_id: dispatch.map(|d| d.model_attempt_id.clone()),
+                source,
+            })
+        };
+        match self {
+            Self::StaleFence => Self::StaleFence,
+            Self::Contended(source) => Self::Contended(context(source)),
+            Self::Unavailable(source) => Self::Unavailable(context(source)),
+        }
+    }
+}
+
+/// Only a failure of a claimed Run can give the Worker these identifiers.
+pub fn failed_run_ids<'a>(
+    error: &'a (dyn Error + 'static),
+) -> (Option<DiagnosticId<'a>>, Option<DiagnosticId<'a>>) {
+    match error
+        .source()
+        .and_then(|source| source.downcast_ref::<RunFailure>())
+    {
+        Some(failure) => (
+            Some(DiagnosticId(&failure.run_id)),
+            failure.model_attempt_id.as_deref().map(DiagnosticId),
+        ),
+        None => (None, None),
+    }
+}
+
 /// A validated correlation ID that can also be the idempotency key.
 pub struct CommandCorrelation<'a> {
     pub id: &'a str,

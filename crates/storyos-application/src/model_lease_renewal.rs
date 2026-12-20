@@ -6,7 +6,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use crate::model_gateway_ports::{GatewayClock, ModelDispatchStore};
-use crate::{ClaimedAgentRun, DiagnosticField, SqlState};
+use crate::{ClaimedAgentRun, DiagnosticField, DiagnosticId, DispatchClaim, SqlState};
 
 /// The delay before the next renewal after a renewal failed. A failed renewal reports no delay.
 const FAILED_RENEWAL_DELAY: Duration = Duration::from_secs(/*secs*/ 1);
@@ -19,13 +19,14 @@ pub(crate) async fn renew_while<T>(
     store: &impl ModelDispatchStore,
     clock: &impl GatewayClock,
     claim: &ClaimedAgentRun,
+    dispatch: &DispatchClaim,
     work: impl Future<Output = T>,
 ) -> T {
-    let Some(delay) = renew_once(store, claim).await else {
+    let Some(delay) = renew_once(store, claim, Some(dispatch)).await else {
         return work.await;
     };
     let mut work = pin!(work);
-    let mut renewal = pin!(renew(store, clock, claim, delay));
+    let mut renewal = pin!(renew(store, clock, claim, Some(dispatch), delay));
     let mut renewing = true;
     poll_fn(|context| {
         if let Poll::Ready(output) = work.as_mut().poll(context) {
@@ -49,9 +50,9 @@ pub(crate) async fn renew_or_drop<T>(
     claim: &ClaimedAgentRun,
     work: impl Future<Output = T>,
 ) -> Option<T> {
-    let delay = renew_once(store, claim).await?;
+    let delay = renew_once(store, claim, None).await?;
     let mut work = pin!(work);
-    let mut renewal = pin!(renew(store, clock, claim, delay));
+    let mut renewal = pin!(renew(store, clock, claim, None, delay));
     poll_fn(|context| {
         if let Poll::Ready(output) = work.as_mut().poll(context) {
             return Poll::Ready(Some(output));
@@ -66,11 +67,12 @@ async fn renew(
     store: &impl ModelDispatchStore,
     clock: &impl GatewayClock,
     claim: &ClaimedAgentRun,
+    dispatch: Option<&DispatchClaim>,
     mut delay: Duration,
 ) {
     loop {
         clock.wait(delay).await;
-        match renew_once(store, claim).await {
+        match renew_once(store, claim, dispatch).await {
             Some(next) => delay = next,
             None => return,
         }
@@ -78,11 +80,19 @@ async fn renew(
 }
 
 /// Returns the delay until the next renewal, or `None` when the claim has lost its lease.
-async fn renew_once(store: &impl ModelDispatchStore, claim: &ClaimedAgentRun) -> Option<Duration> {
+async fn renew_once(
+    store: &impl ModelDispatchStore,
+    claim: &ClaimedAgentRun,
+    dispatch: Option<&DispatchClaim>,
+) -> Option<Duration> {
     match store.renew_agent_run_lease(claim).await {
         Ok(delay) => delay,
         Err(error) => {
             tracing::warn!(
+                run_id = DiagnosticId(&claim.run_id).diagnostic(),
+                model_attempt_id = dispatch
+                    .map(|d| DiagnosticId(&d.model_attempt_id))
+                    .diagnostic(),
                 reason = error.diagnostic(),
                 sql_state = SqlState(&error).diagnostic(),
                 "Run Lease renewal failed"

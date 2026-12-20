@@ -29,6 +29,29 @@ pub(super) fn record_run(run_id: &str) {
     tracing::Span::current().record("run_id", DiagnosticId(run_id).diagnostic());
 }
 
+/// A first settlement checked the Run in this Project. A replay reads a receipt without
+/// checking the Run of the new path, so it cannot confirm that target.
+pub(super) fn record_control_conflict(
+    envelope: &storyos_application::ProjectCommandEnvelope,
+    command_id: &str,
+    run_id: &str,
+) {
+    if envelope.ids.command_id == command_id {
+        record_control_run(envelope, run_id);
+    }
+}
+
+pub(super) fn record_control_run(
+    envelope: &storyos_application::ProjectCommandEnvelope,
+    run_id: &str,
+) {
+    if let Ok(id) = super::canonical_uuid(run_id)
+        && id != envelope.challenge_binding.idempotency_key
+    {
+        record_run(&id);
+    }
+}
+
 /// Only the read result can establish a Run and its Model Attempt in the requested Project.
 pub(super) fn record_read(
     result: &Result<storyos_contracts::GetAgentRunResponse, super::ApiError>,

@@ -39,7 +39,10 @@ where
             }
             Err(error) => {
                 if !stale(error) {
+                    let (run, dispatch) = storyos_application::failed_run_ids(error);
                     tracing::warn!(
+                        run_id = run.diagnostic(),
+                        model_attempt_id = dispatch.diagnostic(),
                         attempt = attempt.diagnostic(),
                         elapsed_us = ElapsedMicros(attempt_start.elapsed()).diagnostic(),
                         reason = error.diagnostic(),

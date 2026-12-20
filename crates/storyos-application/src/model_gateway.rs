@@ -73,7 +73,9 @@ pub async fn complete_agent_run_with_destinations(
         store,
         adapter: embeddings,
     };
-    run(store, adapter, tools, &embeddings, observer, clock, claim).await
+    run(store, adapter, tools, &embeddings, observer, clock, claim)
+        .await
+        .map_err(|error| error.at_claim(claim, None))
 }
 
 async fn run(
@@ -162,7 +164,9 @@ async fn run_subrun(
         store, adapter, tools, embeddings, observer, clock, &subrun,
     ));
     match renew_or_drop(store, clock, claim, subrun_work).await {
-        Some(result) => result.map(|_settled| ()),
+        Some(result) => result
+            .map(|_settled| ())
+            .map_err(|error| error.at_claim(&subrun, None)),
         None => Err(CompleteAgentRunError::StaleFence),
     }
 }
@@ -237,7 +241,11 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                             request: &request,
                         },
                     )
-                    .await?;
+                    .await
+                    .map_err(|error| match request.attempt() {
+                        RequestAttempt::Claimed(dispatch) => error.at_claim(claim, Some(dispatch)),
+                        RequestAttempt::New => error,
+                    })?;
                 tracing::Span::current().record("outcome", "recorded");
                 return Ok(None);
             }
@@ -263,7 +271,7 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
         };
         let mut sink = GatewaySink::new(store, observer, clock, claim, &dispatch);
         let exchange = adapter.exchange(prepared.prepared, &mut sink);
-        let observation = renew_while(store, clock, claim, exchange).await;
+        let observation = renew_while(store, clock, claim, &dispatch, exchange).await;
         record_observation(&observation);
         let cancellation = sink.finish().await;
         store
@@ -275,7 +283,8 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                     observation,
                 },
             )
-            .await?;
+            .await
+            .map_err(|error| error.at_claim(claim, Some(&dispatch)))?;
         tracing::Span::current().record("outcome", "recorded");
         if let DestinationRequest::Create(create) = &request
             && create.purpose == CreatePurpose::CompactionSummary

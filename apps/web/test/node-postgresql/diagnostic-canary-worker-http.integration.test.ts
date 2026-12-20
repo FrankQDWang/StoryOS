@@ -12,6 +12,7 @@ import {
   exportHumanReadableManuscript,
   getAgentRun,
   getHumanReadableManuscriptExport,
+  pauseAgentRun,
   updateProjectAssistance,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
@@ -28,7 +29,8 @@ import {
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, attempt, challenged, drainLeftoverWork, postRun, runRequest, runWorker, startServer } from "../support/http-harness.ts";
+import { BINDING, USER_A, TestServer, attempt, challenged, createStory, drainLeftoverWork, postRun,
+  runRequest, runWorker, startServer } from "../support/http-harness.ts";
 
 function id(suffix: string): string {
   return `018f0000-0000-7001-8000-0000000a48${suffix}`;
@@ -172,7 +174,8 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
 });
 
 /** A sequence keeps its next value after rollback. Each fault occurs once in this Run only. */
-async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: string, chapterId: string, databaseUrl: string) {
+async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: string, chapterId: string, databaseUrl: string,
+  level = "debug") {
   const script = "SCRIPT:retrieve-complete";
   const error = canary("store-error");
   const credential = canary("credential");
@@ -201,7 +204,7 @@ async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: stri
   const started = performance.now();
   try {
     output = await runWorker(["--once"], { databaseUrl, extraEnv: {
-      STORYOS_LOG: "debug", STORYOS_AGENT_PLAN_API_KEY: credential,
+      STORYOS_LOG: level, STORYOS_AGENT_PLAN_API_KEY: credential,
     } });
     interval = (performance.now() - started) * 1000;
   } finally {
@@ -217,10 +220,16 @@ async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: stri
   assert.equal(result.status, "completed");
   const lines = diagnosticLines(output);
   const failures = lines.filter((line) => line.level === "WARN" && line.fields.sql_state === "40001");
-  assert.deepEqual(failures.map((line) => [line.fields.message, line.span?.run_id, line.fields.attempt]),
-    [["Worker claim failed", undefined, 1], ["Worker attempt failed", runId, 1]]);
+  assert.deepEqual(failures.map(({ fields }) => [fields.message, fields.run_id, fields.model_attempt_id, fields.attempt]),
+    [["Worker claim failed", undefined, undefined, 1], ["Worker attempt failed", runId, retrieval.retrieval_attempt_id, 1]]);
   assert.equal(failures[0]?.fields.operation, "claim_next_agent_run");
   assert.equal(failures[0]?.span, undefined);
+  const canaries = [script, error, credential, result.decision.text];
+  if (level === "warn") {
+    assert.ok(lines.every((line) => line.level === "WARN" && line.span === undefined));
+    return { output, canaries };
+  }
+  assert.equal(failures[1]?.span?.run_id, runId);
   assert.ok(failures.every((line) => !("model_attempt_id" in (line.span ?? {}))));
   const dispatches = closedSpans(lines, "dispatch").filter((line) => line.span?.run_id === runId);
   assert.deepEqual(dispatches.map((line) => [line.span?.request_kind, line.span?.model_attempt_id,
@@ -236,5 +245,131 @@ async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: stri
     ...dispatches.map((line) => line.span?.elapsed_us), claims[0]?.span?.elapsed_us]) {
     assert.ok(typeof duration === "number" && duration > 0 && duration <= interval);
   }
-  return { output, canaries: [script, error, credential, result.decision.text] };
+  return { output, canaries };
+}
+
+test.each(["info", "warn"])("control conflicts and Subrun failures keep only verified IDs at %s", async (level) => {
+  await drainLeftoverWork();
+  const started = await startServer({ extraEnv: { STORYOS_LOG: level } });
+  const { baseUrl } = started;
+  const script = "SCRIPT:start_subrun";
+  const title = canary("private-title");
+  const message = canary("steering");
+  const storeError = canary("store-error");
+  const secrets = [script, title, message, storeError, USER_A];
+  let worker = "";
+  let runId = "";
+  let childId = "";
+  let attemptId = "";
+  const expected = new Map<string, (string | undefined)[]>();
+  try {
+    const story = await createStory(TestServer.at(baseUrl), { title, assistance: true });
+    const { projectId, fetchImpl } = story;
+    const request = runRequest(story.chapterIds[0]!, story.key(), script);
+    const run = await postRun(baseUrl, fetchImpl, projectId, story.key(), request);
+    if (run.effect.kind !== "admitted") throw new Error("the parent must admit");
+    runId = run.effect.run_id;
+    worker = await failSubrun(projectId, storeError, level);
+    const parent = await getAgentRun({ baseUrl, projectId, fetchImpl, runId });
+    const child = parent.subruns?.[0];
+    assert.equal(parent.status, "completed");
+    assert.ok(child && child.state === "completed");
+    childId = child.subrun_id;
+    attemptId = await queryStoryOSPostgres(`SELECT model_attempt_id::text FROM storyos.model_attempts
+      WHERE run_id = '${childId}' ORDER BY decision_position LIMIT 1`);
+    assert.ok(attemptId);
+    const path = { runId };
+    const steering = await story.send("steerAgentRun", { path, request: {
+      command_schema: "storyos.command.steer-agent-run.request.v1",
+      steer_agent_run_input: { ...story.binding(), conversation_id: parent.conversation_id,
+        author_message: { text: message } },
+    } });
+    const pause = { command_schema: "storyos.command.pause-agent-run.request.v1" as const,
+      pause_agent_run_input: story.binding() };
+    const paused = await story.send("pauseAgentRun", { path, request: pause });
+    const cancelled = await story.send("cancelAgentRun", { path, request: {
+      command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: story.binding(),
+    } });
+    for (const { response, command } of [steering, paused, cancelled]) {
+      assert.deepEqual(response.effect, { kind: "conflicted", reason: "terminal_run" });
+      secrets.push(command.key, command.nonce);
+      expected.set(response.correlation_id, [runId]);
+    }
+    // A replay reads a receipt. It does not lock the Run of the path.
+    const missing = story.key();
+    secrets.push(missing);
+    const replay = await pauseAgentRun({ baseUrl, projectId, fetchImpl, runId: missing, request: pause,
+      idempotencyKey: paused.command.key, antiForgery: paused.command.nonce });
+    assert.deepEqual(replay, paused.response);
+    expected.set(paused.response.correlation_id, [runId, undefined]);
+    for (const target of [missing, childId]) {
+      const binding = story.binding();
+      await assert.rejects(story.send("pauseAgentRun", { path: { runId: target }, request: {
+        ...pause, pause_agent_run_input: binding,
+      } }), (e) => requireStoryOSProtocolError(e).status === 404);
+      expected.set(binding.correlation_id, [undefined]);
+    }
+    const alias = await story.send("pauseAgentRun", { path, key: runId, request: {
+      ...pause, pause_agent_run_input: story.binding(),
+    } });
+    assert.equal(alias.response.effect.kind, "conflicted");
+    expected.set(alias.response.correlation_id, [undefined]);
+    if (level === "warn") {
+      const recovery = await recover(baseUrl, fetchImpl, projectId, story.chapterIds[0]!,
+        process.env.STORYOS_TEST_DATABASE_URL!, level);
+      assertNoCanary(recovery.output, recovery.canaries);
+    }
+  } finally {
+    await stopRealServer(started.server);
+  }
+  assertNoCanary(worker + started.stderr(), secrets);
+  const requests = closedSpans(diagnosticLines(started.stderr()), "request_span");
+  for (const [correlation, ids] of expected) {
+    assert.deepEqual(requests.filter((line) => line.span?.correlation_id === correlation)
+      .map((line) => line.span?.run_id), level === "warn" ? [] : ids);
+  }
+  const lines = diagnosticLines(worker);
+  const warnings = lines.filter((line) => line.level === "WARN");
+  assert.deepEqual(warnings.map(({ fields }) => [fields.message, fields.run_id, fields.model_attempt_id]), [
+    ["Worker attempt failed", childId, undefined],
+    ["Run Lease renewal failed", childId, attemptId],
+    ["Model Stream Event append deferred", childId, attemptId],
+  ]);
+  if (level === "warn") assert.ok(lines.every((line) => line.span === undefined && line.level === "WARN"));
+});
+
+// Fail the first dispatch claim of the child, then a renewal and the three tries of its first stream commit.
+async function failSubrun(projectId: string, storeError: string, level: string) {
+  await queryStoryOSPostgres(`
+    CREATE SEQUENCE storyos.child_dispatch;
+    CREATE SEQUENCE storyos.child_renewal;
+    CREATE SEQUENCE storyos.child_stream;
+    GRANT USAGE ON SEQUENCE storyos.child_dispatch, storyos.child_renewal, storyos.child_stream TO storyos_runtime;
+    CREATE FUNCTION storyos.fail_child_step() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM storyos.subrun_requests WHERE subrun_run_id = NEW.run_id)
+         AND nextval(TG_ARGV[0]::regclass) <= TG_ARGV[1]::int THEN
+        RAISE EXCEPTION '${storeError}' USING ERRCODE = '40001';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER child_dispatch BEFORE INSERT ON storyos.model_attempts
+      FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid)
+      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_dispatch', '1');
+    CREATE TRIGGER child_renewal BEFORE UPDATE OF lease_expires_at ON storyos.agent_runs
+      FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid AND OLD.fence_token = NEW.fence_token)
+      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_renewal', '1');
+    CREATE TRIGGER child_stream BEFORE UPDATE OF payload ON storyos.model_attempts
+      FOR EACH ROW WHEN (NEW.project_id = '${projectId}'::uuid AND NEW.decision_id IS NULL)
+      EXECUTE FUNCTION storyos.fail_child_step('storyos.child_stream', '3');`);
+  try {
+    return await runWorker(["--once"], { extraEnv: { STORYOS_LOG: level } });
+  } finally {
+    await queryStoryOSPostgres(`
+      DROP TRIGGER child_dispatch ON storyos.model_attempts;
+      DROP TRIGGER child_renewal ON storyos.agent_runs;
+      DROP TRIGGER child_stream ON storyos.model_attempts;
+      DROP FUNCTION storyos.fail_child_step();
+      DROP SEQUENCE storyos.child_dispatch, storyos.child_renewal, storyos.child_stream;`);
+  }
 }

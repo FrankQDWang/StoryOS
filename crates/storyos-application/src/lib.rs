@@ -49,7 +49,8 @@ pub use author_edit_wire::{author_edit_units_from_wire, first_line_from_wire, fi
 mod author_edit_outcome;
 mod diagnostics;
 pub use diagnostics::{
-    CommandCorrelation, DiagnosticField, DiagnosticId, ElapsedMicros, SqlState, register_sql_state,
+    CommandCorrelation, DiagnosticField, DiagnosticId, ElapsedMicros, SqlState, failed_run_ids,
+    register_sql_state,
 };
 mod challenge_rate_class;
 pub use challenge_rate_class::ChallengeRateClass;
