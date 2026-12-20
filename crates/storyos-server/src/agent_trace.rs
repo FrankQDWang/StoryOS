@@ -87,15 +87,20 @@ enum Symptom {
 }
 
 impl Symptom {
-    fn matches(&self, run: &AgentTraceCandidate) -> bool {
+    // None means that the evidence cannot establish whether the symptom applies.
+    fn matches(&self, run: &AgentTraceCandidate) -> Option<bool> {
         use storyos_core::{AgentRunStatus, CaptureOutcome};
         match self {
-            Self::All => true,
-            Self::Refused => run.state == AgentRunStatus::Refused,
-            Self::UnsuccessfulCapture => run.capture_outcome.as_deref().is_some_and(|outcome| {
-                outcome == CaptureOutcome::StepLimit.label()
-                    || outcome == CaptureOutcome::Failed.label()
-            }),
+            Self::All => Some(true),
+            Self::Refused => Some(run.state == AgentRunStatus::Refused),
+            Self::UnsuccessfulCapture => match &run.capture {
+                None => Some(false),
+                Some(task) if task.evidence == "missing" => None,
+                Some(task) => Some(
+                    task.outcome == CaptureOutcome::StepLimit.label()
+                        || task.outcome == CaptureOutcome::Failed.label(),
+                ),
+            },
         }
     }
 }
@@ -187,23 +192,32 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
             };
             let mut candidates = Vec::new();
             let mut unknown_time = Vec::new();
-            for run in page.iter().filter(|run| symptom.matches(run)) {
-                match run.time_us {
-                    None => unknown_time.push(candidate(run)),
-                    Some(time) if (from_us..until_us).contains(&time) => {
-                        candidates.push(candidate(run))
-                    }
-                    Some(_) => (),
+            let mut unknown_outcome = Vec::new();
+            for run in &page {
+                if run
+                    .time_us
+                    .is_some_and(|time| !(from_us..until_us).contains(&time))
+                {
+                    continue;
+                }
+                match symptom.matches(run) {
+                    None => unknown_outcome.push(candidate(run)),
+                    Some(false) => (),
+                    Some(true) if run.time_us.is_none() => unknown_time.push(candidate(run)),
+                    Some(true) => candidates.push(candidate(run)),
                 }
             }
-            let incomplete = after.is_some() || next.is_some() || !unknown_time.is_empty();
+            let incomplete = after.is_some()
+                || next.is_some()
+                || !unknown_time.is_empty()
+                || !unknown_outcome.is_empty();
             return Some(json!({
                 "kind": "run_candidates", "project_id": project_id, "symptom": symptom,
                 "from_us": from_us, "until_us": until_us, "after": after, "next": next,
                 "scanned": page.len(), "truncated": next.is_some(),
                 "coverage": if incomplete { "incomplete" } else { "complete" },
                 "matches_on_page": match candidates.len() {0 => "none", 1 => "one", _ => "multiple"},
-                "candidates": candidates, "unknown_time": unknown_time,
+                "candidates": candidates, "unknown_time": unknown_time, "unknown_outcome": unknown_outcome,
             }));
         }
         Operation::Summary { run_id } => canonical_uuid(&run_id).ok()?,
@@ -230,7 +244,7 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
 }
 
 fn candidate(run: &AgentTraceCandidate) -> Value {
-    json!({
+    let mut record = json!({
         "run_id": run.run_id,
         "run_kind": run.kind.name(),
         "state": storyos_application::wire_agent_run_status(run.state),
@@ -238,11 +252,16 @@ fn candidate(run: &AgentTraceCandidate) -> Value {
         "predecessor_run_id": run.predecessor_run_id,
         "version_of_run_id": run.version_of_run_id,
         "parent_run_id": run.parent_run_id,
-        "capture_outcome": run.capture_outcome,
+        "capture_outcome": run.capture.as_ref().map(|capture| capture.outcome),
         "time_kind": run.time_kind,
         "time_us": run.time_us,
         "interval": "unknown",
-    })
+    });
+    if let (Some(first), Some(last)) = (&run.first_source_run_id, &run.last_source_run_id) {
+        record["first_source_run_id"] = json!(first);
+        record["last_source_run_id"] = json!(last);
+    }
+    record
 }
 
 // Each link in a comparison is explicit. Two neighbours on a page need not be related.
@@ -255,6 +274,11 @@ fn relation(left: &AgentTraceCandidate, right: &AgentTraceCandidate) -> &'static
         return "versions_of_turn";
     }
     for (from, to) in [(left, right), (right, left)] {
+        if from.first_source_run_id.as_ref() == Some(&to.run_id)
+            || from.last_source_run_id.as_ref() == Some(&to.run_id)
+        {
+            return "capture_source";
+        }
         if from.parent_run_id.as_ref() == Some(&to.run_id) {
             return "parent_and_subrun";
         }

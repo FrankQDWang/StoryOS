@@ -30,20 +30,23 @@ def utc(value):
 
 
 def candidate(item):
+    sources = (f" first_source={item['first_source_run_id']} last_source={item['last_source_run_id']}"
+               if "first_source_run_id" in item else "")
     return (f"{item['run_id']} {item['run_kind']} {item['state']} "
             f"{item['time_kind']}={item['time'] or '-'} interval={item['interval']} "
-            f"conversation={item['conversation_id'] or '-'} after={item['predecessor_run_id'] or '-'} "
+            f"conversation={item['conversation_id'] or '-'} predecessor={item['predecessor_run_id'] or '-'} "
             f"version_of={item['version_of_run_id'] or '-'} parent={item['parent_run_id'] or '-'} "
-            f"capture={item['capture_outcome'] or '-'}")
+            f"capture={item['capture_outcome'] or '-'}{sources}")
 
 
 def page(record):
     lines = [f"run_candidates {record['project_id']} {record['symptom']} [{record['from']},{record['until']}) "
              f"scanned={record['scanned']} matches_on_page={record['matches_on_page']} "
              f"coverage={record['coverage']} truncated={str(record['truncated']).lower()} "
-             f"after={record['after'] or '-'} next={record['next'] or '-'}"]
+             f"cursor={record['after'] or '-'} next={record['next'] or '-'}"]
     lines.extend("match " + candidate(item) for item in record["candidates"])
     lines.extend("unknown_time " + candidate(item) for item in record["unknown_time"])
+    lines.extend("unknown_outcome " + candidate(item) for item in record["unknown_outcome"])
     return "\n".join(lines)
 
 
@@ -89,8 +92,9 @@ def main(arguments):
     if operation == "find":
         record["from"] = utc(record.pop("from_us"))
         record["until"] = utc(record.pop("until_us"))
-    for item in record.get("candidates", []) + record.get("unknown_time", []):
-        item["time"] = utc(item.pop("time_us"))
+    for group in ("candidates", "unknown_time", "unknown_outcome"):
+        for item in record.get(group, []):
+            item["time"] = utc(item.pop("time_us"))
     print(render(record) if text else json.dumps(record, separators=(",", ":")))
 
 

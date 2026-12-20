@@ -10,12 +10,27 @@ import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { message, run as admit } from "../support/agent-run-http.ts";
-import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer,
+import { PROJECT_A, TestServer, type TestStory, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer,
   runRequest, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
 const command = fileURLToPath(new URL("../../../../scripts/agent-trace.py", import.meta.url));
+
+function commandResult(directory: string, story: TestStory, operation: string, args: string[],
+  options: { session?: string; origin?: string; project?: string } = {}) {
+  const result = spawnSync("python3", [command, directory, options.origin ?? story.baseUrl, operation,
+    options.project ?? story.projectId, ...args], { input: options.session ?? story.session,
+    encoding: "utf8", timeout: 20_000 });
+  assert.doesNotMatch(result.stdout + result.stderr, /private|session-a|session-new|SCRIPT:start_subrun/i);
+  return result;
+}
+
+function output(directory: string, story: TestStory, operation: string, ...args: string[]) {
+  const result = commandResult(directory, story, operation, args);
+  assert.deepEqual([result.status, result.stderr], [0, ""]);
+  return result.stdout;
+}
 
 /** A capture in progress, two past passes, and a capture with no record. */
 async function backgroundExamples(parent: string) {
@@ -66,8 +81,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     if (created.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     const parent = created.effect.run_id;
     const trace = (run: string, options: { session?: string; origin?: string; project?: string; args?: string[] } = {}) =>
-      spawnSync("python3", [command, directory, options.origin ?? baseUrl, "summary", options.project ?? projectId,
-        run, ...options.args ?? []], { encoding: "utf8", input: options.session ?? story.session, timeout: 20_000 });
+      commandResult(directory, story, "summary", [run, ...options.args ?? []], options);
     function check(run: string, kind: string, state: string, task: string, evidence: string,
       parentId: string | null = null, results: string[] = []) {
       const json = trace(run);
@@ -102,14 +116,20 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     check(consolidation, "memory_consolidation", "completed", "no_operation", "available");
     check(intent, "intent_pass", "completed", "failed", "available");
     check(missing, "memory_capture", "completed", "unknown", "missing");
-    const read = (operation: string, ...args: string[]) => {
-      const result = spawnSync("python3", [command, directory, baseUrl, operation, projectId, ...args],
-        { encoding: "utf8", input: story.session, timeout: 20_000 });
-      assert.deepEqual([result.status, result.stderr], [0, ""]);
-      assert.doesNotMatch(result.stdout, /private|session-a|SCRIPT:start_subrun/i);
-      return JSON.parse(result.stdout);
-    };
-    const found = read("find", "2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z", "all");
+    const read = (operation: string, ...args: string[]) => JSON.parse(output(directory, story, operation, ...args));
+    const range = ["2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z"];
+    const failures = read("find", ...range, "unsuccessful_capture");
+    assert.deepEqual([failures.coverage, failures.matches_on_page, failures.candidates[0].run_id,
+      failures.unknown_outcome?.[0]?.run_id], ["incomplete", "one", capture, missing]);
+    const text = output(directory, story, "find", ...range, "unsuccessful_capture", "--text");
+    assert.ok(text.includes("unknown_outcome " + missing) && text.includes("coverage=incomplete"));
+    const source = read("compare", capture, parent);
+    assert.deepEqual([source.relation, source.candidates[0].first_source_run_id,
+      source.candidates[0].last_source_run_id], ["capture_source", parent, parent]);
+    const comparison = output(directory, story, "compare", parent, capture, "--text");
+    assert.ok(comparison.includes("capture_source") && comparison.includes("first_source=" + parent)
+      && comparison.includes("last_source=" + parent));
+    const found = read("find", ...range, "all");
     assert.deepEqual([found.coverage, found.truncated, found.unknown_time.some((item: { run_id: string }) =>
       item.run_id === missing)], ["incomplete", false, true]);
     const pair = read("compare", parent, child.subrun_id);
@@ -226,14 +246,8 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
       run_id: first.runId } });
     const branch = await admit(story, message(story, "Private branch.", { kind: "branch", run_id: version.runId }));
     const trace = (session: string, action: string, args: string[]) =>
-      spawnSync("python3", [command, directory, story.baseUrl, action, story.projectId, ...args],
-        { input: session, encoding: "utf8", timeout: 20_000 });
-    const read = (...args: string[]) => {
-      const result = trace(story.session, "find", args);
-      assert.deepEqual([result.status, result.stderr], [0, ""]);
-      assert.doesNotMatch(result.stdout, /private|session-a/i);
-      return result.stdout;
-    };
+      commandResult(directory, story, action, args, { session });
+    const read = (...args: string[]) => output(directory, story, "find", ...args);
     const from = "2000-01-01T00:00:00Z", until = "2100-01-01T00:00:00Z";
     const page = JSON.parse(read(from, until, "all"));
     assert.deepEqual([page.kind, page.project_id, page.matches_on_page, page.coverage, page.next, page.unknown_time],
@@ -256,6 +270,7 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
     }
     assert.match(text, /multiple/);
     assert.match(text, /interval=unknown/);
+    assert.ok(text.includes("predecessor=" + version.runId) && text.includes("cursor=-"));
     const refused = await admit(story, message(story, "Please invoke a tool for this passage."));
     const refusal = JSON.parse(read(from, until, "refused"));
     assert.deepEqual([refusal.matches_on_page, refusal.candidates[0].run_id, refusal.candidates[0].state],
@@ -271,7 +286,7 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
       for (const value of [...args, relation]) assert.ok(rendered.stdout.includes(value));
     }
 
-    // The first two stored captures have no time witness. The rest ended without an output call.
+    // Two completed Runs have no capture record. One capture has a valid empty result.
     await queryStoryOSPostgres(`
       WITH added AS (
         INSERT INTO storyos.agent_runs (owner_user_id, project_id, run_id, project_agent_id, grant_id,
@@ -285,7 +300,7 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
         conversation_id, first_run_id, last_run_id, memory_settings_revision, state, outcome, failure_reason)
       SELECT seed.owner_user_id, seed.project_id, gen_random_uuid(), item.run_id, 'conversation', seed.conversation_id,
         seed.run_id, seed.run_id, seed.memory_settings_revision, 'settled',
-        CASE WHEN item.n = 3 THEN 'failed' ELSE 'step_limit' END, CASE WHEN item.n = 3 THEN 'private failure' END
+        CASE item.n WHEN 3 THEN 'failed' WHEN 4 THEN 'no_observation' ELSE 'step_limit' END, CASE WHEN item.n = 3 THEN 'private failure' END
         FROM storyos.agent_runs AS seed CROSS JOIN (SELECT run_id, row_number() OVER () AS n FROM added) AS item
         WHERE seed.run_id = '${first.runId}' AND item.n > 2`);
     const head = JSON.parse(read(from, until, "all"));
@@ -301,10 +316,12 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
       [["unknown", null, "unknown"], ["unknown", null, "unknown"]]);
     assert.equal(new Set([...rows, ...missing].map((item) => item.run_id)).size, 24);
     const symptom = "unsuccessful_capture";
-    const captures = [...JSON.parse(read(from, until, symptom)).candidates,
-      ...JSON.parse(read(from, until, symptom, head.next)).candidates];
-    assert.deepEqual(captures, rows.filter((item) => item.time_kind === "capture_started_at"));
-    assert.equal(captures.filter((item) => item.capture_outcome === "step_limit").length, 17);
+    const pages = [JSON.parse(read(from, until, symptom)), JSON.parse(read(from, until, symptom, head.next))];
+    const captures = pages.flatMap((item) => item.candidates);
+    assert.deepEqual(pages.flatMap((item) => item.unknown_outcome), missing);
+    assert.deepEqual(captures, rows.filter((item) => item.time_kind === "capture_started_at"
+      && item.capture_outcome !== "no_observation"));
+    assert.equal(captures.filter((item) => item.capture_outcome === "step_limit").length, 16);
     assert.equal(captures.filter((item) => item.capture_outcome === "failed").length, 1);
     assert.match(read(from, until, "all", "--text"), new RegExp("next=" + head.next));
 

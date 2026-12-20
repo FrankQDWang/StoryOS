@@ -1,6 +1,7 @@
 //! The local Agent Trace reads the exact Project Scope with the Run read transaction.
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
+use storyos_contracts::CommandKind;
 use storyos_core::{AgentRunKind, AgentRunStatus, AgentTraceFacts, AgentTraceTask};
 
 use super::{agent_run_database_error, agent_run_parse_error, end_agent_run_read};
@@ -133,7 +134,9 @@ pub struct AgentTraceCandidate {
     pub predecessor_run_id: Option<String>,
     pub version_of_run_id: Option<String>,
     pub parent_run_id: Option<String>,
-    pub capture_outcome: Option<String>,
+    pub capture: Option<AgentTraceTask>,
+    pub first_source_run_id: Option<String>,
+    pub last_source_run_id: Option<String>,
     pub time_kind: String,
     pub time_us: Option<i64>,
 }
@@ -149,8 +152,9 @@ impl AgentTraceSelection<'_> {
 }
 
 impl PostgresProjectReader {
-    /// Reads one page by the Project primary key. No match in an existing Project gives an
-    /// empty page. A missing or inaccessible Project gives no page.
+    /// Reads in ascending Run ID order. A page includes up to one extra row after PAGE_SIZE
+    /// for the next cursor. A pair returns only the distinct Runs found, in the same index
+    /// order. The caller requires both. An inaccessible Project gives no result.
     pub async fn agent_trace_candidates(
         &self,
         scope: &ProjectScope,
@@ -175,7 +179,8 @@ macro_rules! candidate_query {
          )
          SELECT run.run_id::text, run.run_kind, run.status, run.conversation_id::text,
                 run.predecessor_run_id::text, run.version_of_run_id::text, request.parent_run_id::text,
-                capture.outcome,
+                capture.started_at IS NOT NULL AS has_capture, capture.outcome,
+                capture.first_run_id::text, capture.last_run_id::text,
                 CASE WHEN receipt.created_at IS NOT NULL THEN 'admission_receipt_created_at'
                      WHEN capture.started_at IS NOT NULL THEN 'capture_started_at'
                      WHEN consolidation.started_at IS NOT NULL THEN 'consolidation_started_at'
@@ -189,10 +194,10 @@ macro_rules! candidate_query {
            LEFT JOIN LATERAL (
                SELECT created_at FROM storyos.domain_receipts
                 WHERE (owner_user_id, project_id, receipt_id) = (run.owner_user_id, run.project_id, run.receipt_id)
-                  AND run.run_kind = 'author' AND command_kind = 'createAgentRun' LIMIT 1
+                  AND run.run_kind = 'author' AND command_kind = $5::text LIMIT 1
            ) AS receipt ON true
            LEFT JOIN LATERAL (
-               SELECT outcome, started_at FROM storyos.memory_captures
+               SELECT outcome, started_at, first_run_id, last_run_id FROM storyos.memory_captures
                 WHERE (owner_user_id, project_id, run_id) = (run.owner_user_id, run.project_id, run.run_id)
                   AND run.run_kind = 'memory_capture' LIMIT 1
            ) AS capture ON true
@@ -231,6 +236,7 @@ async fn candidates(
 ) -> Result<Option<Vec<AgentTraceCandidate>>, CreateAgentRunError> {
     let owner = scope.owner_user_id.as_ref();
     let project = scope.project_id.as_ref();
+    let command = CommandKind::CreateAgentRun.as_str();
     let rows = match selection {
         AgentTraceSelection::Page { after } => {
             let limit = AgentTraceSelection::PAGE_SIZE as i64 + 1;
@@ -238,12 +244,12 @@ async fn candidates(
                 candidate_query!("AND run_id >= COALESCE($3::text::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
                 AND run_id IS DISTINCT FROM $3::text::uuid
               ORDER BY run_id LIMIT $4"),
-                &[&owner, &project, &after, &limit],
+                &[&owner, &project, &after, &limit, &command],
             ).await
         }
         AgentTraceSelection::Pair { left, right } => client.query(
             candidate_query!("AND run_id IN ($3::text::uuid, $4::text::uuid)"),
-            &[&owner, &project, &left, &right],
+            &[&owner, &project, &left, &right, &command],
         ).await,
     }.map_err(agent_run_database_error)?;
     if rows.is_empty() {
@@ -260,15 +266,20 @@ async fn candidates(
         if kind == AgentRunKind::Subrun && parent_run_id.is_none() {
             return Err(damaged());
         }
+        let state = AgentRunStatus::parse(row.get("status")).ok_or_else(damaged)?;
         records.push(AgentTraceCandidate {
             run_id,
             kind,
-            state: AgentRunStatus::parse(row.get("status")).ok_or_else(damaged)?,
+            state,
             conversation_id: row.get("conversation_id"),
             predecessor_run_id: row.get("predecessor_run_id"),
             version_of_run_id: row.get("version_of_run_id"),
             parent_run_id,
-            capture_outcome: row.get("outcome"),
+            capture: (kind == AgentRunKind::MemoryCapture).then(|| {
+                AgentTraceTask::background(kind, state, row.get("has_capture"), row.get("outcome"))
+            }),
+            first_source_run_id: row.get("first_run_id"),
+            last_source_run_id: row.get("last_run_id"),
             time_kind: row.get("time_kind"),
             time_us: row.get("time_us"),
         });

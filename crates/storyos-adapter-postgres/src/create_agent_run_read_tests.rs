@@ -1,5 +1,5 @@
 //! The Attempt evidence is only in the read of one Model Attempt (ADR 0113). Test
-//! prefix `d2a`.
+//! prefixes `d2a` and `328`.
 
 use storyos_application::{
     AgentRunEvidence, AgentRunReadSelection, AgentRunReadStore, AgentRunRecord,
@@ -7,12 +7,13 @@ use storyos_application::{
 };
 use storyos_core::DeploymentDestination;
 
-use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::memory_capture::{project, start};
 use crate::shared_tests::message_counting_proxy::{Answers, recording_proxy};
 use crate::shared_tests::model_gateway::queued_run;
+use crate::{AgentTraceSelection, PostgresProjectReader};
 
 /// The start of each sent content that the test puts in an Attempt evidence.
 const MARK: &str = "The sent content of the test d2a";
@@ -109,5 +110,56 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
             usize::try_from(stored).unwrap(),
             true
         )
+    );
+}
+
+/// The Run completed but the capture result is absent. Neither a failed task nor a successful
+/// task is proven. The database must not send the private settlement with the candidate row.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn trace_candidates_keep_the_source_and_omit_the_settlement_of_a_damaged_capture() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _, source) = project(&store, &admin, "328").await;
+    let storyos_application::MemoryCaptureSource::Conversation {
+        first_run_id,
+        last_run_id,
+        ..
+    } = &source
+    else {
+        panic!("expected a Conversation source")
+    };
+    let capture = start(&store, &scope, &source, "An ordinary passage.")
+        .await
+        .unwrap();
+    let marker = "Private settlement of a capture";
+    admin
+        .execute(
+            "UPDATE storyos.agent_runs SET status = 'completed', wakeup_pending = false,
+                settlement = jsonb_build_object('reason', $2::text) WHERE run_id = $1::text::uuid",
+            &[&capture.run_id, &marker],
+        )
+        .await
+        .unwrap();
+    let (url, _, answers) = recording_proxy(&std::env::var("STORYOS_TEST_DATABASE_URL").unwrap());
+    let reader = PostgresProjectReader::new(url);
+    let rows = reader
+        .agent_trace_candidates(&scope, AgentTraceSelection::Page { after: None })
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&answers.lock().unwrap()).contains(marker));
+    let row = rows
+        .iter()
+        .find(|row| row.run_id == capture.run_id)
+        .unwrap();
+    assert!(row.time_us.is_some());
+    assert_eq!(row.capture.as_ref().unwrap().evidence, "missing");
+    assert_eq!(
+        (
+            row.first_source_run_id.as_ref(),
+            row.last_source_run_id.as_ref()
+        ),
+        (Some(first_run_id), Some(last_run_id))
     );
 }
