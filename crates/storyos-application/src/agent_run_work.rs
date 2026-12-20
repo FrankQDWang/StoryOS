@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use storyos_core::ModelAdapter;
+use storyos_core::{AgentRunKind, ModelAdapter};
 
 use crate::{ProjectReadError, ProjectScope};
 
@@ -47,18 +47,48 @@ impl std::error::Error for CompleteAgentRunError {
     }
 }
 
-/// The claim and the state of the Project commands at the start of the turn.
+/// Whether the Worker can start a background Run, a due schedule or an index step.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BackgroundWork {
+    #[default]
+    Ready,
+    DeferredForCommand,
+}
+
+impl BackgroundWork {
+    /// Only an active Project command that waits for a database lock delays new work.
+    pub fn for_command_lock_wait(waiting: bool) -> Self {
+        if waiting {
+            Self::DeferredForCommand
+        } else {
+            Self::Ready
+        }
+    }
+
+    /// Restricts queued Runs to one kind, or permits all dispatched kinds. Lease recovery
+    /// and cancellation duties stay eligible in both cases.
+    pub fn queued_run_filter(self) -> Option<AgentRunKind> {
+        match self {
+            Self::Ready => None,
+            Self::DeferredForCommand => Some(AgentRunKind::Author),
+        }
+    }
+}
+
+/// The Run claim and the work permitted at the time of the claim.
 pub struct AgentRunClaim {
     pub run: Option<ClaimedAgentRun>,
-    pub command_waiting: bool,
+    pub background: BackgroundWork,
 }
 
 /// Claims one queued or lease-expired AgentRun for the Worker.
 pub trait AgentRunWorkStore: Sync {
-    /// Checks for a waiting Project command between two steps of a one-shot index claim.
-    fn command_waiting(&self) -> impl Future<Output = Result<bool, ProjectReadError>> + Send;
+    /// Reports the same permission as the Run claim between steps of a one-shot index claim.
+    fn background_work(
+        &self,
+    ) -> impl Future<Output = Result<BackgroundWork, ProjectReadError>> + Send;
 
-    /// Claims only an AgentRun whose Model Registration binds one of `adapters`.
+    /// Applies the queued Run filter in the claim and selects only a Run that matches `adapters`.
     fn claim_next_agent_run(
         &self,
         adapters: &[ModelAdapter],

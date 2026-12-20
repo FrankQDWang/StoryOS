@@ -117,9 +117,13 @@ export async function setup(baseUrl, mode) {
   const state = async () => JSON.parse(await sql(`SELECT json_build_object(
     'queued', (SELECT count(*) FROM storyos.agent_runs WHERE ${scope} AND run_kind = 'memory_capture' AND status = 'queued'),
     'due', (SELECT count(*) FROM storyos.memory_work_schedules WHERE ${scope} AND due_at <= clock_timestamp()),
-    'index', (SELECT count(*) FROM storyos.passage_index_work WHERE ${scope} AND completed_generation < mark_generation))`));
+    'index', (SELECT json_build_object('mark', mark_generation, 'claim', claim_generation,
+        'fence', fence_token, 'completed', completed_generation, 'leased', lease_expires_at IS NOT NULL)
+      FROM storyos.passage_index_work WHERE ${scope}))`));
   const initial = await state();
-  assert.deepEqual(initial, { queued: 1, due: 1, index: 1 });
+  const mark = initial.index.mark;
+  assert.ok(mark > 0);
+  assert.deepEqual(initial, { queued: 1, due: 1, index: { mark, claim: 0, fence: 0, completed: 0, leased: false } });
 
   const recovery = await admitRun(baseUrl, project, id("242862"), "Comment on the rain.");
   const run = `${scope} AND run_id = '${recovery.effect.run_id}'`;
@@ -171,7 +175,7 @@ export async function setup(baseUrl, mode) {
     await recovered();
     const during = await state();
     const current = await captures();
-    const empty = { queued: 0, due: 0, index: 0 };
+    const empty = { queued: 0, due: 0, index: { mark, claim: 1, fence: 1, completed: mark, leased: false } };
     const full = { settled: 3, conversations: 3, attempts: 3 };
     if (mode === "control") {
       assert.deepEqual(during, empty);
@@ -185,13 +189,16 @@ export async function setup(baseUrl, mode) {
     assert.deepEqual(current, { settled: 1, conversations: 2, attempts: 1 });
     assert.equal(dispatched.size, 2);
     assert.equal(events.deferred, 1);
+    const oneShot = await pass();
+    assert.ok(oneShot.includes("Worker background work deferred for a command lock wait"));
     const exit = once(worker, "exit");
     worker.kill();
     await exit;
     await sql("SELECT pg_notify('storyos_work', '')");
     restart();
     await until(() => events.deferred === 2, "The next Worker did not defer.");
-    assert.deepEqual(await state(), initial);
+    const restarted = await state();
+    assert.deepEqual(restarted, initial);
     assert.ok(await marker() === marked);
     let delay, catchUp, retries;
     await withOtherWait(async () => {
@@ -199,7 +206,7 @@ export async function setup(baseUrl, mode) {
       delay = Math.round(end - started);
       retries = await unlock();
       await until(() => events.resumed === 1, "The Worker did not resume.");
-      await until(async () => (await captures()).settled === 3 && (await state()).index === 0,
+      await until(async () => (await captures()).settled === 3 && (await state()).index.completed === mark,
         "The Worker did not catch up.");
       catchUp = Math.round(performance.now() - end);
     });
@@ -210,7 +217,7 @@ export async function setup(baseUrl, mode) {
     assert.deepEqual(events, { deferred: 2, resumed: 1 });
     await recovered();
     assert.deepEqual([dispatched.size, unexpected], [4, 0]);
-    return { initial, during, current, delay, catchUp, after, completed, events, retries, requests: dispatched.size };
+    return { initial, during, restarted, current, delay, catchUp, after, completed, events, retries, requests: dispatched.size };
   }
   return { watch, unlock, finish };
 }

@@ -70,6 +70,7 @@ struct Work {
     /// The due schedule rows of background Memory work.
     schedule_rows: u64,
     command_waiting: bool,
+    wait_after_vector: bool,
     /// The text of the one Chapter with index work, and the passages with a row.
     index: Option<(ChapterPassageSource, Vec<PassageVectorKey>)>,
     index_claimed: bool,
@@ -99,6 +100,7 @@ impl Default for Work {
         Self {
             schedule_rows: 1,
             command_waiting: false,
+            wait_after_vector: false,
             index: None,
             index_claimed: false,
             index_reads: 0,
@@ -183,15 +185,17 @@ impl ArchiveExportWorkStore for RaceStore {
 }
 
 impl AgentRunWorkStore for RaceStore {
-    async fn command_waiting(&self) -> Result<bool, ProjectReadError> {
-        Ok(self.work.lock().unwrap().command_waiting)
+    async fn background_work(&self) -> Result<BackgroundWork, ProjectReadError> {
+        Ok(BackgroundWork::for_command_lock_wait(
+            self.work.lock().unwrap().command_waiting,
+        ))
     }
 
     async fn claim_next_agent_run(
         &self,
         _adapters: &[ModelAdapter],
     ) -> Result<storyos_application::AgentRunClaim, ProjectReadError> {
-        let command_waiting = self.command_waiting().await?;
+        let background = self.background_work().await?;
         let mut failures = self.claim_failures.lock().unwrap();
         if *failures > 0 {
             *failures -= 1;
@@ -201,14 +205,14 @@ impl AgentRunWorkStore for RaceStore {
         if *runs == 0 {
             return Ok(storyos_application::AgentRunClaim {
                 run: None,
-                command_waiting,
+                background,
             });
         }
         *runs -= 1;
         self.work.lock().unwrap().record("agent_run");
         Ok(storyos_application::AgentRunClaim {
             run: Some(claim()),
-            command_waiting,
+            background,
         })
     }
 }
@@ -387,6 +391,7 @@ impl PassageIndexWorkStore for RaceStore {
     ) -> Result<bool, ProjectReadError> {
         let mut work = self.work.lock().unwrap();
         work.index.as_mut().unwrap().1.push(row.key.clone());
+        work.command_waiting |= work.wait_after_vector;
         Ok(true)
     }
 
@@ -891,39 +896,5 @@ async fn with_no_listener_connection_the_worker_turns_each_30_seconds() {
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_command_lock_wait_stops_the_index_after_its_first_vector_and_keeps_the_due_row() {
-    let store = index_store(0);
-    let destination = fake_destination();
-    let mut background = Background::default();
-    assert!(step(&store, &destination, &mut background).await);
-    {
-        let mut work = store.work.lock().unwrap();
-        work.command_waiting = true;
-        work.schedule_rows = 1;
-    }
-    // The first embedding request queued an author Run.
-    assert!(step(&store, &destination, &mut background).await);
-    assert!(!step(&store, &destination, &mut background).await);
-    assert!(!step(&store, &destination, &mut background).await);
-    assert_eq!(store.work.lock().unwrap().schedule_rows, 1);
-    store.work.lock().unwrap().command_waiting = false;
-    assert!(step(&store, &destination, &mut background).await);
-    assert!(!step(&store, &destination, &mut background).await);
-    // The previous lease expires. The next claim uses the first vector again.
-    store.work.lock().unwrap().index_claimed = false;
-    assert!(step(&store, &destination, &mut background).await);
-    assert!(step(&store, &destination, &mut background).await);
-    assert_eq!(
-        store.work.lock().unwrap().events,
-        [
-            "index_claim",
-            "request",
-            "agent_run",
-            "schedule",
-            "index_claim",
-            "request",
-            "completed"
-        ]
-    );
-}
+#[path = "background_tests.rs"]
+mod background_tests;

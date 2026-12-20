@@ -118,15 +118,13 @@ pub(super) async fn begin_command_transaction(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
 ) -> Result<PostgresProjectCommandTransaction, ProjectCommandError> {
-    let client = store.connect_challenge().await.map_err(challenge_problem)?;
-    // The prefix identifies a command lock wait. The original name returns at transaction end.
-    let begin = client.batch_execute("BEGIN ISOLATION LEVEL SERIALIZABLE;
-        SELECT set_config('application_name', 'storyos_command:' || current_setting('application_name'), true)");
     store
-        .scope_command_transaction(&client, begin, &envelope.project_scope)
+        .project_transaction(
+            &envelope.project_scope,
+            crate::project_command_transaction::TransactionKind::AuthorCommand,
+        )
         .await
-        .map_err(challenge_problem)?;
-    Ok(PostgresProjectCommandTransaction { client })
+        .map_err(challenge_problem)
 }
 
 /// The command and Admission identities of one sequence result.

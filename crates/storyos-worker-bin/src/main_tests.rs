@@ -73,7 +73,9 @@ impl ArchiveExportWorkStore for RecordingStore {
 }
 
 impl AgentRunWorkStore for RecordingStore {
-    async fn command_waiting(&self) -> Result<bool, ProjectReadError> {
+    async fn background_work(
+        &self,
+    ) -> Result<storyos_application::BackgroundWork, ProjectReadError> {
         unreachable!("the store has no index work")
     }
 
@@ -84,7 +86,7 @@ impl AgentRunWorkStore for RecordingStore {
         self.record(format!("agent_run {adapters:?}"));
         Ok(storyos_application::AgentRunClaim {
             run: None,
-            command_waiting: false,
+            background: storyos_application::BackgroundWork::Ready,
         })
     }
 }

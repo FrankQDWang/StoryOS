@@ -118,6 +118,7 @@ mod admitted_proposal_target;
 mod agent_run_abort;
 mod agent_run_attempt;
 mod agent_run_before_request;
+mod agent_run_claim;
 mod agent_run_compaction;
 mod agent_run_continuation;
 mod agent_run_control;
@@ -226,6 +227,7 @@ mod pinned_export_source;
 mod postgres_tls;
 mod project_archive_build;
 mod project_command_challenge_issue;
+mod project_command_transaction;
 mod project_conversations;
 mod project_destination_binding;
 mod project_embedding_binding;
@@ -445,74 +447,7 @@ impl PostgresProjectCommandTransaction {
     }
 }
 
-impl PostgresProjectReader {
-    async fn begin_serializable_project_command_transaction(
-        &self,
-        scope: &ProjectScope,
-    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
-        let client = self.connect_challenge().await?;
-        self.scope_command_transaction(
-            &client,
-            client.batch_execute("BEGIN ISOLATION LEVEL SERIALIZABLE"),
-            scope,
-        )
-        .await?;
-        Ok(PostgresProjectCommandTransaction { client })
-    }
-
-    pub async fn begin_project_command_transaction(
-        &self,
-        scope: &ProjectScope,
-    ) -> Result<PostgresProjectCommandTransaction, ProjectCommandChallengeError> {
-        let client = self.connect_challenge().await?;
-        self.scope_command_transaction(&client, client.batch_execute("BEGIN"), scope)
-            .await?;
-        Ok(PostgresProjectCommandTransaction { client })
-    }
-
-    /// Sends the `begin` of a Project command transaction together with its settings. A
-    /// `set_config` with `is_local` has no effect when the `BEGIN` before it failed.
-    async fn scope_command_transaction(
-        &self,
-        client: &PooledClient,
-        begin: impl Future<Output = Result<(), tokio_postgres::Error>>,
-        scope: &ProjectScope,
-    ) -> Result<(), ProjectCommandChallengeError> {
-        // A boxed group keeps the future of each transaction start small on the stack.
-        let (begun, scoped, registered) = Box::pin(async {
-            tokio::join!(
-                biased;
-                begin,
-                set_challenge_scope_on_client(client, scope),
-                self.set_embedding_registration(client),
-            )
-        })
-        .await;
-        begun.map_err(challenge_error)?;
-        scoped?;
-        registered
-    }
-
-    async fn connect_challenge(&self) -> Result<PooledClient, ProjectCommandChallengeError> {
-        self.pool.checkout().await.map_err(challenge_error)
-    }
-}
-
-async fn set_challenge_scope_on_client(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-) -> Result<(), ProjectCommandChallengeError> {
-    client
-        .execute(
-            "SELECT set_config('storyos.user_id', $1, true),
-                set_config('storyos.owner_user_id', $1, true),
-                set_config('storyos.project_id', $2, true)",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map(|_| ())
-        .map_err(challenge_error)
-}
+use project_command_transaction::set_challenge_scope_on_client;
 
 fn challenge_error(source: tokio_postgres::Error) -> ProjectCommandChallengeError {
     ProjectCommandChallengeError::Unavailable(Box::new(source))

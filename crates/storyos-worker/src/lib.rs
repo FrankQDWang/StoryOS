@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use storyos_application::{
-    AgentRunWorkStore, ClaimedAgentRun, ClaimedArchiveExport, ClaimedExportWork,
+    AgentRunWorkStore, BackgroundWork, ClaimedAgentRun, ClaimedArchiveExport, ClaimedExportWork,
     ClaimedPassageIndex, ClaimedReadableExport, CompleteAgentRun, CompleteAgentRunError,
     CompleteArchiveExport, CompleteArchiveExportError, CompleteReadableExport,
     CompleteReadableExportError, ContractFaultObserver, DiagnosticField, DiagnosticId,
@@ -18,7 +18,9 @@ use storyos_application::{
     step_passage_index_work,
 };
 
+mod background;
 mod retry;
+use background::Background;
 use retry::{Retry, retry};
 
 const ATTEMPTS: u64 = 4;
@@ -126,7 +128,8 @@ pub async fn run_once<
     store: &impl WorkerStore,
     destination: &ModelDestination<A, O, T, E>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    match claim_next_work::<A>(store, Retry::SerializationFailure).await? {
+    let mut background = Background::default();
+    match claim_next_work::<A>(store, Retry::SerializationFailure, &mut background).await? {
         NextWork::Export(ClaimedExportWork::Readable(claim)) => {
             readable_export_claim(store, &claim, Retry::SerializationFailure).await?;
             Ok(())
@@ -135,7 +138,7 @@ pub async fn run_once<
             archive_export_claim(store, &claim, Retry::SerializationFailure).await?;
             Ok(())
         }
-        NextWork::AgentRun { claim, .. } => {
+        NextWork::AgentRun(claim) => {
             match agent_run_claim(store, destination, &claim, Retry::SerializationFailure).await {
                 Ok(_) | Err(CompleteAgentRunError::StaleFence) => Ok(()),
                 Err(error) => Err(error.into()),
@@ -143,10 +146,13 @@ pub async fn run_once<
         }
         NextWork::MemoryWork | NextWork::Deferred => Ok(()),
         NextWork::None => {
-            let mut index = None;
-            passage_index_step(store, &destination.embeddings, &mut index).await?;
-            while index.is_some() && !store.command_waiting().await? {
-                passage_index_step(store, &destination.embeddings, &mut index).await?;
+            passage_index_step(store, &destination.embeddings, &mut background.index).await?;
+            while background.index.is_some() {
+                background.observe(store.background_work().await?);
+                if background.index.is_none() {
+                    break;
+                }
+                passage_index_step(store, &destination.embeddings, &mut background.index).await?;
             }
             Ok(())
         }
@@ -157,10 +163,7 @@ pub async fn run_once<
 /// due schedule row of background Memory work. The index work comes after each of them.
 enum NextWork {
     Export(ClaimedExportWork),
-    AgentRun {
-        claim: ClaimedAgentRun,
-        command_waiting: bool,
-    },
+    AgentRun(ClaimedAgentRun),
     MemoryWork,
     Deferred,
     None,
@@ -171,6 +174,7 @@ enum NextWork {
 async fn claim_next_work<A: ModelProviderAdapter>(
     store: &impl WorkerStore,
     retry: Retry,
+    background: &mut Background,
 ) -> Result<NextWork, ProjectReadError> {
     let export = || claim_next_export_work(store);
     if let Some(claim) = claim_with("claim_next_export_work", retry, export).await? {
@@ -178,13 +182,11 @@ async fn claim_next_work<A: ModelProviderAdapter>(
     }
     let run = || claim_next_agent_run(store, A::ADAPTERS);
     let next = claim_with("claim_next_agent_run", retry, run).await?;
+    background.observe(next.background);
     if let Some(claim) = next.run {
-        return Ok(NextWork::AgentRun {
-            claim,
-            command_waiting: next.command_waiting,
-        });
+        return Ok(NextWork::AgentRun(claim));
     }
-    if next.command_waiting {
+    if next.background == BackgroundWork::DeferredForCommand {
         return Ok(NextWork::Deferred);
     }
     let memory = || memory_work_claim(store);
@@ -234,16 +236,12 @@ where
 pub async fn claim_only<A: ModelProviderAdapter, E: EmbeddingProviderAdapter>(
     store: &impl WorkerStore,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if let NextWork::None = claim_next_work::<A>(store, Retry::EachFailure).await? {
+    if let NextWork::None =
+        claim_next_work::<A>(store, Retry::EachFailure, &mut Background::default()).await?
+    {
         claim_index::<E>(store).await?;
     }
     Ok(())
-}
-
-#[derive(Default)]
-struct Background {
-    index: Option<ClaimedPassageIndex>,
-    deferred: bool,
 }
 
 async fn step<
@@ -256,25 +254,7 @@ async fn step<
     destination: &ModelDestination<A, O, T, E>,
     background: &mut Background,
 ) -> bool {
-    let next = claim_next_work::<A>(store, Retry::EachFailure).await;
-    let waiting = match &next {
-        Ok(NextWork::Deferred) => true,
-        Ok(NextWork::AgentRun {
-            command_waiting, ..
-        }) => *command_waiting,
-        Ok(NextWork::None | NextWork::MemoryWork) => false,
-        Ok(NextWork::Export(_)) | Err(_) => background.deferred,
-    };
-    if background.deferred != waiting {
-        background.deferred = waiting;
-        if waiting {
-            // Let the lease end. A release would compete with a later edit of the same row.
-            background.index = None;
-            tracing::info!("Worker background work deferred for a command lock wait");
-        } else {
-            tracing::info!("Worker background work resumed");
-        }
-    }
+    let next = claim_next_work::<A>(store, Retry::EachFailure, background).await;
     match next {
         Ok(NextWork::Export(ClaimedExportWork::Readable(claim))) => matches!(
             readable_export_claim(store, &claim, Retry::EachFailure).await,
@@ -284,7 +264,7 @@ async fn step<
             archive_export_claim(store, &claim, Retry::EachFailure).await,
             Ok(_) | Err(CompleteArchiveExportError::StaleFence)
         ),
-        Ok(NextWork::AgentRun { claim, .. }) => matches!(
+        Ok(NextWork::AgentRun(claim)) => matches!(
             agent_run_claim(store, destination, &claim, Retry::EachFailure).await,
             Ok(_) | Err(CompleteAgentRunError::StaleFence)
         ),
@@ -310,9 +290,9 @@ async fn claim_index<E: EmbeddingProviderAdapter>(
 
 /// The index work comes after each other claim, also after a schedule row of background Memory
 /// work (ADR 0095). The step does the next step of the held claim, or it claims the next
-/// work and does its first step. The claim stays held while its steps write rows, so each turn of
-/// the loop sends at most one embedding request, and the next turn claims the other work first.
-/// Returns whether it did a step.
+/// work and does its first step. Each step sends at most one embedding request. A command lock
+/// wait between steps drops the local claim and leaves the lease to expire. Otherwise the next
+/// turn claims other work first and then continues the held claim. Returns whether it did a step.
 async fn passage_index_step<E: EmbeddingProviderAdapter>(
     store: &impl WorkerStore,
     embeddings: &E,
