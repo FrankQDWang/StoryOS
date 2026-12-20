@@ -1,7 +1,9 @@
 //! The source of one private Agent Trace item, in the current Project Scope.
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{HOST_TOOL_REGISTRATION, START_SUBRUN_TOOL_SPEC, ToolOperation};
+use storyos_core::{
+    AgentRunKind, AgentTraceAccess, HOST_TOOL_REGISTRATION, START_SUBRUN_TOOL_SPEC, ToolOperation,
+};
 
 use super::{agent_run_database_error, agent_run_parse_error, end_agent_run_read};
 use crate::PostgresProjectReader;
@@ -36,21 +38,30 @@ impl PostgresProjectReader {
         let client = self.begin_agent_run_read(scope).await?;
         let owner = scope.owner_user_id.as_ref();
         let project = scope.project_id.as_ref();
-        let (source, field, index) = match item {
-            AgentTraceItem::Initial => ("initial", "", 0),
-            AgentTraceItem::Steering => ("steering", "", 0),
-            AgentTraceItem::Request => ("request", "", 0),
-            AgentTraceItem::Arguments => ("arguments", "", 0),
-            AgentTraceItem::Result => ("result", "", 0),
-            AgentTraceItem::OutputText(i) => ("output", "text", i),
-            AgentTraceItem::OutputSummary(i) => ("output", "summary", i),
-            AgentTraceItem::OutputRefusal(i) => ("output", "refusal", i),
-        };
-        let row = if matches!(item, AgentTraceItem::Initial | AgentTraceItem::Steering) {
-            client
-                .query_opt(INPUT, &[&owner, &project, &run_id, &id, &source])
-                .await
+        let access = if matches!(item, AgentTraceItem::Arguments | AgentTraceItem::Result) {
+            AgentTraceAccess::calls
         } else {
+            AgentTraceAccess::steps
+        };
+        let kinds = |grant| {
+            AgentRunKind::ALL
+                .into_iter()
+                .filter(|kind| access(*kind) == grant)
+                .map(AgentRunKind::name)
+                .collect::<Vec<_>>()
+        };
+        let full = kinds(AgentTraceAccess::Author);
+        let (source, output) = match item {
+            AgentTraceItem::Initial | AgentTraceItem::Steering => (None, None),
+            AgentTraceItem::Request => (Some("request"), None),
+            AgentTraceItem::Arguments => (Some("arguments"), None),
+            AgentTraceItem::Result => (Some("result"), None),
+            AgentTraceItem::OutputText(i) => (Some("output"), Some(("text", i64::from(i)))),
+            AgentTraceItem::OutputSummary(i) => (Some("output"), Some(("summary", i64::from(i)))),
+            AgentTraceItem::OutputRefusal(i) => (Some("output"), Some(("refusal", i64::from(i)))),
+        };
+        let row = if let Some(source) = source {
+            let (field, index) = output.unzip();
             client
                 .query_opt(
                     EXCHANGE,
@@ -59,13 +70,34 @@ impl PostgresProjectReader {
                         &project,
                         &run_id,
                         &id,
-                        &i64::from(index),
+                        &index,
                         &HOST_TOOL_REGISTRATION.id,
                         &HOST_TOOL_REGISTRATION.revision,
                         &START_SUBRUN_TOOL_SPEC.revision,
                         &ToolOperation::StartSubrun.function_name(),
                         &source,
                         &field,
+                        &full,
+                        &kinds(AgentTraceAccess::SubrunText),
+                    ],
+                )
+                .await
+        } else if matches!(item, AgentTraceItem::Initial) {
+            client
+                .query_opt(INITIAL, &[&owner, &project, &run_id, &id, &full])
+                .await
+        } else {
+            client
+                .query_opt(
+                    STEERING,
+                    &[
+                        &owner,
+                        &project,
+                        &run_id,
+                        &(AgentRunKind::Author.max_run_steps() as i64),
+                        &id,
+                        &storyos_contracts::CommandKind::SteerAgentRun.as_str(),
+                        &full,
                     ],
                 )
                 .await
@@ -75,7 +107,8 @@ impl PostgresProjectReader {
             return Ok(None);
         };
         let mut content: Option<String> = row.get(0);
-        if !field.is_empty()
+        // SQL sends only the selected field and maps its escape flag to the same key.
+        if output.is_some()
             && let Some(value) = &content
         {
             let fields = serde_json::from_str(value).map_err(agent_run_parse_error)?;
@@ -86,33 +119,37 @@ impl PostgresProjectReader {
     }
 }
 
-const INPUT: &str = "SELECT CASE WHEN $5 = 'initial' THEN run.author_message
-          WHEN jsonb_typeof(input.payload->'author_message') = 'string' THEN input.payload->>'author_message' END
+const INITIAL: &str = "SELECT run.author_message
      FROM storyos.agent_runs AS run
      JOIN storyos.projects USING (owner_user_id, project_id)
-     LEFT JOIN storyos.domain_receipts AS receipt ON $5 = 'steering'
-       AND (receipt.owner_user_id, receipt.project_id, receipt.author_command_admission_id) =
-           (run.owner_user_id, run.project_id, $4::text::uuid)
-       AND receipt.command_kind = 'steerAgentRun'
-     LEFT JOIN storyos.project_activity_event_payloads AS input
-       ON (input.owner_user_id, input.project_id, input.receipt_id) =
-          (receipt.owner_user_id, receipt.project_id, receipt.receipt_id)
-      AND input.event_kind = 'agent_run_steering_retained'
-      AND input.payload->>'run_id' = run.run_id::text
-      AND input.payload->>'conversation_id' = run.conversation_id::text
-      AND input.payload->>'steering_input_id' = receipt.author_command_admission_id::text
     WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-      AND run.run_kind = 'author'
-      AND CASE WHEN $5 = 'initial' THEN run.run_id = $4::text::uuid ELSE input.receipt_id IS NOT NULL END
+      AND run.run_id = $4::text::uuid AND run.run_kind = ANY($5)
       AND current_user = 'storyos_runtime' AND session_user = current_user
-      AND row_security_active('storyos.agent_runs') AND row_security_active('storyos.domain_receipts')
-      AND row_security_active('storyos.project_activity_event_payloads')";
+      AND row_security_active('storyos.agent_runs')";
+
+const STEERING: &str = concat!(
+    "SELECT CASE WHEN jsonb_typeof(input.payload->'author_message') = 'string' THEN input.payload->>'author_message' END
+        FROM (",
+    super::agent_trace_steps::steering!("(SELECT created.project_activity_position
+        FROM storyos.project_activity_event_payloads AS created
+       WHERE (created.owner_user_id, created.project_id, created.receipt_id) =
+             (run.owner_user_id, run.project_id, run.receipt_id)
+         AND created.event_kind = 'agent_run_created' AND created.payload->>'run_id' = run.run_id::text)"),
+    ") AS selected
+        JOIN storyos.project_activity_event_payloads AS input USING (owner_user_id, project_id, project_activity_position)
+        JOIN storyos.projects USING (owner_user_id, project_id)
+        JOIN storyos.agent_runs AS target USING (owner_user_id, project_id)
+       WHERE selected.id = $5 AND target.run_id = $3::text::uuid AND target.run_kind = ANY($7)
+         AND current_user = 'storyos_runtime' AND session_user = current_user
+         AND row_security_active('storyos.agent_runs') AND row_security_active('storyos.domain_receipts')
+         AND row_security_active('storyos.project_activity_event_payloads')"
+);
 
 // Check both forms that the compaction install checks, also on the prior Attempt of a summary.
 macro_rules! unrestricted {
     ($name:literal) => {
         concat!(
-            "COALESCE(", $name, ".payload->'covered_copy_restricted', 'false'::jsonb) = 'false'::jsonb
+            "jsonb_typeof(", $name, ".payload) = 'object' AND COALESCE(", $name, ".payload->'covered_copy_restricted', 'false'::jsonb) = 'false'::jsonb
              AND COALESCE(", $name, ".payload #> '{produced_binding,covered_copy_restricted}', 'false'::jsonb) = 'false'::jsonb"
         )
     };
@@ -122,12 +159,89 @@ const EXCHANGE: &str = concat!(
     super::agent_trace_calls::subruns!(),
     "
     SELECT CASE
-      WHEN COALESCE(p.covered_copy_restricted,'false'::jsonb) <> 'false'::jsonb
+      WHEN jsonb_typeof(p.wire) IS DISTINCT FROM 'object' OR jsonb_typeof(p.items) IS DISTINCT FROM 'array'
+        OR COALESCE(p.covered_copy_restricted,'false'::jsonb) <> 'false'::jsonb
         OR COALESCE(p.produced_binding->'covered_copy_restricted','false'::jsonb) <> 'false'::jsonb THEN NULL
-      WHEN $10 = 'request' AND attempt.attempt_role = 'successor'
-        AND (original.model_attempt_id IS NULL OR NOT (", unrestricted!("original"), ")) THEN NULL
-      WHEN compact.install_state = 'installed' AND attempt.attempt_role <> 'compaction'
-        AND (producer.model_attempt_id IS NULL OR NOT (", unrestricted!("producer"), ")) THEN NULL
+      -- A rejected Create releases its manifest for the rebuild (ADR 0053).
+      WHEN attempt.attempt_role = 'rejected_create'
+        AND p.rejection IS NULL THEN NULL
+      WHEN attempt.attempt_role = 'compaction'
+        AND (manifest.manifest_role = 'compaction' AND manifest.context_assembly_manifest_id::text = p.assembly_manifest_id)
+            IS NOT TRUE THEN NULL
+      WHEN attempt.attempt_role IN ('decision','retrieval','late_retrieval','successor')
+        AND (manifest.manifest_role IN ('decision','later_request')) IS NOT TRUE THEN NULL
+      WHEN attempt.attempt_role IN ('retrieval','late_retrieval','successor')
+        AND original.model_attempt_id IS NULL THEN NULL
+      -- A successor repeats the request. It has its own response.
+      WHEN $10 = 'request' AND (attempt.attempt_role = 'successor' OR
+          (attempt.attempt_role = 'decision' AND origin.successor->>'successor_model_attempt_id' IS NOT NULL))
+        AND (successor.model_attempt_id IS NOT NULL
+             AND ", unrestricted!("successor"), "
+             AND (attempt.attempt_role = 'decision' OR (", unrestricted!("original"), "))
+             AND successor.payload->>'predecessor_model_attempt_id' = origin.id::text
+             AND origin.successor->>'predecessor_model_attempt_id' = origin.id::text
+             AND origin.successor->>'model_invocation_id' = attempt.model_invocation_id::text
+             AND origin.successor->>'successor_model_attempt_id' = successor.model_attempt_id::text
+             AND successor.payload #>> '{projection,digest}' = origin.wire->>'digest'
+             AND successor.payload #> '{wire,serialized_payload}' = origin.wire->'serialized_payload'
+             AND origin.sent->>'kind' = 'sent_content' AND successor.payload #>> '{evidence,0,kind}' = 'sent_content'
+             AND origin.sent->>'availability' = 'current' AND origin.sent->>'attempt_id' = origin.id::text
+             AND jsonb_typeof(origin.sent->'content') = 'string'
+             AND successor.payload #>> '{evidence,0,availability}' = 'current'
+             AND successor.payload #>> '{evidence,0,attempt_id}' = successor.model_attempt_id::text
+             AND jsonb_typeof(successor.payload #> '{evidence,0,content}') = 'string') IS NOT TRUE THEN NULL
+      -- Both Retrieve operations identify the original Create. A late observation does not replace its stream.
+      WHEN attempt.attempt_role IN ('retrieval','late_retrieval')
+        AND ((", unrestricted!("original"), ") AND p.original_model_attempt_id = original.model_attempt_id::text
+             AND p.response_reference_id = origin.recovery->>'response_reference_id'
+             AND p.evidence #>> '{0,kind}' = 'stored_reference'
+             AND p.evidence #>> '{0,reference_id}' = p.response_reference_id
+             AND p.evidence #>> '{0,attempt_id}' = attempt.model_attempt_id::text
+             AND p.evidence #>> '{0,availability}' = 'current'
+             AND attempt.destination_context_manifest_id = retrieved.destination_context_manifest_id
+             AND attempt.outbound_disclosure_manifest_id = retrieved.outbound_disclosure_manifest_id
+             AND CASE attempt.attempt_role WHEN 'retrieval' THEN p.operation = 'retrieve_original_result'
+                  ELSE p.operation = 'retrieve_late_result' AND origin.successor->>'late_result_checked' = 'true'
+                   AND origin.successor->>'successor_model_attempt_id' = successor.model_attempt_id::text
+                   AND successor.payload->>'predecessor_model_attempt_id' = original.model_attempt_id::text END)
+             IS NOT TRUE THEN NULL
+      WHEN (attempt.attempt_role IN ('retrieval','late_retrieval')
+            OR (attempt.attempt_role = 'decision' AND $10 = 'output'
+                AND (retrieved.model_attempt_id IS NOT NULL OR origin.recovery->>'retrieval_attempt_id' IS NOT NULL
+                  OR origin.recovery->>'disposition' = 'settled')))
+        AND (origin.recovery->>'reconciled' = 'true'
+          AND origin.recovery->>'original_model_attempt_id' = origin.id::text
+          AND origin.recovery->>'retrieval_attempt_id' = retrieved.model_attempt_id::text
+          AND origin.recovery->>'response_reference_id' = origin.recovery->>'reference_id'
+          AND origin.recovery->>'response_reference_id' = retrieved.payload->>'response_reference_id'
+          AND origin.recovery->>'disposition' IN ('settled','kept_unknown','evidence_only')
+          AND retrieved.payload #>> '{evidence,0,attempt_id}' = retrieved.model_attempt_id::text
+          AND retrieved.payload #>> '{evidence,0,reference_id}' = origin.recovery->>'reference_id'
+          AND retrieved.payload->>'original_model_attempt_id' = origin.id::text
+          AND retrieved.payload->>'operation' = 'retrieve_original_result'
+          AND retrieved.model_invocation_id = attempt.model_invocation_id
+          AND retrieved.conversation_id IS NOT DISTINCT FROM run.conversation_id) IS NOT TRUE THEN NULL
+      -- A selected response is kept on both Attempts. Settlement can change item order.
+      WHEN $10 = 'output' AND attempt.attempt_role IN ('decision','retrieval')
+       AND (origin.recovery->>'disposition' = 'settled' OR
+            (retrieved.payload->>'result' IN ('complete_selected','complete_function_request')
+                AND origin.recovery->>'disposition' IS DISTINCT FROM 'evidence_only'))
+       AND (origin.recovery->>'disposition' = 'settled' AND retrieved.payload->>'result' IN ('complete_selected','complete_function_request')
+            AND ", unrestricted!("retrieved"), "
+            AND retrieved.payload #>> '{evidence,0,availability}' = 'current'
+            AND (SELECT count(*) = 1 FROM jsonb_array_elements(
+                 CASE WHEN jsonb_typeof(peer.items) = 'array' THEN peer.items END) AS sibling
+                 WHERE sibling->>'item_id' = item->>'item_id' AND sibling->$11 = item->$11
+                   AND COALESCE(sibling->'escaped_fields' ? $11, false) = COALESCE(item->'escaped_fields' ? $11, false)))
+            IS NOT TRUE THEN NULL
+      -- A later request still contains the summary if its installation row disappears.
+      WHEN attempt.attempt_role <> 'compaction' AND (manifest.manifest_role = 'later_request'
+            OR compact.install_state = 'installed' OR manifest.payload #>> '{selected,0,projection_mode}' = 'derived_summary')
+        AND (manifest.manifest_role = 'later_request' AND compact.install_state = 'installed'
+             AND manifest.payload #>> '{selected,0,projection_mode}' = 'derived_summary'
+             AND compact.installed_model_attempt_id = origin.id
+             AND compact.installed_model_invocation_id = attempt.model_invocation_id
+             AND producer.model_attempt_id IS NOT NULL AND (", unrestricted!("producer"), ")) IS NOT TRUE THEN NULL
       WHEN (attempt.attempt_role = 'compaction' OR compact.install_state = 'installed')
         AND (prior.model_attempt_id IS NULL OR NOT (", unrestricted!("prior"), ")) THEN NULL
       WHEN $10 = 'request' THEN
@@ -158,15 +272,43 @@ const EXCHANGE: &str = concat!(
        AND attempt.conversation_id IS NOT DISTINCT FROM run.conversation_id
        AND (call.tool_call_id IS NULL OR (attempt.attempt_role IN ('decision','successor')
             AND (attempt.decision_id, attempt.decision_position) = (call.decision_id, call.decision_position)))
-      LEFT JOIN LATERAL jsonb_to_record(attempt.payload)
+      LEFT JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(attempt.payload) = 'object' THEN attempt.payload END)
         AS p(wire jsonb, items jsonb, evidence jsonb, covered_copy_restricted jsonb, produced_binding jsonb,
-             predecessor_model_attempt_id text) ON true
-      LEFT JOIN storyos.model_attempts AS original ON $10 = 'request' AND attempt.attempt_role = 'successor'
+             original_model_attempt_id text, response_reference_id text, operation text, rejection text, assembly_manifest_id text,
+             original_result_retrieval jsonb, unknown_create_successor jsonb) ON true
+      LEFT JOIN storyos.model_attempts AS original ON attempt.attempt_role IN ('successor','retrieval','late_retrieval')
        AND (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
-            original.model_invocation_id, original.conversation_id) =
+            original.model_invocation_id) = (attempt.owner_user_id, attempt.project_id, attempt.run_id,
+             attempt.decision_position, attempt.model_invocation_id)
+       AND original.conversation_id IS NOT DISTINCT FROM run.conversation_id AND original.attempt_role = 'decision'
+      CROSS JOIN LATERAL (
+          SELECT COALESCE(original.model_attempt_id, attempt.model_attempt_id) AS id,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.original_result_retrieval
+                 ELSE original.payload->'original_result_retrieval' END AS recovery,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.unknown_create_successor
+                 ELSE original.payload->'unknown_create_successor' END AS successor,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.wire ELSE original.payload->'wire' END AS wire,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.evidence->0 ELSE original.payload #> '{evidence,0}' END AS sent
+      ) AS origin
+      LEFT JOIN storyos.context_assembly_manifests AS manifest
+        ON (manifest.owner_user_id, manifest.project_id, manifest.run_id, manifest.decision_position,
+            manifest.destination_context_manifest_id, manifest.outbound_disclosure_manifest_id) =
            (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position,
-            attempt.model_invocation_id, attempt.conversation_id)
-       AND original.attempt_role = 'decision' AND original.model_attempt_id::text = p.predecessor_model_attempt_id
+            COALESCE(original.destination_context_manifest_id, attempt.destination_context_manifest_id),
+            COALESCE(original.outbound_disclosure_manifest_id, attempt.outbound_disclosure_manifest_id))
+      LEFT JOIN storyos.model_attempts AS successor
+        ON (successor.owner_user_id, successor.project_id, successor.run_id, successor.decision_position,
+            successor.model_invocation_id) = (attempt.owner_user_id, attempt.project_id, attempt.run_id,
+             attempt.decision_position, attempt.model_invocation_id)
+       AND successor.attempt_role = 'successor' AND successor.conversation_id IS NOT DISTINCT FROM run.conversation_id
+      LEFT JOIN storyos.model_attempts AS retrieved
+        ON (retrieved.owner_user_id, retrieved.project_id, retrieved.run_id, retrieved.decision_position) =
+           (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position)
+       AND retrieved.attempt_role = 'retrieval'
+      CROSS JOIN LATERAL (
+          SELECT CASE WHEN attempt.attempt_role = 'decision' THEN retrieved.payload->'items'
+                      ELSE original.payload->'items' END AS items
+      ) AS peer
       LEFT JOIN LATERAL (
          SELECT CASE WHEN $10 = 'output' AND $5::bigint <= 2147483647
                        AND jsonb_typeof(p.items) = 'array'
@@ -182,6 +324,7 @@ const EXCHANGE: &str = concat!(
            (compact.owner_user_id, compact.project_id, compact.run_id, compact.decision_position,
             compact.producer_model_attempt_id, compact.producer_invocation_id, run.conversation_id)
        AND producer.payload #>> '{wire,prior_model_attempt_id}' = compact.prior_model_attempt_id::text
+       AND producer.payload->>'assembly_manifest_id' = compact.producer_manifest_id::text
       LEFT JOIN storyos.model_attempts AS prior
         ON (prior.owner_user_id, prior.project_id, prior.conversation_id, prior.model_attempt_id) =
            (attempt.owner_user_id, attempt.project_id, attempt.conversation_id,
@@ -189,15 +332,28 @@ const EXCHANGE: &str = concat!(
                   WHEN pg_input_is_valid(p.wire->>'prior_model_attempt_id', 'uuid')
                   THEN (p.wire->>'prior_model_attempt_id')::uuid END)
        AND prior.attempt_role IN ('decision','successor')
+       AND prior.dispatch_state = 'settled'
+       AND prior.payload->>'response_reference' = CASE WHEN attempt.attempt_role = 'compaction'
+           THEN p.wire->>'prior_response_reference' ELSE producer.payload #>> '{wire,prior_response_reference}' END
+       AND EXISTS (SELECT 1 FROM storyos.agent_runs AS earlier
+         JOIN storyos.context_assembly_manifests AS assembly USING (owner_user_id, project_id, run_id)
+        WHERE (earlier.owner_user_id, earlier.project_id, earlier.run_id, earlier.conversation_id) =
+              (prior.owner_user_id, prior.project_id, prior.run_id, prior.conversation_id)
+          AND earlier.run_kind = 'author'
+          AND ((prior.run_id = run.run_id AND prior.decision_position < attempt.decision_position)
+            OR (prior.run_id <> run.run_id AND earlier.status = 'completed'))
+          AND (assembly.destination_context_manifest_id, assembly.outbound_disclosure_manifest_id) =
+              (prior.destination_context_manifest_id, prior.outbound_disclosure_manifest_id)
+          AND (compact.compaction_id IS NULL OR assembly.context_assembly_manifest_id = compact.prior_manifest_id))
        AND (attempt.attempt_role <> 'compaction' OR compact.compaction_id IS NULL OR
            (compact.producer_model_attempt_id, compact.producer_invocation_id, compact.prior_model_attempt_id) =
            (attempt.model_attempt_id, attempt.model_invocation_id, prior.model_attempt_id))
      WHERE (run.owner_user_id, run.project_id, run.run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-       AND (run.run_kind = 'author' OR (run.run_kind = 'subrun' AND $10 = 'output' AND $11 = 'text'
+       AND (run.run_kind = ANY($12) OR (run.run_kind = ANY($13) AND $10 = 'output' AND $11 = 'text'
           AND EXISTS (SELECT 1 FROM subruns WHERE subrun_run_id = run.run_id)
           AND ", crate::subrun_read::text_entry!(), "))
        AND current_user = 'storyos_runtime' AND session_user = current_user
        AND row_security_active('storyos.agent_runs') AND row_security_active('storyos.tool_calls')
        AND row_security_active('storyos.model_attempts') AND row_security_active('storyos.subrun_requests')
-       AND row_security_active('storyos.active_context_compactions')"
+       AND row_security_active('storyos.active_context_compactions') AND row_security_active('storyos.context_assembly_manifests')"
 );

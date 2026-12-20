@@ -57,6 +57,9 @@ test("the local Agent Trace gives the Run state and the available task outcome i
   const directory = join(root, "reader");
   const started = await startServer({ extraEnv: { STORYOS_AGENT_TRACE_DIR: directory,
     STORYOS_DATABASE_MAX_CONNECTIONS: "1" } });
+  let stdout = "";
+  started.server.stdout?.on("data", (data: Buffer) => { stdout += data.toString(); });
+  const markers: string[] = [];
   try {
     const story = await createStory(TestServer.at(started.baseUrl), { title: "Private Title", assistance: true });
     const { projectId, baseUrl, fetchImpl } = story;
@@ -280,7 +283,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.deepEqual([absent.content, absent.evidence], [null, "unavailable"]);
     item(proposed, "arguments", correction.tool_call_id, selected[2]);
     item(proposed, "result", correction.tool_call_id, selected[3]);
-    assert.doesNotMatch(logged, /private|session-a|SCRIPT:start_subrun/i);
+    markers.push("Private initial input.", "Private additional input.", selected[0], selected[1],
+      JSON.parse(selected[2]).summary, selected[3]);
 
     const paused = await postRun(baseUrl, fetchImpl, projectId, story.key(),
       runRequest(story.chapterIds[0] ?? "", story.key(), "Private request"));
@@ -321,11 +325,18 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.doesNotMatch(forged.stderr, /private|session-a|SCRIPT:start_subrun/i);
   } finally {
     await stopStoryOSServer(started.server);
-    if (started.server.stderr?.closed === false) await once(started.server.stderr, "close");
+    for (const stream of [started.server.stdout, started.server.stderr]) {
+      if (stream?.closed === false) await once(stream, "close");
+    }
     rmSync(root, { recursive: true });
     await drainLeftoverWork();
   }
-  assert.doesNotMatch(started.stderr(), /private|session-a|SCRIPT:start_subrun/i);
+  const diagnostics = stdout + started.stderr();
+  assert.doesNotMatch(diagnostics, /private|session-a|SCRIPT:start_subrun/i);
+  assert.equal(new Set(markers).size, 6);
+  for (const marker of markers) {
+    assert.ok(marker && !diagnostics.includes(marker) && !diagnostics.includes(JSON.stringify(marker)));
+  }
 });
 
 test("a previous Agent Trace directory does not stop writing after a Server restart", async () => {

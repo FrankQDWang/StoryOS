@@ -6,6 +6,43 @@ use crate::{
     IntentPassOutcome, ToolAttemptSettlement, ToolCallState, ToolOperation,
 };
 
+/// The private sources on a page. Each read must still establish the current access to its source.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum AgentTraceAccess {
+    Author,
+    SubrunText,
+    None,
+}
+
+impl AgentTraceAccess {
+    /// A Subrun can give only an entry of text from its dedicated read (ADR 0103).
+    pub fn steps(kind: AgentRunKind) -> Self {
+        match kind {
+            AgentRunKind::Author => Self::Author,
+            AgentRunKind::Subrun => Self::SubrunText,
+            AgentRunKind::MemoryCapture
+            | AgentRunKind::MemoryConsolidation
+            | AgentRunKind::IntentPass => Self::None,
+        }
+    }
+
+    /// The Subrun read gives a description of a call without the private arguments or result.
+    pub fn calls(kind: AgentRunKind) -> Self {
+        match Self::steps(kind) {
+            Self::Author => Self::Author,
+            Self::SubrunText | Self::None => Self::None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Author => "author",
+            Self::SubrunText => "subrun_text",
+            Self::None => "none",
+        }
+    }
+}
+
 /// The recorded outcome of one ToolCall. A late observation cannot settle the call a second time.
 pub struct AgentTraceTool {
     pub operation: Option<ToolOperation>,

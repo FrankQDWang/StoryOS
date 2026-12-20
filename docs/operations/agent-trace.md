@@ -105,7 +105,7 @@ Use one of these selections after the Run ID. Get the IDs from `steps` or `calls
 | `initial` | The first author message of this Run |
 | `steering INPUT_ID` | The author message of this retained steering input |
 | `request ATTEMPT_ID` | The stored serialized request of this Model Attempt |
-| `output ATTEMPT_ID INDEX [FIELD]` | One field of one item in `output_items`. The first index is 0. Use `text` (default), `summary` or `refusal`. |
+| `output ATTEMPT_ID INDEX [FIELD]` | One field of one stored output item. The first index is 0. The count is `output_items`. Use `text` (default), `summary` or `refusal`. |
 | `arguments TOOL_CALL_ID` | The stored argument object as JSON text, or the arguments text of a validation refusal |
 | `result TOOL_CALL_ID` | The stored result text of the settled or refused call |
 

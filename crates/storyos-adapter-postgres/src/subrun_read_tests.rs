@@ -386,7 +386,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
 
 /// #2174: a text entry of a Subrun is the text of the model, also when the record keeps it in
 /// its escaped form. The response of the Subrun has a text with a backslash and U+0000, and a
-/// `read_chapter` call.
+/// `read_chapter` call. A private read gives only the text while the parent call is valid.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {

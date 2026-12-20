@@ -282,7 +282,7 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 .ok()??;
             return Some(json!({
                 "kind": "tool_calls", "project_id": project_id, "run_id": run_id, "run_kind": page.kind.name(),
-                "item_access": if page.kind == storyos_core::AgentRunKind::Author { "author" } else { "none" },
+                "item_access": storyos_core::AgentTraceAccess::calls(page.kind).label(),
                 "parent_run_id": page.parent_run_id, "parent_tool_call_id": page.parent_tool_call_id,
                 "after": after, "next": page.next, "truncated": page.next.is_some(),
                 "background": page.background.as_ref().map(|task| json!({
@@ -309,12 +309,7 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
             }
             return Some(json!({
                 "kind": "run_steps", "project_id": project_id, "run_id": run_id,
-                "item_access": match page.kind {
-                    storyos_core::AgentRunKind::Author => "author",
-                    storyos_core::AgentRunKind::Subrun => "subrun_text",
-                    storyos_core::AgentRunKind::MemoryCapture | storyos_core::AgentRunKind::MemoryConsolidation
-                    | storyos_core::AgentRunKind::IntentPass => "none",
-                },
+                "item_access": storyos_core::AgentTraceAccess::steps(page.kind).label(),
                 "run_kind": page.kind.name(), "state": storyos_application::wire_agent_run_status(page.state),
                 "after": after.map(|n| n.to_string()), "next": page.next.map(|n| n.to_string()),
                 "truncated": page.next.is_some(), "inputs": inputs,

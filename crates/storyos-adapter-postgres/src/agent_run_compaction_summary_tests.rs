@@ -168,9 +168,9 @@ async fn a_streamed_agent_plan_summary_installs_for_the_later_decision_request()
                       AND record.installed_model_invocation_id = decision.model_invocation_id
                       AND record.installed_run_step_id IS NOT NULL,
                     assembly.manifest_role, assembly.payload->'selected'->0->>'projection_mode',
-                    summary.owner_user_id::text, summary.project_id::text, summary.model_attempt_id::text,
-                    summary.payload #>> '{wire,serialized_payload}', summary.payload ? 'evidence',
-                    record.prior_model_attempt_id::text, decision.model_attempt_id::text
+                    summary.owner_user_id::text, summary.project_id::text, summary.model_attempt_id::text AS summary_id,
+                    summary.payload #>> '{wire,serialized_payload}' AS wire, summary.payload ? 'evidence' AS has_evidence,
+                    record.prior_model_attempt_id::text, decision.model_attempt_id::text AS installed_id
                FROM storyos.model_attempts AS summary
                JOIN storyos.model_attempts AS decision
                  ON decision.run_id = summary.run_id AND decision.attempt_role = 'decision'
@@ -188,10 +188,10 @@ async fn a_streamed_agent_plan_summary_installs_for_the_later_decision_request()
 
     // The summary has only the wire copy. Its source can become restricted after install.
     let scope = ProjectScope::new(
-        storyos_application::UserId::new(later.get::<_, &str>(7)),
-        storyos_application::ProjectId::new(later.get::<_, &str>(8)),
+        storyos_application::UserId::new(later.get::<_, &str>("owner_user_id")),
+        storyos_application::ProjectId::new(later.get::<_, &str>("project_id")),
     );
-    let request = async |column: usize| {
+    let request = async |column: &str| {
         store
             .agent_trace_item(
                 &scope,
@@ -204,13 +204,26 @@ async fn a_streamed_agent_plan_summary_installs_for_the_later_decision_request()
             .unwrap()
             .content
     };
-    assert!(!later.get::<_, bool>(11));
-    assert_eq!(request(9).await.unwrap(), later.get::<_, &str>(10));
-    assert!(request(13).await.unwrap().contains(summary));
+    assert!(!later.get::<_, bool>("has_evidence"));
+    assert_eq!(
+        request("summary_id").await.unwrap(),
+        later.get::<_, &str>("wire")
+    );
+    assert!(request("installed_id").await.unwrap().contains(summary));
+    admin.execute("UPDATE storyos.active_context_compactions SET installed_model_invocation_id = gen_random_uuid()
+        WHERE run_id = $1::text::uuid", &[&run_id]).await.unwrap();
+    assert!(request("installed_id").await.is_none());
+    admin.execute("UPDATE storyos.active_context_compactions AS compact
+        SET installed_model_invocation_id = attempt.model_invocation_id FROM storyos.model_attempts AS attempt
+        WHERE compact.run_id = $1::text::uuid AND attempt.model_attempt_id = compact.installed_model_attempt_id",
+        &[&run_id]).await.unwrap();
     admin.execute(
         "UPDATE storyos.model_attempts SET payload = jsonb_set(payload, '{produced_binding,covered_copy_restricted}', 'true')
-          WHERE model_attempt_id = $1::text::uuid", &[&later.get::<_, &str>(12)]).await.unwrap();
-    assert_eq!((request(9).await, request(13).await), (None, None));
+          WHERE model_attempt_id = $1::text::uuid", &[&later.get::<_, &str>("prior_model_attempt_id")]).await.unwrap();
+    assert_eq!(
+        (request("summary_id").await, request("installed_id").await),
+        (None, None)
+    );
 
     assert_eq!(
         (
@@ -237,6 +250,18 @@ async fn a_streamed_agent_plan_summary_installs_for_the_later_decision_request()
             Some("derived_summary".to_owned()),
         )
     );
+    let removed = admin
+        .query_one(
+            "DELETE FROM storyos.active_context_compactions AS record WHERE run_id = $1::text::uuid
+         RETURNING to_jsonb(record)::text",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    assert!(request("installed_id").await.is_none());
+    admin.execute("INSERT INTO storyos.active_context_compactions
+        SELECT * FROM jsonb_populate_record(NULL::storyos.active_context_compactions, $1::text::jsonb)",
+        &[&removed.get::<_, &str>(0)]).await.unwrap();
 }
 
 #[tokio::test]
