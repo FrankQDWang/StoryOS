@@ -47,7 +47,7 @@ impl std::error::Error for CompleteAgentRunError {
     }
 }
 
-/// Whether the Worker can start a background Run, a due schedule or an index step.
+/// Whether the Worker can start a background Run, a new RunStep, a due schedule or an index step.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BackgroundWork {
     #[default]
@@ -63,6 +63,20 @@ impl BackgroundWork {
         } else {
             Self::Ready
         }
+    }
+
+    /// A command wait already delays any new request, including the first request after
+    /// recovery. Otherwise check the queue only if an author Run could delay this step.
+    pub fn checks_author_queue(self, decision_position: u64) -> bool {
+        self == Self::Ready
+            && self.defers_request(decision_position, /*author_run_queued*/ true)
+    }
+
+    /// Applies only before a request with no Attempt. Recovery of an Attempt and
+    /// cancellation duties do not pass through this check.
+    pub fn defers_request(self, decision_position: u64, author_run_queued: bool) -> bool {
+        self == Self::DeferredForCommand
+            || storyos_core::yields_to_author(decision_position, author_run_queued)
     }
 
     /// Restricts queued Runs to one kind, or permits all dispatched kinds. Lease recovery

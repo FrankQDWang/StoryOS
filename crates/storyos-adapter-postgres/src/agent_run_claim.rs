@@ -20,6 +20,16 @@ static SCOPE_WITH_WAIT: LazyLock<String> =
     LazyLock::new(|| format!("{WORKER_SCOPE}, {COMMAND_WAITING} AS command_waiting"));
 static INDEX_WAIT: LazyLock<String> = LazyLock::new(|| format!("SELECT {COMMAND_WAITING}"));
 
+/// Set Worker Scope and sample the same command wait for a claim and before a new Memory request.
+pub(crate) async fn worker_scope_with_wait(
+    client: &impl crate::statement_cache::GenericClient,
+) -> Result<BackgroundWork, tokio_postgres::Error> {
+    let row = client.query_one(&SCOPE_WITH_WAIT, &[]).await?;
+    Ok(BackgroundWork::for_command_lock_wait(
+        row.get("command_waiting"),
+    ))
+}
+
 impl AgentRunWorkStore for PostgresProjectReader {
     async fn background_work(&self) -> Result<BackgroundWork, ProjectReadError> {
         let client = self.connect().await?;
@@ -39,12 +49,9 @@ impl AgentRunWorkStore for PostgresProjectReader {
             .map_err(ProjectReadError::unavailable)?;
         let mut client = self.connect().await?;
         let transaction = client.transaction().await.map_err(read_error)?;
-        let command_waiting = transaction
-            .query_one(&SCOPE_WITH_WAIT, &[])
+        let background = worker_scope_with_wait(&transaction)
             .await
-            .map_err(read_error)?
-            .get("command_waiting");
-        let background = BackgroundWork::for_command_lock_wait(command_waiting);
+            .map_err(read_error)?;
         let lease_seconds = i64::try_from(self.readable_export_lease_ttl.as_secs())
             .map_err(ProjectReadError::unavailable)?;
         let model_kinds = adapters

@@ -87,6 +87,112 @@ impl DiagnosticField for DiagnosticId<'_> {
     }
 }
 
+impl DiagnosticField for Option<DiagnosticId<'_>> {
+    type Value<'b>
+        = Option<&'b str>
+    where
+        Self: 'b;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        self.as_ref().map(|id| id.0)
+    }
+}
+
+/// A failure can reach the Worker after the dispatch span closed, or with spans off.
+/// Keep the innermost claim on the error path and preserve the store error for SQLSTATE.
+#[derive(Debug)]
+struct RunFailure {
+    run_id: String,
+    model_attempt_id: Option<String>,
+    source: Box<dyn Error + Send + Sync>,
+}
+
+impl std::fmt::Display for RunFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AgentRun work failed")
+    }
+}
+
+impl Error for RunFailure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
+/// The closest known Model Attempt of a Run. An Abort refusal updates the cancelled
+/// Attempt, even when the route cannot dispatch an Abort (ADR 0057).
+#[derive(Clone, Copy)]
+pub(crate) enum RunReference<'a> {
+    RunOnly,
+    Dispatched(&'a crate::DispatchClaim),
+    AbortTarget(&'a crate::model_gateway_ports::AbortTicket),
+}
+
+impl<'a> RunReference<'a> {
+    pub(crate) fn refused(request: &'a crate::DestinationRequest) -> Self {
+        match (request, request.attempt()) {
+            (crate::DestinationRequest::Abort(abort), _) => Self::AbortTarget(&abort.ticket),
+            (_, crate::RequestAttempt::Claimed(dispatch)) => Self::Dispatched(dispatch),
+            (_, crate::RequestAttempt::New) => Self::RunOnly,
+        }
+    }
+}
+
+impl DiagnosticField for RunReference<'_> {
+    type Value<'a>
+        = Option<&'a str>
+    where
+        Self: 'a;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        match self {
+            Self::RunOnly => None,
+            Self::Dispatched(dispatch) => Some(&dispatch.model_attempt_id),
+            Self::AbortTarget(ticket) => Some(ticket.model_attempt_id()),
+        }
+    }
+}
+
+impl crate::CompleteAgentRunError {
+    pub(crate) fn at_claim(
+        self,
+        claim: &crate::ClaimedAgentRun,
+        reference: RunReference<'_>,
+    ) -> Self {
+        let context = |source: Box<dyn Error + Send + Sync>| -> Box<dyn Error + Send + Sync> {
+            if source.is::<RunFailure>() {
+                return source;
+            }
+            Box::new(RunFailure {
+                run_id: claim.run_id.clone(),
+                model_attempt_id: reference.diagnostic().map(str::to_owned),
+                source,
+            })
+        };
+        match self {
+            Self::StaleFence => Self::StaleFence,
+            Self::Contended(source) => Self::Contended(context(source)),
+            Self::Unavailable(source) => Self::Unavailable(context(source)),
+        }
+    }
+}
+
+/// Only a failure of a claimed Run can give the Worker these identifiers.
+pub fn failed_run_ids<'a>(
+    error: &'a (dyn Error + 'static),
+) -> (Option<DiagnosticId<'a>>, Option<DiagnosticId<'a>>) {
+    match error
+        .source()
+        .and_then(|source| source.downcast_ref::<RunFailure>())
+    {
+        Some(failure) => (
+            Some(DiagnosticId(&failure.run_id)),
+            failure.model_attempt_id.as_deref().map(DiagnosticId),
+        ),
+        None => (None, None),
+    }
+}
+
 /// A validated correlation ID that can also be the idempotency key.
 pub struct CommandCorrelation<'a> {
     pub id: &'a str,
