@@ -70,6 +70,22 @@ python3 scripts/agent-trace.py "$trace_dir" "$origin" steps "$project" "$run" \
 
 `gateway_elapsed_us` gives the elapsed microseconds of one recorded Model Gateway dispatch. This span includes work around the exchange. It does not give the full duration of the Attempt. The command accepts one close event for the Project, Run, Attempt and request kind in the given file. A missing, ambiguous or invalid observation leaves this time unknown. A retry can give more than one event for an Attempt. The command does not add their times or use the log to fill in usage. Use a regular file of complete lines up to 65,536 bytes each.
 
+## Read the ToolCalls of one Run
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" calls "$project" "$run" < "$SESSION_FILE"
+```
+
+One JSON line gives up to four ToolCalls. Use `--text` for the same facts in short form. If `truncated` is true, pass `next` after the Run ID. The cursor must be a ToolCall of this Run. Each page checks access again. Each read has a new snapshot. Read an earlier page again for a change to a call on that page.
+
+Use the Project, Run and `tool_call_id` as the reference for the arguments, result and effect evidence. The command gives no private text or native call identifier. `position` and `call_position` give the RunStep and the order in the model request. The Host can execute the calls in another order. `attempt_id` and `decision_id` link the call to the Model Attempt. An unknown operation has no verified name from its Registration.
+
+- `state` gives the ToolCall state. `result` distinguishes a stored result, an empty result, missing evidence, a pending result and an unavailable result. A refused call can have a stored reason. A settled call alone does not show that the Run did its task.
+- `prior_refusal_id` identifies a refusal of the same registered operation in the preceding RunStep. The Context Assembly of this Attempt must list that exact refusal as a source. With more than one match, `multiple_refusals=true` and the reader selects none. `argument_digest_changed` compares the stored digests. A validation refusal can have the original text instead of the normalized arguments. These facts help find a retry. They cannot prove the intent of the model.
+- `subrun_id` comes from the Subrun Request of the call. Use the same Project and that Run ID with `summary`, `steps` or `calls`. The child page gives `parent_run_id` and `parent_tool_call_id`. An absent link gives no child reference.
+- `effect` identifies a recorded Proposal, Research Artifact, Memory write, plan update, Subrun or external read. A null value gives no proof of a new effect. The Proposal and Research Artifact need the records of the same Decision. The Host writes the Memory version before it settles the call in one transaction. The plan is in its settled call. Use the Run summary for the task outcome.
+- For a remote call, read `external_read` and `outbound_disclosure` separately. A confirmed Destination Attempt can have a native error. An unknown call may have run. A terminal answer after a fence gives the destination class `partial`. The call stays `unknown`. A late result is `evidence_only` and gives no second effect or result to the Run.
+
 ## Find Runs by time and symptom
 
 Give the Project, the first UTC time to include, the first UTC time to exclude and a symptom. Use `Z` and up to six digits after the decimal point. For example, find Memory captures that failed or reached the step limit.

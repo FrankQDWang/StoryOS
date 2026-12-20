@@ -63,6 +63,10 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
 enum Operation {
+    Calls {
+        run_id: String,
+        after: Option<String>,
+    },
     Steps {
         run_id: String,
         after: Option<u64>,
@@ -224,6 +228,21 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 "candidates": candidates, "unknown_time": unknown_time, "unknown_outcome": unknown_outcome,
             }));
         }
+        Operation::Calls { run_id, after } => {
+            let run_id = canonical_uuid(&run_id).ok()?;
+            let after = after.as_deref().map(canonical_uuid).transpose().ok()?;
+            let page = reader
+                .agent_trace_calls(&scope, &run_id, after.as_deref())
+                .await
+                .map_err(crate::create_agent_run::agent_run_read_error)
+                .ok()??;
+            return Some(json!({
+                "kind": "tool_calls", "project_id": project_id, "run_id": run_id, "run_kind": page.kind.name(),
+                "parent_run_id": page.parent_run_id, "parent_tool_call_id": page.parent_tool_call_id,
+                "after": after, "next": page.next, "truncated": page.next.is_some(),
+                "calls": page.calls.iter().map(tool_call).collect::<Vec<_>>(),
+            }));
+        }
         Operation::Steps { run_id, after } => {
             let run_id = canonical_uuid(&run_id).ok()?;
             let page = reader
@@ -270,6 +289,25 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         record["result_kinds"] = json!(run.task.result_kinds);
     }
     Some(record)
+}
+
+fn tool_call(item: &storyos_adapter_postgres::AgentTraceCall) -> Value {
+    use storyos_core::{EffectOutcome, ToolAttemptSettlement, ToolCallClass, ToolOperation};
+    let tool = &item.tool;
+    json!({
+        "kind": "tool_call", "position": item.position, "call_position": item.call_position,
+        "tool_call_id": item.tool_call_id, "attempt_id": item.attempt_id, "decision_id": item.decision_id,
+        "operation": tool.operation.map(ToolOperation::function_name), "state": tool.state.as_str(),
+        "arguments": if item.arguments { "stored" } else { "missing" }, "result": tool.result(),
+        "settlement": tool.settlement.map(ToolAttemptSettlement::as_str),
+        "destination_class": tool.destination_class().map(ToolCallClass::as_str),
+        "external_read": tool.external_read.map(EffectOutcome::as_str),
+        "outbound_disclosure": tool.outbound_disclosure.map(EffectOutcome::as_str),
+        "late_observation": tool.late.map(ToolAttemptSettlement::as_str),
+        "late_result": tool.late.map(|_| if tool.late_result { "evidence_only" } else { "unavailable" }),
+        "effect": tool.effect(), "subrun_id": item.subrun_id, "prior_refusal_id": item.prior_refusal_id,
+        "argument_digest_changed": item.argument_digest_changed, "multiple_refusals": item.multiple_refusals,
+    })
 }
 
 fn attempt(item: &storyos_adapter_postgres::AgentTraceAttempt) -> Value {

@@ -264,6 +264,32 @@ async fn the_record_of_a_subrun_answers_only_for_a_subrun_of_the_project() {
         ),
         (true, None, None, None)
     );
+
+    assert!(
+        store
+            .agent_trace_calls(&other, &subrun, /*after*/ None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // A Subrun Request must name the parent of its own ToolCall.
+    admin.execute(
+        "UPDATE storyos.subrun_requests SET parent_run_id = $2::text::uuid WHERE subrun_run_id = $1::text::uuid",
+        &[&subrun, &background],
+    ).await.unwrap();
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(page.calls.iter().all(|call| call.subrun_id.is_none()));
+    assert!(
+        store
+            .agent_trace_calls(&scope, &subrun, /*after*/ None)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 /// Item 2 of #1836: on the Agent Plan Registration, a text that the Subrun writes among its

@@ -61,7 +61,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const story = await createStory(TestServer.at(started.baseUrl), { title: "Private Title", assistance: true });
     const { projectId, baseUrl, fetchImpl } = story;
     const created = await postRun(baseUrl, fetchImpl, projectId, story.key(),
-      runRequest(story.chapterIds[0] ?? "", story.key(), "SCRIPT:start_subrun"));
+      runRequest(story.chapterIds[0] ?? "", story.key(), "SCRIPT:start_subrun 5"));
     if (created.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     const parent = created.effect.run_id;
     const trace = (run: string, options: { session?: string; origin?: string; project?: string; args?: string[] } = {}) =>
@@ -125,6 +125,19 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.deepEqual([completed.status, completed.results], ["completed", []]);
     check(quietLast, "author", "completed", "no_result", "available");
     const steps = (run: string, ...args: string[]) => read("steps", run, ...args);
+    const calls = (run: string, ...args: string[]) => read("calls", run, ...args);
+    const children = calls(parent);
+    assert.deepEqual([children.kind, children.truncated, children.next], ["tool_calls", true, children.calls[3].tool_call_id]);
+    assert.deepEqual(children.calls.map((item: { position: string; call_position: number; subrun_id: string }) =>
+      [item.position, item.call_position, item.subrun_id]), settled.subruns?.map((item, index) => ["0", index, item.subrun_id]));
+    const continued = calls(parent, children.next);
+    const [blocked, end] = continued.calls;
+    assert.deepEqual([continued.after, continued.next, blocked.call_position, blocked.state, blocked.subrun_id,
+      end.position, end.operation], [children.next, null, 4, "refused", null, "1", "finish"]);
+    const childCalls = calls(child.subrun_id);
+    assert.deepEqual([childCalls.parent_run_id, childCalls.parent_tool_call_id], [parent, children.calls[0].tool_call_id]);
+    const childLines = output(directory, story, "calls", parent, "--text");
+    assert.ok(childLines.includes("subrun_id=" + child.subrun_id) && childLines.includes("next=" + children.next));
     const childSteps = steps(child.subrun_id);
     assert.deepEqual([childSteps.run_kind, childSteps.inputs, childSteps.attempts[0].role], ["subrun", [], "decision"]);
     const firstPage = steps(quietLast);
@@ -213,12 +226,23 @@ test("the local Agent Trace gives the Run state and the available task outcome i
         SET endpoint = '${mcp.base}' WHERE project_id = '${projectId}' AND evidence_kind = 'mcp_remote_boundary'`);
       await settleOnce({ STORYOS_EXA_API_KEY: "test-only-exa-key" });
       check(quiet, "author", "completed", "empty_answer", "available", null, ["research_artifact"]);
+      const [search, synthesis] = calls(quiet).calls;
+      assert.deepEqual([search.operation, search.external_read, search.outbound_disclosure, search.effect,
+        synthesis.effect], ["web_search", "confirmed", "confirmed", "external_read", "research_artifact"]);
     } finally {
       await mcp.close();
     }
-    const proposed = await start("Revise this passage: keep the voice.");
+    const proposed = await start("Revise these passages in the narrator voice. SCRIPT:propose_refused_once");
     await settleRun(baseUrl, story, proposed);
     check(proposed, "author", "completed", "answer_recorded", "available", null, ["proposal"]);
+
+    const [refusal, correction] = calls(proposed).calls;
+    assert.deepEqual([refusal.state, refusal.effect, refusal.result, correction.state, correction.prior_refusal_id,
+      correction.argument_digest_changed, correction.effect, correction.attempt_id],
+    ["refused", null, "stored", "settled", refusal.tool_call_id, true, "proposal", steps(proposed).attempts[1].attempt_id]);
+    const callLines = output(directory, story, "calls", proposed, "--text");
+    assert.ok(callLines.includes("prior_refusal_id=" + refusal.tool_call_id) && callLines.includes("effect=proposal"));
+    assert.doesNotMatch(callLines, /call_propose_edit|Kept the narrator voice|unread_block.*Chapter/);
 
     const paused = await postRun(baseUrl, fetchImpl, projectId, story.key(),
       runRequest(story.chapterIds[0] ?? "", story.key(), "Private request"));
@@ -233,6 +257,9 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       runRequest(other.chapterIds[0] ?? "", other.key(), "Private request"));
     if (otherRun.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     for (const result of [
+      commandResult(directory, story, "calls", [otherRun.effect.run_id]),
+      commandResult(directory, story, "calls", [proposed, children.next]),
+      commandResult(directory, story, "calls", [parent, children.next, "--text"], { session: "session-b" }),
       commandResult(directory, story, "steps", [otherRun.effect.run_id, "--text"]),
       commandResult(directory, story, "steps", [quietLast, firstPage.next], { session: "session-b" }),
       trace(otherRun.effect.run_id),

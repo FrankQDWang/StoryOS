@@ -314,7 +314,13 @@ pub enum EffectOutcome {
 }
 
 impl EffectOutcome {
-    fn as_str(self) -> &'static str {
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::NotAttempted, Self::Confirmed, Self::Unknown]
+            .into_iter()
+            .find(|outcome| outcome.as_str() == value)
+    }
+
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::NotAttempted => "not_attempted",
             Self::Confirmed => "confirmed",
