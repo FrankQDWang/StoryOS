@@ -1,5 +1,6 @@
 import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
+import { expect } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { AcceptProposalResponse, FirstLine }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -14,6 +15,18 @@ import { BLOCK, SESSION, createBrowserScenario, deleteJournal, jsonResponse, req
   type OpenProposalListAnswer } from "./scenario.ts";
 
 export type Proposal = typeof proposalFixture.proposal;
+
+/**
+ * Waits for the state that a click on a card needs: the card has its decision controls, and none of its controls is
+ * disabled. A card that shows no control yet has no disabled control either, so the wait reads both in one state.
+ */
+export async function decisionControlsReady(card: () => Element | null | undefined) {
+  await expect.poll(() => {
+    const shown = card();
+    return shown != null && shown.querySelectorAll("button[data-proposal-reject], button[data-proposal-withdraw]")
+      .length > 0 && shown.querySelector("button:disabled") === null;
+  }).toBe(true);
+}
 
 export function candidateFor(workspace: EditorReadyState): Proposal {
   const blockId = workspace.openedProjection.blocks[0]!.manuscript_block_id;

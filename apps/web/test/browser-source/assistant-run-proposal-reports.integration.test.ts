@@ -748,6 +748,8 @@ it("sends a message that the author sends while a Rejection waits after its answ
     message.dispatchEvent(new Event("input", { bubbles: true }));
     message.focus();
     await userEvent.keyboard("{Enter}");
+    // The page took the press: the message left the input.
+    await expect.poll(() => message.value).toBe("");
     await new Promise((resolve) => { setTimeout(resolve, 100); });
     const during = server.starts.length;
     server.release(REJECTION);

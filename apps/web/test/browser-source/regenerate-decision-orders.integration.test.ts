@@ -4,8 +4,8 @@ import proposalFixture from "../../../../generated/golden-wire/storyos-public-re
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { accepted, rejected, server, withdrawn, type FakeOptions, type Planned } from "./decision-page-fake.ts";
-import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, withActEnvironment, type Proposal }
-  from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
+  type Proposal } from "./proposal-display-harness.ts";
 import { ADMITTED, CLICKED, SHOWN, WAITING, fakeRecord } from "./replaced-record-fake.ts";
 import { BLOCK } from "./scenario.ts";
 
@@ -74,7 +74,7 @@ async function withOrder(two: boolean, planned: Planned[], options: FakeOptions,
     const card = (operation = FIRST) => tab.host.querySelector(
       `.block-proposal[data-proposal-id="${proposal.proposal_id}"][data-proposal-operation-id="${operation}"]`);
     try {
-      await expect.poll(() => card()?.querySelector("button:disabled") === null).toBe(true);
+      await decisionControlsReady(card);
       await steps({ fake, record, run, card, answers: () => answers,
         kept: () => draftEntries(scope).map(({ reference }) => reference.kind === "proposal_candidate_text"
           ? reference.operation_id : reference.kind),
@@ -158,13 +158,12 @@ it("removes the reference of a candidate that a 重新生成 closed after the re
       await record.set(WAITING(run));
       fake.release();
       await readAfterCommand(fake, "refused");
-      const refused = { card: card() !== null, kept: kept() };
+      await expect.poll(() => ({ card: card() !== null, kept: kept() })).toEqual({ card: true, kept: [FIRST] });
       await record.set(CLICKED(run));
       await expect.poll(() => card()).toBeNull();
       fake.supersede();
       await record.set(ADMITTED(run));
       await expect.poll(kept).toEqual([]);
-      expect(refused).toEqual({ card: true, kept: [FIRST] });
     });
   });
 
@@ -183,13 +182,13 @@ it("removes the references of both Operations that a 重新生成 closed after a
         await record.set(WAITING(run));
         fake.releaseAnswers();
         await readAfterCommand(fake, "refused");
-        const refused = { card: card(SECOND) !== null, kept: kept() };
+        await expect.poll(() => ({ card: card(SECOND) !== null, kept: kept() }))
+          .toEqual({ card: true, kept: [FIRST, SECOND] });
         await record.set(CLICKED(run));
         await expect.poll(() => card(SECOND)).toBeNull();
         fake.supersede();
         await record.set(ADMITTED(run));
         await expect.poll(kept).toEqual([]);
-        expect(refused).toEqual({ card: true, kept: [FIRST, SECOND] });
       });
   });
 
@@ -206,18 +205,18 @@ it("removes the references of both Operations that a 重新生成 closed after a
         await expect.poll(() => cardRetry()?.disabled).toBe(false);
         await act(async () => { cardRetry()!.click(); });
         await expect.poll(fake.heldAnswers).toBe(1);
-        const atClick = { first: card() !== null, second: card(SECOND) !== null };
+        await expect.poll(() => ({ first: card() !== null, second: card(SECOND) !== null }))
+          .toEqual({ first: false, second: true });
         await record.set(WAITING(run));
         fake.releaseAnswers();
         await readAfterCommand(fake, "refused");
-        const refused = { first: card() !== null, second: card(SECOND) !== null, kept: kept() };
+        await expect.poll(() => ({ first: card() !== null, second: card(SECOND) !== null, kept: kept() }))
+          .toEqual({ first: true, second: true, kept: [FIRST, SECOND] });
         await record.set(CLICKED(run));
         await expect.poll(() => [card(), card(SECOND)]).toEqual([null, null]);
         fake.supersede();
         await record.set(ADMITTED(run));
         await expect.poll(kept).toEqual([]);
-        expect({ atClick, refused }).toEqual({ atClick: { first: false, second: true },
-          refused: { first: true, second: true, kept: [FIRST, SECOND] } });
       });
   });
 
@@ -320,14 +319,17 @@ it.each([
       }
       await expect.poll(() => ({ challenges: fake.challengeKeys.length, held: fake.held() }))
         .toEqual({ challenges: retried === true ? 2 : 1, held });
-      const clicked = calls;
+      await expect.poll(() => calls).toBe(1);
       mounted = false;
       await tab.unmount();
+      // The cancel of a 429 wait ends the call. A call that waits for its Challenge goes on: the short wait proves that
+      // its end does not come.
+      if (held === 0) await expect.poll(() => calls).toBe(0);
+      else await new Promise((resolve) => { setTimeout(resolve, 50); });
       const unmounted = calls;
       fake.release();
       await expect.poll(() => calls).toBe(0);
-      expect({ clicked, unmounted, unexpected: fake.unexpected })
-        .toEqual({ clicked: 1, unmounted: held, unexpected: [] });
+      expect({ unmounted, unexpected: fake.unexpected }).toEqual({ unmounted: held, unexpected: [] });
     } finally {
       fake.release();
       if (mounted) await tab.unmount();
