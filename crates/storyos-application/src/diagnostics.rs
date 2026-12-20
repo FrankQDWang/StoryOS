@@ -22,6 +22,15 @@ impl DiagnosticField for &'static str {
     }
 }
 
+/// Elapsed microseconds since a local boundary started.
+impl DiagnosticField for std::time::Instant {
+    type Value<'a> = u64;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        u64::try_from(self.elapsed().as_micros()).unwrap_or(u64::MAX)
+    }
+}
+
 impl DiagnosticField for u16 {
     type Value<'a> = u16;
 

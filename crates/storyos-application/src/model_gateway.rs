@@ -15,7 +15,7 @@ use crate::tool_gateway_ports::{
 };
 use crate::{
     ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, DiagnosticField, DiagnosticId,
-    EmbeddingDispatchStore, EmbeddingProviderAdapter,
+    EmbeddingDispatchStore, EmbeddingProviderAdapter, SqlState,
 };
 
 /// Gets the next work, prepares, claims, exchanges with no open transaction, and records,
@@ -184,12 +184,37 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
         run_id = DiagnosticId(&self.claim.run_id).diagnostic(),
         request_kind = RequestKind(&request).diagnostic(),
         adapter = request.route().adapter.kind().diagnostic(),
+        model_attempt_id = tracing::field::Empty,
+        elapsed_us = tracing::field::Empty,
+        outcome = tracing::field::Empty,
+        sql_state = tracing::field::Empty,
         observation = tracing::field::Empty,
         usage = tracing::field::Empty,
         input_tokens = tracing::field::Empty,
         output_tokens = tracing::field::Empty,
     ))]
     async fn dispatch(
+        &self,
+        request: DestinationRequest,
+    ) -> Result<Option<CommittedCancellation>, CompleteAgentRunError> {
+        let started = std::time::Instant::now();
+        let span = tracing::Span::current();
+        if let RequestAttempt::Claimed(dispatch) = request.attempt() {
+            span.record(
+                "model_attempt_id",
+                DiagnosticId(&dispatch.model_attempt_id).diagnostic(),
+            );
+        }
+        let result = self.send(request).await;
+        span.record("elapsed_us", started.diagnostic());
+        if let Err(error) = &result {
+            span.record("outcome", error.diagnostic());
+            span.record("sql_state", SqlState(error).diagnostic());
+        }
+        result
+    }
+
+    async fn send(
         &self,
         request: DestinationRequest,
     ) -> Result<Option<CommittedCancellation>, CompleteAgentRunError> {
@@ -213,6 +238,7 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                         },
                     )
                     .await?;
+                tracing::Span::current().record("outcome", "recorded");
                 return Ok(None);
             }
         };
@@ -224,8 +250,13 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                     .await?
                 else {
                     tracing::Span::current().record("observation", "work_changed");
+                    tracing::Span::current().record("outcome", "not_claimed");
                     return Ok(None);
                 };
+                tracing::Span::current().record(
+                    "model_attempt_id",
+                    DiagnosticId(&dispatch.model_attempt_id).diagnostic(),
+                );
                 observer.reached(ContractFaultPoint::DispatchClaimed).await;
                 dispatch
             }
@@ -245,6 +276,7 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                 },
             )
             .await?;
+        tracing::Span::current().record("outcome", "recorded");
         if let DestinationRequest::Create(create) = &request
             && create.purpose == CreatePurpose::CompactionSummary
         {

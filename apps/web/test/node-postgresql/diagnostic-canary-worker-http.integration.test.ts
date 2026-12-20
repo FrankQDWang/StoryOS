@@ -23,10 +23,12 @@ import {
 } from "../support/diagnostic-canary.ts";
 import {
   createEmptyProject,
+  queryStoryOSPostgres,
+  requireStoryOSProtocolError,
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, challenged, postRun, runRequest, runWorker, startServer } from "../support/http-harness.ts";
+import { BINDING, USER_A, attempt, challenged, postRun, runRequest, runWorker, startServer } from "../support/http-harness.ts";
 
 function id(suffix: string): string {
   return `018f0000-0000-7001-8000-0000000a48${suffix}`;
@@ -43,9 +45,14 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     extraEnv: { STORYOS_LOG: "debug" },
   });
   let workerStderr = "";
+  let readInterval = 0;
+  let runId = "";
+  let projectId = "";
+  let attemptId = "";
+  let readId = "";
   try {
     const fetchImpl = browserFetch(baseUrl, "session-a");
-    const projectId = await createEmptyProject({
+    projectId = await createEmptyProject({
       baseUrl, fetchImpl, createKey: id("01"), correlationId: id("11"), title,
     });
     const command = { baseUrl, fetchImpl, projectId };
@@ -94,7 +101,9 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     const request = runRequest(chapter.effect.chapter_id, id("15"), message);
     const run = await postRun(baseUrl, fetchImpl, projectId, id("05"), request);
     if (run.effect.kind !== "admitted") throw new Error("the AgentRun must admit");
-    const runId = run.effect.run_id;
+    runId = run.effect.run_id;
+    await assert.rejects(getAgentRun({ ...command, runId: id("19") }),
+      (error) => requireStoryOSProtocolError(error).status === 404);
     const exportRequest = {
       command_schema: "storyos.command.export-human-readable-manuscript.request.v1" as const,
       export_human_readable_manuscript_input: { ...BINDING, correlation_id: id("16") },
@@ -115,11 +124,31 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
       if (settledRun && settledExport) break;
       workerStderr += await runWorker(["--once"], { databaseUrl, extraEnv: { STORYOS_LOG: "debug" } });
     }
-    assert.equal((await getAgentRun({ ...command, runId })).status, "completed");
+    const started = performance.now();
+    const completed = await getAgentRun({ ...command, runId });
+    readInterval = (performance.now() - started) * 1000;
+    assert.equal(completed.status, "completed");
+    attemptId = attempt(completed).model_attempt_id;
+    readId = completed.correlation_id;
+    await recover(baseUrl, fetchImpl, projectId, chapter.effect.chapter_id, databaseUrl);
   } finally {
     await stopRealServer(server);
   }
-  assertNoCanary(workerStderr + serverStderr(), [title, message, applicationName, databaseUrl]);
+  assertNoCanary(workerStderr + serverStderr(), [
+    title, message, applicationName, databaseUrl, USER_A, id("05"), id("19"), "SCRIPT:retrieve-complete",
+    "Host-fake advice", "fc_finish", "used_memory",
+  ]);
+  const requests = closedSpans(diagnosticLines(serverStderr()), "request_span");
+  const created = requests.find((line) => line.span?.correlation_id === id("15"))?.span;
+  assert.deepEqual([created?.status, created?.project_id, created?.run_id, created?.model_attempt_id],
+    [202, projectId, runId, undefined]);
+  const reads = requests.filter((line) => line.span?.route === "/api/v1/projects/{project_id}/agent-runs/{run_id}");
+  const missing = reads.find((line) => line.span?.status === 404)?.span;
+  assert.deepEqual([missing?.lookup, missing?.run_id, missing?.model_attempt_id], ["not_found", undefined, undefined]);
+  assert.ok(reads.some((line) => line.span?.run_id === runId && line.span.model_attempt_id === undefined));
+  const read = reads.find((line) => line.span?.correlation_id === readId)?.span;
+  assert.deepEqual([read?.status, read?.project_id, read?.run_id, read?.model_attempt_id], [200, projectId, runId, attemptId]);
+  assert.ok(typeof read?.elapsed_us === "number" && read.elapsed_us > 0 && read.elapsed_us <= readInterval);
   const lines = diagnosticLines(workerStderr);
   assert.deepEqual(lines.filter((line) => !line.target.startsWith("storyos")), []);
   for (const name of ["agent_run_claim", "readable_export_claim", "dispatch"]) {
@@ -131,6 +160,7 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     assert.equal(typeof claim.span?.outcome, "string");
   }
   const dispatches = closedSpans(lines, "dispatch");
+  assert.ok(dispatches.some((line) => line.span?.run_id === runId && line.span.model_attempt_id === attemptId));
   assert.ok(dispatches.some((line) => line.span?.request_kind === "create"
     && line.span.observation === "terminal"
     && line.span.adapter === "host_fake"), workerStderr);
@@ -138,3 +168,71 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     assert.ok(closedSpans(lines, name).length > 0, `no ${name} span in ${workerStderr}`);
   }
 });
+
+/** A sequence keeps its next value after rollback. Each fault occurs once in this Run only. */
+async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: string, chapterId: string, databaseUrl: string) {
+  const script = "SCRIPT:retrieve-complete";
+  const error = canary("store-error");
+  const credential = canary("credential");
+  const run = await postRun(baseUrl, fetchImpl, projectId, id("07"), runRequest(chapterId, id("17"), script));
+  if (run.effect.kind !== "admitted") throw new Error("the recovery Run must admit");
+  const runId = run.effect.run_id;
+  await queryStoryOSPostgres(`
+    CREATE SEQUENCE storyos.test_canary_claim;
+    CREATE SEQUENCE storyos.test_canary_record;
+    GRANT USAGE ON SEQUENCE storyos.test_canary_claim, storyos.test_canary_record TO storyos_runtime;
+    CREATE FUNCTION storyos.test_canary_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF nextval(TG_ARGV[0]::regclass) = 1 THEN
+        RAISE EXCEPTION '${error}' USING ERRCODE = '40001';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER test_canary_claim BEFORE UPDATE OF status ON storyos.agent_runs
+      FOR EACH ROW WHEN (NEW.run_id = '${runId}'::uuid AND NEW.status = 'claimed')
+      EXECUTE FUNCTION storyos.test_canary_fault('storyos.test_canary_claim');
+    CREATE TRIGGER test_canary_record BEFORE UPDATE OF dispatch_state ON storyos.model_attempts
+      FOR EACH ROW WHEN (NEW.run_id = '${runId}'::uuid AND NEW.attempt_role = 'retrieval')
+      EXECUTE FUNCTION storyos.test_canary_fault('storyos.test_canary_record');`);
+  let output: string;
+  let interval: number;
+  const started = performance.now();
+  try {
+    output = await runWorker(["--once"], { databaseUrl, extraEnv: {
+      STORYOS_LOG: "debug", STORYOS_AGENT_PLAN_API_KEY: credential,
+    } });
+    interval = (performance.now() - started) * 1000;
+  } finally {
+    await queryStoryOSPostgres(`
+      DROP TRIGGER test_canary_record ON storyos.model_attempts;
+      DROP TRIGGER test_canary_claim ON storyos.agent_runs;
+      DROP FUNCTION storyos.test_canary_fault();
+      DROP SEQUENCE storyos.test_canary_claim, storyos.test_canary_record;`);
+  }
+  const result = await getAgentRun({ baseUrl, projectId, fetchImpl, runId });
+  const retrieval = result.original_result_retrieval;
+  if (retrieval.kind !== "present" || result.decision.kind !== "advisory") throw new Error("no recovered advice");
+  assert.equal(result.status, "completed");
+  assertNoCanary(output, [script, error, credential, result.decision.text, "used_memory", "fc_finish", USER_A]);
+  const lines = diagnosticLines(output);
+  const failures = lines.filter((line) => line.level === "WARN" && line.fields.sql_state === "40001");
+  assert.deepEqual(failures.map((line) => [line.fields.message, line.span?.run_id, line.fields.attempt]),
+    [["Worker claim failed", undefined, 1], ["Worker attempt failed", runId, 1]]);
+  assert.equal(failures[0]?.fields.operation, "claim_next_agent_run");
+  assert.equal(failures[0]?.span, undefined);
+  assert.ok(failures.every((line) => !("model_attempt_id" in (line.span ?? {}))));
+  const dispatches = closedSpans(lines, "dispatch").filter((line) => line.span?.run_id === runId);
+  assert.deepEqual(dispatches.map((line) => [line.span?.request_kind, line.span?.model_attempt_id,
+    line.span?.observation, line.span?.outcome]), [
+    ["create", retrieval.original_model_attempt_id, "outcome_unknown", "recorded"],
+    ["retrieve", retrieval.retrieval_attempt_id, "terminal", "unavailable"],
+    ["retrieve", retrieval.retrieval_attempt_id, "terminal", "recorded"],
+  ]);
+  assert.equal(dispatches[1]?.span?.sql_state, "40001");
+  const claims = closedSpans(lines, "agent_run_claim").filter((line) => line.span?.run_id === runId);
+  assert.deepEqual(claims.map((line) => [line.span?.attempt, line.span?.outcome]), [[2, "settled"]]);
+  for (const duration of [...failures.map((line) => line.fields.elapsed_us),
+    ...dispatches.map((line) => line.span?.elapsed_us), claims[0]?.span?.elapsed_us]) {
+    assert.ok(typeof duration === "number" && duration > 0 && duration <= interval);
+  }
+}

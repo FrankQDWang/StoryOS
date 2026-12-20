@@ -77,6 +77,10 @@ pub(super) async fn create_agent_run(
         TransitionOutcome::Refused(reason) => match reason {},
     };
     let run = applied.effect;
+    tracing::Span::current().record(
+        "run_id",
+        storyos_application::DiagnosticId(&run.run_id).diagnostic(),
+    );
     Ok((
         StatusCode::ACCEPTED,
         Json(contracts::CreateAgentRunResponse {
@@ -111,15 +115,16 @@ pub(super) async fn get_agent_run(
     Query(query): Query<contracts::GetAgentRunRequest>,
     headers: HeaderMap,
 ) -> Result<Json<contracts::GetAgentRunResponse>, ApiError> {
-    read_agent_run(
+    let result = read_agent_run(
         &state,
         &headers,
         &project_id,
         &run_id,
         query.model_attempt_id,
     )
-    .await
-    .map(Json)
+    .await;
+    request_span::record_read(&result);
+    result.map(Json)
 }
 
 /// The admission of the Run read. It sends no statement to the database.

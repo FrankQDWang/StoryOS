@@ -344,6 +344,11 @@ pub(super) async fn admit_body<
         }
     };
     let (idempotency_key, nonce, secret) = challenge_headers(state, &headers, &anti_forgery)?;
+    tracing::Span::current().record(
+        "correlation_id",
+        storyos_application::DiagnosticId(body.correlation_id()).diagnostic(),
+    );
+    tracing::Span::current().record("project_id", scope.project_id.diagnostic());
     let binding_ref = session_binding_ref(secret, session_handle);
     let canonical_command_bytes = serde_json::to_value(&body)
         .and_then(|value| serde_json::to_vec(&value))
