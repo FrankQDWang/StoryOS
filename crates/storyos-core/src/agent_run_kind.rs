@@ -214,9 +214,8 @@ impl AgentRunKind {
         limit.executes_calls() || self.last_step_operation().is_some()
     }
 
-    /// Whether a Run of the kind gives its claim back between two RunSteps when a Run of the
-    /// author is queued. Only background work gives way (ADR 0094). A Subrun works
-    /// inside the claim of its parent Run, so it does not give way.
+    /// A Memory Capture, Memory Consolidation or Intent Pass can give way before a new
+    /// request. A Subrun works inside the claim of its parent Run, so it does not give way.
     pub fn gives_way_to_author(self) -> bool {
         !self.has_conversation() && self != Self::Subrun
     }
@@ -250,9 +249,9 @@ impl AgentRunKind {
     }
 }
 
-/// Whether a background Run between two RunSteps at `decision_position` gives its claim back. A
-/// queued Run of the author goes first, so it waits for at most one request of background work.
-/// The first RunStep follows the claim, and the claim order already puts the author first.
+/// A queued Run of the author delays a background Run only between RunSteps (ADR 0094).
+/// Claim order already puts the author first at position zero. The separate check for a
+/// command lock wait also applies at position zero before a new request.
 pub fn yields_to_author(decision_position: u64, author_run_queued: bool) -> bool {
     decision_position > 0 && author_run_queued
 }

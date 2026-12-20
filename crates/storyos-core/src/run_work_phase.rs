@@ -28,7 +28,7 @@ pub struct RunWorkFacts {
     pub kind: AgentRunKind,
     /// The active Decision position.
     pub decision_position: u64,
-    /// The RunStep position at which the claim already checked the queue of the author.
+    /// The RunStep position at which the claim already checked for work of the author.
     pub checked_step: Option<u64>,
     /// The active RunStep has a decision Model Attempt.
     pub attempt: bool,
@@ -58,7 +58,7 @@ pub enum RunWorkPhase {
     Cancelled(CancellationDuties),
     /// The Run is settled or gave its claim back.
     Settled,
-    /// A background Run is between two RunSteps at this position.
+    /// A background Run can give way before a new request, also at position zero.
     BetweenSteps(u64),
     /// The active RunStep has no Attempt: the work before its request.
     BeforeRequest,
