@@ -49,12 +49,12 @@ export function ManuscriptStatisticsPanel({
   /** The reads of the open. The first read of the open uses its statistics read (#1937). */
   reads?: ProjectReads | undefined;
 }) {
-  const [outcome, setOutcome] = useState<StatisticsOutcome | undefined>(undefined);
+  const [answer, setAnswer] = useState<{ projectId: string; outcome: StatisticsOutcome }>();
+  const outcome = answer?.projectId === projectId ? answer.outcome : undefined;
   const shownCount = useShownChapterCharacterCount();
-  // The open, the Chapter, the tree revision, and the save state of the last read, and `saving` when a save started
-  // after it. Only the latest read sets the outcome.
-  const last = useRef<{ open: unknown; chapterId: string; treeRevision: string | undefined; saveState: string;
-    saving: boolean; sequence: number }>(undefined);
+  const last = useRef<{ projectId: string; open: unknown; chapterId: string; treeRevision: string | undefined;
+    saveState: string; saving: boolean }>(undefined);
+  const reading = useRef<{ refresh?: () => Promise<void> }>(undefined);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -64,35 +64,43 @@ export function ManuscriptStatisticsPanel({
   useEffect(() => {
     const early = reads?.take("statistics");
     const earlier = last.current;
+    const sameChapter = earlier !== undefined && earlier.projectId === projectId
+      && earlier.open === open && earlier.chapterId === currentChapterId;
+    if (!sameChapter) reading.current = undefined;
     if (saveState === "saving") {
-      if (earlier !== undefined) last.current = { ...earlier, saving: true };
+      last.current = sameChapter ? { ...earlier, saving: true } : undefined;
       return;
     }
-    // The read does not wait for the tree read, so the first tree of an open does not start a second read. A later
-    // tree of the same open, for example after a new Chapter, and each change of the save state read again.
-    // A later tree with the same revision changes only `openTree`, and reads nothing again.
-    if (earlier !== undefined && earlier.open === open && earlier.chapterId === currentChapterId
-      && earlier.saveState === saveState && !earlier.saving && (earlier.treeRevision === treeRevision
-        || earlier.treeRevision === undefined && treeRevision !== undefined && openTree)) {
+    // The open starts its statistics and tree reads together. Its first tree needs no second read.
+    const sameTree = sameChapter && (earlier.treeRevision === treeRevision
+      || earlier.treeRevision === undefined && treeRevision !== undefined && openTree);
+    if (sameTree && earlier.saveState === saveState && !earlier.saving) {
       last.current = { ...earlier, treeRevision };
       return;
     }
-    const sequence = (earlier?.sequence ?? 0) + 1;
-    last.current = { open, chapterId: currentChapterId, treeRevision, saveState, saving: false, sequence };
-    const current = () => mounted.current && last.current?.sequence === sequence;
-    void (async () => {
+    last.current = { projectId, open, chapterId: currentChapterId, treeRevision, saveState, saving: false };
+
+    const read = async () => {
+      const request: { refresh?: () => Promise<void> } = {};
+      reading.current = request;
+      let result: StatisticsOutcome;
       try {
         const page = await (early ?? getStatistics({ baseUrl, projectId, fetchImpl }));
-        if (current()) setOutcome({ kind: "ready", page });
+        result = { kind: "ready", page };
       } catch (error) {
-        if (!current()) return;
-        setOutcome(
-          problemCode(error) === "projection_not_ready"
-            ? { kind: "projection_not_ready" }
-            : { kind: "unavailable" },
-        );
+        result = problemCode(error) === "projection_not_ready"
+          ? { kind: "projection_not_ready" }
+          : { kind: "unavailable" };
       }
-    })();
+      if (!mounted.current || reading.current !== request) return;
+      reading.current = undefined;
+      if (request.refresh === undefined) setAnswer({ projectId, outcome: result });
+      else if (!last.current?.saving) void request.refresh();
+    };
+
+    // A later save replaces the pending refresh. A new open, Chapter or tree reads immediately.
+    if (sameTree && reading.current !== undefined && early === undefined) reading.current.refresh = read;
+    else void read();
   }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, treeRevision, openTree, open]);
 
   // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.
