@@ -5,8 +5,8 @@
 # through the packaged Server, runs deploy/personal-instance/backup.sh, runs restore.sh into a second new
 # database of the provider image (its admin login is not a superuser) with the restore step of
 # scripts/lib/personal-instance-restore.sh, reads the counts of that step, starts the packaged Server on it with no
-# run of storyos-storage, and reads the Chapter with the same text. The two scripts run in a container of the
-# PostgreSQL image, which has psql and pg_dump of PostgreSQL 17.
+# run of storyos-storage, and checks the restored text, the next save, and its export.
+# The two scripts run in the PostgreSQL image, which has psql and pg_dump of PostgreSQL 17.
 set -eu
 repository_root=$(cd "$(dirname "$0")/.." && pwd)
 . "$repository_root/scripts/lib/controlled-postgres.sh"
@@ -45,7 +45,8 @@ start_server() {
   log=$work/server-$1.log
   : > "$log"
   published=$(docker port "$1" 5432/tcp)
-  STORYOS_DATABASE_URL="postgres://storyos_runtime:$runtime_password@127.0.0.1:${published##*:}/postgres" \
+  runtime_url="postgres://storyos_runtime:$runtime_password@127.0.0.1:${published##*:}/postgres"
+  STORYOS_DATABASE_URL="$runtime_url" \
   STORYOS_BOOTSTRAP_SESSIONS="{\"drill-session\":\"$user_id\"}" \
   STORYOS_CHALLENGE_SECRET=$(openssl rand -hex 32) STORYOS_WORKER=0 \
     "$package/storyos-server" --bind 127.0.0.1:0 --web-root "$package/web" > "$log" 2>&1 &
@@ -83,6 +84,14 @@ dump=$(cd "$work/backups" && ls storyos-*.dump)
 [ "$(printf '%s\n' "$dump" | wc -l | tr -d ' ')" = 1 ] || { echo "backup.sh did not write one dump" >&2; exit 1; }
 echo "backup.sh wrote $dump"
 
+# The local host needs no PostgreSQL client. Use the same pg_restore as the dump in the test container.
+mkdir "$work/bin"
+printf '#!/bin/sh\nexec docker exec -i %s pg_restore "$@"\n' "$drill-a" > "$work/bin/pg_restore"
+chmod 700 "$work/bin/pg_restore"
+matched=$(PATH="$work/bin:$PATH" python3 "$repository_root/scripts/verify-release-inventory.py" "$work" "$package" "$dump")
+package="$work/instance/releases/$matched"
+echo "The inventory matched both dump proofs, counted each file once and detected the gaps"
+
 start_postgres "$drill-b" "$storyos_provider_postgres_image"
 # A load that fails leaves the roles. The second attempt into the same database uses them.
 printf 'not a dump' > "$work/backups/broken.dump"
@@ -109,9 +118,18 @@ if [ "$laptop_counts" != "$counts" ]; then
 fi
 start_server "$drill-b"
 read_text=$(node "$repository_root/scripts/personal-instance-chapter.mjs" read "$server_url" drill-session $ids)
-stop_server
 if [ "$read_text" != "$text" ]; then
   echo "The restored Chapter has another text: $read_text" >&2
   exit 1
 fi
+addition=" Saved after the restore."
+chapter="$repository_root/scripts/personal-instance-chapter.mjs"
+export_id=$(node "$chapter" resume "$server_url" drill-session $ids "$text" "$addition")
+(
+  unset STORYOS_MODEL_DESTINATION STORYOS_EMBEDDING_DESTINATION STORYOS_ENV_FILE
+  STORYOS_DATABASE_URL="$runtime_url" "$package/storyos-worker" --once
+)
+node "$chapter" verify "$server_url" drill-session "${ids%%[[:space:]]*}" "$export_id" "$text$addition"
+stop_server
+echo "The restored Project opened, saved the next edit, and exported both edits"
 echo "The restore drill of the personal instance read the same Chapter text"
