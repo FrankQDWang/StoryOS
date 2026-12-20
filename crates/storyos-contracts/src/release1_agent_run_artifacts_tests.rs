@@ -1,8 +1,6 @@
 #[test]
 fn agent_run_query_rejects_malformed_captured_settings_revision() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = super::tests::generated_examples();
     let schema: serde_json::Value = serde_json::from_slice(
         &generated["generated/json-schema/storyos-public-release-1/agent-run-response.schema.json"],
     )
@@ -68,9 +66,7 @@ fn agent_run_query_rejects_malformed_captured_settings_revision() {
 
 #[test]
 fn run_reads_reject_a_malformed_memory_use_and_memory_read() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = super::tests::generated_examples();
     // A used entry and a read of an entry have the limits of a written entry, in the Run read
     // and in the Conversation read (#2396).
     for (schema_file, wire_file, run) in [

@@ -1,5 +1,6 @@
 //! The published shape of the Receipt Author Action sequence (#1680).
 
+use super::tests::{GeneratedFiles, generated_examples};
 use crate::release1_author_edit::DomainReceiptResult;
 use crate::release1_undo_latest_author_action::{
     UndoLatestAuthorActionConflictReason, UndoLatestAuthorActionEffect,
@@ -7,12 +8,6 @@ use crate::release1_undo_latest_author_action::{
 };
 
 const SCHEMA_DIRECTORY: &str = "generated/json-schema/storyos-public-release-1";
-
-type GeneratedFiles = std::collections::BTreeMap<&'static str, Vec<u8>>;
-
-fn generated() -> GeneratedFiles {
-    super::generated_files().into_iter().collect()
-}
 
 fn json(generated: &GeneratedFiles, path: &str) -> serde_json::Value {
     serde_json::from_slice(&generated[path]).expect("generated file must be JSON")
@@ -24,13 +19,13 @@ fn each_schema_with_a_receipt_gives_the_sequence_one_nullable_shape() {
         {"type": "string", "pattern": crate::release1_wire::U64_WIRE},
         {"type": "null"},
     ]});
-    let generated = generated();
+    let generated = generated_examples();
     let mut checked = 0;
     for path in generated
         .keys()
         .filter(|path| path.starts_with(SCHEMA_DIRECTORY))
     {
-        let schema = json(&generated, path);
+        let schema = json(generated, path);
         let Some(receipt) = schema.pointer("/$defs/DomainReceipt") else {
             continue;
         };
@@ -52,9 +47,9 @@ fn each_schema_with_a_receipt_gives_the_sequence_one_nullable_shape() {
 /// unavailable Undo, as the Server writes each one.
 #[test]
 fn the_undo_response_schema_accepts_each_receipt_sequence_of_undo() {
-    let generated = generated();
+    let generated = generated_examples();
     let schema = json(
-        &generated,
+        generated,
         &format!("{SCHEMA_DIRECTORY}/undo-latest-author-action-response.schema.json"),
     );
     let response = jsonschema::options()
@@ -62,7 +57,7 @@ fn the_undo_response_schema_accepts_each_receipt_sequence_of_undo() {
         .build(&schema)
         .expect("generated schema must compile");
     let applied: UndoLatestAuthorActionResponse = serde_json::from_value(json(
-        &generated,
+        generated,
         "generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json",
     ))
     .expect("the Undo fixture must deserialize");

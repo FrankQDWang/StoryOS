@@ -30,9 +30,7 @@ fn the_stream_form_of_the_project_activity_stream_keeps_its_bytes() {
 #[test]
 fn each_watch_operation_pushes_the_response_of_its_query_with_no_stream_binding() {
     let source = table_source();
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = super::tests::generated_examples();
     let openapi = String::from_utf8(generated[OPENAPI_PATH].clone()).expect("UTF-8 OpenAPI");
     let graph: serde_json::Value =
         serde_json::from_slice(&contract_graph_bytes()).expect("contract graph must be JSON");

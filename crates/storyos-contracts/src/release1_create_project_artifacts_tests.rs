@@ -65,9 +65,7 @@ fn assert_each_present_field_is_required(
 
 #[test]
 fn prospective_create_project_challenge_schemas_reject_malformed_wire_values() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let generated = super::tests::generated_examples();
     let request_schema: serde_json::Value = serde_json::from_slice(
         &generated["generated/json-schema/storyos-public-release-1/create-project-challenge-request.schema.json"],
     )
