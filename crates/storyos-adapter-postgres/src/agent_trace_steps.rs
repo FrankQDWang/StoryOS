@@ -192,15 +192,16 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
               AND intervening.attempt_role = 'decision'
               AND intervening.decision_position = refused.decision_position
               AND intervening.decision_position < a.decision_position)
-       AND (prior.run_id = recovery.predecessor_run_id OR EXISTS (
-           SELECT 1 FROM storyos.model_attempts AS bound
-            WHERE (bound.owner_user_id, bound.project_id, bound.run_id) = (a.owner_user_id, a.project_id, a.run_id)
-              AND bound.conversation_id = run.conversation_id AND bound.decision_position < a.decision_position
-              AND bound.attempt_role IN ('decision','successor')
-              AND bound.continuation_binding_id::text = p.continuation->>'known_prior_continuation_binding_id'
-              AND bound.payload #>> '{produced_binding,reference_condition}' IN ('confirmed_expired','confirmed_unusable')))
     HAVING count(*) = 1
-  ) AS rejected ON true
+  ) AS rejected ON prior.run_id = recovery.predecessor_run_id OR EXISTS (
+     SELECT 1 FROM storyos.model_attempts AS bound
+      WHERE (bound.owner_user_id, bound.project_id, bound.run_id) = (a.owner_user_id, a.project_id, a.run_id)
+        AND bound.conversation_id = run.conversation_id AND bound.decision_position < a.decision_position
+        AND bound.attempt_role IN ('decision','successor')
+        -- The payload of any other binding can hold a large request.
+        AND CASE WHEN bound.continuation_binding_id::text = p.continuation->>'known_prior_continuation_binding_id'
+                 THEN bound.payload #>> '{produced_binding,reference_condition}'
+            END IN ('confirmed_expired','confirmed_unusable'))
   LEFT JOIN storyos.model_attempts AS related
     ON (related.owner_user_id, related.project_id, related.run_id, related.decision_position,
         related.model_invocation_id) =
