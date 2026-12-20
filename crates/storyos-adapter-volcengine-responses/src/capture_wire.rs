@@ -105,20 +105,7 @@ pub(crate) fn capture_body(
         "max_output_tokens": bounds.max_output_tokens,
         "stream": true,
         "store": true,
-        "tools": request
-            .tool_exposure
-            .declarations()
-            .into_iter()
-            .map(|declaration| {
-                serde_json::json!({
-                    "type": "function",
-                    "name": declaration.name,
-                    "description": declaration.description,
-                    "parameters": declaration.parameters,
-                    "strict": true,
-                })
-            })
-            .collect::<Vec<_>>(),
+        "tools": crate::strict_tools(&request.tool_exposure),
         "tool_choice": request.tool_choice.as_str(),
     });
     if let Some(reference) = &request.previous_response_reference {

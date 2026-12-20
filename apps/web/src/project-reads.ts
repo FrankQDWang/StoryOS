@@ -8,8 +8,16 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 
+type StatisticsRead = { page: Promise<GetStatisticsResponse>; cancel: () => void };
+
+/** A later save can make even the read of the open obsolete. */
+export function startStatisticsRead(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch }): StatisticsRead {
+  const controller = new AbortController();
+  const page = getStatistics({ ...options, signal: controller.signal });
+  return { page, cancel: () => controller.abort() };
+}
+
 type EarlyReadValues = {
-  statistics: GetStatisticsResponse;
   assistance: GetProjectAssistanceResponse;
   skills: ListSkillsResponse;
 };
@@ -21,6 +29,7 @@ type EarlyReadValues = {
  */
 export interface ProjectReads {
   take<Key extends keyof EarlyReadValues>(key: Key): Promise<EarlyReadValues[Key]> | undefined;
+  takeStatistics(): StatisticsRead | undefined;
   takeTree(): TreeRead | undefined;
 }
 
@@ -32,8 +41,9 @@ export function startProjectReads(options: { baseUrl: string; projectId: string;
   { panels = false }: { panels?: boolean } = {}): ProjectReads {
   let tree: TreeRead | undefined = startTreeRead(options);
   tree.tree.catch(() => {});
+  let statistics: StatisticsRead | undefined = startStatisticsRead(options);
+  statistics.page.catch(() => {});
   const reads: { [Key in keyof EarlyReadValues]?: Promise<EarlyReadValues[Key]> } = {
-    statistics: getStatistics(options),
     ...(panels ? { assistance: getProjectAssistance(options), skills: listSkills(options) } : {}),
   };
   // A read that the view does not take fails with no unhandled rejection.
@@ -42,6 +52,11 @@ export function startProjectReads(options: { baseUrl: string; projectId: string;
     take(key) {
       const read = reads[key];
       delete reads[key];
+      return read;
+    },
+    takeStatistics() {
+      const read = statistics;
+      statistics = undefined;
       return read;
     },
     takeTree() {
