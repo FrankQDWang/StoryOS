@@ -17,7 +17,8 @@ interface Summary {
   retained_bytes: number;
   retained_records: number;
   pressure: boolean;
-  totals: { dropped?: number; failures?: number; recoveries?: number; records?: number };
+  sampled_at_unix_ms: number;
+  totals: { dropped?: number; dropped_routine?: number; failures?: number; records?: number };
   buckets: unknown[];
 }
 
@@ -37,17 +38,20 @@ function profile(mode: "server" | "once", bytes: number, ageMs: number) {
       records += line.value + "\n";
     }
   }
-  return { child, closed, report };
+  async function url() {
+    const line = await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next();
+    assert.ok(!line.done && line.value.startsWith("STORYOS_SERVER_URL="));
+    return line.value.split("=")[1]!;
+  }
+  return { child, closed, report, url };
 }
 
 test("a full diagnostic window sheds successes before failures and expires without changing Run access", async () => {
   await drainLeftoverWork();
   const bytes = 4096;
-  const server = profile("server", bytes, 2000);
+  const server = profile("server", bytes, 60000);
   try {
-    const line = await createInterface({ input: server.child.stdout })[Symbol.asyncIterator]().next();
-    assert.ok(!line.done && line.value.startsWith("STORYOS_SERVER_URL="));
-    const baseUrl = line.value.split("=")[1]!;
+    const baseUrl = await server.url();
     const secret = canary("author");
     const prepared = await prepare(baseUrl, id("ca9101"), secret, "ca91a");
     const created = await admitRun(baseUrl, prepared, id("ca9102"), "SCRIPT:retrieve-complete");
@@ -61,25 +65,50 @@ test("a full diagnostic window sheds successes before failures and expires witho
     const attemptId = attempt(completed).model_attempt_id;
     const dispatches = closedSpans(diagnosticLines(result.records), "dispatch");
     assert.ok(dispatches.some((entry) => entry.span?.model_attempt_id === attemptId));
-    const denied = () => assert.rejects(inspectRun(baseUrl, {
-      ...prepared, fetchImpl: sessionFetch(baseUrl),
+    const denied = (url: string) => assert.rejects(inspectRun(url, {
+      ...prepared, fetchImpl: sessionFetch(url),
     }, runId), (error) => requireStoryOSProtocolError(error).status === 401);
-    await denied();
-    for (let index = 0; index < 12; index += 1) await read();
-    const full = await server.report("records");
+    await denied(baseUrl);
+    const before = await waitFor(() => server.report("summary"), ({ summary }) => (summary.totals.failures ?? 0) > 0);
+    for (let index = 0; index < 12; index += 1) {
+      const list = await prepared.fetchImpl(`${baseUrl}/api/v1/projects`);
+      assert.equal(list.status, 200);
+      await list.arrayBuffer();
+    }
+    await read();
+    const target = (before.summary.totals.records ?? 0) + 13;
+    const full = await waitFor(() => server.report("records"), ({ summary }) => (summary.totals.records ?? 0) >= target);
     assertNoCanary(full.records + result.records, [secret, "SCRIPT:retrieve-complete", "fc_finish"]);
     assert.equal(full.summary.retained_bytes, Buffer.byteLength(full.records));
     assert.ok(full.summary.retained_bytes <= bytes);
-    assert.ok((full.summary.totals.dropped ?? 0) > 0);
+    assert.ok((full.summary.totals.dropped_routine ?? 0) > (before.summary.totals.dropped_routine ?? 0));
     assert.equal(full.summary.pressure, true);
     assert.ok((full.summary.totals.failures ?? 0) > 0);
-    assert.ok(closedSpans(diagnosticLines(full.records), "request_span").some((row) => row.span?.status === 401));
-    const quiet = await waitFor(() => server.report("summary"), ({ summary }) => summary.retained_records === 0 && !summary.pressure);
-    assert.equal(quiet.summary.retained_bytes, 0);
-    assert.equal(quiet.summary.pressure, false);
-    assert.ok((quiet.summary.totals.recoveries ?? 0) > 0);
-    assert.equal(attempt(await read()).model_attempt_id, attemptId);
-    await denied();
+    const requests = closedSpans(diagnosticLines(full.records), "request_span");
+    assert.ok(requests.some((row) => row.span?.status === 401));
+    assert.equal(requests.at(-1)?.span?.status, 200);
+    assert.equal(requests.at(-1)?.span?.run_id, runId);
+
+    // Measure expiry without pressure. Both processes use the same disposable database.
+    const short = profile("server", 65536, 1000);
+    try {
+      const url = await short.url();
+      const access = { ...prepared, fetchImpl: sessionFetch(url, "session-a") };
+      assert.equal(attempt(await inspectRun(url, access, runId)).model_attempt_id, attemptId);
+      await denied(url);
+      const first = await waitFor(() => short.report("summary"), ({ summary }) => (summary.totals.failures ?? 0) > 0);
+      assert.ok(first.summary.retained_records > 0);
+      assert.equal(first.summary.totals.dropped ?? 0, 0);
+      const quiet = await waitFor(() => short.report("summary"), ({ summary }) => summary.retained_records === 0);
+      assert.equal(quiet.summary.retained_bytes, 0);
+      assert.equal(quiet.summary.pressure, false);
+      assert.ok(quiet.summary.sampled_at_unix_ms > first.summary.sampled_at_unix_ms);
+      assert.equal(attempt(await inspectRun(url, access, runId)).model_attempt_id, attemptId);
+      await denied(url);
+    } finally {
+      short.child.stdin.end();
+      await short.closed;
+    }
   } finally {
     server.child.stdin.end();
     await server.closed;
