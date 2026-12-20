@@ -1,13 +1,12 @@
 import { act } from "react";
 import { expect, it } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import type { RequestReference, RequestSnapshot } from "../../src/assistant-request-record.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import type { ReplacedVersionsSource } from "../../src/replaced-answer-candidates.ts";
 import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { server as decisionServer } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
+import { ADMITTED, CLICKED, fakeRecord, SHOWN, turn, type RecordState } from "./replaced-record-fake.ts";
 import { candidateFor, openBlocksWorkspace, proposalTransport, renderTab, SECOND_BLOCK, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
@@ -171,28 +170,6 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
 // A superseded Operation stays pending (ADR 0139), so the closure alone takes a candidate away, also before the open
 // Proposal list answers. A 重新生成 takes the candidates of the versions of its turn away from its click (#2407). The
 // request record of the panel is the one owner of the replaced versions; the test gives a fake record.
-const NEW_RUN = "018f0000-0000-7001-8000-000000240c01";
-type RecordState = Pick<RequestSnapshot, "reference" | "shownSend" | "exitsLocked">;
-function fakeRecord(state: RecordState) {
-  const listeners = new Set<() => void>();
-  let current = state;
-  const source: ReplacedVersionsSource = {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    snapshot: () => current as RequestSnapshot,
-  };
-  return { source, set: (next: RecordState) => act(() => { current = next; for (const listener of listeners) listener(); }) };
-}
-const turn = (fields: Partial<RequestReference>) => ({ scope: { owner_user_id: "", project_id: "" }, message: "Help.",
-  chapterId: "", correlationId: "", ...fields }) as RequestReference;
-const SHOWN = (runId: string): RecordState => ({ reference: turn({ runId }), shownSend: undefined, exitsLocked: false });
-const CLICKED = (runId: string): RecordState => ({ reference: turn({ runId }),
-  shownSend: turn({ versions: [runId], versionOf: runId }), exitsLocked: true });
-const ADMITTED = (runId: string): RecordState => ({ reference: turn({ runId: NEW_RUN, versions: [runId, NEW_RUN],
-  versionOf: runId }), shownSend: undefined, exitsLocked: false });
-
 /**
  * A fake Server that answers only the exact requests of the test: the open Proposal list and the read of `proposal`,
  * each with the value of `server` at the request, and the Command Challenge and Author Edit of the input, which it
@@ -234,7 +211,7 @@ it.each<[string, string, RecordState | undefined, boolean]>([
   ["an open Proposal", "open", undefined, true],
   ["a superseded Proposal", "superseded", undefined, false],
   ["an open Proposal of a version that a 重新生成 replaces", "open", { reference: undefined, exitsLocked: true,
-    shownSend: turn({ versionOf: "" }) }, false],
+    shownSend: turn({ versionOf: "" }), sending: true }, false],
 ])("shows or hides the candidate of %s while the open Proposal list is still reading (closure %s)",
   async (_, closure, state, shown) => {
   const test = await openJournalAppendTestWorkspace();

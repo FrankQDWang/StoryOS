@@ -56,7 +56,7 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted, onDecisionEnd, shownWork, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  onAccepted, onDecisionEnd, shownWork, decisionCall, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
   requestRecord, ...editorProps
 }: ManuscriptEditorProps & {
   /** The request record of the assistant panel: the versions whose candidates a 重新生成 takes away. */
@@ -82,6 +82,8 @@ export function BlockProposalDisplay({
   onDecisionEnd?: (() => void) | undefined;
   /** Gets each decision as work of the page from its click to its result (#2342). */
   shownWork?: Pick<ShownWork, "start"> | undefined;
+  /** Gets each decision call from its start to its end, also after the end of this display (#2425). */
+  decisionCall?: (() => () => void) | undefined;
   /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
@@ -365,9 +367,19 @@ export function BlockProposalDisplay({
   const shownWorkRef = useRef(shownWork);
   shownWorkRef.current = shownWork;
   useEffect(() => () => { decisionWork.current?.("not_saved"); }, []);
+  // The call of the decision that runs. Only the end of the call ends it, so the unmount does not (#2425).
+  const callEnd = useRef<(() => void) | undefined>(undefined);
+  const decisionCallRef = useRef(decisionCall);
+  decisionCallRef.current = decisionCall;
+  const endCall = () => {
+    callEnd.current?.();
+    callEnd.current = undefined;
+  };
   const startDecision = (proposalId: string) => {
     decisionWork.current?.("not_saved");
     decisionWork.current = shownWorkRef.current?.start();
+    endCall();
+    callEnd.current = decisionCallRef.current?.();
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -385,6 +397,7 @@ export function BlockProposalDisplay({
   const finishDecision = (done = true) => {
     decisionWork.current?.(done ? "saved" : "not_saved");
     decisionWork.current = undefined;
+    endCall();
     onDecisionEndRef.current?.();
     acceptingRef.current = false;
     setAccepting(undefined);
@@ -857,6 +870,7 @@ export function BlockProposalDisplay({
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
+        else endCall();
       }
     })();
   };
@@ -958,6 +972,7 @@ export function BlockProposalDisplay({
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(applied);
+        else endCall();
       }
     })();
   };
@@ -1053,6 +1068,7 @@ export function BlockProposalDisplay({
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(resolved);
+        else endCall();
       }
     })();
   };
@@ -1088,6 +1104,7 @@ export function BlockProposalDisplay({
       } finally {
         opened.close();
         if (opened.wait.cancelled !== true) finishDecision(resolved);
+        else endCall();
       }
     })();
   };
@@ -1117,7 +1134,8 @@ export function BlockProposalDisplay({
   /** The control of one Withdrawal call, with its own wait. */
   const withdrawCall = (proposalId: string) => {
     const opened = openWait(proposalId);
-    return { ...withdrawControl, wait: opened.wait, markIdle: () => { opened.close(); finishDecision(); } };
+    return { ...withdrawControl, wait: opened.wait, markIdle: () => { opened.close(); finishDecision(); },
+      cancelled: endCall };
   };
   const withdrawDisplayed = (target: {
     proposalId: string; operationId: string; revisionId: string; text: string;
@@ -1206,7 +1224,9 @@ export function BlockProposalDisplay({
             ? undefined : decisionMessages[locator.proposalId]}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
           refusedClick={refusedClicks[locator.proposalId]}
-          acceptanceChecked={acceptanceChecked} retryDisabled={accepting !== undefined}
+          // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
+          acceptanceChecked={acceptanceChecked}
+          retryDisabled={accepting !== undefined || replacedIds.includes(locator.proposalId)}
           waiting={waitingId === locator.proposalId}
           onRetryPending={() => retryPending(locator.proposalId)}
           onRetryRejection={() => retryRejection(locator.proposalId)}

@@ -121,9 +121,10 @@ const AUTHOR_EDIT = RELEASE_1_OPERATIONS.applyAuthorEdit;
 /**
  * The options of the fake for the decisions that show at the click (ADR 0123). `holdDecisions`: each good decision
  * Challenge waits until `release`. `holdEdits`: each Author Edit command waits until `releaseEdits`. `revisions`: the
- * Proposal Revision that each Author Edit in a candidate makes, in order.
+ * Proposal Revision that each Author Edit in a candidate makes, in order. `holdAnswers`: the Server applies each
+ * decision command, and its answer waits until `releaseAnswers`.
  */
-export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; revisions?: string[];
+export type FakeOptions = { holdDecisions?: boolean; holdEdits?: boolean; holdAnswers?: boolean; revisions?: string[];
   otherChapters?: string[] };
 /** A request that the fake does not serve. */
 class UnexpectedRequest extends Error {}
@@ -153,6 +154,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const revisions = [...options.revisions ?? []];
   const otherChapters = options.otherChapters ?? [];
   const holds = { decisions: [] as (() => void)[], edits: [] as (() => void)[], reads: [] as (() => void)[],
+    answers: [] as (() => void)[],
     holdReads: false, list: [] as (() => void)[], read: [] as (() => void)[], holdList: false, holdRead: false };
   // A list or a read of the Proposal that answers 503 project_store_unavailable.
   const failing = { list: false, read: false };
@@ -386,6 +388,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       state.rejectedIds.push(...selected);
     } else if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
+    if (options.holdAnswers === true) await new Promise<void>((resolve) => { holds.answers.push(resolve); });
     // The Revision of an open Proposal stores `valid` (crates/storyos-adapter-postgres/src/open_block_proposal.rs:258).
     // The read gives the validation of a failure over it (crates/storyos-adapter-postgres/src/get_proposal.rs:22), and
     // the Withdrawal keeps the stored value.
@@ -415,6 +418,9 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     held: () => holds.decisions.length,
     release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },
     heldEdits: () => holds.edits.length,
+    /** The number of decision answers that wait for `releaseAnswers`: the Server applied each of their commands. */
+    heldAnswers: () => holds.answers.length,
+    releaseAnswers: () => { for (const resolve of holds.answers.splice(0)) resolve(); },
     releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
     /** From now, each read of the Proposal and of the list waits until `releaseReads`. */
     holdReads: () => { holds.holdReads = true; },
