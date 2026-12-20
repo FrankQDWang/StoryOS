@@ -29,6 +29,9 @@ const database = new URL(process.env.STORYOS_TEST_DATABASE_URL);
 assert.equal(database.hostname, "127.0.0.1");
 const profile = process.argv[2];
 assert.ok(["manual", "daily", "novel", "path", "retained"].includes(profile));
+const mode = process.argv[4];
+if (mode) assert.ok(profile === "daily" && ["control", "background"].includes(mode));
+const trial = mode ? await import("./measure-writing-background.mjs") : undefined;
 const result = { source_commit, source_tree, profile, start: new Date().toISOString() };
 
 function host() {
@@ -227,14 +230,15 @@ async function scenario(page, baseUrl) {
     await end();
     const write = async () => {
       const start = now();
+      observation?.begin(start);
       await page.keyboard.insertText("风。");
       await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.endsWith("风。"), editor);
       const input = now() - start;
       await installed(before);
-      return { input, save: now() - start };
+      return { input, save: now() - start, intervals: observation?.end() };
     };
     const submitted = page.waitForRequest((r) => r.url().endsWith("/manuscript/author-edits"));
-    const [{ input, save }] = await Promise.all([write(), burst(), submitted.then(() => burst())]);
+    const [{ input, save, intervals }] = await Promise.all([write(), burst(), submitted.then(() => burst())]);
     assert.ok((await stored()).body === texts[0] + "风。");
     const after = await revision();
     const reverse = async () => {
@@ -255,7 +259,7 @@ async function scenario(page, baseUrl) {
     await page.locator(current(0)).click();
     await ready(0, texts[0]);
     assert.ok((await stored()).body === texts[0]);
-    return { input, save, undo, change };
+    return { input, save, intervals, undo, change };
   };
   await withChallengeBudget(projectId, async () => { result.quiet = await measure(writing); });
   if (conversation) {
@@ -341,6 +345,10 @@ async function scenario(page, baseUrl) {
   const expected = "# Volume A" + titles.map((title, i) => "\n\n## " + title + "\n\n　　" + texts[i]).join("") + "\n";
   assert.ok(bytes.equals(Buffer.from(expected)), "The readable export differs from the manuscript.");
   result.exportBytes = bytes.length;
+  if (control) {
+    assert.equal(await sql(`SELECT count(*) FROM storyos.human_readable_manuscript_export_operations
+      WHERE project_id = '${projectId}' AND settled_result = 'ready' AND claim_generation = 1`), "1");
+  }
   await settleStatistics(page, texts);
   if (profile !== "manual") {
     assert.equal(await sql(`SELECT count(*) FROM storyos.agent_runs
@@ -351,7 +359,7 @@ async function scenario(page, baseUrl) {
 }
 
 const baseline = await counters();
-let server, worker, browser;
+let server, worker, browser, control, observation;
 try {
   await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   const runtime = new URL(database);
@@ -359,11 +367,16 @@ try {
   const databaseUrl = runtime.toString();
   server = await startStoryOSServer({ repositoryRoot: process.cwd(), serverBinary: join(release, "storyos-server"),
     databaseUrl, modelDestination: profile === "manual" ? null : "host_fake",
-    extraEnv: { STORYOS_DATABASE_MAX_CONNECTIONS: "8" } });
-  worker = spawn(join(release, "storyos-worker"), [], { env: {
-    STORYOS_DATABASE_URL: databaseUrl, ...(profile === "manual" ? {} : { STORYOS_MODEL_DESTINATION: "host_fake" }),
-    STORYOS_DATABASE_MAX_CONNECTIONS: "4", STORYOS_TEST_FAKE_STREAM_HOLD_PATH: hold,
-  }, stdio: "ignore" });
+    extraEnv: { STORYOS_DATABASE_MAX_CONNECTIONS: "8", ...trial?.embedding } });
+  control = await trial?.setup(server.baseUrl, mode);
+  const startWorker = () => {
+    worker = spawn(join(release, "storyos-worker"), [], { env: {
+      STORYOS_DATABASE_URL: databaseUrl, ...(profile === "manual" ? {} : { STORYOS_MODEL_DESTINATION: "host_fake" }),
+      STORYOS_DATABASE_MAX_CONNECTIONS: "4", STORYOS_TEST_FAKE_STREAM_HOLD_PATH: hold, ...trial?.embedding,
+    }, stdio: control ? ["ignore", "ignore", "pipe"] : "ignore" });
+    control?.watch(worker);
+  };
+  startWorker();
   browser = await chromium.launch({ channel: "chrome", timeout: 30000 });
   result.chrome = browser.version();
   const launchTimeout = setTimeout(() => browser.close(), 30000).unref();
@@ -382,15 +395,25 @@ try {
   });
   cdp.on("Network.loadingFinished", ({ requestId }) => pending.delete(requestId));
   cdp.on("Network.loadingFailed", ({ requestId }) => pending.delete(requestId));
+  if (control && process.argv[5] === "intervals") {
+    const { observeSaves } = await import("./measure-writing-save.mjs");
+    observation = await observeSaves(page, server, traffic);
+  }
   result.total = await measure(() => scenario(page, server.baseUrl));
   assert.equal(worker.exitCode, null);
   result.hostAfter = host();
+  if (control && !observation) result[mode] = await control.finish(worker, startWorker);
 } finally {
+  observation?.close();
   await browser?.close();
   if (worker?.kill()) await once(worker, "exit");
-  if (server) await stopStoryOSServer(server.server);
-  proxy.close();
-  rmSync(root, { recursive: true, force: true });
+  try {
+    await control?.unlock();
+  } finally {
+    if (server) await stopStoryOSServer(server.server);
+    proxy.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 result.growth = difference(await counters(), baseline);
 console.log(JSON.stringify(result));
