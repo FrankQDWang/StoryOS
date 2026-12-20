@@ -325,6 +325,46 @@ async fn only_the_reference_of_the_received_response_identifies_a_recovered_answ
             );
         }
 
+        if matched {
+            let attempt_id = &steps.attempts[0].attempt_id;
+            let payload = crate::shared_tests::json_row::json_of(
+                &admin,
+                "SELECT payload::text FROM storyos.model_attempts WHERE model_attempt_id = $1::text::uuid",
+                &[attempt_id],
+            )
+            .await;
+            let write = async |value: &serde_json::Value| {
+                admin
+                    .execute(
+                        "UPDATE storyos.model_attempts SET payload = $2::text::jsonb
+                          WHERE model_attempt_id = $1::text::uuid",
+                        &[attempt_id, &value.to_string()],
+                    )
+                    .await
+                    .unwrap();
+            };
+            for field in [
+                "owner_user_id",
+                "project_id",
+                "conversation_id",
+                "assembly_manifest_id",
+            ] {
+                let mut damaged = payload.clone();
+                damaged["original_result_retrieval"][field] = json!(attempt_id);
+                write(&damaged).await;
+                for attempt in &steps.attempts {
+                    assert!(
+                        read(&attempt.attempt_id, OutputText(0)).await.is_none(),
+                        "{field} {}",
+                        attempt.role
+                    );
+                }
+                assert!(read(call, Arguments).await.is_none());
+                assert!(read(call, ToolResult).await.is_some());
+            }
+            write(&payload).await;
+        }
+
         // A selected Tool request cannot come from an observation after cancellation.
         if received.is_none() {
             admin

@@ -163,7 +163,21 @@ async fn a_refused_abort_keeps_the_fenced_retrieval_of_the_late_result() {
         .await
         .unwrap()
         .unwrap();
-    let late = &page.attempts[1];
+    let [original, late] = page.attempts.as_slice() else {
+        panic!("expected the original and its Retrieve")
+    };
+    assert_eq!(page.state, storyos_core::AgentRunStatus::Cancelled);
+    assert_eq!(original.retrieval.as_deref(), Some("evidence_only"));
+    assert_eq!(late.related_attempt_id.as_ref(), Some(&original.attempt_id));
+    assert_eq!(late.output.items, Some(1));
+    assert_eq!(
+        original.usage,
+        ModelUsage::Reported {
+            input_tokens: 40,
+            output_tokens: 12
+        }
+    );
+    assert_eq!(late.usage, ModelUsage::Unknown);
     let item = store
         .agent_trace_item(
             &claim.project_scope,
@@ -174,7 +188,7 @@ async fn a_refused_abort_keeps_the_fenced_retrieval_of_the_late_result() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(item.content.as_deref(), Some("Late answer."));
+    assert!(item.content.is_none());
 }
 
 #[tokio::test]

@@ -151,9 +151,14 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
     use crate::AgentTraceItem::{OutputText, Request};
     let request = read(original, Request).await.unwrap();
     assert_eq!(read(successor, Request).await, Some(request));
-    // The late Retrieve keeps a new observation. It does not replace the partial stream.
+    // The late Retrieve kept the requested ID only. The original stream has its own text.
     let partial = read(original, OutputText(0)).await.unwrap();
-    assert_ne!(read(late, OutputText(0)).await.unwrap(), partial);
+    assert_eq!(partial, r#"{"kind""#);
+    assert!(original.late_evidence);
+    assert_eq!(late.related_attempt_id.as_ref(), Some(&original.attempt_id));
+    assert_eq!(late.observation.as_deref(), Some("complete_selected"));
+    assert_eq!(late.output.items, Some(1));
+    assert!(read(late, OutputText(0)).await.is_none());
     admin.execute("UPDATE storyos.model_attempts SET payload = payload || '{\"covered_copy_restricted\":true}'
         WHERE model_attempt_id = $1::text::uuid", &[&original.attempt_id]).await.unwrap();
     assert!(read(late, OutputText(0)).await.is_none());
@@ -179,6 +184,12 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
         .await
         .unwrap();
     assert!(read(late, OutputText(0)).await.is_none());
+    let damaged = store
+        .agent_trace_steps(scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(damaged.attempts[3].related_attempt_id.is_none());
 }
 
 #[tokio::test]
