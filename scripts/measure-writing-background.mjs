@@ -138,10 +138,19 @@ export async function setup(baseUrl, mode) {
     throw error;
   }
   const events = { deferred: 0, resumed: 0 };
+  const dispatched = new Set();
+  let unexpected = 0;
   const watch = (worker) => {
     createInterface({ input: worker.stderr }).on("line", (line) => {
-      if (line.includes("Worker background work deferred for a command lock wait")) ++events.deferred;
-      if (line.includes("Worker background work resumed")) ++events.resumed;
+      const { fields, span } = JSON.parse(line);
+      if (fields.message === "Worker background work deferred for a command lock wait") ++events.deferred;
+      if (fields.message === "Worker background work resumed") ++events.resumed;
+      if (fields.message === "close" && span?.name === "dispatch" && span.project_id === project.projectId) {
+        if (span.request_kind !== "create" || span.observation !== "terminal" || dispatched.has(span.run_id)) {
+          ++unexpected;
+        }
+        dispatched.add(span.run_id);
+      }
     });
   };
   const captures = async () => JSON.parse(await sql(`SELECT json_build_object(
@@ -168,11 +177,13 @@ export async function setup(baseUrl, mode) {
       assert.deepEqual(during, empty);
       assert.deepEqual(current, full);
       const retries = await unlock();
-      return { initial, during, current, retries };
+      assert.deepEqual([dispatched.size, unexpected], [4, 0]);
+      return { initial, during, current, retries, requests: dispatched.size };
     }
     assert.deepEqual(during, initial);
     assert.ok(await marker() === marked);
     assert.deepEqual(current, { settled: 1, conversations: 2, attempts: 1 });
+    assert.equal(dispatched.size, 2);
     assert.equal(events.deferred, 1);
     const exit = once(worker, "exit");
     worker.kill();
@@ -198,7 +209,8 @@ export async function setup(baseUrl, mode) {
     assert.deepEqual(completed, full);
     assert.deepEqual(events, { deferred: 2, resumed: 1 });
     await recovered();
-    return { initial, during, current, delay, catchUp, after, completed, events, retries };
+    assert.deepEqual([dispatched.size, unexpected], [4, 0]);
+    return { initial, during, current, delay, catchUp, after, completed, events, retries, requests: dispatched.size };
   }
   return { watch, unlock, finish };
 }
