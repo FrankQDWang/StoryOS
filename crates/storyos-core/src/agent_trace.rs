@@ -95,6 +95,26 @@ impl AgentTraceTool {
         (operation.function_name() == name).then_some(operation)
     }
 
+    /// A read with a result. A late observation does not give another read to the Run.
+    pub fn confirmed_read(&self) -> Option<ToolOperation> {
+        if self.state != ToolCallState::Settled || self.result_bytes.is_none() {
+            return None;
+        }
+        match self.operation? {
+            ToolOperation::ReadToolResult
+            | ToolOperation::ReadSkillResource
+            | ToolOperation::ReadChapter
+            | ToolOperation::SearchManuscript
+            | ToolOperation::HybridSearchManuscript
+            | ToolOperation::ReadMemoryEntry
+            | ToolOperation::SearchMemory => self.operation,
+            ToolOperation::WebSearch | ToolOperation::WebFetch if self.effect().is_some() => {
+                self.operation
+            }
+            _ => None,
+        }
+    }
+
     /// The class of a Destination Attempt (ADR 0086). Host Tools have no such Attempt.
     pub fn destination_class(&self) -> Option<crate::ToolCallClass> {
         if self.settlement.is_none()

@@ -70,8 +70,13 @@ async fn progress(
     let Some(steps) = agent_trace_steps::steps(client, scope, run_id, Some(after)).await? else {
         return Ok(None);
     };
-    let Some(calls) =
-        agent_trace_calls::calls(client, scope, run_id, calls_after.as_deref()).await?
+    let Some(calls) = agent_trace_calls::calls(
+        client,
+        scope,
+        run_id,
+        agent_trace_calls::Window::Page(calls_after.as_deref()),
+    )
+    .await?
     else {
         return Ok(None);
     };
