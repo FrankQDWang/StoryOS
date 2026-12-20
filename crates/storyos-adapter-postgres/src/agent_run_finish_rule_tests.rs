@@ -62,6 +62,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Help with this passage.",
             json!([["tool_request", required]]),
             json!([answer]),
+            None,
         ),
         // Criterion 3: a `propose_edit` response, then the `finish` response.
         (
@@ -69,6 +70,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Revise these passages in the narrator voice. SCRIPT:propose_alone",
             json!([["tool_request", required], ["tool_request", required]]),
             json!(["proposal", answer]),
+            None,
         ),
         // Criterion 4: a `propose_edit` call and a `finish` call in one response.
         (
@@ -76,6 +78,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Revise these passages in the narrator voice.",
             json!([["tool_request", required]]),
             json!(["proposal", answer]),
+            Some(("result_recorded", "available")),
         ),
         // Criterion 6: an empty answer.
         (
@@ -83,6 +86,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "SCRIPT:empty_final_answer",
             json!([["tool_request", required]]),
             json!([]),
+            Some(("unknown", "missing")),
         ),
         // Criterion 7: a text with no function call, then the `finish` response.
         (
@@ -90,18 +94,12 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "SCRIPT:text_first",
             json!([[null, required], ["tool_request", required]]),
             json!([answer]),
+            None,
         ),
     ];
-    for (prefixes, message, expected_steps, expected_results) in cases {
+    for (prefixes, message, expected_steps, expected_results, damaged_answer) in cases {
         let (scope, _, _, run_id) =
             tool_loop_run(&store, &admin, prefixes, message, None, false).await;
-        let damaged_answer = match message {
-            "SCRIPT:empty_final_answer" => Some(("unknown", "missing")),
-            "Revise these passages in the narrator voice." => {
-                Some(("result_recorded", "available"))
-            }
-            _ => None,
-        };
         let steps = steps(&admin, &run_id).await;
         let record = store
             .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)

@@ -2,7 +2,10 @@
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_contracts::CommandKind;
-use storyos_core::{AgentRunKind, AgentRunStatus, AgentTraceFacts, AgentTraceTask};
+use storyos_core::{
+    AgentRunKind, AgentRunStatus, AgentTraceFacts, AgentTraceTask, HOST_TOOL_REGISTRATION,
+    WRITE_MEMORY_TOOL_SPEC,
+};
 
 use super::{agent_run_database_error, agent_run_parse_error, end_agent_run_read};
 use crate::PostgresProjectReader;
@@ -36,6 +39,8 @@ async fn summary(
 ) -> Result<Option<AgentTraceSummary>, CreateAgentRunError> {
     // A quiet last RunStep settles with a continuation and no Decision (ADR 0111).
     // A missing Attempt, a cut response or a damaged finish argument proves no such end.
+    // agent_run_write_memory writes the version before it settles the Host call with its
+    // result, in one transaction. The result proves a write, not the current state of an entry.
     let Some(row) = client
         .query_opt(
             concat!(
@@ -84,7 +89,14 @@ async fn summary(
                            AND (artifact.run_id, artifact.model_attempt_id) = (call.run_id, call.model_attempt_id)
                          WHERE (call.owner_user_id, call.project_id, call.run_id) =
                                (run.owner_user_id, run.project_id, run.run_id)
-                           AND call.state = 'settled' AND call.function_name = 'submit_research') AS has_research_artifact
+                           AND call.state = 'settled' AND call.function_name = 'submit_research') AS has_research_artifact,
+                        run.run_kind = 'author' AND EXISTS (
+                          SELECT 1 FROM storyos.tool_calls AS call
+                           WHERE (call.owner_user_id, call.project_id, call.run_id) =
+                                 (run.owner_user_id, run.project_id, run.run_id)
+                             AND call.state = 'settled' AND call.registration_id = $4
+                             AND call.tool_spec_revision = $5 AND call.function_name = $6
+                             AND call.result_bytes > 0) AS has_memory_write
                    FROM storyos.agent_runs AS run
                    JOIN storyos.projects USING (owner_user_id, project_id)
                    LEFT JOIN storyos.memory_captures AS capture USING (owner_user_id, project_id, run_id)
@@ -99,7 +111,9 @@ async fn summary(
                     AND current_user = 'storyos_runtime' AND session_user = current_user
                     AND row_security_active('storyos.agent_runs')",
             ),
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &run_id],
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &run_id,
+              &HOST_TOOL_REGISTRATION.id, &WRITE_MEMORY_TOOL_SPEC.revision,
+              &WRITE_MEMORY_TOOL_SPEC.operation.function_name()],
         )
         .await
         .map_err(agent_run_database_error)?
@@ -131,6 +145,7 @@ async fn summary(
         request_too_long: row.get("too_long"),
         has_proposal: row.get("has_proposal"),
         has_research_artifact: row.get("has_research_artifact"),
+        has_memory_write: row.get("has_memory_write"),
         has_background_record,
         background_outcome,
     };

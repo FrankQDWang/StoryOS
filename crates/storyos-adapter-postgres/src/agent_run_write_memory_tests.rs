@@ -344,6 +344,13 @@ async fn a_create_of_a_run_that_lost_its_lease_writes_nothing() {
 
     let status = calls(&admin, &run_id).await;
     let create = &status[1][1];
+    let task = store
+        .agent_trace_summary(&scope, &run_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .task;
+    assert!(task.result_kinds.is_empty());
     assert_eq!(
         (
             matches!(fenced, Err(CompleteAgentRunError::StaleFence)),

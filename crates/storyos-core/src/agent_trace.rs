@@ -15,6 +15,7 @@ pub struct AgentTraceFacts<'a> {
     pub request_too_long: bool,
     pub has_proposal: bool,
     pub has_research_artifact: bool,
+    pub has_memory_write: bool,
     pub has_background_record: bool,
     pub background_outcome: Option<&'a str>,
 }
@@ -27,6 +28,13 @@ pub struct AgentTraceTask {
 }
 
 impl AgentTraceFacts<'_> {
+    fn known_empty_end(&self) -> bool {
+        self.bound_step_without_decision.is_some_and(|position| {
+            position < self.kind.max_run_steps()
+                && self.kind.finish_rule_limit(position) == crate::FinishRuleLimit::Last
+        })
+    }
+
     /// Reports only supported outcomes. An absent record cannot prove that work is pending.
     pub fn task(self) -> AgentTraceTask {
         let mut result_kinds = Vec::new();
@@ -36,6 +44,9 @@ impl AgentTraceFacts<'_> {
             }
             if self.has_research_artifact {
                 result_kinds.push("research_artifact");
+            }
+            if self.has_memory_write {
+                result_kinds.push("memory_write");
             }
         }
         let pending = ("pending", "pending");
@@ -53,13 +64,7 @@ impl AgentTraceFacts<'_> {
                     Some(0) => available("empty_answer"),
                     Some(_) => available("answer_recorded"),
                     None if !result_kinds.is_empty() => available("result_recorded"),
-                    None if self.bound_step_without_decision.is_some_and(|position| {
-                        position < self.kind.max_run_steps()
-                            && self.kind.finish_rule_limit(position) == crate::FinishRuleLimit::Last
-                    }) =>
-                    {
-                        available("no_result")
-                    }
+                    None if self.known_empty_end() => available("no_result"),
                     None => missing,
                 },
             },

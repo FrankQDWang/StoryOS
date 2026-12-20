@@ -171,6 +171,25 @@ async fn each_settled_write_is_a_result_at_the_position_of_its_call() {
         AgentRunDecisionInspect::Advisory { .. }
     ));
     assert_eq!(attempt.unwrap().results, None);
+    let trace = async || {
+        store
+            .agent_trace_summary(&scope, &later)
+            .await
+            .unwrap()
+            .unwrap()
+            .task
+    };
+    assert_eq!(trace().await.result_kinds, ["memory_write"]);
+    // The settlement alone cannot supply missing result evidence.
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET result_text = NULL, result_digest = NULL, result_bytes = NULL
+              WHERE run_id = $1::text::uuid AND function_name = 'write_memory'",
+            &[&later],
+        )
+        .await
+        .unwrap();
+    assert!(trace().await.result_kinds.is_empty());
 }
 
 /// The author cancels the Run after its `create` settled: the entry is stored, so the Run read

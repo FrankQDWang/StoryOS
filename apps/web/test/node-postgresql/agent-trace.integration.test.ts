@@ -1,6 +1,5 @@
 // Verification: {"phase":"http-main","after":[]}
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
@@ -9,28 +8,12 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { checkSummary, commandResult, output } from "../support/agent-trace.ts";
 import { message, run as admit } from "../support/agent-run-http.ts";
-import { PROJECT_A, TestServer, type TestStory, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer,
+import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer,
   runRequest, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
-
-const command = fileURLToPath(new URL("../../../../scripts/agent-trace.py", import.meta.url));
-
-function commandResult(directory: string, story: TestStory, operation: string, args: string[],
-  options: { session?: string; origin?: string; project?: string } = {}) {
-  const result = spawnSync("python3", [command, directory, options.origin ?? story.baseUrl, operation,
-    options.project ?? story.projectId, ...args], { input: options.session ?? story.session,
-    encoding: "utf8", timeout: 20_000 });
-  assert.doesNotMatch(result.stdout + result.stderr, /private|session-a|session-new|SCRIPT:start_subrun/i);
-  return result;
-}
-
-function output(directory: string, story: TestStory, operation: string, ...args: string[]) {
-  const result = commandResult(directory, story, operation, args);
-  assert.deepEqual([result.status, result.stderr], [0, ""]);
-  return result.stdout;
-}
 
 /** A capture in progress, two past passes, and a capture with no record. */
 async function backgroundExamples(parent: string) {
@@ -82,19 +65,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const parent = created.effect.run_id;
     const trace = (run: string, options: { session?: string; origin?: string; project?: string; args?: string[] } = {}) =>
       commandResult(directory, story, "summary", [run, ...options.args ?? []], options);
-    function check(run: string, kind: string, state: string, task: string, evidence: string,
-      parentId: string | null = null, results: string[] = []) {
-      const json = trace(run);
-      const text = trace(run, { args: ["--text"] });
-      assert.deepEqual([json.status, json.stderr, text.status, text.stderr], [0, "", 0, ""]);
-      assert.deepEqual(JSON.parse(json.stdout), {
-        kind: "run", project_id: projectId, run_id: run, run_kind: kind, state,
-        task_outcome: task, evidence, parent_run_id: parentId, ...(results.length ? { result_kinds: results } : {}),
-      });
-      assert.equal(text.stdout,
-        `run ${projectId}/${run} ${kind} ${state} task=${task} evidence=${evidence} parent=${parentId ?? "-"}`
-        + (results.length ? ` results=${results.join(",")}` : "") + "\n");
-    }
+    const check = checkSummary.bind(null, directory, story);
     check(parent, "author", "queued", "pending", "pending");
     const settled = await settleRun(baseUrl, story, parent);
     const child = settled.subruns?.[0];

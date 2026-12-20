@@ -9,6 +9,7 @@ fn author() -> AgentTraceFacts<'static> {
         request_too_long: false,
         has_proposal: false,
         has_research_artifact: false,
+        has_memory_write: false,
         has_background_record: false,
         background_outcome: None,
     }
@@ -40,4 +41,25 @@ fn a_bound_step_without_a_decision_proves_no_result_only_at_the_limit() {
         (task.outcome, task.result_kinds),
         ("result_recorded", vec!["proposal"])
     );
+}
+
+#[test]
+fn a_retained_write_does_not_change_the_end_of_a_run_or_replace_a_blank_answer() {
+    for (state, answer_bytes, outcome) in [
+        (AgentRunStatus::Cancelled, None, "cancelled"),
+        (AgentRunStatus::Completed, None, "result_recorded"),
+        (AgentRunStatus::Completed, Some(0), "empty_answer"),
+    ] {
+        let task = AgentTraceFacts {
+            state,
+            answer_bytes,
+            has_memory_write: true,
+            ..author()
+        }
+        .task();
+        assert_eq!(
+            (task.outcome, task.result_kinds),
+            (outcome, vec!["memory_write"])
+        );
+    }
 }

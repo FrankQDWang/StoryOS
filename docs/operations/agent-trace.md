@@ -31,7 +31,9 @@ run 018f0000-0000-7001-8000-000000000002/018f0000-0000-7001-8000-000000000003 me
 
 Omit `--text` for JSON Lines. The Run completed, but the Memory capture reached its step limit. `available` refers to the task outcome only. A recorded answer does not prove the quality of a result. `pending` means that the Run still has work. `missing` means that the reader cannot establish an outcome. The Project ID also applies to the parent Run ID of a Subrun.
 
-For an author Run, `result_kinds` lists the available Proposal and Research Artifact kinds, even with no final answer. The list gives no order of events. A counted blank answer gives `empty_answer`. A Run with a Proposal or a Research Artifact but no answer record gives `result_recorded`. A Subrun with no answer that its parent can use gives `no_result`, or `conversation_too_long` for that refusal.
+For an author Run, `result_kinds` lists the available Proposal, Research Artifact and Memory write kinds, even with no final answer. The list gives no order of events. A Memory write stays in the list after a cancellation when the Host settled the write and stored its result. The write and the result commit together. A request alone is insufficient. This evidence does not show that the entry still exists or that a reader can inspect its version.
+
+A counted blank answer gives `empty_answer`. A completed Run with a recorded effect but no answer record gives `result_recorded`. A settled response at the RunStep limit with a continuation, no Decision and no result gives `no_result`. Missing evidence alone gives `unknown`. A Subrun with no answer that its parent can use gives `no_result`, or `conversation_too_long` for that refusal.
 
 Each invocation checks the current session, the Origin, the Host and the Project Scope. A summary requires the selected Run in that Project. A Subrun also requires the stored request of its parent. Each command uses a read-only transaction. It sends no transcript and keeps no copy. A refusal gives no record. The local listener handles one request at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
 
