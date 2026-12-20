@@ -8,8 +8,10 @@ import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
+import { addDraftReferences, clearDraftReferences, draftEntries } from "../../src/selection-reference-draft.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { MANUSCRIPT_EDITOR_SELECTOR, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import {
@@ -37,6 +39,7 @@ const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SWITCH = `PUT ${P}/current-chapter`;
 const proposalRead = (proposalId: string) => `GET ${P}/proposals/${proposalId}`;
+const RUN_START = `POST ${P}/agent-runs`;
 
 /**
  * A stored Proposal. `operationIds` are its Operations, by default one Operation. `rejected` has the Operations that
@@ -148,6 +151,8 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     run: undefined as ReturnType<typeof runRead> | undefined,
     /** The answer of the command of a 重新生成 and of the read of its Run. The command closes `closes` (ADR 0139). */
     version: undefined as { closes: readonly Proposal[] } | undefined,
+    /** The body of each command that starts a Run. */
+    starts: [] as string[],
     /** The Server stores `proposal` as the current revision of its Proposal. */
     store(proposal: Proposal) { proposals.set(proposal.proposalId, proposal); },
     failNext(name: string) { failing.add(name); },
@@ -269,10 +274,20 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     }
     const proposal = [...proposals.values()].find((item) => name === proposalRead(item.proposalId));
     if (proposal !== undefined) return proposalAnswer(proposal);
-    if (name === `POST ${P}/agent-runs` && server.version !== undefined) {
+    // An Acceptance of `OWN` has no answer. A Rejection of `OWN` resolves its Operation.
+    if (name === `POST ${P}/proposals/${OWN.proposalId}/acceptances`) throw new TypeError("Failed to fetch");
+    if (name === `POST ${P}/proposals/${OWN.proposalId}/rejections`) {
+      server.store({ ...OWN, rejected: operationsOf(OWN) });
+      return jsonResponse(await rejectionAnswer(String(init?.body), new Headers(init?.headers).get("idempotency-key")!,
+        { partition: { project_scope: scope }, session: { base_snapshot: { chapter_id: CHAPTER } } }, OWN.proposalId));
+    }
+    if (name === RUN_START && server.version !== undefined) {
+      server.starts.push(String(init?.body));
       for (const proposal of server.version.closes) closed.add(proposal.proposalId);
       return jsonResponse({ ...createFixture, project_scope: scope, conversation_id: agentRunFixture.conversation_id,
-        effect: { ...createFixture.effect, run_id: VERSION, conversation_id: agentRunFixture.conversation_id } }, 202);
+        effect: { ...createFixture.effect, run_id: VERSION, conversation_id: agentRunFixture.conversation_id,
+          // As the Server (crates/storyos-server/src/create_agent_run.rs), the admission names each Proposal it closed.
+          closed_proposal_ids: server.version.closes.map((proposal) => proposal.proposalId) } }, 202);
     }
     if (name === `GET ${P}/agent-runs/${VERSION}` && server.version !== undefined) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: VERSION,
@@ -666,3 +681,84 @@ it("takes input in the paragraph of the Proposal that the admission of a 重新�
     refused: document.querySelector("[data-proposal-input-refused]") !== null, unexpected: server.unexpected })
     .toEqual({ card: undefined, refused: false, unexpected: [] });
 });
+
+// #2425: a send waits for a decision of the page on a candidate as for the save. The request goes at the end of the
+// call of the decision, also when its result stays unknown.
+const ACCEPTANCE = `POST ${P}/proposals/${OWN.proposalId}/acceptances`;
+const REJECTION = `POST ${P}/proposals/${OWN.proposalId}/rejections`;
+/** Opens the workspace with the completed Run `RUN` and its Proposal `OWN`, and waits for the card of `OWN`. */
+async function openOnCompletedRun(server: Server) {
+  server.store(OWN);
+  server.run = runRead("completed", [opened(OWN)]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  server.release(RUN_READ);
+  await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
+  return workspace;
+}
+/** Presses `control` on the card of `OWN`, and waits until the held command of the decision is the one open request. */
+async function decideHeld(server: Server, control: "accept" | "reject", name: string) {
+  const button = () => document.querySelector<HTMLButtonElement>(`.block-proposal[data-proposal-id="${OWN.proposalId}"] `
+    + `button[data-proposal-${control}]`);
+  await expect.poll(() => button()?.disabled).toBe(false);
+  server.holdNext(name);
+  button()!.click();
+  await expect.poll(() => server.requests.includes(name) && server.held() === 1).toBe(true);
+}
+
+it("sends a 重新生成 that the author presses while an Accept waits after the end of the Accept with no answer",
+  async () => {
+    const server = fakeServer([]);
+    const workspace = await openOnCompletedRun(server);
+    const turn = () => document.querySelector("[data-assistant-current-run]");
+    const again = () => turn()?.querySelector<HTMLButtonElement>('[data-answer-actions] [aria-label="重新生成"]');
+    await expect.poll(() => again() != null && !again()!.disabled).toBe(true);
+    server.version = { closes: [OWN] };
+    await decideHeld(server, "accept", ACCEPTANCE);
+
+    await userEvent.click(again()!);
+    // The page takes the press. The request waits for the Accept, and the panel shows the new version at the click.
+    await expect.poll(() => turn()?.querySelector("[data-version-counter]")?.textContent).toBe("2/2");
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const during = server.requests.filter((name) => name === RUN_START).length;
+    server.release(ACCEPTANCE);
+    await expect.poll(() => server.requests.filter((name) => name === RUN_START).length).toBe(1);
+    await expect.poll(() => turn()?.querySelector(".assistant-result")?.textContent).toBe("No change.");
+
+    expect({ during, accepts: server.requests.filter((name) => name === ACCEPTANCE).length,
+      unexpected: server.unexpected }).toEqual({ during: 0, accepts: 2, unexpected: [] });
+    await expect.poll(() => workspace.card(OWN)).toBeUndefined();
+  });
+
+it("sends a message that the author sends while a Rejection waits after its answer, with the references at the send",
+  async () => {
+    const server = fakeServer([]);
+    await openOnCompletedRun(server);
+    clearDraftReferences(scope, draftEntries(scope).map(({ key }) => key));
+    addDraftReferences(scope, [{ moved: false, candidate: { blockId: BLOCK },
+      label: { chapter: "Chapter A", part: { kind: "paragraphs", first: 1, last: 1 }, candidate: true },
+      reference: { kind: "proposal_candidate_text", chapter_id: CHAPTER, proposal_id: OWN.proposalId,
+        operation_id: operationOf(OWN), revision_id: OWN.revisionId,
+        coordinate_profile: "storyos.editor.utf16-code-unit.v1", start_offset: 0, end_offset: 3 } }]);
+    server.version = { closes: [] };
+    await decideHeld(server, "reject", REJECTION);
+
+    const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "Help.");
+    message.dispatchEvent(new Event("input", { bubbles: true }));
+    message.focus();
+    await userEvent.keyboard("{Enter}");
+    // The page took the press: the message left the input.
+    await expect.poll(() => message.value).toBe("");
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const during = server.starts.length;
+    server.release(REJECTION);
+    await expect.poll(() => server.starts.length).toBe(1);
+    const sent = server.starts[0]!;
+
+    // The resolved Rejection removed the reference to the rejected candidate before the send read the references.
+    expect({ during, message: (JSON.parse(sent) as { create_agent_run_input: { author_message?: { text: string } } })
+      .create_agent_run_input.author_message?.text, candidate: sent.includes("proposal_candidate_text"),
+      draft: draftEntries(scope), unexpected: server.unexpected }).toEqual({ during: 0, message: "Help.",
+      candidate: false, draft: [], unexpected: [] });
+  });

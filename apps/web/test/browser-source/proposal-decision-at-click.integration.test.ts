@@ -15,8 +15,8 @@ import { applyTrustedInput, updateClipboardPermission } from "../support/browser
 import { accepted, rejected, server, withdrawn, type Answer, type ChallengeAnswer, type FakeOptions, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, withActEnvironment, type Proposal }
-  from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
+  type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK } from "./scenario.ts";
 
 // A reject, a withdrawal, and an accept of a Proposal show at the click (ADR 0123, #2295, #2296): the candidate goes
@@ -70,9 +70,7 @@ async function shown(workspace: EditorReadyState, proposal: Proposal, fake: Fake
     }
     await act(async () => { button.click(); });
   };
-  await expect.poll(() => card()?.querySelectorAll("button[data-proposal-reject], button[data-proposal-withdraw]")
-    .length ?? 0).toBeGreaterThan(0);
-  await expect.poll(() => card()?.querySelector("button:disabled")).toBeNull();
+  await decisionControlsReady(card);
   return { tab, card, click, pages: () => pages.map((item) => JSON.parse(item) as ReturnType<typeof page>),
     operations: () => [...tab.host.querySelectorAll(".block-proposal[data-proposal-operation-id]")]
       .map((item) => item.getAttribute("data-proposal-operation-id")),
