@@ -102,6 +102,18 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     check(consolidation, "memory_consolidation", "completed", "no_operation", "available");
     check(intent, "intent_pass", "completed", "failed", "available");
     check(missing, "memory_capture", "completed", "unknown", "missing");
+    const read = (operation: string, ...args: string[]) => {
+      const result = spawnSync("python3", [command, directory, baseUrl, operation, projectId, ...args],
+        { encoding: "utf8", input: story.session, timeout: 20_000 });
+      assert.deepEqual([result.status, result.stderr], [0, ""]);
+      assert.doesNotMatch(result.stdout, /private|session-a|SCRIPT:start_subrun/i);
+      return JSON.parse(result.stdout);
+    };
+    const found = read("find", "2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z", "all");
+    assert.deepEqual([found.coverage, found.truncated, found.unknown_time.some((item: { run_id: string }) =>
+      item.run_id === missing)], ["incomplete", false, true]);
+    const pair = read("compare", parent, child.subrun_id);
+    assert.deepEqual([pair.relation, pair.candidates[1].parent_run_id], ["parent_and_subrun", parent]);
 
     for (const run of [capture, consolidation, intent, child.subrun_id]) {
       await assert.rejects(inspectRun(baseUrl, story, run), { status: 404 });

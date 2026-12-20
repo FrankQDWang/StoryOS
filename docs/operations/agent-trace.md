@@ -33,7 +33,42 @@ Omit `--text` for JSON Lines. The Run completed, but the Memory capture reached 
 
 For an author Run, `result_kinds` lists the available Proposal and Research Artifact kinds, even with no final answer. The list gives no order of events. A counted blank answer gives `empty_answer`. A Run with a Proposal or a Research Artifact but no answer record gives `result_recorded`. A Subrun with no answer that its parent can use gives `no_result`, or `conversation_too_long` for that refusal.
 
-Each invocation checks the current session, the Origin, the Host, the Project Scope, and the Run. It reads one summary in a read-only transaction. It sends no transcript and keeps no copy. A refusal gives no record. The local listener handles one request at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
+Each invocation checks the current session, the Origin, the Host and the Project Scope. It reads only the Runs in that Project in a read-only transaction. It sends no transcript and keeps no copy. A refusal gives no record. The local listener handles one request at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
+
+## Find Runs by time and symptom
+
+Give the Project, the first UTC time to include, the first UTC time to exclude and a symptom. Use `Z` and up to six digits after the decimal point. For example, find Memory captures that failed or reached the step limit.
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" find "$project" \
+  2026-12-20T10:00:00Z 2026-12-20T11:00:00Z unsuccessful_capture < "$SESSION_FILE"
+```
+
+Use `all` for all Run kinds or `refused` for a Run with the state `refused`. A Tool refusal alone does not give the Run that state. `unsuccessful_capture` uses only the stored outcomes `failed` and `step_limit`. A capture with no observation can be correct.
+
+The search tests **one recorded time per Run**. It does not test whether a Run was active during the range. The state and the capture outcome are those at the read. The interval of the Run is unknown.
+
+| Time kind | Meaning |
+| --- | --- |
+| `admission_receipt_created_at` | Creation of the receipt for the command that admitted the author Run |
+| `capture_started_at`, `consolidation_started_at`, `intent_started_at` | Start of the stored capture, consolidation pass or intent pass |
+| `first_run_event_recorded_at` | Time of the first stored Run event in event order. This is a fallback when neither source above is available, also for a Subrun. |
+| `unknown` | No time from these sources. The Run can appear under `unknown_time`, outside the matches. |
+
+Each line of JSON gives one page. The reader checks up to 16 Runs and reads one more to detect a later page. A key orders the index only. `matches_on_page` can be `none`, `one` or `multiple`. Read each page, even after a page with no matches. When `truncated` is true, repeat the same command with the value of `next` after the symptom. Each read checks access again and has its own database snapshot. New work or a change of state can change the result between pages.
+
+Coverage is `incomplete` when the page has a cursor, a later page or a Run with the symptom and no known time. Complete coverage refers only to the recorded points for this symptom. It does not establish the end of a Run or an overlap. The search reads no message, model payload, Tool result or failure text.
+
+## Compare two candidates
+
+Give two different Run IDs from the Project. This example prints short text. Omit `--text` for the same comparison as one line of JSON.
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" compare "$project" "$left" "$right" \
+  --text < "$SESSION_FILE"
+```
+
+The reader checks both Runs in one snapshot and lists them in the order given. It checks the first version of the turn, the stored predecessor and the parent of a Subrun. A predecessor in another Conversation identifies a branch point. `no_direct_link` means that these records do not show a direct link. It does not exclude a shared path. The reader does not reconstruct older missing links from the order of IDs.
 
 ## Recover the reader
 
