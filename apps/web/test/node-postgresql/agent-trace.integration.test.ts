@@ -256,6 +256,9 @@ test("the local Agent Trace gives the Run state and the available task outcome i
           : usage.kind + ":" + usage.input_tokens + "/" + usage.output_tokens)));
       }
     }
+    const selectedFake = await start("SCRIPT:retrieve-complete");
+    await settleOnce();
+    assert.equal(read("item", selectedFake, "arguments", calls(selectedFake).calls[0].tool_call_id).evidence, "available");
     const partial = await start("SCRIPT:retrieve-incomplete");
     await settleOnce();
     const retrieved = steps(partial).attempts[1];
@@ -414,13 +417,34 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       assert.ok(changes.some((item: { kind: string; facts: { before: number; after: number }; reference: { run_id: string } }) =>
         item.kind === kind && item.facts.before === before && item.facts.after === after && item.reference.run_id === run));
     }
+    // An earlier Host Registration must have evidence on both sides of a correction.
+    const earlier = randomUUID();
+    await queryStoryOSPostgres(`UPDATE storyos.model_attempts AS model SET payload = jsonb_set(model.payload,
+       '{step_snapshot,tool_exposure,tools}', replace((model.payload #> '{step_snapshot,tool_exposure,tools}')::text,
+       call.tool_registration_revision::text, '${earlier}')::jsonb)
+       FROM storyos.tool_calls AS call WHERE call.run_id IN ('${proposed}', '${repeated}')
+         AND call.function_name = 'propose_edit' AND call.model_attempt_id = model.model_attempt_id;
+       UPDATE storyos.tool_calls SET tool_registration_revision = '${earlier}'
+         WHERE run_id IN ('${proposed}', '${repeated}') AND function_name = 'propose_edit'`);
+    assert.equal(calls(proposed).calls[1].prior_refusal_id, refusal.tool_call_id);
+    assert.equal(calls(repeated).calls[2].multiple_refusals, true);
+    await queryStoryOSPostgres(`UPDATE storyos.model_attempts SET payload = payload - 'step_snapshot'
+       WHERE run_id IN ('${proposed}', '${repeated}') AND decision_position = 0`);
+    const [unproved, later] = calls(proposed).calls;
+    assert.deepEqual([unproved.operation, later.effect, later.prior_refusal_id], [null, "proposal", null]);
+    const [, secondRefusal, thirdRefusal] = calls(repeated).calls;
+    assert.deepEqual([thirdRefusal.multiple_refusals, thirdRefusal.prior_refusal_id],
+      [false, secondRefusal.tool_call_id]);
     // Lose the two evidence fields after the comparison. Keep the original settlement.
     await queryStoryOSPostgres(`UPDATE storyos.model_attempts SET payload = (payload - 'items') #- '{wire,serialized_payload}'
       WHERE model_attempt_id = '${models[0].attempt_id}'`);
     await queryStoryOSPostgres(`UPDATE storyos.tool_calls SET result_text = NULL, result_digest = NULL, result_bytes = NULL
-       WHERE tool_call_id = '${correction.tool_call_id}'`);
+       WHERE tool_call_id IN ('${correction.tool_call_id}', '${refusal.tool_call_id}')`);
     const lost = explain("compare", proposed, repeatRead);
-    const lostResult = lost.findings.find((item: { kind: string }) => item.kind === "missing_call_result");
+    assert.ok(!lost.findings.some((item: { kind: string }) => item.kind === "corrected_refusal"));
+    const [lostRefusal, lostResult] = lost.findings.filter((item: { kind: string }) => item.kind === "missing_call_result");
+    assert.deepEqual([lostRefusal.position, lostRefusal.tool_call_id, lostRefusal.facts.state, lost.runs[0].first_observed_step],
+      ["0", refusal.tool_call_id, "refused", "0"]);
     assert.ok(lostResult);
     assert.deepEqual([lostResult.run_id, lostResult.position, lostResult.tool_call_id, lostResult.facts.effect, lost.runs[0].assessment],
       [proposed, "1", correction.tool_call_id, "proposal", "recorded"]);

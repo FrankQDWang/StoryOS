@@ -147,6 +147,7 @@ impl ToolIntake {
 }
 
 impl ValidatedToolCall {
+    /// The arguments that the Host stores after validation.
     pub fn arguments(&self) -> Value {
         self.intake.arguments()
     }
@@ -294,7 +295,12 @@ pub struct RefusedToolCall {
 impl RefusedToolCall {
     /// The arguments text as a JSON string. The store cannot keep U+0000, so U+FFFD replaces it.
     pub fn arguments(&self) -> Value {
-        Value::String(self.arguments_text.replace('\0', "\u{fffd}"))
+        Value::String(Self::stored_text(&self.arguments_text))
+    }
+
+    /// The text that a refused ToolCall can keep in a JSON string.
+    pub fn stored_text(text: &str) -> String {
+        text.replace('\0', "\u{fffd}")
     }
 
     /// The digest of the exact arguments text.

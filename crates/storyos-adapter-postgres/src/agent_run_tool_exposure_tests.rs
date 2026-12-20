@@ -380,6 +380,7 @@ async fn a_recovered_search_keeps_the_default_of_its_omitted_result_count() {
         .unwrap()
         .unwrap();
     let call = &page.calls[0];
+    assert_eq!(call.tool.result(), "unavailable");
     let read = async || {
         store
             .agent_trace_item(
@@ -403,6 +404,58 @@ async fn a_recovered_search_keeps_the_default_of_its_omitted_result_count() {
             "UPDATE storyos.tool_calls SET arguments = jsonb_set(arguments, '{result_count}', '2')
         WHERE tool_call_id = $1::text::uuid",
             &[&call.tool_call_id],
+        )
+        .await
+        .unwrap();
+    assert!(read().await.is_none());
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_recovered_refusal_gives_the_stored_replacement_for_a_null_character() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let raw = "{\"query\":\"tide\\\\\u{0}tables\",\"result_count\":null}";
+    let (base, served) = destination(vec![
+        broken_stream("resp_c4f"),
+        stored_function_call("resp_c4f", raw),
+        finish_stream("resp_c4fb"),
+    ])
+    .await;
+    let (scope, run_id) = research_run(&store, &admin, "c4f", &base).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    assert_eq!(served.await.unwrap().len(), 3);
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let call = &page.calls[0];
+    let read = async || {
+        store
+            .agent_trace_item(
+                &scope,
+                &run_id,
+                &call.tool_call_id,
+                crate::AgentTraceItem::Arguments,
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+    };
+    assert_eq!(
+        read().await.as_deref(),
+        Some("{\"query\":\"tide\\\\\u{fffd}tables\",\"result_count\":null}")
+    );
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts SET payload = payload #- '{items,0,escaped_fields}'
+        WHERE run_id = $1::text::uuid AND attempt_role = 'retrieval'",
+            &[&run_id],
         )
         .await
         .unwrap();

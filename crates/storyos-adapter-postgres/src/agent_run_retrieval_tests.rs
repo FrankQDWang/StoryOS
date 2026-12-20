@@ -18,6 +18,10 @@ fn retrieved_finish(reference: &str, status: &str) -> String {
     let body = format!(
         r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\",\"used_memory\":[]}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
     );
+    http_reply(&body)
+}
+
+fn http_reply(body: &str) -> String {
     format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
@@ -263,5 +267,75 @@ async fn a_complete_function_item_does_not_complete_a_retrieved_partial_response
     for attempt in [original, retrieval] {
         assert!(attempt.output.complete_items);
         assert_eq!(attempt.output.state(), "partial", "{}", attempt.role);
+    }
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn only_the_reference_of_the_received_response_identifies_a_recovered_answer() {
+    use crate::AgentTraceItem::{Arguments, OutputText, Result as ToolResult};
+    use serde_json::json;
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let requested = "resp_original";
+    for (prefix, received) in [
+        ("c4c", Some(requested)),
+        ("c4d", None),
+        ("c4e", Some("resp_other")),
+    ] {
+        let mut response = json!({"status":"completed","output":[
+            {"id":"msg_01","type":"message","role":"assistant","status":"completed",
+             "content":[{"type":"output_text","text":"Recovered text."}]},
+            {"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish",
+             "name":"finish","arguments":json!({"answer":"Keep it.","used_memory":[]}).to_string()}
+        ]});
+        if let Some(id) = received {
+            response["id"] = json!(id);
+        }
+        let (base, served) = destination(vec![
+            broken_stream(requested),
+            http_reply(&response.to_string()),
+        ])
+        .await;
+        let (scope, run_id) = real_run(&store, &admin, prefix, &base).await;
+        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+        complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+            .await
+            .unwrap();
+        assert_eq!(
+            served.await.unwrap()[1],
+            "GET /api/plan/v3/responses/resp_original HTTP/1.1"
+        );
+        let steps = store
+            .agent_trace_steps(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let calls = store
+            .agent_trace_calls(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let call = &calls.calls[0].tool_call_id;
+        let read = async |id: &str, item| {
+            store
+                .agent_trace_item(&scope, &run_id, id, item)
+                .await
+                .unwrap()
+                .unwrap()
+                .content
+        };
+        let matched = received == Some(requested);
+        assert_eq!(read(call, Arguments).await.is_some(), matched, "{prefix}");
+        assert!(read(call, ToolResult).await.is_some());
+        assert_eq!(steps.attempts.len(), 2);
+        for attempt in &steps.attempts {
+            assert_eq!(
+                read(&attempt.attempt_id, OutputText(0)).await.as_deref(),
+                matched.then_some("Recovered text."),
+                "{prefix} {}",
+                attempt.role
+            );
+        }
     }
 }

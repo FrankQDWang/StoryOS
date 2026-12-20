@@ -268,6 +268,8 @@ pub(crate) async fn insert_model_attempt(
     Ok(())
 }
 
+pub(crate) const FAKE_REPORT: &str = "host_fake_no_provider_usage";
+
 pub(crate) fn evidence_values(
     attempt_id: &str,
     author_message: &str,
@@ -300,7 +302,7 @@ pub(crate) fn evidence_values(
         "kind": "provider_report",
         "attempt_id": attempt_id,
         "availability": "current",
-        "report": "host_fake_no_provider_usage"
+        "report": FAKE_REPORT
     }));
     values.push(serde_json::json!({
         "kind": "provider_opaque",
