@@ -125,39 +125,6 @@ test("a Canonical Query tree with a foreign Project Scope fails closed", async (
   ]);
 });
 
-test("a Project that the library does not list fails closed without opening a workspace", async () => {
-  const profile = fixture<Release1ProtocolProfile>("get-protocol-profile.json");
-  const project = fixture<GetProjectResponse>("get-project.json");
-  const listed = fixture<ListProjectsResponse>("list-projects.json");
-  listed.projects = listed.projects.filter((entry) =>
-    entry.project_scope.project_id !== project.project.project_id);
-  const requests: string[] = [];
-  const responses: unknown[] = [profile, project, listed];
-  const fetchImpl: typeof fetch = async (url) => {
-    requests.push(new URL(requestUrl(url)).pathname);
-    return new Response(JSON.stringify(responses.shift()), {
-      status: 200, headers: { "content-type": "application/json" },
-    });
-  };
-
-  const state = await openControlledProject({
-    baseUrl: "http://storyos.test",
-    projectId: project.project.project_id,
-    fetchImpl,
-  });
-  assert.deepEqual(state, {
-    kind: "project-blocked",
-    code: "project_unavailable",
-    heading: "StoryOS 无法打开项目",
-    message: "无法读取这个受控项目或其当前章节。",
-  });
-  assert.deepEqual(requests, [
-    "/api/v1/protocol",
-    `/api/v1/projects/${project.project.project_id}`,
-    "/api/v1/projects",
-  ]);
-});
-
 test("a Project missing from the library fails closed without opening a workspace", async () => {
   const profile = fixture<Release1ProtocolProfile>("get-protocol-profile.json");
   const project = fixture<GetProjectResponse>("get-project.json");
@@ -252,7 +219,6 @@ test("missing, empty, invalid, or mismatched owner identities fail closed", asyn
   }
 });
 
-/** A fake that serves only the given routes. It records each other request and throws. */
 function exactFake(routes: Map<string, { body: unknown; status?: number }>) {
   const requests: string[] = [];
   const unexpected: string[] = [];
@@ -360,7 +326,6 @@ test("a reopen fails closed when the list read fails", async () => {
 test("an incompatible protocol profile blocks the open while the Project reads do not end", async () => {
   const profile = fixture<Release1ProtocolProfile>("get-protocol-profile.json");
   const projectId = "018f0000-0000-7001-8000-000000000102";
-  // The Project reads of the open do not end. The fake records each other request.
   const reads = ["GET /api/v1/projects", `GET /api/v1/projects/${projectId}`];
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (url, init) => {
