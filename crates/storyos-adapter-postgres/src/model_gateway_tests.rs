@@ -352,6 +352,23 @@ async fn a_new_claim_of_a_cancelled_run_sends_one_abort_through_the_same_sequenc
     )
     .await;
 
+    let page = store
+        .agent_trace_steps(&claim.project_scope, &claim.run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, duty] = page.attempts.as_slice() else {
+        panic!("expected the original Attempt and its Abort");
+    };
+    assert_eq!(
+        (
+            duty.role.as_str(),
+            duty.related_attempt_id.as_ref(),
+            duty.observation.as_deref()
+        ),
+        ("abort", Some(&original.attempt_id), Some("acknowledged"))
+    );
+    assert_eq!(original.output.state(), "unknown");
     let abort = admin
         .query_one(
             "SELECT count(*), count(DISTINCT abort.outbound_disclosure_event_id),
@@ -421,6 +438,17 @@ async fn stream_batches_keep_earlier_items_and_replace_by_item_id() {
     let points = RecordedPoints::default();
 
     let result = complete_agent_run(&store, &destination, &points, &RuntimeClock, &claim).await;
+
+    let page = store
+        .agent_trace_steps(&claim.project_scope, &claim.run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let output = &page.attempts[0].output;
+    assert_eq!(
+        (output.state(), output.items, output.unconfirmed_items),
+        ("stored", Some(2), Some(1))
+    );
 
     // The settled items, and the stream items that the terminal response does not have (#2176).
     let persisted: String = admin
