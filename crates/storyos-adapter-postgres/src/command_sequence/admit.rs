@@ -5,7 +5,7 @@ use std::future::Future;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    AdmittedProjectCommand, DiagnosticField as _, DiagnosticId, ProjectCommandEnvelope,
+    AdmittedProjectCommand, CommandCorrelation, DiagnosticField as _, ProjectCommandEnvelope,
     ProjectCommandError,
 };
 
@@ -83,7 +83,7 @@ pub(crate) trait AdmitCommand: Sync {
     project_id = envelope.project_scope.project_id.diagnostic(),
     command_id = tracing::field::Empty,
     author_command_admission_id = tracing::field::Empty,
-    correlation_id = DiagnosticId(&envelope.correlation_id).diagnostic(),
+    correlation_id = CommandCorrelation::from(envelope).diagnostic(),
     outcome = tracing::field::Empty,
 ))]
 pub(crate) async fn admit_project_command<C: AdmitCommand>(

@@ -86,12 +86,22 @@ pub(super) async fn steer_agent_run(
         .steer_agent_run(&admitted.envelope, &admitted.input)
         .await
         .map_err(|error| match error {
-            RefusableCommandError::RefusedBeforeAdmission(refusal) => control_refusal(refusal),
+            RefusableCommandError::RefusedBeforeAdmission(refusal) => {
+                // These checks follow the scoped Run and Conversation checks.
+                if matches!(
+                    refusal,
+                    AgentRunControlRefusal::InputLimit | AgentRunControlRefusal::ReferenceLimit
+                ) {
+                    request_span::record_run(&admitted.input.run_id);
+                }
+                control_refusal(refusal)
+            }
             RefusableCommandError::Command(error) => STEER_AGENT_RUN.problem(error),
         })?;
     let result = settlement.outcome.receipt_result();
     let effect = match (settlement.outcome, settlement.zero_authority_effect) {
         (TransitionOutcome::NoEffect(_), Some(retained)) => {
+            request_span::record_run(&retained.run_id);
             contracts::SteerAgentRunEffect::Retained {
                 run_id: retained.run_id,
                 steering_input_id: retained.steering_input_id,

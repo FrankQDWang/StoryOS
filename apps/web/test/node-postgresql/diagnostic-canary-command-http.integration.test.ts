@@ -64,13 +64,15 @@ test("each command settlement writes one span with its identifiers and outcome",
     const applied = await send(id("02"), id("12"), "1");
     assert.equal(applied.first.effect.kind, "authoritative_applied");
     assert.deepEqual(await applied.retry(), applied.first);
-    const stale = await send(id("03"), id("13"), "1");
+    // A client can use its idempotency key as its correlation ID.
+    const stale = await send(id("03"), id("03"), "1");
+    assert.equal(stale.first.correlation_id, id("03"));
     assert.equal(stale.first.effect.kind, "conflicted");
     volumeIds = [applied.first.command_id, applied.first.command_id, stale.first.command_id];
 
     const exportRequest = {
       command_schema: "storyos.command.export-human-readable-manuscript.request.v1" as const,
-      export_human_readable_manuscript_input: { ...BINDING, correlation_id: id("14") },
+      export_human_readable_manuscript_input: { ...BINDING, correlation_id: id("04") },
     };
     let exportNonce = "";
     const admit = () => exportHumanReadableManuscript({
@@ -93,7 +95,7 @@ test("each command settlement writes one span with its identifiers and outcome",
     await stopRealServer(server);
   }
   const output = stderr();
-  assertNoCanary(output, [title, message]);
+  assertNoCanary(output, [title, message, id("02"), id("03"), id("04")]);
   const lines = diagnosticLines(output);
   const settled = closedSpans(lines, "settle_project_command")
     .filter((line) => line.span?.command_kind === "createVolume");
@@ -102,11 +104,11 @@ test("each command settlement writes one span with its identifiers and outcome",
     [
       [id("12"), "authoritative_applied", volumeIds[0]],
       [id("12"), "replayed", volumeIds[1]],
-      [id("13"), "stale_tree_revision", volumeIds[2]],
+      [undefined, "stale_tree_revision", volumeIds[2]],
     ],
   );
   const admissions = closedSpans(lines, "admit_project_command")
-    .filter((line) => line.span?.correlation_id === id("14"));
+    .filter((line) => line.span?.command_id === exportIds[0]);
   assert.deepEqual(
     admissions.map((line) => [line.span?.outcome, line.span?.command_id]),
     [["admitted", exportIds[0]], ["replayed", exportIds[1]]],

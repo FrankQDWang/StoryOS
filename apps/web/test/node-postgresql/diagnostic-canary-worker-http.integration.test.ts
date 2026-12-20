@@ -28,13 +28,14 @@ import {
   sessionFetch as browserFetch,
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
-import { BINDING, USER_A, attempt, challenged, postRun, runRequest, runWorker, startServer } from "../support/http-harness.ts";
+import { BINDING, USER_A, attempt, challenged, drainLeftoverWork, postRun, runRequest, runWorker, startServer } from "../support/http-harness.ts";
 
 function id(suffix: string): string {
   return `018f0000-0000-7001-8000-0000000a48${suffix}`;
 }
 
 test("the Diagnostic Projection of Worker claims and dispatches holds no author text", async () => {
+  await drainLeftoverWork();
   const title = canary("title");
   const message = canary("author-message");
   const applicationName = canary("database").replaceAll("-", "_");
@@ -45,6 +46,7 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     extraEnv: { STORYOS_LOG: "debug" },
   });
   let workerStderr = "";
+  let recovery: Awaited<ReturnType<typeof recover>>;
   let readInterval = 0;
   let runId = "";
   let projectId = "";
@@ -130,13 +132,13 @@ test("the Diagnostic Projection of Worker claims and dispatches holds no author 
     assert.equal(completed.status, "completed");
     attemptId = attempt(completed).model_attempt_id;
     readId = completed.correlation_id;
-    await recover(baseUrl, fetchImpl, projectId, chapter.effect.chapter_id, databaseUrl);
+    recovery = await recover(baseUrl, fetchImpl, projectId, chapter.effect.chapter_id, databaseUrl);
   } finally {
     await stopRealServer(server);
   }
-  assertNoCanary(workerStderr + serverStderr(), [
-    title, message, applicationName, databaseUrl, USER_A, id("05"), id("19"), "SCRIPT:retrieve-complete",
-    "Host-fake advice", "fc_finish", "used_memory",
+  assertNoCanary(workerStderr + recovery.output + serverStderr(), [
+    title, message, applicationName, databaseUrl, USER_A, id("05"), id("07"), id("19"),
+    "Host-fake advice", "fc_finish", "used_memory", ...recovery.canaries,
   ]);
   const requests = closedSpans(diagnosticLines(serverStderr()), "request_span");
   const created = requests.find((line) => line.span?.correlation_id === id("15"))?.span;
@@ -213,7 +215,6 @@ async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: stri
   const retrieval = result.original_result_retrieval;
   if (retrieval.kind !== "present" || result.decision.kind !== "advisory") throw new Error("no recovered advice");
   assert.equal(result.status, "completed");
-  assertNoCanary(output, [script, error, credential, result.decision.text, "used_memory", "fc_finish", USER_A]);
   const lines = diagnosticLines(output);
   const failures = lines.filter((line) => line.level === "WARN" && line.fields.sql_state === "40001");
   assert.deepEqual(failures.map((line) => [line.fields.message, line.span?.run_id, line.fields.attempt]),
@@ -235,4 +236,5 @@ async function recover(baseUrl: string, fetchImpl: typeof fetch, projectId: stri
     ...dispatches.map((line) => line.span?.elapsed_us), claims[0]?.span?.elapsed_us]) {
     assert.ok(typeof duration === "number" && duration > 0 && duration <= interval);
   }
+  return { output, canaries: [script, error, credential, result.decision.text] };
 }

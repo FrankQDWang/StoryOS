@@ -15,7 +15,7 @@ use crate::tool_gateway_ports::{
 };
 use crate::{
     ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, DiagnosticField, DiagnosticId,
-    EmbeddingDispatchStore, EmbeddingProviderAdapter, SqlState,
+    ElapsedMicros, EmbeddingDispatchStore, EmbeddingProviderAdapter, SqlState,
 };
 
 /// Gets the next work, prepares, claims, exchanges with no open transaction, and records,
@@ -198,18 +198,18 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
         request: DestinationRequest,
     ) -> Result<Option<CommittedCancellation>, CompleteAgentRunError> {
         let started = std::time::Instant::now();
-        let span = tracing::Span::current();
         if let RequestAttempt::Claimed(dispatch) = request.attempt() {
-            span.record(
+            tracing::Span::current().record(
                 "model_attempt_id",
                 DiagnosticId(&dispatch.model_attempt_id).diagnostic(),
             );
         }
         let result = self.send(request).await;
-        span.record("elapsed_us", started.diagnostic());
+        tracing::Span::current()
+            .record("elapsed_us", ElapsedMicros(started.elapsed()).diagnostic());
         if let Err(error) = &result {
-            span.record("outcome", error.diagnostic());
-            span.record("sql_state", SqlState(error).diagnostic());
+            tracing::Span::current().record("outcome", error.diagnostic());
+            tracing::Span::current().record("sql_state", SqlState(error).diagnostic());
         }
         result
     }

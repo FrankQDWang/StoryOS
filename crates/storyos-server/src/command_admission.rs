@@ -346,7 +346,11 @@ pub(super) async fn admit_body<
     let (idempotency_key, nonce, secret) = challenge_headers(state, &headers, &anti_forgery)?;
     tracing::Span::current().record(
         "correlation_id",
-        storyos_application::DiagnosticId(body.correlation_id()).diagnostic(),
+        storyos_application::CommandCorrelation {
+            id: body.correlation_id(),
+            idempotency_key,
+        }
+        .diagnostic(),
     );
     tracing::Span::current().record("project_id", scope.project_id.diagnostic());
     let binding_ref = session_binding_ref(secret, session_handle);

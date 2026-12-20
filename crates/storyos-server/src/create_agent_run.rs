@@ -77,10 +77,7 @@ pub(super) async fn create_agent_run(
         TransitionOutcome::Refused(reason) => match reason {},
     };
     let run = applied.effect;
-    tracing::Span::current().record(
-        "run_id",
-        storyos_application::DiagnosticId(&run.run_id).diagnostic(),
-    );
+    request_span::record_run(&run.run_id);
     Ok((
         StatusCode::ACCEPTED,
         Json(contracts::CreateAgentRunResponse {

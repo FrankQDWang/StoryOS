@@ -10,7 +10,7 @@ use storyos_application::{
     ClaimedPassageIndex, ClaimedReadableExport, CompleteAgentRun, CompleteAgentRunError,
     CompleteArchiveExport, CompleteArchiveExportError, CompleteReadableExport,
     CompleteReadableExportError, ContractFaultObserver, DiagnosticField, DiagnosticId,
-    EmbeddingProviderAdapter, ExportWorkStore, GatewayClock, MemoryWorkOutcome,
+    ElapsedMicros, EmbeddingProviderAdapter, ExportWorkStore, GatewayClock, MemoryWorkOutcome,
     MemoryWorkScheduleStore, ModelDispatchStore, ModelProviderAdapter, PassageIndexStep,
     PassageIndexWorkStore, ProjectReadError, SqlState, ToolDestinationAdapter, ToolDispatchStore,
     claim_next_agent_run, claim_next_export_work, claim_next_passage_index_work,
@@ -201,7 +201,7 @@ where
         tracing::warn!(
             operation = operation.diagnostic(),
             attempt = attempt.diagnostic(),
-            elapsed_us = started.diagnostic(),
+            elapsed_us = ElapsedMicros(started.elapsed()).diagnostic(),
             reason = error.diagnostic(),
             sql_state = SqlState(&error).diagnostic(),
             "Worker claim failed"
@@ -289,7 +289,7 @@ async fn passage_index_step<E: EmbeddingProviderAdapter>(
         .inspect_err(|error| {
             tracing::warn!(
                 project_id = claim.project_scope.project_id.diagnostic(),
-                elapsed_us = started.diagnostic(),
+                elapsed_us = ElapsedMicros(started.elapsed()).diagnostic(),
                 reason = error.diagnostic(),
                 sql_state = SqlState(error).diagnostic(),
                 "Worker index step failed"
@@ -320,20 +320,19 @@ async fn memory_work_claim(store: &impl WorkerStore) -> Result<bool, ProjectRead
     outcome = tracing::field::Empty,
 ))]
 async fn memory_work_claim_span(store: &impl WorkerStore) -> Result<bool, ProjectReadError> {
-    let span = tracing::Span::current();
     let claimed = match store.claim_due_memory_work().await {
         Ok(Some(claimed)) => claimed,
         Ok(None) => {
-            span.record("outcome", "no_due_row");
+            tracing::Span::current().record("outcome", "no_due_row");
             return Ok(false);
         }
         Err(error) => {
-            span.record("outcome", error.diagnostic());
+            tracing::Span::current().record("outcome", error.diagnostic());
             return Err(error);
         }
     };
-    span.record("project_id", claimed.project_scope.project_id.diagnostic());
-    span.record("kind", claimed.source.kind());
+    tracing::Span::current().record("project_id", claimed.project_scope.project_id.diagnostic());
+    tracing::Span::current().record("kind", claimed.source.kind().diagnostic());
     let run_id = match &claimed.outcome {
         MemoryWorkOutcome::Started(started) => Some(&started.run_id),
         MemoryWorkOutcome::PassStarted(started) => Some(&started.run_id),
@@ -344,9 +343,9 @@ async fn memory_work_claim_span(store: &impl WorkerStore) -> Result<bool, Projec
         | MemoryWorkOutcome::IntentPassSkipped(_) => None,
     };
     if let Some(run_id) = run_id {
-        span.record("run_id", DiagnosticId(run_id).diagnostic());
+        tracing::Span::current().record("run_id", DiagnosticId(run_id).diagnostic());
     }
-    span.record("outcome", claimed.outcome.diagnostic());
+    tracing::Span::current().record("outcome", claimed.outcome.diagnostic());
     Ok(true)
 }
 
@@ -461,21 +460,20 @@ where
     F: Future<Output = Result<T, E>>,
 {
     let started = Instant::now();
-    let span = tracing::Span::current();
     let mut attempt = 1;
     loop {
-        span.record("attempt", attempt.diagnostic());
+        tracing::Span::current().record("attempt", attempt.diagnostic());
         let attempt_start = Instant::now();
         let result = complete().await;
         match &result {
             Ok(completed) => {
-                span.record("outcome", completed.diagnostic());
+                tracing::Span::current().record("outcome", completed.diagnostic());
             }
             Err(error) => {
                 if !stale(error) {
                     tracing::warn!(
                         attempt = attempt.diagnostic(),
-                        elapsed_us = attempt_start.diagnostic(),
+                        elapsed_us = ElapsedMicros(attempt_start.elapsed()).diagnostic(),
                         reason = error.diagnostic(),
                         sql_state = SqlState(error).diagnostic(),
                         "Worker attempt failed"
@@ -487,10 +485,11 @@ where
                         continue;
                     }
                 }
-                span.record("outcome", error.diagnostic());
+                tracing::Span::current().record("outcome", error.diagnostic());
             }
         }
-        span.record("elapsed_us", started.diagnostic());
+        tracing::Span::current()
+            .record("elapsed_us", ElapsedMicros(started.elapsed()).diagnostic());
         return result;
     }
 }
