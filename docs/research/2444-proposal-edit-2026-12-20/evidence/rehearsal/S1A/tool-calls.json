@@ -1,0 +1,16 @@
+[
+  {
+    "tool_call_id": "01a29346-7100-71c2-8852-d9b7a7b2f2dc",
+    "run_id": "01a29346-7061-7751-bedd-349c67c54d0e",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  }
+]

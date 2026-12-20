@@ -1,0 +1,25 @@
+{
+  "name": "S1A",
+  "submitted": "2026-12-20T11:47:06.476Z",
+  "elapsed": 8167,
+  "runId": "01a29346-e46f-7753-9caf-21961e689db4",
+  "ids": [
+    "01a29346-e426-7cd0-b1d2-a0bd4ceeac56",
+    "018f0000-0000-7001-8000-17ff4993000c",
+    "018f0000-0000-7001-8000-17ff4993000d"
+  ],
+  "status": "completed",
+  "sourceIntact": true,
+  "proposals": [
+    {
+      "id": "01a29346-f4ff-7703-b772-595a33dc2753",
+      "receipt": "present",
+      "changes": [
+        {
+          "block": "01a29346-e426-7cd0-b1d2-a0bd4ceeac56",
+          "text": "彩棚散场后，阿汀把纸鹤收进蓝盒。"
+        }
+      ]
+    }
+  ]
+}

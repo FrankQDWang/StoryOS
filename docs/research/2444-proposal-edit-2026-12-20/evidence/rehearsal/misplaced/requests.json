@@ -1,0 +1,79 @@
+[
+  {
+    "at": "2026-12-20T11:46:23.6226+00:00",
+    "model_attempt_id": "01a29346-3d05-7503-99c0-7c08c46cc5d0",
+    "run_id": "01a29346-3bf7-7061-96b2-e108edf28910",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "9751194f-b54d-72b2-9297-00d33f3363c1",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "propose_edit",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_propose_edit_refused",
+        "item_id": "fc_propose_edit_refused",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"changes\":[{\"block_id\":\"01a29346-3aea-7a40-8324-b075e3d1deb3\",\"candidate_text\":\"彩棚散场后，阿汀把纸鹤收进蓝盒。\",\"explanation\":\"Change only the box description.\",\"summary\":\"Describe the box as blue.\"}]}",
+        "native_type": "function_call"
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T11:46:23.835135+00:00",
+    "model_attempt_id": "01a29346-3dd7-7392-b30c-16e9b2ddad5d",
+    "run_id": "01a29346-3bf7-7061-96b2-e108edf28910",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "mapping": "storyos.host-fake.mapping.v2",
+    "response_reference": "b2d0c577-e2dc-73e6-9228-005c25c55050",
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish_1",
+        "item_id": "fc_finish_1",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\",\"used_memory\":[]}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  }
+]

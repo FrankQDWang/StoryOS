@@ -1,0 +1,14 @@
+{
+  "name": "M1B",
+  "submitted": "2026-12-20T11:46:41.928Z",
+  "elapsed": 141,
+  "runId": "01a29346-848c-75f1-b6f1-c1b29ee6a9c7",
+  "ids": [
+    "01a29346-841c-7d83-b144-a80acd69430c",
+    "018f0000-0000-7001-8000-b89edddb000c",
+    "018f0000-0000-7001-8000-b89edddb000d"
+  ],
+  "status": "completed",
+  "sourceIntact": true,
+  "proposals": []
+}

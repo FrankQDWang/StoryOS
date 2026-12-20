@@ -1,0 +1,14 @@
+{
+  "name": "S1A",
+  "submitted": "2026-12-20T11:46:36.766Z",
+  "elapsed": 193,
+  "runId": "01a29346-7061-7751-bedd-349c67c54d0e",
+  "ids": [
+    "01a29346-6feb-7663-9242-41945da36f5b",
+    "018f0000-0000-7001-8000-7527d4af000c",
+    "018f0000-0000-7001-8000-7527d4af000d"
+  ],
+  "status": "completed",
+  "sourceIntact": true,
+  "proposals": []
+}

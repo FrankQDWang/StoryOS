@@ -1,0 +1,96 @@
+[
+  {
+    "at": "2026-12-20T11:47:40.454541+00:00",
+    "model_attempt_id": "01a29347-6925-7451-9c7b-0eba89de2668",
+    "run_id": "01a29347-68c1-76a2-91b1-d06c4457aafe",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "mapping": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_021797767260575aff09cf7b5714dd9c720d0eaa1420ccb2b06ba",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 6244,
+      "output_tokens": 242
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_02179776726244800000000000000000000ffffac18392910acdc",
+        "refusal": null,
+        "summary": "Simple two-block replacement.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "propose_edit",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_3vlo6lgsatu10z4i24gwk212",
+        "item_id": "fc_02179776726272500000000000000000000ffffac183929b2d2d9",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"changes\": [{\"block_id\": \"01a29347-6876-7c53-b361-11efcc5be4db\", \"candidate_text\": \"彩棚散场后，阿汀把纸鹤收进蓝盒。\", \"explanation\": \"按要求将第一段的“木盒”替换为“蓝盒”。\"}, {\"block_id\": \"018f0000-0000-7001-8000-26402678000d\", \"candidate_text\": \"她在票根背面写下“云桥”。\", \"explanation\": \"按要求将第三段的“月桥”替换为“云桥”。\"}], \"summary\": \"将第一段“木盒”改为“蓝盒”，第三段“月桥”改为“云桥”，其余不变。\"}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M1.json"
+  },
+  {
+    "at": "2026-12-20T11:47:45.447423+00:00",
+    "model_attempt_id": "01a29347-7ca8-77d0-af65-332a6e4e5579",
+    "run_id": "01a29347-68c1-76a2-91b1-d06c4457aafe",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa36",
+    "mapping": "storyos.volcengine-agent-plan.responses.create.v21",
+    "response_reference": "resp_03AaKTR31-rBU8GAAAAAB-u6x_AQEfVfWyelWXeQCLaswIKCXppwo",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 7040,
+      "output_tokens": 129
+    },
+    "rejection": null,
+    "result": "tool_request",
+    "items": [
+      {
+        "name": null,
+        "role": "assistant",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": null,
+        "item_id": "rs_03AaKTR4GzrBU8GAAAAAB-u6x_AQFjbC2g-MnG8QCLaswIKCXppwo",
+        "refusal": null,
+        "summary": "The proposal was already opened successfully. Removed changed blocks from target blocks, I'll finish now.",
+        "arguments": null,
+        "native_type": null
+      },
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_o8vnciilccp0z46tws4t6z2i",
+        "item_id": "fc_03AaKTR4akrBU8GAAAAAB-u6x_AQGawmeFXUfhjACLaswIKCXppwo",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"answer\": \"提案已提交：第一段“木盒”改为“蓝盒”，第三段“月桥”改为“云桥”，其余字词、标点、段落与顺序均保持不变。请审阅决定。\", \"used_memory\": []}",
+        "native_type": "function_call"
+      }
+    ],
+    "wire": "M2.json"
+  }
+]

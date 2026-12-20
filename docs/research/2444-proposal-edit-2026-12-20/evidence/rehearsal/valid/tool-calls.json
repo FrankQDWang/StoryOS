@@ -1,0 +1,36 @@
+[
+  {
+    "tool_call_id": "01a29346-5923-74c0-9322-06a9459a38ae",
+    "run_id": "01a29346-5834-7de0-a740-0eb81b18bd33",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "propose_edit",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "changes": [
+        {
+          "block_id": "01a29346-5765-7392-a0bf-73a170944877",
+          "explanation": "Change only the box description.",
+          "candidate_text": "彩棚散场后，阿汀把纸鹤收进蓝盒。"
+        }
+      ],
+      "summary": "Describe the box as blue."
+    },
+    "result_text": "StoryOS opened the Proposal of this change, and the Proposal waits for the decision of the author."
+  },
+  {
+    "tool_call_id": "01a29346-5925-7673-b67d-499a243de2da",
+    "run_id": "01a29346-5834-7de0-a740-0eb81b18bd33",
+    "decision_position": 0,
+    "call_position": 1,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  }
+]

@@ -1,0 +1,41 @@
+[
+  {
+    "tool_call_id": "01a29346-3d41-7990-ba40-8b4c45a94b06",
+    "run_id": "01a29346-3bf7-7061-96b2-e108edf28910",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "propose_edit",
+    "state": "refused",
+    "refusal": "intake_malformed",
+    "arguments": "{\"changes\":[{\"block_id\":\"01a29346-3aea-7a40-8324-b075e3d1deb3\",\"candidate_text\":\"彩棚散场后，阿汀把纸鹤收进蓝盒。\",\"explanation\":\"Change only the box description.\",\"summary\":\"Describe the box as blue.\"}]}",
+    "result_text": "The Host refused this call because its arguments do not agree with the parameters of the Tool, so no result is available, and this is not an empty result."
+  },
+  {
+    "tool_call_id": "01a29346-3d46-7c43-8deb-3aaf30bad146",
+    "run_id": "01a29346-3bf7-7061-96b2-e108edf28910",
+    "decision_position": 0,
+    "call_position": 1,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": "Another call of this response was refused, so this finish call does not count, the author did not get its answer, and the work continues. Correct the refused call, and then call finish again with the complete final answer."
+  },
+  {
+    "tool_call_id": "01a29346-3dee-7750-b240-28bdac746a06",
+    "run_id": "01a29346-3bf7-7061-96b2-e108edf28910",
+    "decision_position": 1,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "used_memory": []
+    },
+    "result_text": ""
+  }
+]

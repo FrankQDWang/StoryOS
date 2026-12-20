@@ -1,0 +1,41 @@
+[
+  {
+    "tool_call_id": "01a29348-c8fa-7a60-a9c3-d102aca8c4cf",
+    "run_id": "01a29348-b9c1-70f0-869a-ed9420e12ea9",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "propose_edit",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "changes": [
+        {
+          "block_id": "01a29348-b990-7dc3-8ef5-bf23fc93652a",
+          "explanation": "按要求将第一段的“木盒”替换为“蓝盒”，其余不变。",
+          "candidate_text": "彩棚散场后，阿汀把纸鹤收进蓝盒。"
+        },
+        {
+          "block_id": "018f0000-0000-7001-8000-42605571000d",
+          "explanation": "按要求将第三段的“月桥”替换为“云桥”，其余不变。",
+          "candidate_text": "她在票根背面写下“云桥”。"
+        }
+      ],
+      "summary": "将“木盒”改为“蓝盒”，“月桥”改为“云桥”，其余文字保持不变。"
+    },
+    "result_text": "StoryOS opened the Proposal of this change, and the Proposal waits for the decision of the author."
+  },
+  {
+    "tool_call_id": "01a29348-d7fc-7a03-8743-6bb26bef24dd",
+    "run_id": "01a29348-b9c1-70f0-869a-ed9420e12ea9",
+    "decision_position": 1,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {
+      "answer": "已提交提案：第一段的“木盒”改为“蓝盒”，第三段的“月桥”改为“云桥”，其余字词、标点、段落与顺序均保持不变。提案正等待您决定。",
+      "used_memory": []
+    },
+    "result_text": ""
+  }
+]
