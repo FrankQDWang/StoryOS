@@ -289,7 +289,7 @@ pub use listener_connection::{
     listen_command, start_listener_connection, start_work_listener,
 };
 pub use storage_activation::{
-    StorageActivation, StorageActivationError, activate_release1_storage,
+    StorageActivation, StorageActivationError, activate_release1_storage, packaged_storage_identity,
 };
 pub use storage_activation_proof::{
     StorageActivationProofError, require_release1_storage_activation_proof,

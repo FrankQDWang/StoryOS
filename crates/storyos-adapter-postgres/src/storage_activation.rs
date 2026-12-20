@@ -357,6 +357,32 @@ pub(crate) fn packaged_identity() -> PackagedIdentity {
     identity(MIGRATION_CHAIN_DIGEST, ROUTE_CATALOG_JSON)
 }
 
+/// Return the same Storage Activation identity that the Server and Worker require at startup.
+pub fn packaged_storage_identity() -> serde_json::Value {
+    let PackagedIdentity {
+        catalog_id,
+        catalog_checksum,
+        migration_chain_id,
+        migration_chain_digest,
+        database_schema_identity,
+        active_schema_version,
+        public_release,
+        route_catalog_id,
+        route_catalog_sha256,
+    } = packaged_identity();
+    serde_json::json!({
+        "catalog_id": catalog_id,
+        "catalog_checksum": catalog_checksum,
+        "migration_chain_id": migration_chain_id,
+        "migration_chain_digest": migration_chain_digest,
+        "database_schema_identity": database_schema_identity,
+        "active_schema_version": active_schema_version,
+        "public_release": public_release,
+        "route_catalog_id": route_catalog_id,
+        "route_catalog_sha256": route_catalog_sha256,
+    })
+}
+
 /// The migrations directory gives the chain digest, and the generated route catalog gives its digest.
 fn identity(migration_chain_digest: &str, route_catalog: &str) -> PackagedIdentity {
     PackagedIdentity {
