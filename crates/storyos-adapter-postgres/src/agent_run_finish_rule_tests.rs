@@ -210,11 +210,16 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
         .await;
         // Steering can precede the rejection or come between the rejection and the new dispatch.
         let input = steering(&admin, &third, /*characters*/ 1).await;
-        let call = issued(&store, &scope, suffix, &STEER_AGENT_RUN, input).await;
+        let mut calls = vec![issued(&store, &scope, suffix, &STEER_AGENT_RUN, input).await];
+        if request == 2 {
+            // A second retained input must wait for the first input to get its request.
+            let next = steering(&admin, &third, /*characters*/ 2).await;
+            calls.push(issued(&store, &scope, suffix - 1, &STEER_AGENT_RUN, next).await);
+        }
         let author = AuthorAt::new(
             &store,
             Moment::BeforeRequest(request),
-            AuthorAction::Steer(vec![call]),
+            AuthorAction::Steer(calls),
         );
         settle(&store, &admin, &scope, &third, &author)
             .await
@@ -226,6 +231,7 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
             .await
             .unwrap()
             .unwrap();
+        assert_eq!(record.steering_inputs.len(), request);
         let trace = async || {
             store
                 .agent_trace_steps(&scope, &third, /*after*/ None)
