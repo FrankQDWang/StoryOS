@@ -19,6 +19,8 @@ use crate::{ServerConfig, ServerState, WebAssetSet, canonical_uuid, project_read
 
 #[path = "agent_trace_follow.rs"]
 mod follow;
+#[path = "agent_trace_views.rs"]
+mod views;
 
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -80,6 +82,11 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
 enum Operation {
+    Explain {
+        run_id: String,
+        right: Option<String>,
+        after: Option<u64>,
+    },
     Follow {
         run_id: String,
     },
@@ -124,17 +131,14 @@ enum Symptom {
 impl Symptom {
     // None means that the evidence cannot establish whether the symptom applies.
     fn matches(&self, run: &AgentTraceCandidate) -> Option<bool> {
-        use storyos_core::{AgentRunStatus, CaptureOutcome};
+        use storyos_core::{AgentRunStatus, AgentTraceAssessment};
         match self {
             Self::All => Some(true),
             Self::Refused => Some(run.state == AgentRunStatus::Refused),
             Self::UnsuccessfulCapture => match &run.capture {
                 None => Some(false),
-                Some(task) if task.evidence == "missing" => None,
-                Some(task) => Some(
-                    task.outcome == CaptureOutcome::StepLimit.label()
-                        || task.outcome == CaptureOutcome::Failed.label(),
-                ),
+                Some(task) if task.assessment == AgentTraceAssessment::Unknown => None,
+                Some(task) => Some(task.assessment == AgentTraceAssessment::Failed),
             },
         }
     }
@@ -201,6 +205,25 @@ async fn read(
     let reader = project_reader(state).await.ok()?;
     let run_id = match operation {
         Operation::Follow { .. } => return None,
+        Operation::Explain {
+            run_id,
+            right,
+            after,
+        } => {
+            let run_id = canonical_uuid(&run_id).ok()?;
+            let right = right.as_deref().map(canonical_uuid).transpose().ok()?;
+            if right.is_some() && after.is_some() {
+                return None;
+            }
+            let evidence = reader
+                .agent_trace_evidence(&scope, &run_id, right.as_deref(), after)
+                .await
+                .ok()??;
+            if admit_agent_run_read(state, &headers, &project_id).ok()? != scope {
+                return None;
+            }
+            return views::evidence(&project_id, &run_id, after, evidence);
+        }
         Operation::Item {
             run_id,
             source,
@@ -252,12 +275,7 @@ async fn read(
                 .await
                 .map_err(crate::create_agent_run::agent_run_read_error)
                 .ok()??;
-            let [a, b] = runs.as_slice() else { return None };
-            let (a, b) = if a.run_id == left { (a, b) } else { (b, a) };
-            return Some(json!({
-                "kind": "run_comparison", "project_id": project_id, "relation": relation(a, b),
-                "candidates": [candidate(a), candidate(b)],
-            }));
+            return views::comparison(&project_id, &left, &runs);
         }
         Operation::Find {
             from_us,
@@ -341,24 +359,7 @@ async fn read(
                 .await
                 .map_err(crate::create_agent_run::agent_run_read_error)
                 .ok()??;
-            let mut inputs = Vec::new();
-            if page.initial {
-                inputs.push(json!({"kind": "initial", "position": null, "input_id": run_id}));
-            }
-            for (position, id) in page.steering {
-                inputs.push(
-                    json!({"kind": "steering", "position": position.to_string(), "input_id": id}),
-                );
-            }
-            return Some(json!({
-                "kind": "run_steps", "project_id": project_id, "run_id": run_id,
-                "item_access": storyos_core::AgentTraceAccess::steps(page.kind).label(),
-                "run_kind": page.kind.name(), "state": storyos_application::wire_agent_run_status(page.state),
-                "after": after.map(|n| n.to_string()), "next": page.next.map(|n| n.to_string()),
-                "truncated": page.next.is_some(), "inputs": inputs,
-                "creation_activity": page.creation_activity,
-                "attempts": page.attempts.iter().map(attempt).collect::<Vec<_>>(),
-            }));
+            return Some(views::steps(&project_id, &run_id, after, page));
         }
         Operation::Summary { run_id } => canonical_uuid(&run_id).ok()?,
     };
@@ -367,20 +368,7 @@ async fn read(
         .await
         .map_err(crate::create_agent_run::agent_run_read_error)
         .ok()??;
-    let mut record = json!({
-        "kind": "run",
-        "project_id": project_id,
-        "run_id": run_id,
-        "run_kind": run.kind.name(),
-        "state": storyos_application::wire_agent_run_status(run.state),
-        "task_outcome": run.task.outcome,
-        "evidence": run.task.evidence,
-        "parent_run_id": run.parent_run_id,
-    });
-    if !run.task.result_kinds.is_empty() {
-        record["result_kinds"] = json!(run.task.result_kinds);
-    }
-    Some(record)
+    Some(views::summary(&project_id, &run_id, run))
 }
 
 fn tool_call(item: &storyos_adapter_postgres::AgentTraceCall) -> Value {

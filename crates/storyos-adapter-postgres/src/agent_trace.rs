@@ -73,7 +73,7 @@ macro_rules! effect_links {
 }
 pub(super) use effect_links;
 
-async fn summary(
+pub(super) async fn summary(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
@@ -299,7 +299,7 @@ macro_rules! candidate_query {
     }
 }
 
-async fn candidates(
+pub(super) async fn candidates(
     client: &Client,
     scope: &ProjectScope,
     selection: AgentTraceSelection<'_>,

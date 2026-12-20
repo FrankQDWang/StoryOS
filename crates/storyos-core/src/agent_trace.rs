@@ -95,6 +95,33 @@ impl AgentTraceTool {
         (operation.function_name() == name).then_some(operation)
     }
 
+    /// A read with a result. A late observation does not give another read to the Run.
+    pub fn confirmed_read(&self) -> Option<ToolOperation> {
+        if self.state != ToolCallState::Settled || self.result_bytes.is_none() {
+            return None;
+        }
+        match self.operation? {
+            ToolOperation::ReadToolResult
+            | ToolOperation::ReadSkillResource
+            | ToolOperation::ReadChapter
+            | ToolOperation::SearchManuscript
+            | ToolOperation::HybridSearchManuscript
+            | ToolOperation::ReadMemoryEntry
+            | ToolOperation::SearchMemory => self.operation,
+            ToolOperation::WebSearch | ToolOperation::WebFetch => self.effect().and(self.operation),
+            ToolOperation::Finish
+            | ToolOperation::LoadSkill
+            | ToolOperation::ProposeEdit
+            | ToolOperation::SubmitResearch
+            | ToolOperation::WriteMemory
+            | ToolOperation::UpdatePlan
+            | ToolOperation::StartSubrun
+            | ToolOperation::RecordMemoryObservations
+            | ToolOperation::ApplyMemoryOperations
+            | ToolOperation::RecordCharacterIntent => None,
+        }
+    }
+
     /// The class of a Destination Attempt (ADR 0086). Host Tools have no such Attempt.
     pub fn destination_class(&self) -> Option<crate::ToolCallClass> {
         if self.settlement.is_none()
@@ -214,8 +241,35 @@ pub struct AgentTraceFacts<'a> {
     pub background_outcome: Option<&'a str>,
 }
 
+/// The task result that the Host can establish. Recording an output says nothing about its quality.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentTraceAssessment {
+    Pending,
+    Recorded,
+    NoChange,
+    NoResult,
+    Failed,
+    Cancelled,
+    Unknown,
+}
+
+impl AgentTraceAssessment {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Recorded => "recorded",
+            Self::NoChange => "no_change",
+            Self::NoResult => "no_result",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// The outcome and the available kinds of authored work, without any content.
 pub struct AgentTraceTask {
+    pub assessment: AgentTraceAssessment,
     pub outcome: &'static str,
     pub evidence: &'static str,
     pub result_kinds: Vec<&'static str>,
@@ -244,31 +298,42 @@ impl AgentTraceFacts<'_> {
                 result_kinds.push("memory_write");
             }
         }
-        let pending = ("pending", "pending");
-        let missing = ("unknown", "missing");
-        let available = |outcome| (outcome, "available");
-        let (outcome, evidence) = match self.kind {
+        use AgentTraceAssessment as Assessment;
+        let pending = ("pending", "pending", Assessment::Pending);
+        let missing = ("unknown", "missing", Assessment::Unknown);
+        let available = |outcome, assessment| (outcome, "available", assessment);
+        let (outcome, evidence, assessment) = match self.kind {
             AgentRunKind::Author => match self.state {
                 AgentRunStatus::Queued
                 | AgentRunStatus::Claimed
                 | AgentRunStatus::Paused
                 | AgentRunStatus::Waiting => pending,
-                AgentRunStatus::Cancelled => available("cancelled"),
-                AgentRunStatus::Refused => available("refused"),
+                AgentRunStatus::Cancelled => available("cancelled", Assessment::Cancelled),
+                AgentRunStatus::Refused => available("refused", Assessment::Failed),
                 AgentRunStatus::Completed => match self.answer_bytes {
-                    Some(0) => available("empty_answer"),
-                    Some(_) => available("answer_recorded"),
-                    None if !result_kinds.is_empty() => available("result_recorded"),
-                    None if self.known_empty_end() => available("no_result"),
+                    Some(0) if !result_kinds.is_empty() => {
+                        available("empty_answer", Assessment::Recorded)
+                    }
+                    Some(0) => available("empty_answer", Assessment::NoResult),
+                    Some(_) => available("answer_recorded", Assessment::Recorded),
+                    None if !result_kinds.is_empty() => {
+                        available("result_recorded", Assessment::Recorded)
+                    }
+                    None if self.known_empty_end() => available("no_result", Assessment::NoResult),
                     None => missing,
                 },
             },
             AgentRunKind::Subrun => {
                 match subrun_result_kind(self.state, self.answer_bytes, self.request_too_long) {
                     SubrunResultKind::Working => pending,
-                    SubrunResultKind::Answer => available("answer_recorded"),
-                    SubrunResultKind::TooLong => available("conversation_too_long"),
-                    SubrunResultKind::NoResult => available("no_result"),
+                    SubrunResultKind::Answer => available("answer_recorded", Assessment::Recorded),
+                    SubrunResultKind::TooLong => {
+                        available("conversation_too_long", Assessment::Failed)
+                    }
+                    SubrunResultKind::NoResult if self.state == AgentRunStatus::Cancelled => {
+                        available("no_result", Assessment::Cancelled)
+                    }
+                    SubrunResultKind::NoResult => available("no_result", Assessment::NoResult),
                 }
             }
             AgentRunKind::MemoryCapture
@@ -283,6 +348,7 @@ impl AgentTraceFacts<'_> {
             }
         };
         AgentTraceTask {
+            assessment,
             outcome,
             evidence: if self.missing_result {
                 "missing"
@@ -318,19 +384,20 @@ impl AgentTraceTask {
         has_record: bool,
         stored: Option<&str>,
     ) -> Self {
-        let missing = ("unknown", "missing");
-        let (outcome, evidence) = if !has_record {
+        let missing = ("unknown", "missing", AgentTraceAssessment::Unknown);
+        let (outcome, evidence, assessment) = if !has_record {
             missing
         } else if let Some(label) = stored {
             background_label(kind, label)
-                .map(|value| (value, "available"))
+                .map(|(value, assessment)| (value, "available", assessment))
                 .unwrap_or(missing)
         } else if kind.trace_finished(state) {
             missing
         } else {
-            ("pending", "pending")
+            ("pending", "pending", AgentTraceAssessment::Pending)
         };
         Self {
+            assessment,
             outcome,
             evidence,
             result_kinds: Vec::new(),
@@ -338,28 +405,38 @@ impl AgentTraceTask {
     }
 }
 
-fn background_label(kind: AgentRunKind, stored: &str) -> Option<&'static str> {
-    let labels: &[&'static str] = match kind {
+fn background_label(
+    kind: AgentRunKind,
+    stored: &str,
+) -> Option<(&'static str, AgentTraceAssessment)> {
+    use AgentTraceAssessment as Assessment;
+    let labels: &[(&'static str, AgentTraceAssessment)] = match kind {
         AgentRunKind::MemoryCapture => &[
-            CaptureOutcome::ObservationsRecorded.label(),
-            CaptureOutcome::NoObservation.label(),
-            CaptureOutcome::StepLimit.label(),
-            CaptureOutcome::Failed.label(),
+            (
+                CaptureOutcome::ObservationsRecorded.label(),
+                Assessment::Recorded,
+            ),
+            (CaptureOutcome::NoObservation.label(), Assessment::NoChange),
+            (CaptureOutcome::StepLimit.label(), Assessment::Failed),
+            (CaptureOutcome::Failed.label(), Assessment::Failed),
         ],
         AgentRunKind::MemoryConsolidation => &[
-            ConsolidationOutcome::Applied.label(),
-            ConsolidationOutcome::NoOperation.label(),
-            ConsolidationOutcome::Stale.label(),
-            "failed",
+            (ConsolidationOutcome::Applied.label(), Assessment::Recorded),
+            (
+                ConsolidationOutcome::NoOperation.label(),
+                Assessment::NoChange,
+            ),
+            (ConsolidationOutcome::Stale.label(), Assessment::NoChange),
+            ("failed", Assessment::Failed),
         ],
         AgentRunKind::IntentPass => &[
-            IntentPassOutcome::Recorded.label(),
-            IntentPassOutcome::NotKept.label(),
-            "failed",
+            (IntentPassOutcome::Recorded.label(), Assessment::Recorded),
+            (IntentPassOutcome::NotKept.label(), Assessment::NoChange),
+            ("failed", Assessment::Failed),
         ],
         AgentRunKind::Author | AgentRunKind::Subrun => return None,
     };
-    labels.iter().copied().find(|label| *label == stored)
+    labels.iter().copied().find(|(label, _)| *label == stored)
 }
 
 #[cfg(test)]

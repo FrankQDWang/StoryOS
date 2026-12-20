@@ -22,6 +22,7 @@ pub struct AgentTraceCall {
     pub prior_refusal_id: Option<String>,
     pub argument_digest_changed: Option<bool>,
     pub multiple_refusals: bool,
+    pub same_read_as: Option<String>,
 }
 
 pub struct AgentTraceCalls {
@@ -109,8 +110,10 @@ const CALLS: &str = concat!(
     ), page AS MATERIALIZED (
         SELECT call.tool_call_id, call.decision_position, call.call_position
           FROM selected AS run JOIN storyos.tool_calls AS call USING (owner_user_id, project_id, run_id)
-         WHERE run.tool_call_id IS NULL OR (call.decision_position, call.call_position, call.tool_call_id) >
-                                           (run.decision_position, run.call_position, run.tool_call_id)
+         WHERE (run.tool_call_id IS NULL OR (call.decision_position, call.call_position, call.tool_call_id) >
+                                            (run.decision_position, run.call_position, run.tool_call_id))
+           AND ($10::text IS NULL OR call.decision_position > $10::text::numeric)
+           AND ($11::text IS NULL OR call.decision_position <= $11::text::numeric)
          ORDER BY call.decision_position, call.call_position, call.tool_call_id LIMIT $5::bigint + 1
     )
     SELECT run.run_kind, run.status, run.has_background, run.background_outcome,
@@ -129,6 +132,7 @@ const CALLS: &str = concat!(
            COALESCE(jsonb_typeof(late.observation->'result_text') = 'string', false) AS late_result,
            call.effect_outcome->>'external_read' AS external_read,
            call.effect_outcome->>'outbound_disclosure' AS outbound_disclosure,
+           CASE WHEN $12::boolean THEN call.argument_digest::text END AS read_key,
            previous.prior_refusal_id, previous.argument_digest_changed, previous.multiple_refusals
       FROM selected AS run
       LEFT JOIN (SELECT * FROM page ORDER BY decision_position, call_position, tool_call_id LIMIT $5) AS entry ON true
@@ -190,17 +194,35 @@ impl PostgresProjectReader {
         after: Option<&str>,
     ) -> Result<Option<AgentTraceCalls>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let result = calls(&client, scope, run_id, after).await;
+        let result = calls(&client, scope, run_id, Window::Page(after)).await;
         end_agent_run_read(&client, result).await
     }
+}
+
+pub(super) enum Window<'a> {
+    Page(Option<&'a str>),
+    Steps {
+        after: Option<u64>,
+        through: Option<u64>,
+    },
 }
 
 pub(super) async fn calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-    after: Option<&str>,
+    window: Window<'_>,
 ) -> Result<Option<AgentTraceCalls>, CreateAgentRunError> {
+    let compare_reads = matches!(window, Window::Steps { .. });
+    let (after, start, end, size) = match window {
+        Window::Page(cursor) => (cursor, None, None, PAGE_SIZE),
+        Window::Steps { after, through } => (
+            None,
+            after.map(|n| n.to_string()),
+            through.map(|n| n.to_string()),
+            PAGE_SIZE * super::agent_trace_steps::PAGE_SIZE,
+        ),
+    };
     let rows = client
         .query(
             CALLS,
@@ -209,11 +231,14 @@ pub(super) async fn calls(
                 &scope.project_id.as_ref(),
                 &run_id,
                 &after,
-                &PAGE_SIZE,
+                &size,
                 &HOST_TOOL_REGISTRATION.id,
                 &HOST_TOOL_REGISTRATION.revision,
                 &START_SUBRUN_TOOL_SPEC.revision,
                 &ToolOperation::StartSubrun.function_name(),
+                &start,
+                &end,
+                &compare_reads,
             ],
         )
         .await
@@ -235,6 +260,7 @@ pub(super) async fn calls(
         )),
     };
     let mut calls = Vec::new();
+    let mut reads = std::collections::HashMap::new();
     for row in &rows {
         let Some(tool_call_id) = row.get("tool_call_id") else {
             continue;
@@ -246,7 +272,7 @@ pub(super) async fn calls(
             operation(row)
         };
         let author = kind == AgentRunKind::Author;
-        calls.push(AgentTraceCall {
+        let mut call = AgentTraceCall {
             tool_call_id,
             position: row.get("decision_position"),
             call_position: row.get("call_position"),
@@ -280,7 +306,26 @@ pub(super) async fn calls(
             prior_refusal_id: operation.and_then(|_| row.get("prior_refusal_id")),
             argument_digest_changed: operation.and_then(|_| row.get("argument_digest_changed")),
             multiple_refusals: operation.is_some() && row.get("multiple_refusals"),
-        });
+            same_read_as: None,
+        };
+        if let (Some(operation), Some(digest)) = (
+            call.tool.confirmed_read(),
+            row.get::<_, Option<&str>>("read_key"),
+        ) {
+            // Only the reference leaves the store. Equal arguments do not prove equal results.
+            let key = (
+                operation.function_name(),
+                row.get::<_, &str>("registration_id"),
+                row.get::<_, &str>("tool_registration_revision"),
+                row.get::<_, &str>("tool_spec_revision"),
+                digest,
+            );
+            call.same_read_as = reads.get(&key).cloned();
+            reads
+                .entry(key)
+                .or_insert_with(|| call.tool_call_id.clone());
+        }
+        calls.push(call);
     }
     let next = if run.get("truncated") {
         Some(calls.last().ok_or_else(damaged)?.tool_call_id.clone())

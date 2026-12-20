@@ -8,6 +8,9 @@ import select
 import socket
 import stat
 import sys
+import time
+
+import agent_trace_findings
 
 
 def summary(record):
@@ -138,14 +141,15 @@ def step_lines(record):
     return lines
 
 
-def gateway_times(record, path):
+def gateway_times(records, path):
     """A dispatch span measures one gateway call, including work around the exchange."""
     expected = {}
-    for item in record["attempts"]:
-        role = item["role"]
-        kind = ("retrieve" if role in ("retrieval", "late_retrieval") else
-                "abort" if role in ("abort", "successor_abort") else "create")
-        expected[item["attempt_id"]] = kind
+    for record in records:
+        for item in record["attempts"]:
+            role = item["role"]
+            kind = ("retrieve" if role in ("retrieval", "late_retrieval") else
+                    "abort" if role in ("abort", "successor_abort") else "create")
+            expected[(record["project_id"], record["run_id"], item["attempt_id"])] = (kind, item)
     times = {}
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
@@ -163,18 +167,17 @@ def gateway_times(record, path):
                         or event.get("fields", {}).get("message") != "close"):
                     continue
                 span = event.get("span", {})
-                attempt = span.get("model_attempt_id")
-                if (span.get("name") != "dispatch" or span.get("project_id") != record["project_id"]
-                        or span.get("run_id") != record["run_id"] or attempt not in expected
-                        or span.get("request_kind") != expected[attempt]):
+                attempt = (span.get("project_id"), span.get("run_id"), span.get("model_attempt_id"))
+                if (span.get("name") != "dispatch" or attempt not in expected
+                        or span.get("request_kind") != expected[attempt][0]):
                     continue
                 elapsed = span.get("elapsed_us")
                 valid = attempt not in times and type(elapsed) is int and 0 <= elapsed < 2**64
                 times[attempt] = elapsed if valid else None
     except (OSError, ValueError, TypeError, AttributeError, RecursionError):
         return
-    for item in record["attempts"]:
-        item["gateway_elapsed_us"] = times.get(item["attempt_id"])
+    for key, (_, item) in expected.items():
+        item["gateway_elapsed_us"] = times.get(key)
 
 
 def progress(record):
@@ -226,7 +229,16 @@ def snapshot(client):
     return json.loads(line)
 
 
-def follow(directory, request, text):
+def display(record, render, text):
+    if not text:
+        return json.dumps(record, separators=(",", ":"))
+    result = render(record)
+    if "explanation" in record:
+        result += "\n" + "\n".join(agent_trace_findings.lines(record["explanation"]))
+    return result
+
+
+def follow(directory, request, text, explain):
     received = False
     delay = 0
     while True:
@@ -237,6 +249,8 @@ def follow(directory, request, text):
                 connect(client, directory)
                 client.sendall(request)
                 first = True
+                previous = None
+                accepted = None
                 while True:
                     record = snapshot(client)
                     if first and received:
@@ -247,8 +261,11 @@ def follow(directory, request, text):
                         delay = 0
                     first = False
                     received = True
+                    if explain:
+                        elapsed = (time.monotonic_ns() - accepted) // 1000 if accepted is not None else None
+                        previous = agent_trace_findings.observe(record, previous, elapsed)
                     try:
-                        print(progress(record) if text else json.dumps(record, separators=(",", ":")), flush=True)
+                        print(display(record, progress, text), flush=True)
                     except BrokenPipeError:
                         with open(os.devnull, "w") as sink:
                             os.dup2(sink.fileno(), sys.stdout.fileno())
@@ -256,6 +273,8 @@ def follow(directory, request, text):
                     if record["terminal"]:
                         return
                     client.sendall(b"\n")
+                    if explain:
+                        accepted = time.monotonic_ns()
         except (ConnectionError, FileNotFoundError, socket.timeout):
             if not received:
                 raise
@@ -269,9 +288,15 @@ def main(arguments):
     if sys.stdin.isatty():
         sys.exit("Give a session on standard input.")
     gateway_log = None
-    if len(arguments) >= 7 and arguments[2] == "steps" and arguments[-2] == "--gateway-log":
+    views = arguments[2:3] in (["steps"], ["compare"])
+    if views and arguments[-2:-1] == ["--gateway-log"]:
         gateway_log = os.path.abspath(arguments[-1])
         arguments = arguments[:-2]
+    explain = (views or arguments[2:3] == ["follow"]) and arguments[-1:] == ["--explain"]
+    if explain:
+        arguments = arguments[:-1]
+    if gateway_log and arguments[2] == "compare" and not explain:
+        sys.exit("Agent Trace unavailable.")
     if arguments[2:3] == ["item"]:
         if not 6 <= len(arguments) <= 9:
             sys.exit("Agent Trace unavailable.")
@@ -293,17 +318,19 @@ def main(arguments):
         fields = dict(from_us=micros(arguments[4]), until_us=micros(arguments[5]),
                       symptom=arguments[6], after=arguments[7] if len(arguments) == 8 else None)
     else:
-        sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | follow PROJECT RUN | "
+        sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | follow PROJECT RUN [--explain] | "
                  "item PROJECT RUN SOURCE [ID [INDEX [FIELD]]] | "
-                 "calls PROJECT RUN [AFTER] | steps PROJECT RUN [AFTER] [--gateway-log FILE] | "
-                 "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT} [--text] < SESSION_FILE")
+                 "calls PROJECT RUN [AFTER] | steps PROJECT RUN [AFTER] [--explain] [--gateway-log FILE] | "
+                 "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT [--explain [--gateway-log FILE]]} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
     session = sys.stdin.buffer.read(65536).decode("ascii").rstrip("\r\n")
-    request = json.dumps(dict(operation=operation, origin=origin, session=session,
+    if explain and operation == "compare":
+        fields["run_id"] = fields.pop("left")
+    request = json.dumps(dict(operation="explain" if explain and views else operation, origin=origin, session=session,
                               project_id=project, **fields)).encode()
     frame = len(request).to_bytes(2, "big") + request
     if operation == "follow":
-        return follow(os.path.abspath(directory), frame, text)
+        return follow(os.path.abspath(directory), frame, text, explain)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(15)
         connect(client, directory)
@@ -313,8 +340,13 @@ def main(arguments):
             if not line.endswith(b"\n"):
                 sys.exit("Agent Trace unavailable.")
             record = json.loads(line)
+    sources = record.pop("sources") if explain else [record]
+    if explain and operation == "steps":
+        sources[0]["attempts"] = record["attempts"]
     if gateway_log:
-        gateway_times(record, gateway_log)
+        gateway_times(sources, gateway_log)
+    if explain:
+        agent_trace_findings.explain(record, sources)
     render = {"item": private_item, "summary": summary, "calls": calls, "steps": steps, "find": page, "compare": comparison}[operation]
     if operation == "find":
         record["from"] = utc(record.pop("from_us"))
@@ -322,7 +354,7 @@ def main(arguments):
     for group in ("candidates", "unknown_time", "unknown_outcome"):
         for item in record.get(group, []):
             item["time"] = utc(item.pop("time_us"))
-    print(render(record) if text else json.dumps(record, separators=(",", ":")))
+    print(display(record, render, text))
 
 
 if __name__ == "__main__":

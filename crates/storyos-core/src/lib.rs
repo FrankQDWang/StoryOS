@@ -135,7 +135,8 @@ pub use agent_run_kind::{
     AgentRunKind, MEMORY_CAPTURE_MAX_RUN_STEPS, SUBRUN_MAX_RUN_STEPS, yields_to_author,
 };
 pub use agent_trace::{
-    AgentTraceAccess, AgentTraceFacts, AgentTraceOutput, AgentTraceTask, AgentTraceTool,
+    AgentTraceAccess, AgentTraceAssessment, AgentTraceFacts, AgentTraceOutput, AgentTraceTask,
+    AgentTraceTool,
 };
 pub use append_proposal_generation_batch::{
     AppendProposalGenerationBatch, AppendProposalGenerationBatchConflict,

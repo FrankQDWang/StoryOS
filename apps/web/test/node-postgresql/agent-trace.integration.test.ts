@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { closedSpans, diagnosticLines } from "../support/diagnostic-canary.ts";
-import { checkSummary, commandResult, openFollow, output } from "../support/agent-trace.ts";
+import { checkExplanation, checkSummary, commandResult, openFollow, output } from "../support/agent-trace.ts";
 import { message, run as admit } from "../support/agent-run-http.ts";
 import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer, runWorker,
   runRequest, settleHeld, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
@@ -90,6 +90,20 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     check(consolidation, "memory_consolidation", "completed", "no_operation", "available");
     check(intent, "intent_pass", "completed", "failed", "available");
     const read = (operation: string, ...args: string[]) => JSON.parse(output(directory, story, operation, ...args));
+    const explain = (action: "steps" | "compare", ...args: string[]) => {
+      const record = read(action, ...args, "--explain");
+      const text = output(directory, story, action, ...args, "--explain", "--text");
+      const { explanation } = record;
+      assert.equal(explanation.database_wait, "unknown");
+      assert.match(text, /database_wait=unknown/);
+      checkExplanation(explanation, text);
+      return explanation;
+    };
+    const outcomes = explain("compare", capture, missing);
+    assert.deepEqual(outcomes.runs.map((item: { assessment: string }) => item.assessment), ["failed", "unknown"]);
+    assert.deepEqual([outcomes.runs[0].state, outcomes.runs[0].outcome, outcomes.runs[0].first_observed_step],
+      ["completed", "step_limit", null]);
+    assert.ok(outcomes.findings.some((item: { kind: string }) => item.kind === "capture_step_limit"));
     const range = ["2000-01-01T00:00:00Z", "2100-01-01T00:00:00Z"];
     const failures = read("find", ...range, "unsuccessful_capture");
     assert.deepEqual([failures.coverage, failures.matches_on_page, failures.candidates[0].run_id,
@@ -167,6 +181,11 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       tail.gaps], ["run_progress", "initial", true, 4, 4, ["earlier_steps", "earlier_calls"]]);
     assert.deepEqual(steps(quietLast, tail.steps_after).attempts, tail.attempts);
     assert.deepEqual(calls(quietLast, tail.calls_after).calls, tail.calls);
+    const refusals = explain("steps", quietLast);
+    const unverified = refusals.findings.find((item: { kind: string }) => item.kind === "repeated_refusal_state");
+    assert.ok(unverified && unverified.reference.tool_call_id !== unverified.tool_call_id);
+    assert.equal(unverified.facts.operation, null);
+    assert.doesNotMatch(JSON.stringify(refusals), /look_up_notes/);
     const firstPage = steps(quietLast);
     const secondPage = steps(quietLast, firstPage.next);
     const positions = (items: { position: string }[]) => items.map((item) => item.position);
@@ -199,6 +218,11 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const links = final.unknown_create_successor;
     if (links.kind !== "present") throw new Error("expected a successor");
     const page = steps(recovered);
+    const recovery = explain("steps", recovered);
+    assert.ok(recovery.findings.some((item: { kind: string }) => item.kind === "recovery_read"));
+    const retry = recovery.findings.find((item: { kind: string }) => item.kind === "successor");
+    assert.deepEqual([retry.attempt_id, retry.reference.attempt_id],
+      [links.successor_model_attempt_id, links.predecessor_model_attempt_id]);
     const [original, , successor, late] = page.attempts;
     assert.deepEqual(page.attempts.map((item: { role: string }) => item.role),
       ["decision", "retrieval", "successor", "late_retrieval"]);
@@ -236,6 +260,9 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     await settleOnce();
     const retrieved = steps(partial).attempts[1];
     assert.deepEqual([retrieved.observation, retrieved.output], ["incomplete", "partial"]);
+    const incomplete = explain("compare", partial, recovered);
+    assert.ok(incomplete.findings.some((item: { kind: string; attempt_id: string }) =>
+      item.kind === "unconfirmed_output" && item.attempt_id === retrieved.attempt_id));
     assert.match(output(directory, story, "steps", partial, "--text"), /observation=incomplete .*output=partial/);
     await story.send("cancelAgentRun", { path: { runId: partial }, request: {
       command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: story.binding(),
@@ -263,6 +290,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     } finally {
       await mcp.close();
     }
+    const repeated = await start("Revise these passages in the narrator voice. SCRIPT:propose_always_refused");
+    await settleRun(baseUrl, story, repeated);
     const proposed = await start("Revise these passages in the narrator voice. SCRIPT:propose_refused_once");
     const jsonFollow = await openFollow(directory, story, proposed);
     const textFollow = await openFollow(directory, story, proposed, "--text");
@@ -309,6 +338,34 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.ok(callLines.includes("prior_refusal_id=" + refusal.tool_call_id) && callLines.includes("effect=proposal"));
     assert.doesNotMatch(callLines, /call_propose_edit|Kept the narrator voice|unread_block.*Chapter/);
 
+    const corrected = explain("steps", proposed);
+    const fix = corrected.findings.find((item: { kind: string }) => item.kind === "corrected_refusal");
+    assert.deepEqual([corrected.runs[0].assessment, corrected.runs[0].first_observed_step,
+      fix.tool_call_id, fix.reference.tool_call_id], ["recorded", "0", correction.tool_call_id, refusal.tool_call_id]);
+    const compared = explain("compare", proposed, repeated);
+    assert.ok(compared.findings.some((item: { kind: string, run_id: string }) =>
+      item.kind === "repeated_refusal" && item.run_id === repeated));
+    assert.ok(compared.runs[1].gaps.includes("later_steps"));
+    const lastPage = explain("steps", repeated, compared.runs[1].next_step);
+    assert.ok(lastPage.runs[0].gaps.includes("earlier_steps"));
+    assert.equal(lastPage.runs[0].scope, "selected_window");
+    const repeatRead = await start("SCRIPT:read_chapter 1;1");
+    await settleRun(baseUrl, story, repeatRead);
+    const reread = explain("steps", repeatRead);
+    const twice = reread.findings.find((item: { kind: string }) => item.kind === "repeated_read");
+    const reads = calls(repeatRead).calls;
+    assert.deepEqual([twice.reference.tool_call_id, twice.tool_call_id], [reads[0].tool_call_id, reads[1].tool_call_id]);
+    assert.deepEqual([twice.facts.operation, twice.facts.arguments], ["read_chapter", "same_digest"]);
+    const models = steps(repeatRead).attempts;
+    const times = models.slice(0, 2).map((item: { attempt_id: string }, i: number) =>
+      JSON.stringify({ ...create, span: { ...create?.span, run_id: repeatRead, model_attempt_id: item.attempt_id,
+        elapsed_us: i ? 3000 : 1000 } })).join("\n") + "\n";
+    writeFileSync(diagnostic, times);
+    const timed = steps(repeatRead, "--explain", "--gateway-log", diagnostic).explanation;
+    const slower = timed.findings.find((item: { kind: string }) => item.kind === "longer_gateway");
+    assert.deepEqual([slower.facts.before, slower.facts.after, timed.database_wait], [1000, 3000, "unknown"]);
+    const timedText = output(directory, story, "compare", proposed, repeatRead, "--explain", "--gateway-log", diagnostic, "--text");
+    assert.ok(timedText.includes("kind=longer_gateway") && timedText.includes("before=1000 after=3000"));
     // Read one item through the command. The other fields of the same source must stay out.
     const model = traced.attempts.at(-1).attempt_id;
     const selected = JSON.parse(await queryStoryOSPostgres(`
@@ -340,6 +397,28 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     markers.push("Private initial input.", "Private additional input.", selected[0], selected[1],
       JSON.parse(selected[2]).summary, selected[3]);
 
+    // The fake model gives no positive usage. Supply counts for the comparison after the source checks.
+    await queryStoryOSPostgres(`UPDATE storyos.model_attempts SET payload = jsonb_set(payload, '{usage}', CASE
+      WHEN run_id = '${proposed}' THEN '{"kind":"reported","input_tokens":5,"output_tokens":1}'::jsonb
+      WHEN decision_position = 0 THEN '{"kind":"reported","input_tokens":12,"output_tokens":8}'::jsonb
+      WHEN decision_position = 1 THEN '{"kind":"reported","input_tokens":30,"output_tokens":20}'::jsonb
+      ELSE '{"kind":"estimated","input_tokens":3000,"output_tokens":1000}'::jsonb END)
+      WHERE run_id IN ('${repeatRead}', '${proposed}') AND attempt_role = 'decision'`);
+    const growth = explain("compare", proposed, repeatRead);
+    assert.deepEqual([growth.runs[1].reported_input_tokens, growth.runs[1].reported_output_tokens], [42, 28]);
+    const changes = growth.findings.filter((item: { run_id: string; position: string }) =>
+      item.run_id === repeatRead && item.position === "1");
+    for (const [kind, before, after, run] of [["input_growth", 12, 30, repeatRead], ["usage_growth", 6, 50, proposed]]) {
+      assert.ok(changes.some((item: { kind: string; facts: { before: number; after: number }; reference: { run_id: string } }) =>
+        item.kind === kind && item.facts.before === before && item.facts.after === after && item.reference.run_id === run));
+    }
+    // Lose the two evidence fields after the comparison. Keep the original settlement.
+    await queryStoryOSPostgres(`UPDATE storyos.model_attempts SET payload = (payload - 'items') #- '{wire,serialized_payload}'
+      WHERE model_attempt_id = '${models[0].attempt_id}'`);
+    const lost = explain("compare", proposed, repeatRead);
+    assert.ok(lost.runs[1].missing.includes("request") && lost.runs[1].missing.includes("output"));
+    const gap = lost.findings.find((item: { kind: string }) => item.kind === "missing_evidence");
+    assert.deepEqual([gap.run_id, gap.position, gap.attempt_id], [repeatRead, "0", models[0].attempt_id]);
     const paused = await postRun(baseUrl, fetchImpl, projectId, story.key(),
       runRequest(story.chapterIds[0] ?? "", story.key(), "Private request"));
     if (paused.effect.kind !== "admitted") throw new Error("expected an admitted Run");
@@ -353,6 +432,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       runRequest(other.chapterIds[0] ?? "", other.key(), "Private request"));
     if (otherRun.effect.kind !== "admitted") throw new Error("expected an admitted Run");
     for (const result of [
+      commandResult(directory, story, "compare", [proposed, otherRun.effect.run_id, "--explain"]),
+      commandResult(directory, story, "steps", [proposed, "--explain"], { session: "session-b" }),
       commandResult(directory, story, "follow", [otherRun.effect.run_id]),
       commandResult(directory, story, "follow", [proposed], { session: "session-b" }),
       commandResult(directory, story, "item", [otherRun.effect.run_id, "initial"]),
@@ -513,12 +594,13 @@ test("Agent Trace finds the versions and branches of a turn by the time of its a
     assert.equal(JSON.parse(trace(story.session, "summary", [first.runId]).stdout).run_id, first.runId);
     const active = missing[0].run_id;
     await queryStoryOSPostgres(`UPDATE storyos.agent_runs SET status = 'claimed' WHERE run_id = '${active}'`);
-    const follow = await openFollow(directory, story, active);
+    const follow = await openFollow(directory, story, active, "--explain");
     renameSync(directory, join(root, "previous"));
     started = await restartServer(started, { extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
     await follow.until((lines) => lines.some((line) => {
       const view = JSON.parse(line);
-      return view.run_id === active && view.snapshot === "reconnect" && view.gaps.includes("reconnect");
+      return view.run_id === active && view.snapshot === "reconnect" && view.gaps.includes("reconnect")
+        && view.explanation.findings.length === 0;
     }));
     renameSync(directory, join(root, "second"));
     started = await restartServer(started, { sessions: { [story.session]: USER_B, "session-new": USER_A },

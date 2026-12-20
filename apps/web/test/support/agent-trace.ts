@@ -85,3 +85,29 @@ export async function openFollow(directory: string, story: TestStory, run: strin
     },
   };
 }
+
+/** Compare each text record with the fields of its own JSON record. Keep the two references separate. */
+export function checkExplanation(explanation: {
+  runs: Record<string, unknown>[];
+  findings: { facts: Record<string, unknown>; reference: Record<string, unknown> | null; alternative: string }[];
+}, text: string) {
+  function checkFields(line: string, values: Record<string, unknown>) {
+    const fields = Object.fromEntries(line.split(" ").map((field) => field.split("=")));
+    const expected = Object.fromEntries(Object.entries(values).map(([key, value]) =>
+      [key, Array.isArray(value) ? value.join(",") || "-" : String(value ?? "unknown")]));
+    assert.deepEqual(fields, expected);
+  }
+  const rows = (prefix: string) => text.split("\n").filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
+  const runs = rows("assessment "), findings = rows("finding ");
+  assert.deepEqual([runs.length, findings.length], [explanation.runs.length, explanation.findings.length]);
+  explanation.runs.forEach((run, i) => checkFields(runs[i]!, run));
+  explanation.findings.forEach(({ facts, reference, alternative, ...subject }, i) => {
+    const [record, note] = findings[i]!.split(" alternative=");
+    assert.ok(alternative.length > 0);
+    assert.equal(note, alternative);
+    const [current, prior] = record!.split(" reference ");
+    checkFields(current!, { ...subject, ...facts });
+    if (reference) checkFields(prior!, reference);
+    else assert.equal(prior, undefined);
+  });
+}

@@ -25,6 +25,7 @@ pub struct AgentTraceAttempt {
     pub rebuilt: Option<bool>,
     pub rebuilt_after: Option<String>,
     pub late_evidence: bool,
+    pub(super) active_result: bool,
     pub request: bool,
     pub output: AgentTraceOutput,
     pub usage: ModelUsage,
@@ -85,7 +86,7 @@ pub(super) use steering;
 pub(super) const PAGE_SIZE: i64 = 4;
 const ATTEMPTS: &str = "WITH selected AS MATERIALIZED (
     SELECT run.owner_user_id, run.project_id, run.run_id, run.run_kind, run.status,
-           run.conversation_id, run.author_message IS NOT NULL AS initial,
+           run.active_decision_position, run.conversation_id, run.author_message IS NOT NULL AS initial,
            created.project_activity_position::text AS created_at_position
       FROM storyos.agent_runs AS run
       JOIN storyos.projects USING (owner_user_id, project_id)
@@ -110,6 +111,8 @@ const ATTEMPTS: &str = "WITH selected AS MATERIALIZED (
 SELECT run.run_kind, run.status, run.initial, run.created_at_position,
        (SELECT count(*) FROM positions) > $5 AS truncated,
        a.decision_position::text, a.attempt_role, a.model_attempt_id::text, a.model_invocation_id::text,
+       run.active_decision_position = a.decision_position AND a.attempt_role IN ('decision','successor')
+           AND (a.decision_id IS NOT NULL OR a.continuation_binding_id IS NOT NULL) AS active_result,
        a.dispatch_state, related.model_attempt_id::text AS related, a.decision_id::text,
        CASE WHEN a.attempt_role = 'compaction' AND compact.producer_model_attempt_id = a.model_attempt_id
              AND compact.producer_invocation_id = a.model_invocation_id THEN compact.install_state END AS compaction,
@@ -286,6 +289,7 @@ pub(super) async fn steps(
             rebuilt: row.get("rebuilt"),
             rebuilt_after: row.get("rebuilt_after"),
             late_evidence: row.get("late_evidence"),
+            active_result: row.get("active_result"),
             request: row.get("request"),
             output: AgentTraceOutput {
                 items: row.get("output_items"),
