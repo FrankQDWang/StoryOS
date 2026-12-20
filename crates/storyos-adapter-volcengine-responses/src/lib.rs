@@ -20,7 +20,7 @@ use storyos_application::{
     ModelStreamSink, Observation, PreDispatchRefusal, PreparedRequest, RejectionCondition,
     RequestAttempt, RequestRoute, ResolvedCredential, RetrieveRequest, WirePayloadProjection,
 };
-use storyos_core::ModelAdapter;
+use storyos_core::{ModelAdapter, ToolExposure};
 
 const EXECUTION_PROFILE: &str = "storyos.volcengine-agent-plan.execution.v1";
 
@@ -286,6 +286,23 @@ impl<R: CredentialResolver> AgentPlanResponses<R> {
             .await
             .ok_or(PreDispatchRefusal::CredentialUnavailable)
     }
+}
+
+/// A function declaration keeps execution in the Host. A hosted type would let the Provider run the Tool (ADR 0084).
+fn strict_tools(exposure: &ToolExposure) -> serde_json::Value {
+    exposure
+        .declarations()
+        .into_iter()
+        .map(|declaration| {
+            serde_json::json!({
+                "type": "function",
+                "name": declaration.name,
+                "description": declaration.description,
+                "parameters": declaration.parameters,
+                "strict": true,
+            })
+        })
+        .collect()
 }
 
 /// Adds the Reasoning Effort of the Run to one request body: `"reasoning": {"effort": <value>}`
