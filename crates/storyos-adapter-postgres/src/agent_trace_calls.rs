@@ -75,7 +75,7 @@ macro_rules! subruns {
 pub(super) use subruns;
 
 // A cursor identifies a row of this Run. The last key only breaks a tie in damaged records.
-const PAGE_SIZE: i64 = 4;
+pub(super) const PAGE_SIZE: i64 = 4;
 const CALLS: &str = concat!(
     subruns!(),
     ", selected AS MATERIALIZED (
@@ -190,102 +190,111 @@ impl PostgresProjectReader {
         after: Option<&str>,
     ) -> Result<Option<AgentTraceCalls>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let rows = client
-            .query(
-                CALLS,
-                &[
-                    &scope.owner_user_id.as_ref(),
-                    &scope.project_id.as_ref(),
-                    &run_id,
-                    &after,
-                    &PAGE_SIZE,
-                    &HOST_TOOL_REGISTRATION.id,
-                    &HOST_TOOL_REGISTRATION.revision,
-                    &START_SUBRUN_TOOL_SPEC.revision,
-                    &ToolOperation::StartSubrun.function_name(),
-                ],
-            )
-            .await
-            .map_err(agent_run_database_error);
-        let rows = end_agent_run_read(&client, rows).await?;
-        let Some(run) = rows.first() else {
-            return Ok(None);
-        };
-        let damaged = || agent_run_parse_error(std::io::Error::other("Invalid ToolCall metadata"));
-        let kind = AgentRunKind::parse(run.get("run_kind")).ok_or_else(damaged)?;
-        let background = match kind {
-            AgentRunKind::Author | AgentRunKind::Subrun => None,
-            AgentRunKind::MemoryCapture
-            | AgentRunKind::MemoryConsolidation
-            | AgentRunKind::IntentPass => Some(AgentTraceTask::background(
-                kind,
-                AgentRunStatus::parse(run.get("status")).ok_or_else(damaged)?,
-                run.get("has_background"),
-                run.get("background_outcome"),
-            )),
-        };
-        let mut calls = Vec::new();
-        for row in &rows {
-            let Some(tool_call_id) = row.get("tool_call_id") else {
-                continue;
-            };
-            let subrun_id: Option<String> = row.get("subrun_id");
-            let operation = if subrun_id.is_some() {
-                Some(ToolOperation::StartSubrun)
-            } else {
-                operation(row)
-            };
-            let author = kind == AgentRunKind::Author;
-            calls.push(AgentTraceCall {
-                tool_call_id,
-                position: row.get("decision_position"),
-                call_position: row.get("call_position"),
-                attempt_id: row.get("model_attempt_id"),
-                decision_id: row.get("decision_id"),
-                arguments: row.get("arguments"),
-                tool: AgentTraceTool {
-                    operation,
-                    state: ToolCallState::parse(row.get("state")).ok_or_else(damaged)?,
-                    result_bytes: row.get("result_bytes"),
-                    refusal_without_result: row.get("refusal_without_result"),
-                    revised: author && row.get("revised"),
-                    late_result: row.get("late_result"),
-                    settlement: row
-                        .get::<_, Option<&str>>("settlement")
-                        .and_then(ToolAttemptSettlement::parse),
-                    late: row
-                        .get::<_, Option<&str>>("late_settlement")
-                        .and_then(ToolAttemptSettlement::parse),
-                    external_read: row
-                        .get::<_, Option<&str>>("external_read")
-                        .and_then(EffectOutcome::parse),
-                    outbound_disclosure: row
-                        .get::<_, Option<&str>>("outbound_disclosure")
-                        .and_then(EffectOutcome::parse),
-                    proposal: author && row.get("proposal"),
-                    artifact: author && row.get("artifact"),
-                    subrun: subrun_id.is_some(),
-                },
-                subrun_id,
-                prior_refusal_id: operation.and_then(|_| row.get("prior_refusal_id")),
-                argument_digest_changed: operation.and_then(|_| row.get("argument_digest_changed")),
-                multiple_refusals: operation.is_some() && row.get("multiple_refusals"),
-            });
-        }
-        let next = if run.get("truncated") {
-            Some(calls.last().ok_or_else(damaged)?.tool_call_id.clone())
-        } else {
-            None
-        };
-        Ok(Some(AgentTraceCalls {
-            kind,
-            background,
-            parent_run_id: run.get("parent_run_id"),
-            parent_tool_call_id: run.get("parent_tool_call_id"),
-            calls,
-            next,
-        }))
+        let result = calls(&client, scope, run_id, after).await;
+        end_agent_run_read(&client, result).await
     }
+}
+
+pub(super) async fn calls(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    run_id: &str,
+    after: Option<&str>,
+) -> Result<Option<AgentTraceCalls>, CreateAgentRunError> {
+    let rows = client
+        .query(
+            CALLS,
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+                &after,
+                &PAGE_SIZE,
+                &HOST_TOOL_REGISTRATION.id,
+                &HOST_TOOL_REGISTRATION.revision,
+                &START_SUBRUN_TOOL_SPEC.revision,
+                &ToolOperation::StartSubrun.function_name(),
+            ],
+        )
+        .await
+        .map_err(agent_run_database_error)?;
+    let Some(run) = rows.first() else {
+        return Ok(None);
+    };
+    let damaged = || agent_run_parse_error(std::io::Error::other("Invalid ToolCall metadata"));
+    let kind = AgentRunKind::parse(run.get("run_kind")).ok_or_else(damaged)?;
+    let background = match kind {
+        AgentRunKind::Author | AgentRunKind::Subrun => None,
+        AgentRunKind::MemoryCapture
+        | AgentRunKind::MemoryConsolidation
+        | AgentRunKind::IntentPass => Some(AgentTraceTask::background(
+            kind,
+            AgentRunStatus::parse(run.get("status")).ok_or_else(damaged)?,
+            run.get("has_background"),
+            run.get("background_outcome"),
+        )),
+    };
+    let mut calls = Vec::new();
+    for row in &rows {
+        let Some(tool_call_id) = row.get("tool_call_id") else {
+            continue;
+        };
+        let subrun_id: Option<String> = row.get("subrun_id");
+        let operation = if subrun_id.is_some() {
+            Some(ToolOperation::StartSubrun)
+        } else {
+            operation(row)
+        };
+        let author = kind == AgentRunKind::Author;
+        calls.push(AgentTraceCall {
+            tool_call_id,
+            position: row.get("decision_position"),
+            call_position: row.get("call_position"),
+            attempt_id: row.get("model_attempt_id"),
+            decision_id: row.get("decision_id"),
+            arguments: row.get("arguments"),
+            tool: AgentTraceTool {
+                operation,
+                state: ToolCallState::parse(row.get("state")).ok_or_else(damaged)?,
+                result_bytes: row.get("result_bytes"),
+                refusal_without_result: row.get("refusal_without_result"),
+                revised: author && row.get("revised"),
+                late_result: row.get("late_result"),
+                settlement: row
+                    .get::<_, Option<&str>>("settlement")
+                    .and_then(ToolAttemptSettlement::parse),
+                late: row
+                    .get::<_, Option<&str>>("late_settlement")
+                    .and_then(ToolAttemptSettlement::parse),
+                external_read: row
+                    .get::<_, Option<&str>>("external_read")
+                    .and_then(EffectOutcome::parse),
+                outbound_disclosure: row
+                    .get::<_, Option<&str>>("outbound_disclosure")
+                    .and_then(EffectOutcome::parse),
+                proposal: author && row.get("proposal"),
+                artifact: author && row.get("artifact"),
+                subrun: subrun_id.is_some(),
+            },
+            subrun_id,
+            prior_refusal_id: operation.and_then(|_| row.get("prior_refusal_id")),
+            argument_digest_changed: operation.and_then(|_| row.get("argument_digest_changed")),
+            multiple_refusals: operation.is_some() && row.get("multiple_refusals"),
+        });
+    }
+    let next = if run.get("truncated") {
+        Some(calls.last().ok_or_else(damaged)?.tool_call_id.clone())
+    } else {
+        None
+    };
+    Ok(Some(AgentTraceCalls {
+        kind,
+        background,
+        parent_run_id: run.get("parent_run_id"),
+        parent_tool_call_id: run.get("parent_tool_call_id"),
+        calls,
+        next,
+    }))
 }
 
 fn operation(row: &tokio_postgres::Row) -> Option<ToolOperation> {

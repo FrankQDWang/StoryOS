@@ -51,7 +51,8 @@ impl PostgresProjectReader {
         after: Option<u64>,
     ) -> Result<Option<AgentTraceSteps>, CreateAgentRunError> {
         let client = self.begin_agent_run_read(scope).await?;
-        let result = steps(&client, scope, run_id, after).await;
+        let after = after.map(|value| value.to_string());
+        let result = steps(&client, scope, run_id, after.as_deref()).await;
         end_agent_run_read(&client, result).await
     }
 }
@@ -81,7 +82,7 @@ macro_rules! steering {
 pub(super) use steering;
 
 // Each role is unique at a position. Limit the positions before any access to Attempt payloads.
-const PAGE_SIZE: i64 = 4;
+pub(super) const PAGE_SIZE: i64 = 4;
 const ATTEMPTS: &str = "WITH selected AS MATERIALIZED (
     SELECT run.owner_user_id, run.project_id, run.run_id, run.run_kind, run.status,
            run.conversation_id, run.author_message IS NOT NULL AS initial,
@@ -236,11 +237,11 @@ SELECT run.run_kind, run.status, run.initial, run.created_at_position,
  ORDER BY step.decision_position, array_position(ARRAY['compaction','rejected_create','decision','later_request',
            'retrieval','successor','late_retrieval','abort','successor_abort'], a.attempt_role::text)";
 
-async fn steps(
+pub(super) async fn steps(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
-    after: Option<u64>,
+    after: Option<&str>,
 ) -> Result<Option<AgentTraceSteps>, CreateAgentRunError> {
     let rows = client
         .query(
@@ -249,7 +250,7 @@ async fn steps(
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &run_id,
-                &after.map(|position| position.to_string()),
+                &after,
                 &PAGE_SIZE,
                 &ToolCallBatchRefusal::ResponseIncomplete.label(),
             ],

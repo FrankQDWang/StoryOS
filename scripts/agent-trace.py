@@ -4,6 +4,7 @@
 import datetime as dt
 import json
 import os
+import select
 import socket
 import stat
 import sys
@@ -69,6 +70,12 @@ def calls(record):
              f"parent_run_id={record['parent_run_id'] or '-'} parent_tool_call_id={record['parent_tool_call_id'] or '-'} "
              f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
              f"truncated={str(record['truncated']).lower()} item_access={record.get('item_access', 'unknown')}"]
+    lines.extend(call_lines(record))
+    return "\n".join(lines)
+
+
+def call_lines(record):
+    lines = []
     if record["background"]:
         task = record["background"]
         lines.append(f"background outcome={task['outcome']} evidence={task['evidence']} run_effect={task['run_effect'] or '-'}")
@@ -88,7 +95,7 @@ def calls(record):
         if item["operation"] in ("web_search", "web_fetch") and not item["destination_class"]:
             fields.append("destination_class=unknown")
         lines.append(f"call {item['position']}/{item['call_position']} {item['tool_call_id']} " + " ".join(fields))
-    return "\n".join(lines)
+    return lines
 
 
 def steps(record):
@@ -99,6 +106,12 @@ def steps(record):
         lines[0] += f" creation_activity={str(record['creation_activity']).lower()}"
     for item in record["inputs"]:
         lines.append(f"input {item['position'] or '-'} {item['kind']} {item['input_id']}")
+    lines.extend(step_lines(record))
+    return "\n".join(lines)
+
+
+def step_lines(record):
+    lines = []
     for item in record["attempts"]:
         usage = item["usage"]
         tokens = usage["kind"]
@@ -122,7 +135,7 @@ def steps(record):
                      f"request={item['request']} output={item['output']} {counts} "
                      f"usage={tokens} cost=unknown duration_us=unknown "
                      f"gateway_elapsed_us={timing if timing is not None else 'unknown'}")
-    return "\n".join(lines)
+    return lines
 
 
 def gateway_times(record, path):
@@ -164,6 +177,91 @@ def gateway_times(record, path):
         item["gateway_elapsed_us"] = times.get(item["attempt_id"])
 
 
+def progress(record):
+    lines = [f"run_progress {record['project_id']}/{record['run_id']} {record['run_kind']} state={record['state']} "
+             f"terminal={str(record['terminal']).lower()} snapshot={record['snapshot']} gaps={','.join(record['gaps']) or '-'} "
+             f"steps_after={record['steps_after'] or '-'} calls_after={record['calls_after'] or '-'} "
+             f"parent_run_id={record['parent_run_id'] or '-'} parent_tool_call_id={record['parent_tool_call_id'] or '-'}"]
+    lines.extend(step_lines(record))
+    lines.extend(call_lines(record))
+    return "\n".join(lines)
+
+
+def connect(client, directory):
+    os.chdir(directory)
+    folder = os.stat(".")
+    endpoint = os.lstat("reader")
+    if (folder.st_uid != os.geteuid() or folder.st_mode & 0o077
+            or endpoint.st_uid != os.geteuid() or not stat.S_ISSOCK(endpoint.st_mode)):
+        sys.exit("Agent Trace unavailable.")
+    client.connect("reader")
+
+
+def wait_for_reader(seconds, client=None):
+    """Stop on a closed output pipe, including during a reconnect delay."""
+    poll = select.poll()
+    mode = os.fstat(sys.stdout.fileno()).st_mode
+    if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode):
+        poll.register(sys.stdout, select.POLLERR | select.POLLHUP)
+    if client is not None:
+        poll.register(client, select.POLLIN)
+    events = poll.poll(seconds * 1000)
+    if any(fd == sys.stdout.fileno() for fd, _ in events):
+        sys.exit(0)
+    if client is not None and not events:
+        raise socket.timeout()
+
+
+def snapshot(client):
+    # The Server waits for an acknowledgement before it sends another line.
+    line = bytearray()
+    while not line.endswith(b"\n"):
+        wait_for_reader(40, client)
+        part = client.recv(65536)
+        if not part:
+            raise ConnectionError()
+        line.extend(part)
+    if line == b"\n":
+        sys.exit("Agent Trace unavailable.")
+    return json.loads(line)
+
+
+def follow(directory, request, text):
+    received = False
+    delay = 0
+    while True:
+        wait_for_reader(delay)
+        try:
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(40)
+                connect(client, directory)
+                client.sendall(request)
+                first = True
+                while True:
+                    record = snapshot(client)
+                    if first and received:
+                        record["snapshot"] = "reconnect"
+                        record["gaps"].append("reconnect")
+                    else:
+                        # Repeated cuts after the opening snapshot still need the longer delay.
+                        delay = 0
+                    first = False
+                    received = True
+                    try:
+                        print(progress(record) if text else json.dumps(record, separators=(",", ":")), flush=True)
+                    except BrokenPipeError:
+                        with open(os.devnull, "w") as sink:
+                            os.dup2(sink.fileno(), sys.stdout.fileno())
+                        return
+                    if record["terminal"]:
+                        return
+                    client.sendall(b"\n")
+        except (ConnectionError, FileNotFoundError, socket.timeout):
+            if not received:
+                raise
+            delay = min(8, delay * 2 or 1)
+
+
 def main(arguments):
     text = arguments[-1:] == ["--text"]
     if text:
@@ -187,7 +285,7 @@ def main(arguments):
         fields = dict(run_id=arguments[4], after=int(arguments[5]) if len(arguments) == 6 else None)
     elif len(arguments) in (5, 6) and arguments[2] == "calls":
         fields = dict(run_id=arguments[4], after=arguments[5] if len(arguments) == 6 else None)
-    elif len(arguments) == 5 and arguments[2] == "summary":
+    elif len(arguments) == 5 and arguments[2] in ("summary", "follow"):
         fields = dict(run_id=arguments[4])
     elif len(arguments) == 6 and arguments[2] == "compare":
         fields = dict(left=arguments[4], right=arguments[5])
@@ -195,24 +293,21 @@ def main(arguments):
         fields = dict(from_us=micros(arguments[4]), until_us=micros(arguments[5]),
                       symptom=arguments[6], after=arguments[7] if len(arguments) == 8 else None)
     else:
-        sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | "
+        sys.exit("Usage: agent-trace.py DIR ORIGIN {summary PROJECT RUN | follow PROJECT RUN | "
                  "item PROJECT RUN SOURCE [ID [INDEX [FIELD]]] | "
                  "calls PROJECT RUN [AFTER] | steps PROJECT RUN [AFTER] [--gateway-log FILE] | "
                  "find PROJECT FROM UNTIL SYMPTOM [AFTER] | compare PROJECT LEFT RIGHT} [--text] < SESSION_FILE")
     directory, origin, operation, project = arguments[:4]
-    os.chdir(directory)
-    folder = os.stat(".")
-    endpoint = os.lstat("reader")
-    if (folder.st_uid != os.geteuid() or folder.st_mode & 0o077
-            or endpoint.st_uid != os.geteuid() or not stat.S_ISSOCK(endpoint.st_mode)):
-        sys.exit("Agent Trace unavailable.")
     session = sys.stdin.buffer.read(65536).decode("ascii").rstrip("\r\n")
     request = json.dumps(dict(operation=operation, origin=origin, session=session,
                               project_id=project, **fields)).encode()
+    frame = len(request).to_bytes(2, "big") + request
+    if operation == "follow":
+        return follow(os.path.abspath(directory), frame, text)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(15)
-        client.connect("reader")
-        client.sendall(len(request).to_bytes(2, "big") + request)
+        connect(client, directory)
+        client.sendall(frame)
         with client.makefile("rb") as response:
             line = response.readline()
             if not line.endswith(b"\n"):
@@ -233,5 +328,7 @@ def main(arguments):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (OSError, ValueError, OverflowError, KeyError, TypeError):
         sys.exit("Agent Trace unavailable.")
