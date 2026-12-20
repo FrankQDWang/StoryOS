@@ -233,7 +233,7 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 .ok()??;
             let mut inputs = Vec::new();
             if page.initial {
-                inputs.push(json!({"kind": "initial", "position": "0", "input_id": run_id}));
+                inputs.push(json!({"kind": "initial", "position": null, "input_id": run_id}));
             }
             for (position, id) in page.steering {
                 inputs.push(
@@ -245,6 +245,7 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
                 "run_kind": page.kind.name(), "state": storyos_application::wire_agent_run_status(page.state),
                 "after": after.map(|n| n.to_string()), "next": page.next.map(|n| n.to_string()),
                 "truncated": page.next.is_some(), "inputs": inputs,
+                "creation_activity": page.creation_activity,
                 "attempts": page.attempts.iter().map(attempt).collect::<Vec<_>>(),
             }));
         }
@@ -288,21 +289,20 @@ fn attempt(item: &storyos_adapter_postgres::AgentTraceAttempt) -> Value {
         }
         ModelUsage::Unknown => json!({"kind":"unknown"}),
     };
-    let output = match item.output_items {
-        None => "missing",
-        Some(0) => "empty",
-        Some(_) if item.partial_output => "partial",
-        Some(_) => "stored",
-    };
     json!({
         "kind": "model_attempt", "position": item.position.to_string(), "role": item.role,
         "attempt_id": item.attempt_id, "invocation_id": item.invocation_id,
         "dispatch": item.dispatch, "observation": item.observation, "decision_id": item.decision_id,
         "related_attempt_id": item.related_attempt_id, "retrieval": item.retrieval,
         "late_evidence": item.late_evidence, "rebuilt": item.rebuilt,
+        "rebuilt_after": item.rebuilt_after,
         "compaction": item.compaction, "installed_from": item.installed_from,
+        "prior_attempt_id": item.prior_attempt_id, "prior_run_id": item.prior_run_id,
         "request": if item.request { "stored" } else { "missing" },
-        "output": output, "output_items": item.output_items, "usage": usage, "cost": null, "duration_us": null,
+        "output": item.output.state(), "output_items": item.output.items,
+        "unconfirmed_items": item.output.unconfirmed_items, "observed_items": item.output.observed_items,
+        "observed_after_cancellation": item.output.observed_after_cancellation,
+        "usage": usage, "cost": null, "duration_us": null,
         "gateway_elapsed_us": null,
     })
 }

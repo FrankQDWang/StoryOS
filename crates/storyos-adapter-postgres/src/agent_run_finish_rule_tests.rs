@@ -194,7 +194,7 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
     // The destination lost the reference of the response with the `finish` call of the second
     // Run.
     let message = "Help with this passage. SCRIPT:reference-expires";
-    let (scope, chapter_id, _, _) =
+    let (scope, chapter_id, _, second) =
         tool_loop_run(&store, &admin, ["8f1", "8f2"], message, None, true).await;
     let third = Admission {
         message: "SCRIPT:text_first",
@@ -212,6 +212,23 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
         .await
         .unwrap()
         .unwrap();
+    let page = store
+        .agent_trace_steps(&scope, &third, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [rejected, rebuilt, later] = page.attempts.as_slice() else {
+        panic!("expected the full input and a continuation");
+    };
+    assert_eq!(
+        (
+            rebuilt.prior_run_id.as_ref(),
+            rebuilt.rebuilt_after.as_ref(),
+            rebuilt.rebuilt,
+            later.rebuilt
+        ),
+        (Some(&second), Some(&rejected.attempt_id), Some(true), None)
+    );
     let recoveries: Vec<String> = admin
         .query(
             "SELECT disposition FROM storyos.context_reference_recoveries

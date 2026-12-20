@@ -141,11 +141,16 @@ test("the local Agent Trace gives the Run state and the available task outcome i
         ...story.binding() } }, path: { runId: steered.runId } });
     if (retained.response.effect.kind !== "retained") throw new Error("expected a retained input");
     const steeringId = retained.response.effect.steering_input_id;
+    const pending = steps(steered.runId);
+    assert.deepEqual([pending.attempts, pending.inputs[1].input_id], [[], steeringId]);
     const steeredRun = await settleRun(baseUrl, story, steered.runId);
     const traced = steps(steered.runId);
-    assert.deepEqual(traced.inputs, [{ kind: "initial", input_id: steered.runId, position: "0" },
+    assert.equal(traced.creation_activity, true);
+    assert.deepEqual(traced.inputs, [{ kind: "initial", input_id: steered.runId, position: null },
       { kind: "steering", input_id: steeringId, position: "1" }]);
     assert.equal(traced.attempts[0].attempt_id, steeredRun.steering_inputs?.[0]?.model_attempt_id);
+    const inputs = output(directory, story, "steps", steered.runId, "--text");
+    assert.ok(inputs.includes("input - initial " + steered.runId) && inputs.includes("input 1 steering " + steeringId));
     const recovered = await start("SCRIPT:successor-late");
     const logged = await runWorker(["--once"], { extraEnv: { STORYOS_LOG: "debug" } });
     const final = await inspectRun(baseUrl, story, recovered);
@@ -164,6 +169,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.deepEqual([original.dispatch, original.retrieval, original.usage, original.duration_us, original.cost,
       original.gateway_elapsed_us], ["uncertain", "kept_unknown", { kind: "reported", input_tokens: 0, output_tokens: 0 },
       null, null, null]);
+    assert.deepEqual([retrieve.output, retrieve.output_items, successor.output, late.output,
+      original.late_evidence], ["unknown", 0, "stored", "stored", true]);
     const diagnostic = join(root, "dispatch.jsonl");
     writeFileSync(diagnostic, logged);
     const dispatch = closedSpans(diagnosticLines(logged), "dispatch")

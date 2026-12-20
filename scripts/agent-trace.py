@@ -60,23 +60,31 @@ def steps(record):
     lines = [f"run_steps {record['project_id']}/{record['run_id']} {record['run_kind']} {record['state']} "
              f"cursor={record['after'] or '-'} next={record['next'] or '-'} "
              f"truncated={str(record['truncated']).lower()}"]
+    if record["creation_activity"] is not None:
+        lines[0] += f" creation_activity={str(record['creation_activity']).lower()}"
     for item in record["inputs"]:
-        lines.append(f"input {item['position']} {item['kind']} {item['input_id']}")
+        lines.append(f"input {item['position'] or '-'} {item['kind']} {item['input_id']}")
     for item in record["attempts"]:
         usage = item["usage"]
         tokens = usage["kind"]
         if tokens != "unknown":
             tokens += f":{usage['input_tokens']}/{usage['output_tokens']}"
         links = "".join(f" {name}={item[name]}" for name in (
-            "decision_id", "related_attempt_id", "retrieval", "compaction", "installed_from") if item[name])
+            "decision_id", "related_attempt_id", "retrieval", "compaction", "installed_from",
+            "prior_run_id", "prior_attempt_id", "rebuilt_after") if item[name])
         if item["role"] in ("retrieval", "late_retrieval", "successor", "abort", "successor_abort") and not item["related_attempt_id"]:
             links += " related_attempt_id=unknown"
-        flags = "".join(f" {name}" for name in ("rebuilt", "late_evidence") if item[name])
+        if item["role"] == "compaction" and not item["prior_attempt_id"]:
+            links += " prior_attempt_id=unknown"
+        flags = "".join(f" {name}" for name in ("late_evidence", "observed_after_cancellation") if item[name])
+        if item["role"] == "decision":
+            flags += " rebuilt=" + ("true" if item["rebuilt"] else "unknown")
         timing = item["gateway_elapsed_us"]
-        count = item["output_items"]
+        counts = " ".join(f"{key}={item[key] if item[key] is not None else 'unknown'}"
+                          for key in ("output_items", "unconfirmed_items", "observed_items"))
         lines.append(f"step {item['position']} {item['role']} {item['attempt_id']} invocation={item['invocation_id']} "
                      f"{item['dispatch']} observation={item['observation'] or 'unknown'}{links}{flags} "
-                     f"request={item['request']} output={item['output']} output_items={count if count is not None else 'unknown'} "
+                     f"request={item['request']} output={item['output']} {counts} "
                      f"usage={tokens} cost=unknown duration_us=unknown "
                      f"gateway_elapsed_us={timing if timing is not None else 'unknown'}")
     return "\n".join(lines)
