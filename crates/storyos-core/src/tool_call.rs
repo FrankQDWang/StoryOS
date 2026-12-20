@@ -89,10 +89,10 @@ pub struct ValidatedToolCall {
     pub intake: ToolIntake,
 }
 
-impl ValidatedToolCall {
-    /// The validated typed arguments: only the fields of the intake, in their typed form.
+impl ToolIntake {
+    /// The stored form of the validated arguments, including the defaults of the ToolSpec.
     pub fn arguments(&self) -> Value {
-        match &self.intake {
+        match self {
             ToolIntake::WebSearch {
                 query,
                 result_count,
@@ -143,6 +143,12 @@ impl ValidatedToolCall {
                 json!({ "title": title, "brief": brief })
             }
         }
+    }
+}
+
+impl ValidatedToolCall {
+    pub fn arguments(&self) -> Value {
+        self.intake.arguments()
     }
 
     /// The digest of the validated arguments.

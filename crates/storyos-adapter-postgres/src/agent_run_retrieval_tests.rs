@@ -89,16 +89,23 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
             .unwrap()
             .content
     };
-    use crate::AgentTraceItem::{Arguments, Result};
+    use crate::AgentTraceItem::{Arguments, Result as ToolResult};
     let arguments = item(Arguments).await.unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&arguments).unwrap()["answer"],
         "Keep it."
     );
-    let result = item(Result).await.unwrap();
+    let result = item(ToolResult).await.unwrap();
     let restricted = "jsonb_set(payload, '{covered_copy_restricted}', 'true')";
     for (id, damage) in [
         (&original.attempt_id, restricted),
+        (
+            &original.attempt_id,
+            "jsonb_set(payload, '{response_reference}', to_jsonb('other'::text))",
+        ),
+        (&original.attempt_id, "payload - 'response_reference'"),
+        (&original.attempt_id, "payload - 'items'"),
+        (&original.attempt_id, "payload - 'wire'"),
         (
             &original.attempt_id,
             "payload - 'original_result_retrieval'",
@@ -134,8 +141,10 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
             .await
             .unwrap();
         assert!(item(Arguments).await.is_none(), "{damage}");
-        if id == &retrieval.attempt_id {
-            assert_eq!(item(Result).await.as_ref(), Some(&result));
+        if id == &original.attempt_id && damage == restricted {
+            assert!(item(ToolResult).await.is_none());
+        } else {
+            assert_eq!(item(ToolResult).await.as_ref(), Some(&result));
         }
         admin
             .execute(
@@ -145,6 +154,7 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
             )
             .await
             .unwrap();
+        assert_eq!(item(Arguments).await.as_ref(), Some(&arguments));
     }
 
     assert_eq!(

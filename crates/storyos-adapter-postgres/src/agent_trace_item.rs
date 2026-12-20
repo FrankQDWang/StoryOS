@@ -107,6 +107,9 @@ impl PostgresProjectReader {
             return Ok(None);
         };
         let mut content: Option<String> = row.get(0);
+        if matches!(item, AgentTraceItem::Arguments) && row.get(1) {
+            content = content.as_deref().and_then(recovered_arguments);
+        }
         // SQL sends only the selected field and maps its escape flag to the same key.
         if output.is_some()
             && let Some(value) = &content
@@ -117,6 +120,21 @@ impl PostgresProjectReader {
         }
         Ok(Some(AgentTraceContent { content }))
     }
+}
+
+// The two copies permit the read. Compare the arguments of this one call in their stored
+// form. An omitted optional field can have a default in that form.
+fn recovered_arguments(evidence: &str) -> Option<String> {
+    let record: serde_json::Value = serde_json::from_str(evidence).ok()?;
+    let spec = storyos_core::tool_spec(record["spec"].as_str()?)?;
+    let raw: serde_json::Value = serde_json::from_str(record["raw"].as_str()?).ok()?;
+    let stored = record["stored"].as_str()?;
+    if !raw.is_object() || spec.operation.function_name() != record["name"].as_str()? {
+        return None;
+    }
+    let arguments = spec.intake(&raw).ok()?.arguments();
+    (arguments == serde_json::from_str::<serde_json::Value>(stored).ok()?)
+        .then(|| stored.to_owned())
 }
 
 const INITIAL: &str = "SELECT run.author_message
@@ -159,7 +177,9 @@ const EXCHANGE: &str = concat!(
     super::agent_trace_calls::subruns!(),
     "
     SELECT CASE
-      WHEN jsonb_typeof(p.wire) IS DISTINCT FROM 'object' OR jsonb_typeof(p.items) IS DISTINCT FROM 'array'
+      WHEN jsonb_typeof(attempt.payload) IS DISTINCT FROM 'object'
+        OR ($10 <> 'result' AND (jsonb_typeof(p.wire) IS DISTINCT FROM 'object'
+            OR jsonb_typeof(p.items) IS DISTINCT FROM 'array'))
         OR COALESCE(p.covered_copy_restricted,'false'::jsonb) <> 'false'::jsonb
         OR COALESCE(p.produced_binding->'covered_copy_restricted','false'::jsonb) <> 'false'::jsonb THEN NULL
       -- A rejected Create releases its manifest for the rebuild (ADR 0053).
@@ -215,6 +235,8 @@ const EXCHANGE: &str = concat!(
           AND origin.recovery->>'retrieval_attempt_id' = retrieved.model_attempt_id::text
           AND origin.recovery->>'response_reference_id' = origin.recovery->>'reference_id'
           AND origin.recovery->>'response_reference_id' = retrieved.payload->>'response_reference_id'
+          AND (origin.recovery->>'disposition' <> 'settled'
+               OR origin.response_reference = origin.recovery->>'reference_id')
           AND origin.recovery->>'disposition' IN ('settled','kept_unknown','evidence_only')
           AND retrieved.payload #>> '{evidence,0,attempt_id}' = retrieved.model_attempt_id::text
           AND retrieved.payload #>> '{evidence,0,reference_id}' = origin.recovery->>'reference_id'
@@ -240,26 +262,7 @@ const EXCHANGE: &str = concat!(
           AND retrieved.payload #>> '{evidence,0,availability}' = 'current'
           AND origin.sent->>'kind' = 'sent_content' AND origin.sent->>'availability' = 'current'
           AND origin.sent->>'attempt_id' = origin.id::text
-          AND p.decision->>'decision_id' = call.decision_id::text AND p.decision->>'kind' = 'tool_request'
-          AND p.decision->'selected' = 'true'::jsonb
-          AND p.decision->'call_ids'->>call.call_position = call.call_id
-          AND p.tool_call_batch->>'kind' = 'valid' AND p.tool_call_batch->'call_ids' = p.decision->'call_ids'
-          AND (WITH selected AS (
-                 SELECT entry FROM jsonb_array_elements(p.items) AS entry WHERE entry->>'call_id' = call.call_id LIMIT 2
-               ), source AS (
-                 SELECT entry FROM jsonb_array_elements(CASE WHEN jsonb_typeof(peer.items) = 'array' THEN peer.items END)
-                     AS entry WHERE entry->>'call_id' = call.call_id LIMIT 2
-               )
-               SELECT count(*) = 1 AND bool_and(selected.entry = source.entry
-                    AND jsonb_typeof(selected.entry->'item_id') = 'string'
-                    AND selected.entry->>'name' = call.function_name
-                    AND selected.entry->>'role' = 'tool' AND selected.entry->>'state' = 'complete'
-                    AND selected.entry->>'native_type' = 'function_call'
-                    AND jsonb_typeof(selected.entry->'arguments') = 'string'
-                    AND CASE WHEN jsonb_typeof(call.arguments) = 'string' THEN selected.entry->'arguments' = call.arguments
-                             WHEN pg_input_is_valid(selected.entry->>'arguments', 'jsonb')
-                             THEN (selected.entry->>'arguments')::jsonb = call.arguments END)
-                 FROM selected CROSS JOIN source)) IS NOT TRUE THEN NULL
+          AND ", super::agent_trace_calls::selected_batch!(), ") IS NOT TRUE THEN NULL
       -- A selected response is kept on both Attempts. Settlement can change item order.
       WHEN $10 = 'output' AND attempt.attempt_role IN ('decision','retrieval')
        AND (origin.recovery->>'disposition' = 'settled' OR
@@ -295,10 +298,30 @@ const EXCHANGE: &str = concat!(
         THEN jsonb_build_object('text', item->$11::text,
               'escaped_fields', CASE WHEN jsonb_typeof(item->'escaped_fields') = 'array'
                 AND item->'escaped_fields' ? $11 THEN jsonb_build_array('text') END)::text
+      WHEN recovered.arguments THEN (
+        WITH selected AS (
+            SELECT entry FROM jsonb_array_elements(p.items) AS entry WHERE entry->>'call_id' = call.call_id LIMIT 2
+        ), source AS (
+            SELECT entry FROM jsonb_array_elements(CASE WHEN jsonb_typeof(peer.items) = 'array' THEN peer.items END)
+                AS entry WHERE entry->>'call_id' = call.call_id LIMIT 2
+        )
+        SELECT CASE WHEN count(*) = 1 AND bool_and(selected.entry = source.entry
+            AND jsonb_typeof(selected.entry->'item_id') = 'string'
+            AND selected.entry->>'name' = call.function_name
+            AND selected.entry->>'role' = 'tool' AND selected.entry->>'state' = 'complete'
+            AND selected.entry->>'native_type' = 'function_call'
+            AND jsonb_typeof(selected.entry->'arguments') = 'string')
+          THEN CASE WHEN jsonb_typeof(call.arguments) = 'string'
+                     AND min(selected.entry->>'arguments') = call.arguments #>> '{}' THEN call.arguments #>> '{}'
+                    WHEN jsonb_typeof(call.arguments) = 'object'
+                    THEN jsonb_build_object('spec', call.tool_spec_revision, 'name', call.function_name,
+                        'raw', min(selected.entry->>'arguments'), 'stored', call.arguments::text)::text END END
+          FROM selected CROSS JOIN source)
       WHEN $10 = 'arguments' AND jsonb_typeof(call.arguments) IN ('object','string')
         THEN call.arguments #>> '{}'
       WHEN $10 = 'result' AND call.state IN ('settled','refused')
-        AND call.result_bytes = octet_length(call.result_text) THEN call.result_text END
+        AND call.result_bytes = octet_length(call.result_text) THEN call.result_text END,
+        recovered.arguments AND jsonb_typeof(call.arguments) = 'object' AS typed_arguments
       FROM storyos.agent_runs AS run
       JOIN storyos.projects USING (owner_user_id, project_id)
       LEFT JOIN storyos.tool_calls AS call ON $10 IN ('arguments','result')
@@ -313,7 +336,7 @@ const EXCHANGE: &str = concat!(
             AND (attempt.decision_id, attempt.decision_position) = (call.decision_id, call.decision_position)))
       LEFT JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(attempt.payload) = 'object' THEN attempt.payload END)
         AS p(wire jsonb, items jsonb, evidence jsonb, covered_copy_restricted jsonb, produced_binding jsonb,
-             original_model_attempt_id text, response_reference_id text, operation text, rejection text, assembly_manifest_id text,
+             original_model_attempt_id text, response_reference_id text, response_reference text, operation text, rejection text, assembly_manifest_id text,
              original_result_retrieval jsonb, unknown_create_successor jsonb, decision jsonb, tool_call_batch jsonb) ON true
       LEFT JOIN storyos.model_attempts AS original ON attempt.attempt_role IN ('successor','retrieval','late_retrieval')
        AND (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
@@ -322,6 +345,8 @@ const EXCHANGE: &str = concat!(
        AND original.conversation_id IS NOT DISTINCT FROM run.conversation_id AND original.attempt_role = 'decision'
       CROSS JOIN LATERAL (
           SELECT COALESCE(original.model_attempt_id, attempt.model_attempt_id) AS id,
+            CASE WHEN original.model_attempt_id IS NULL THEN p.response_reference
+                 ELSE original.payload->>'response_reference' END AS response_reference,
             CASE WHEN original.model_attempt_id IS NULL THEN p.original_result_retrieval
                  ELSE original.payload->'original_result_retrieval' END AS recovery,
             CASE WHEN original.model_attempt_id IS NULL THEN p.unknown_create_successor

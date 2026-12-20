@@ -229,14 +229,44 @@ async fn migration_0003_drops_the_writer_and_keeps_the_rows_of_the_past_and_thei
     assert_eq!(past[0].tool.effect(), Some("proposal"));
     // This release does not support the recorded finish spec.
     assert!(past[1].tool.operation.is_none());
-    admin
-        .execute(
-            "UPDATE storyos.model_attempts SET payload = payload - 'step_snapshot'
+    let id = past[0].attempt_id.as_ref().unwrap();
+    let saved: String = admin
+        .query_one(
+            "SELECT payload::text FROM storyos.model_attempts
         WHERE model_attempt_id = $1::text::uuid",
-            &[past[0].attempt_id.as_ref().unwrap()],
+            &[id],
         )
         .await
-        .unwrap();
-    let unproved = calls().await;
-    assert!(unproved[0].tool.operation.is_none() && unproved[0].tool.effect().is_none());
+        .unwrap()
+        .get(0);
+    for damage in [
+        "jsonb_set(payload, '{decision,selected}', 'false')",
+        "jsonb_set(payload, '{tool_call_batch,kind}', to_jsonb('invalid'::text))",
+        "payload - 'step_snapshot'",
+    ] {
+        admin
+            .execute(
+                &format!(
+                    "UPDATE storyos.model_attempts SET payload = {damage}
+            WHERE model_attempt_id = $1::text::uuid"
+                ),
+                &[id],
+            )
+            .await
+            .unwrap();
+        let damaged = calls().await;
+        assert!(
+            damaged[0].tool.operation.is_none() && damaged[0].tool.effect().is_none(),
+            "{damage}"
+        );
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = $2::text::jsonb
+            WHERE model_attempt_id = $1::text::uuid",
+                &[id, &saved],
+            )
+            .await
+            .unwrap();
+        assert_eq!(calls().await[0].tool.effect(), Some("proposal"));
+    }
 }

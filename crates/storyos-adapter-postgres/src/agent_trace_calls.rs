@@ -34,31 +34,43 @@ pub struct AgentTraceCalls {
     pub next: Option<String>,
 }
 
+// A call belongs to the selected Tool request in a valid batch.
+macro_rules! selected_batch {
+    () => {
+        "p.decision->>'decision_id' = call.decision_id::text AND p.decision->>'kind' = 'tool_request'
+          AND p.decision->'selected' = 'true'::jsonb
+          AND p.decision->'call_ids'->>call.call_position = call.call_id
+          AND p.tool_call_batch->>'kind' = 'valid' AND p.tool_call_batch->'call_ids' = p.decision->'call_ids'"
+    };
+}
+pub(super) use selected_batch;
+
 // Read a Step Snapshot only for an earlier Host Registration. A successor uses the
 // original Step Snapshot of the same Model Invocation.
 macro_rules! historical_host {
     () => {
-        "CASE WHEN call.registration_id = $6 AND call.tool_registration_revision <> $7::text::uuid
+        concat!("CASE WHEN call.registration_id = $6 AND call.tool_registration_revision <> $7::text::uuid
           THEN EXISTS (
              SELECT 1 FROM storyos.model_attempts AS original
+              CROSS JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(model.payload) = 'object' THEN model.payload END)
+                AS p(decision jsonb, tool_call_batch jsonb, items jsonb, step_snapshot jsonb, predecessor_model_attempt_id text)
               WHERE (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
                      original.model_invocation_id) = (model.owner_user_id, model.project_id, model.run_id,
                      model.decision_position, model.model_invocation_id)
                 AND original.attempt_role = 'decision'
                 AND (model.model_attempt_id = original.model_attempt_id
-                    OR model.payload->>'predecessor_model_attempt_id' = original.model_attempt_id::text)
-                AND model.payload #>> '{decision,decision_id}' = call.decision_id::text
-                AND model.payload #> '{decision,call_ids}' ->> call.call_position = call.call_id
-                AND model.payload->'items' @> jsonb_build_array(jsonb_build_object(
+                    OR p.predecessor_model_attempt_id = original.model_attempt_id::text)
+                AND ", super::agent_trace_calls::selected_batch!(), "
+                AND p.items @> jsonb_build_array(jsonb_build_object(
                     'role', 'tool', 'state', 'complete', 'call_id', call.call_id, 'name', call.function_name))
-                AND original.payload #> '{step_snapshot,tool_exposure,tools}' @> jsonb_build_array(jsonb_build_object(
+                AND (CASE WHEN model.attempt_role = 'decision' THEN p.step_snapshot ELSE original.payload->'step_snapshot' END)
+                    #> '{tool_exposure,tools}' @> jsonb_build_array(jsonb_build_object(
                     'name', call.function_name, 'registration_id', call.registration_id,
                     'registration_revision', call.tool_registration_revision::text,
                     'spec_revision', call.tool_spec_revision)))
-          ELSE false END"
+          ELSE false END")
     };
 }
-
 pub(super) use historical_host;
 
 // The calls page and a private Subrun read must prove the same parent and initiating call.
