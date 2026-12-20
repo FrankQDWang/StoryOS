@@ -30,8 +30,10 @@ assert.equal(database.hostname, "127.0.0.1");
 const profile = process.argv[2];
 assert.ok(["manual", "daily", "novel", "path", "retained"].includes(profile));
 const mode = process.argv[4];
-if (mode) assert.ok(profile === "daily" && ["control", "background"].includes(mode));
-const trial = mode ? await import("./measure-writing-background.mjs") : undefined;
+const statistics = ["statistics", "statistics-stalled", "statistics-normal"].includes(mode);
+if (statistics) assert.ok(["daily", "novel"].includes(profile));
+else if (mode) assert.ok(profile === "daily" && ["control", "background"].includes(mode));
+const trial = mode && !statistics ? await import("./measure-writing-background.mjs") : undefined;
 const result = { source_commit, source_tree, profile, start: new Date().toISOString() };
 
 function host() {
@@ -223,6 +225,14 @@ async function scenario(page, baseUrl) {
   result.path = path;
   await settleStatistics(page, texts);
   result.seedRelationBytes = (await counters()).relationBytes - baseline.relationBytes;
+
+  if (statistics) {
+    const { compareStatistics } = await import("./measure-statistics.mjs");
+    result.statisticsTrial = await withChallengeBudget(projectId, () => compareStatistics({
+      mode, page, project, server, texts, measure, settle: settleStatistics, now, editor, ready, revision, installed, end, traffic,
+    }));
+    return;
+  }
 
   const startTraffic = { ...traffic };
   const writing = async (burst = async () => {}) => {
