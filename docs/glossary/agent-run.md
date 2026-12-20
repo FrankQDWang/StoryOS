@@ -20,6 +20,10 @@ _Avoid_: Artifact, temporary log
 A durable execution aggregate for one bounded user-, event-, or schedule-triggered intent, owning its plan, steps, Capability Grant, budget, approvals, ToolCalls, produced results, and terminal outcome. A nonterminal AgentRun survives process restarts and may wait, pause, and resume; a terminal AgentRun is retained and immutable, while continuation or retry creates a new causally linked AgentRun.
 _Avoid_: Conversation, transcript, live model session, reopened Run
 
+**Agent Trace**:
+A view of the Operational Records that the reader can inspect for one AgentRun in its Project Scope. It links each step to the available inputs, Model Attempts, outputs, ToolCalls, Subruns, and outcomes, and identifies gaps in the evidence.
+_Avoid_: Run Watch, raw debug log, shadow transcript, Eval
+
 **AgentRun Kind**:
 The kind of one AgentRun: `author` for a Run of the author, a background kind: the Memory work of ADR 0094 (`memory_capture`, `memory_consolidation`) or the intent pass of ADR 0101 (`intent_pass`), or `subrun` for a Subrun (ADR 0103). A Run of the author has its Project Conversation, its Conversation Memory Settings revision, its Chapter, its author message, and the Receipt of `createAgentRun`.
 _Avoid_: Run type, Purpose

@@ -23,7 +23,10 @@ struct WebHostState {
 
 /// Add the validated Web surface without replacing an existing API route or method gate.
 pub fn router_with_web(config: ServerConfig, assets: WebAssetSet) -> Router {
-    let server = Arc::new(ServerState::new(config));
+    web_router(Arc::new(ServerState::new(config)), assets)
+}
+
+pub(super) fn web_router(server: Arc<ServerState>, assets: WebAssetSet) -> Router {
     let web = Router::new()
         .fallback(web_response)
         .with_state(WebHostState {
