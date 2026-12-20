@@ -9,6 +9,7 @@ use axum::Router;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use storyos_adapter_postgres::AgentTraceCandidate;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
@@ -51,14 +52,48 @@ pub fn router_with_agent_trace(
 }
 
 #[derive(Deserialize)]
+struct Request {
+    origin: String,
+    session: String,
+    project_id: String,
+    #[serde(flatten)]
+    operation: Operation,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields, tag = "operation", rename_all = "snake_case")]
-enum Request {
+enum Operation {
     Summary {
-        origin: String,
-        session: String,
-        project_id: String,
         run_id: String,
     },
+    Find {
+        from_us: i64,
+        until_us: i64,
+        symptom: Symptom,
+        after: Option<String>,
+    },
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Symptom {
+    All,
+    Refused,
+    UnsuccessfulCapture,
+}
+
+impl Symptom {
+    fn matches(&self, run: &AgentTraceCandidate) -> bool {
+        use storyos_core::{AgentRunStatus, CaptureOutcome};
+        match self {
+            Self::All => true,
+            Self::Refused => run.state == AgentRunStatus::Refused,
+            Self::UnsuccessfulCapture => run.capture_outcome.as_deref().is_some_and(|outcome| {
+                outcome == CaptureOutcome::StepLimit.label()
+                    || outcome == CaptureOutcome::Failed.label()
+            }),
+        }
+    }
 }
 
 // A refusal closes the stream without any bytes, including for a missing Run.
@@ -78,11 +113,11 @@ async fn answer(state: &ServerState, mut stream: UnixStream) -> Option<()> {
 }
 
 async fn read(state: &ServerState, request: Request) -> Option<Value> {
-    let Request::Summary {
+    let Request {
         origin,
         session,
         project_id,
-        run_id,
+        operation,
     } = request;
     let mut headers = HeaderMap::new();
     let (_, host) = origin.split_once("://")?;
@@ -96,9 +131,53 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         return None;
     }
     let project_id = canonical_uuid(&project_id).ok()?;
-    let run_id = canonical_uuid(&run_id).ok()?;
     let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
     let reader = project_reader(state).await.ok()?;
+    let run_id = match operation {
+        Operation::Find {
+            from_us,
+            until_us,
+            symptom,
+            after,
+        } => {
+            if from_us >= until_us {
+                return None;
+            }
+            let after = after.as_deref().map(canonical_uuid).transpose().ok()?;
+            let mut page = reader
+                .agent_trace_page(&scope, after.as_deref(), 17)
+                .await
+                .map_err(crate::create_agent_run::agent_run_read_error)
+                .ok()??;
+            let next = if page.len() > 16 {
+                page.pop();
+                Some(page.last()?.run_id.clone())
+            } else {
+                None
+            };
+            let mut candidates = Vec::new();
+            let mut unknown_time = Vec::new();
+            for run in page.iter().filter(|run| symptom.matches(run)) {
+                match run.time_us {
+                    None => unknown_time.push(candidate(run)),
+                    Some(time) if (from_us..until_us).contains(&time) => {
+                        candidates.push(candidate(run))
+                    }
+                    Some(_) => (),
+                }
+            }
+            let incomplete = after.is_some() || next.is_some() || !unknown_time.is_empty();
+            return Some(json!({
+                "kind": "run_candidates", "project_id": project_id, "symptom": symptom,
+                "from_us": from_us, "until_us": until_us, "after": after, "next": next,
+                "scanned": page.len(), "truncated": next.is_some(),
+                "coverage": if incomplete { "incomplete" } else { "complete" },
+                "matches_on_page": match candidates.len() {0 => "none", 1 => "one", _ => "multiple"},
+                "candidates": candidates, "unknown_time": unknown_time,
+            }));
+        }
+        Operation::Summary { run_id } => canonical_uuid(&run_id).ok()?,
+    };
     let run = reader
         .agent_trace_summary(&scope, &run_id)
         .await
@@ -118,4 +197,20 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         record["result_kinds"] = json!(run.task.result_kinds);
     }
     Some(record)
+}
+
+fn candidate(run: &AgentTraceCandidate) -> Value {
+    json!({
+        "run_id": run.run_id,
+        "run_kind": run.kind.name(),
+        "state": storyos_application::wire_agent_run_status(run.state),
+        "conversation_id": run.conversation_id,
+        "predecessor_run_id": run.predecessor_run_id,
+        "version_of_run_id": run.version_of_run_id,
+        "parent_run_id": run.parent_run_id,
+        "capture_outcome": run.capture_outcome,
+        "time_kind": run.time_kind,
+        "time_us": run.time_us,
+        "interval": "unknown",
+    })
 }

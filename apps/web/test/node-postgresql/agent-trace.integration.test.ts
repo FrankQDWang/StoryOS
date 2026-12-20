@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { message, run as admit } from "../support/agent-run-http.ts";
 import { PROJECT_A, TestServer, USER_A, createStory, drainLeftoverWork, inspectRun, postRun, runRequest, settleOnce, settleRun,
   startServer } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
@@ -197,6 +198,52 @@ test("a previous Agent Trace directory does not stop writing after a Server rest
     assert.match(restarted.stderr(), /Agent Trace listener is unavailable/);
     assert.equal(restarted.stderr().includes(root), false);
   } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("Agent Trace finds the versions and branches of a turn by the time of its admission receipt", async () => {
+  await drainLeftoverWork();
+  const root = mkdtempSync("/tmp/storyos-find-");
+  const directory = join(root, "reader");
+  const started = await startServer({ extraEnv: { STORYOS_AGENT_TRACE_DIR: directory } });
+  try {
+    const story = await createStory(TestServer.at(started.baseUrl), { title: "Private History", assistance: true });
+    const first = await admit(story, message(story, "Private first message."));
+    const version = await admit(story, { conversation: { kind: "version", conversation_id: first.conversationId,
+      run_id: first.runId } });
+    const branch = await admit(story, message(story, "Private branch.", { kind: "branch", run_id: version.runId }));
+    const read = (...args: string[]) => {
+      const result = spawnSync("python3", [command, directory, story.baseUrl, "find", story.projectId, ...args],
+        { input: story.session, encoding: "utf8", timeout: 20_000 });
+      assert.deepEqual([result.status, result.stderr], [0, ""]);
+      assert.doesNotMatch(result.stdout, /private|session-a/i);
+      return result.stdout;
+    };
+    const from = "2000-01-01T00:00:00Z", until = "2100-01-01T00:00:00Z";
+    const page = JSON.parse(read(from, until, "all"));
+    assert.deepEqual([page.kind, page.project_id, page.matches_on_page, page.coverage, page.next, page.unknown_time],
+      ["run_candidates", story.projectId, "multiple", "complete", null, []]);
+    const ids = [first, version, branch].map((item) => item.runId);
+    assert.deepEqual(page.candidates.map((item: { run_id: string }) => item.run_id), ids);
+    const receipt = await queryStoryOSPostgres(`SELECT to_char(receipt.created_at AT TIME ZONE 'UTC',
+      'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM storyos.agent_runs JOIN storyos.domain_receipts AS receipt
+      USING (owner_user_id, project_id, receipt_id) WHERE run_id = '${branch.runId}'`);
+    assert.deepEqual(page.candidates[2], { run_id: branch.runId, run_kind: "author", state: "completed",
+      conversation_id: branch.conversationId, predecessor_run_id: version.runId, version_of_run_id: null,
+      parent_run_id: null, capture_outcome: null, time_kind: "admission_receipt_created_at", time: receipt,
+      interval: "unknown" });
+    assert.equal(page.candidates[1].version_of_run_id, first.runId);
+    assert.equal(JSON.parse(read(receipt, until, "all")).matches_on_page, "one");
+    assert.equal(JSON.parse(read(from, page.candidates[0].time, "all")).matches_on_page, "none");
+    const text = read(from, until, "all", "--text");
+    for (const id of [...ids, ...[first, branch].map((item) => item.conversationId), receipt]) {
+      assert.ok(text.includes(id));
+    }
+    assert.match(text, /multiple/);
+    assert.match(text, /interval=unknown/);
+  } finally {
+    await stopStoryOSServer(started.server);
     rmSync(root, { recursive: true });
   }
 });
