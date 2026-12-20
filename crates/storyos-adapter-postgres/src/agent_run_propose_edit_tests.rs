@@ -187,7 +187,44 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
     for (prefixes, script, expected, proposals) in cases {
         let tool_loop = DeploymentDestination::HostFakeToolLoop;
         let message = format!(" SCRIPT:propose_{script}");
-        let (_, run_id) = revise_run(&store, &admin, prefixes, tool_loop, &message).await;
+        let (scope, run_id) = revise_run(&store, &admin, prefixes, tool_loop, &message).await;
+        if script == "always_refused" {
+            let trace = async || {
+                store
+                    .agent_trace_calls(&scope, &run_id, /*after*/ None)
+                    .await
+                    .unwrap()
+                    .unwrap()
+            };
+            let page = trace().await;
+            let third = &page.calls[2];
+            assert_eq!(
+                (third.multiple_refusals, third.prior_refusal_id.as_ref()),
+                (true, None)
+            );
+            // The manifest can keep an earlier source across an intervening step.
+            // Its repeated reference still identifies only one refusal.
+            for keep in [true, false] {
+                admin.execute(
+                    "UPDATE storyos.context_assembly_manifests
+                        SET payload = jsonb_set(payload, '{operation_requirement,tool_results}',
+                            CASE WHEN $2 THEN jsonb_build_array(
+                                payload #> '{operation_requirement,tool_results,0}',
+                                payload #> '{operation_requirement,tool_results,0}')
+                            ELSE '[]'::jsonb END)
+                      WHERE run_id = $1::text::uuid AND decision_position = 2 AND manifest_role = 'decision'",
+                    &[&run_id, &keep],
+                ).await.unwrap();
+                let page = trace().await;
+                assert_eq!(
+                    (
+                        page.calls[2].multiple_refusals,
+                        page.calls[2].prior_refusal_id.as_ref()
+                    ),
+                    (false, keep.then_some(&page.calls[0].tool_call_id))
+                );
+            }
+        }
         let records = proposal_records(&admin, &run_id).await;
         assert_eq!(
             (

@@ -324,6 +324,29 @@ async fn a_cancel_during_the_exchange_drops_it_locally_and_keeps_the_tool_call_u
     let outcome = json!({"external_read": "unknown", "outbound_disclosure": "unknown"});
     let facts = tool_facts(&admin, &run_id).await;
 
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let tool = &page.calls[0].tool;
+    assert_eq!(
+        (
+            tool.destination_class(),
+            tool.external_read,
+            tool.late,
+            tool.result(),
+            tool.effect()
+        ),
+        (
+            Some(storyos_core::ToolCallClass::Unknown),
+            Some(storyos_core::EffectOutcome::Unknown),
+            None,
+            "unavailable",
+            None
+        )
+    );
+
     assert_eq!(
         (
             matches!(dropped, Err(CompleteAgentRunError::StaleFence)),
@@ -380,6 +403,29 @@ async fn a_result_after_the_cancellation_fence_is_kept_as_evidence_only() {
         "result_bytes": RESULT.len(),
     });
     let facts = tool_facts(&admin, &run_id).await;
+
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let tool = &page.calls[0].tool;
+    assert_eq!(
+        (
+            tool.destination_class(),
+            tool.external_read,
+            tool.late_result,
+            tool.result(),
+            tool.effect()
+        ),
+        (
+            Some(storyos_core::ToolCallClass::Partial),
+            Some(storyos_core::EffectOutcome::Confirmed),
+            true,
+            "unavailable",
+            None
+        )
+    );
 
     assert_eq!(
         (

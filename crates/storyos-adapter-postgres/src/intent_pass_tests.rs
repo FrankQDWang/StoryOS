@@ -702,6 +702,22 @@ async fn each_background_run_sends_the_default_effort_of_its_registration() {
         if run.kind == storyos_core::AgentRunKind::Author {
             continue;
         }
+        let calls = store
+            .agent_trace_calls(&scope, &run.run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let task = calls.background.unwrap();
+        assert_eq!(
+            task.background_effect(calls.kind),
+            Some(match run.kind {
+                storyos_core::AgentRunKind::MemoryCapture => "memory_observations",
+                storyos_core::AgentRunKind::MemoryConsolidation => "memory_write",
+                storyos_core::AgentRunKind::IntentPass => "character_intent",
+                _ => unreachable!(),
+            })
+        );
+        assert!(calls.calls.iter().all(|call| call.tool.effect().is_none()));
         let steps = store
             .agent_trace_steps(&scope, &run.run_id, /*after*/ None)
             .await

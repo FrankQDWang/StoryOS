@@ -2,8 +2,120 @@
 
 use crate::start_subrun::{SubrunResultKind, subrun_result_kind};
 use crate::{
-    AgentRunKind, AgentRunStatus, CaptureOutcome, ConsolidationOutcome, IntentPassOutcome,
+    AgentRunKind, AgentRunStatus, CaptureOutcome, ConsolidationOutcome, EffectOutcome,
+    IntentPassOutcome, ToolAttemptSettlement, ToolCallState, ToolOperation,
 };
+
+/// The recorded outcome of one ToolCall. A late observation cannot settle the call a second time.
+pub struct AgentTraceTool {
+    pub operation: Option<ToolOperation>,
+    pub state: ToolCallState,
+    pub settlement: Option<ToolAttemptSettlement>,
+    pub late: Option<ToolAttemptSettlement>,
+    pub external_read: Option<EffectOutcome>,
+    pub outbound_disclosure: Option<EffectOutcome>,
+    pub result_bytes: Option<i32>,
+    pub refusal_without_result: bool,
+    pub late_result: bool,
+    pub proposal: bool,
+    pub revised: bool,
+    pub artifact: bool,
+    pub subrun: bool,
+}
+
+impl AgentTraceTool {
+    /// Only return names from the pinned Registration. A refused name can be private input.
+    pub fn registered_operation(
+        registration: &str,
+        revision: &str,
+        spec: &str,
+        name: &str,
+    ) -> Option<ToolOperation> {
+        let operation = if registration == crate::HOST_TOOL_REGISTRATION.id {
+            crate::host_tool(revision, spec)?.operation
+        } else {
+            crate::tool_registration(revision)
+                .filter(|tool| tool.id == registration)?
+                .tools
+                .iter()
+                .find(|entry| entry.spec.revision == spec)?
+                .spec
+                .operation
+        };
+        (operation.function_name() == name).then_some(operation)
+    }
+
+    /// The class of a Destination Attempt (ADR 0086). Host Tools have no such Attempt.
+    pub fn destination_class(&self) -> Option<crate::ToolCallClass> {
+        if self.settlement.is_none()
+            && !(matches!(
+                self.operation,
+                Some(ToolOperation::WebSearch | ToolOperation::WebFetch)
+            ) && matches!(
+                self.state,
+                ToolCallState::Refused | ToolCallState::AwaitingApproval
+            ))
+        {
+            return None;
+        }
+        crate::tool_call_class(self.state, self.settlement, self.late)
+    }
+
+    pub fn result(&self) -> &'static str {
+        match self.state {
+            ToolCallState::Pending | ToolCallState::Dispatched => "pending",
+            ToolCallState::Refused
+                if self.result_bytes.is_none() && self.refusal_without_result =>
+            {
+                "unavailable"
+            }
+            ToolCallState::Settled | ToolCallState::Refused => match self.result_bytes {
+                None => "missing",
+                Some(0) => "empty",
+                Some(_) => "stored",
+            },
+            ToolCallState::Unknown | ToolCallState::Failed | ToolCallState::AwaitingApproval => {
+                "unavailable"
+            }
+        }
+    }
+
+    /// The Host writes a Memory version before it settles write_memory in the same transaction.
+    /// A late read is evidence of the original request. It gives no new result or effect.
+    pub fn effect(&self) -> Option<&'static str> {
+        if self.operation == Some(ToolOperation::StartSubrun) && self.subrun {
+            return Some("subrun");
+        }
+        if self.state != ToolCallState::Settled {
+            return None;
+        }
+        match self.operation? {
+            ToolOperation::ProposeEdit if self.revised => Some("proposal_revision"),
+            ToolOperation::ProposeEdit => self.proposal.then_some("proposal"),
+            ToolOperation::SubmitResearch => self.artifact.then_some("research_artifact"),
+            ToolOperation::WriteMemory => Some("memory_write"),
+            ToolOperation::UpdatePlan => Some("plan_update"),
+            ToolOperation::WebSearch | ToolOperation::WebFetch => (self.settlement
+                == Some(ToolAttemptSettlement::TerminalResult)
+                && self.external_read == Some(EffectOutcome::Confirmed)
+                && self.outbound_disclosure == Some(EffectOutcome::Confirmed))
+            .then_some("external_read"),
+            ToolOperation::Finish
+            | ToolOperation::ReadToolResult
+            | ToolOperation::LoadSkill
+            | ToolOperation::ReadSkillResource
+            | ToolOperation::ReadChapter
+            | ToolOperation::SearchManuscript
+            | ToolOperation::HybridSearchManuscript
+            | ToolOperation::ReadMemoryEntry
+            | ToolOperation::SearchMemory
+            | ToolOperation::RecordMemoryObservations
+            | ToolOperation::ApplyMemoryOperations
+            | ToolOperation::RecordCharacterIntent
+            | ToolOperation::StartSubrun => None,
+        }
+    }
+}
 
 /// Three independent records of output. Only a confirmed response can prove an empty output.
 pub struct AgentTraceOutput {
@@ -133,6 +245,22 @@ impl AgentTraceFacts<'_> {
 }
 
 impl AgentTraceTask {
+    /// These writes have a capture or pass as their cause. They identify no individual ToolCall.
+    pub fn background_effect(&self, kind: AgentRunKind) -> Option<&'static str> {
+        match kind {
+            AgentRunKind::MemoryCapture => (self.outcome
+                == CaptureOutcome::ObservationsRecorded.label())
+            .then_some("memory_observations"),
+            AgentRunKind::MemoryConsolidation => {
+                (self.outcome == ConsolidationOutcome::Applied.label()).then_some("memory_write")
+            }
+            AgentRunKind::IntentPass => {
+                (self.outcome == IntentPassOutcome::Recorded.label()).then_some("character_intent")
+            }
+            AgentRunKind::Author | AgentRunKind::Subrun => None,
+        }
+    }
+
     /// The summary and the search use the same allowed outcomes and the same evidence of a gap.
     pub fn background(
         kind: AgentRunKind,
