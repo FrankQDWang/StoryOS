@@ -9,8 +9,9 @@ import sys
 
 
 def summary(record):
+    results = " results=" + ",".join(record["result_kinds"]) if "result_kinds" in record else ""
     return (f"run {record['project_id']}/{record['run_id']} {record['run_kind']} {record['state']} "
-            f"task={record['task_outcome']} evidence={record['evidence']} parent={record['parent_run_id'] or '-'}")
+            f"task={record['task_outcome']} evidence={record['evidence']} parent={record['parent_run_id'] or '-'}{results}")
 
 
 def main(arguments):

@@ -158,23 +158,39 @@ pub fn subrun_works(status: AgentRunStatus) -> bool {
 /// hold it (ADR 0103). A Subrun refused because its request was too long gives
 /// `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
 pub fn subrun_result(end: SubrunEnd<'_>) -> Option<ToolResultText> {
-    if subrun_works(end.status) {
-        return None;
-    }
-    let text = match subrun_answer(end) {
-        Some(answer) => answer,
-        None if end.status == AgentRunStatus::Refused && end.too_long => SUBRUN_TOO_LONG,
-        None => SUBRUN_NO_RESULT,
+    let text = match subrun_result_kind(end.status, end.final_answer.map(str::len), end.too_long) {
+        SubrunResultKind::Working => return None,
+        SubrunResultKind::Answer => end.final_answer?,
+        SubrunResultKind::TooLong => SUBRUN_TOO_LONG,
+        SubrunResultKind::NoResult => SUBRUN_NO_RESULT,
     };
     Some(crate::host_tool_result(text))
 }
 
-/// The final answer text of a Subrun at `end` that the call of its parent gets: the text of a
-/// completed Subrun when it is not empty and the ToolCall record can hold it.
-fn subrun_answer(end: SubrunEnd<'_>) -> Option<&str> {
-    (end.status == AgentRunStatus::Completed)
-        .then_some(end.final_answer?)
-        .filter(|text| !text.is_empty() && text.len() <= crate::TOOL_RESULT_TEXT_MAX_BYTES)
+pub(crate) enum SubrunResultKind {
+    Working,
+    Answer,
+    TooLong,
+    NoResult,
+}
+
+/// The parent call and Agent Trace use the same rule without a second read of the answer text.
+pub(crate) fn subrun_result_kind(
+    status: AgentRunStatus,
+    answer_bytes: Option<usize>,
+    too_long: bool,
+) -> SubrunResultKind {
+    if subrun_works(status) {
+        SubrunResultKind::Working
+    } else if status == AgentRunStatus::Completed
+        && matches!(answer_bytes, Some(1..=crate::TOOL_RESULT_TEXT_MAX_BYTES))
+    {
+        SubrunResultKind::Answer
+    } else if status == AgentRunStatus::Refused && too_long {
+        SubrunResultKind::TooLong
+    } else {
+        SubrunResultKind::NoResult
+    }
 }
 
 #[cfg(test)]

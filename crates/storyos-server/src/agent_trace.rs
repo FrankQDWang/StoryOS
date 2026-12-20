@@ -104,14 +104,18 @@ async fn read(state: &ServerState, request: Request) -> Option<Value> {
         .await
         .map_err(crate::create_agent_run::agent_run_read_error)
         .ok()??;
-    Some(json!({
+    let mut record = json!({
         "kind": "run",
         "project_id": project_id,
         "run_id": run_id,
         "run_kind": run.kind.name(),
         "state": storyos_application::wire_agent_run_status(run.state),
-        "task_outcome": run.task_outcome,
-        "evidence": run.evidence,
+        "task_outcome": run.task.outcome,
+        "evidence": run.task.evidence,
         "parent_run_id": run.parent_run_id,
-    }))
+    });
+    if !run.task.result_kinds.is_empty() {
+        record["result_kinds"] = json!(run.task.result_kinds);
+    }
+    Some(record)
 }

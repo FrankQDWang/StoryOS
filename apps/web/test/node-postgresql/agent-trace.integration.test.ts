@@ -9,13 +9,14 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { PROJECT_A, TestServer, USER_A, createStory, drainLeftoverWork, inspectRun, postRun, runRequest, settleRun,
+import { PROJECT_A, TestServer, USER_A, createStory, drainLeftoverWork, inspectRun, postRun, runRequest, settleOnce, settleRun,
   startServer } from "../support/http-harness.ts";
+import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
 const command = fileURLToPath(new URL("../../../../scripts/agent-trace.py", import.meta.url));
 
-/** A capture in progress, two past passes, and a past capture with no remaining outcome record. */
+/** A capture in progress, two past passes, and a capture with no record. */
 async function backgroundExamples(parent: string) {
   const capture = randomUUID(), consolidation = randomUUID(), intent = randomUUID(), missing = randomUUID();
   const entry = randomUUID();
@@ -28,7 +29,7 @@ async function backgroundExamples(parent: string) {
       '{"reason":"private provider error","request":"private model input","key":"private credential"}'::jsonb
     FROM storyos.agent_runs CROSS JOIN (VALUES
       ('${capture}', 'memory_capture', 'claimed'), ('${consolidation}', 'memory_consolidation', 'completed'),
-      ('${intent}', 'intent_pass', 'completed'), ('${missing}', 'memory_capture', 'completed')
+      ('${intent}', 'intent_pass', 'completed'), ('${missing}', 'memory_capture', 'claimed')
     ) AS example(id, kind, state) WHERE run_id = '${parent}';
     INSERT INTO storyos.memory_captures (owner_user_id, project_id, capture_id, run_id, source_kind,
       conversation_id, first_run_id, last_run_id, memory_settings_revision)
@@ -66,16 +67,18 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const trace = (run: string, options: { session?: string; origin?: string; project?: string; args?: string[] } = {}) =>
       spawnSync("python3", [command, directory, options.origin ?? baseUrl, "summary", options.project ?? projectId,
         run, ...options.args ?? []], { encoding: "utf8", input: options.session ?? story.session, timeout: 20_000 });
-    function check(run: string, kind: string, state: string, task: string, evidence: string, parentId: string | null = null) {
+    function check(run: string, kind: string, state: string, task: string, evidence: string,
+      parentId: string | null = null, results: string[] = []) {
       const json = trace(run);
       const text = trace(run, { args: ["--text"] });
       assert.deepEqual([json.status, json.stderr, text.status, text.stderr], [0, "", 0, ""]);
       assert.deepEqual(JSON.parse(json.stdout), {
         kind: "run", project_id: projectId, run_id: run, run_kind: kind, state,
-        task_outcome: task, evidence, parent_run_id: parentId,
+        task_outcome: task, evidence, parent_run_id: parentId, ...(results.length ? { result_kinds: results } : {}),
       });
       assert.equal(text.stdout,
-        `run ${projectId}/${run} ${kind} ${state} task=${task} evidence=${evidence} parent=${parentId ?? "-"}\n`);
+        `run ${projectId}/${run} ${kind} ${state} task=${task} evidence=${evidence} parent=${parentId ?? "-"}`
+        + (results.length ? ` results=${results.join(",")}` : "") + "\n");
     }
     check(parent, "author", "queued", "pending", "pending");
     const settled = await settleRun(baseUrl, story, parent);
@@ -88,10 +91,11 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const { capture, consolidation, intent, missing } = await backgroundExamples(parent);
     try {
       check(capture, "memory_capture", "claimed", "pending", "pending");
+      check(missing, "memory_capture", "claimed", "unknown", "missing");
     } finally {
       await queryStoryOSPostgres(`BEGIN;
         UPDATE storyos.memory_captures SET state = 'settled', outcome = 'step_limit' WHERE run_id = '${capture}';
-        UPDATE storyos.agent_runs SET status = 'completed' WHERE run_id = '${capture}'; COMMIT;`);
+        UPDATE storyos.agent_runs SET status = 'completed' WHERE run_id IN ('${capture}', '${missing}'); COMMIT;`);
     }
     check(capture, "memory_capture", "completed", "step_limit", "available");
     check(consolidation, "memory_consolidation", "completed", "no_operation", "available");
@@ -106,6 +110,39 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     assert.ok(subrun.answer);
     assert.equal("evidence" in subrun, false);
     assert.equal("evidence" in settled, false);
+
+    const start = async (message: string) => {
+      const { response } = await story.send("createAgentRun", { request:
+        runRequest(story.chapterIds[0] ?? "", story.key(), message) });
+      if (response.effect.kind !== "admitted") throw new Error("expected an admitted Run");
+      return response.effect.run_id;
+    };
+    const empty = await start("SCRIPT:empty_final_answer");
+    await settleRun(baseUrl, story, empty);
+    check(empty, "author", "completed", "empty_answer", "available");
+    const noResult = await start('SCRIPT:refuse start_subrun {"title":"Read","brief":"SCRIPT:empty_final_answer"}');
+    const noAnswer = (await settleRun(baseUrl, story, noResult)).subruns?.[0];
+    assert.ok(noAnswer);
+    check(noAnswer.subrun_id, "subrun", "completed", "no_result", "available", noResult);
+
+    const mcp = await fakeExaMcp(fileURLToPath(new URL("../../../..", import.meta.url)));
+    try {
+      const quiet = await start("SCRIPT:submit_research quiet web_search "
+        + '{"summary":"Private synthesis","claims":[{"text":"The tide rose.","citations":["$SOURCE"]}]}');
+      await queryStoryOSPostgres(`UPDATE storyos.processing_destination_identity_evidence_revisions
+        SET endpoint = '${mcp.base}' WHERE project_id = '${projectId}' AND evidence_kind = 'mcp_remote_boundary'`);
+      await settleOnce({ STORYOS_EXA_API_KEY: "test-only-exa-key" });
+      check(quiet, "author", "completed", "empty_answer", "available", null, ["research_artifact"]);
+    } finally {
+      await mcp.close();
+    }
+    const proposed = await start("Revise this passage: keep the voice.");
+    await settleRun(baseUrl, story, proposed);
+    // A past Proposal remains available when the final answer evidence is missing.
+    await queryStoryOSPostgres(`UPDATE storyos.tool_calls SET arguments = arguments - 'answer'
+      WHERE run_id IN ('${empty}', '${proposed}') AND function_name = 'finish'`);
+    check(proposed, "author", "completed", "result_recorded", "available", null, ["proposal"]);
+    check(empty, "author", "completed", "unknown", "missing");
 
     const paused = await postRun(baseUrl, fetchImpl, projectId, story.key(),
       runRequest(story.chapterIds[0] ?? "", story.key(), "Private request"));
