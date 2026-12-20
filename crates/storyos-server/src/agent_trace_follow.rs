@@ -1,13 +1,19 @@
 //! One local follow. The client accepts one snapshot at a time.
 
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
+use storyos_application::CreateAgentRunError;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::{LOCAL_TIMEOUT, Reader, admit_agent_run_read, attempt, project_reader, tool_call};
 use crate::run_watch::{QUIET_WATCH, RunWatches};
+
+enum Failure {
+    Denied,
+    Unavailable,
+}
 
 /// Register before the first read. A disconnect drops the registration, even during a checkout.
 pub(super) async fn send(
@@ -18,7 +24,11 @@ pub(super) async fn send(
     run_id: String,
 ) -> Option<()> {
     let state = &reader.state;
-    let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
+    let admit = || admit_agent_run_read(state, &headers, &project_id).map_err(|_| Failure::Denied);
+    let Ok(scope) = admit() else {
+        let _ = timeout(LOCAL_TIMEOUT, stream.write_all(b"\n")).await;
+        return None;
+    };
     let registration = RunWatches::register(&state.run_watches);
     let mut last = None;
     let mut quiet = Instant::now();
@@ -35,27 +45,42 @@ pub(super) async fn send(
         };
         let advance = async {
             let _read = reader.checkout.lock().await;
-            if admit_agent_run_read(state, &headers, &project_id).ok()? != scope {
-                return None;
+            if admit()? != scope {
+                return Err(Failure::Denied);
             }
-            let store = project_reader(state).await.ok()?;
-            let page = store.agent_trace_progress(&scope, &run_id).await.ok()??;
-            if admit_agent_run_read(state, &headers, &project_id).ok()? != scope {
-                return None;
+            let store = project_reader(state).await.map_err(|error| {
+                if error.0.is_server_error() || error.0 == StatusCode::TOO_MANY_REQUESTS {
+                    Failure::Unavailable
+                } else {
+                    Failure::Denied
+                }
+            })?;
+            let page = store
+                .agent_trace_progress(&scope, &run_id)
+                .await
+                .map_err(|error| match error {
+                    CreateAgentRunError::BindingConflict => Failure::Denied,
+                    CreateAgentRunError::Unavailable(_) => Failure::Unavailable,
+                })?
+                .ok_or(Failure::Denied)?;
+            if admit()? != scope {
+                return Err(Failure::Denied);
             }
-            Some(page)
+            Ok(page)
         };
         let read = tokio::select! {
             biased;
             _ = stream.read_u8() => return None,
             result = timeout(LOCAL_TIMEOUT, advance) => result.ok()?,
         };
-        let Some(page) = read else {
-            // A blank line ends a previously admitted follow. A transport cut has no such line.
-            if last.is_some() {
+        let page = match read {
+            Ok(page) => page,
+            Err(Failure::Unavailable) => return None,
+            Err(Failure::Denied) => {
+                // Only an explicit refusal sends a blank line. A transport or store failure closes the stream.
                 let _ = timeout(LOCAL_TIMEOUT, stream.write_all(b"\n")).await;
+                return None;
             }
-            return None;
         };
         let terminal = page.steps.kind.trace_finished(page.steps.state);
         let view = snapshot(&project_id, &run_id, page);

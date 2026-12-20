@@ -4,10 +4,10 @@
 import datetime as dt
 import json
 import os
+import select
 import socket
 import stat
 import sys
-import time
 
 
 def summary(record):
@@ -197,41 +197,65 @@ def connect(client, directory):
     client.connect("reader")
 
 
+def wait_for_reader(seconds, client=None):
+    """Stop on a closed output pipe, including during a reconnect delay."""
+    poll = select.poll()
+    mode = os.fstat(sys.stdout.fileno()).st_mode
+    if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode):
+        poll.register(sys.stdout, select.POLLERR | select.POLLHUP)
+    if client is not None:
+        poll.register(client, select.POLLIN)
+    events = poll.poll(seconds * 1000)
+    if any(fd == sys.stdout.fileno() for fd, _ in events):
+        sys.exit(0)
+    if client is not None and not events:
+        raise socket.timeout()
+
+
+def snapshot(client):
+    # The Server waits for an acknowledgement before it sends another line.
+    line = bytearray()
+    while not line.endswith(b"\n"):
+        wait_for_reader(40, client)
+        part = client.recv(65536)
+        if not part:
+            raise ConnectionError()
+        line.extend(part)
+    if line == b"\n":
+        sys.exit("Agent Trace unavailable.")
+    return json.loads(line)
+
+
 def follow(directory, request, text):
     received = False
     delay = 0
     while True:
-        if delay:
-            time.sleep(delay)
+        wait_for_reader(delay)
         try:
             with socket.socket(socket.AF_UNIX) as client:
                 client.settimeout(40)
                 connect(client, directory)
                 client.sendall(request)
-                with client.makefile("rb") as response:
-                    first = True
-                    while True:
-                        line = response.readline()
-                        if line == b"\n" or (first and not line):
-                            sys.exit("Agent Trace unavailable.")
-                        if not line.endswith(b"\n"):
-                            break
-                        record = json.loads(line)
-                        if first and received:
-                            record["snapshot"] = "reconnect"
-                            record["gaps"].append("reconnect")
-                        first = False
-                        received = True
+                first = True
+                while True:
+                    record = snapshot(client)
+                    if first and received:
+                        record["snapshot"] = "reconnect"
+                        record["gaps"].append("reconnect")
+                    else:
+                        # Repeated cuts after the opening snapshot still need the longer delay.
                         delay = 0
-                        try:
-                            print(progress(record) if text else json.dumps(record, separators=(",", ":")), flush=True)
-                        except BrokenPipeError:
-                            with open(os.devnull, "w") as sink:
-                                os.dup2(sink.fileno(), sys.stdout.fileno())
-                            return
-                        if record["terminal"]:
-                            return
-                        client.sendall(b"\n")
+                    first = False
+                    received = True
+                    try:
+                        print(progress(record) if text else json.dumps(record, separators=(",", ":")), flush=True)
+                    except BrokenPipeError:
+                        with open(os.devnull, "w") as sink:
+                            os.dup2(sink.fileno(), sys.stdout.fileno())
+                        return
+                    if record["terminal"]:
+                        return
+                    client.sendall(b"\n")
         except (ConnectionError, FileNotFoundError, socket.timeout):
             if not received:
                 raise

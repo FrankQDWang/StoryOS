@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+
+import { expect, onTestFinished } from "vitest";
 
 import type { TestStory } from "./http-harness.ts";
 
@@ -43,24 +46,42 @@ export function checkSummary(directory: string, story: TestStory, run: string, k
 export async function openFollow(directory: string, story: TestStory, run: string, ...flags: string[]) {
   const child = spawn("python3", [command, directory, story.baseUrl, "follow", story.projectId, run, ...flags],
     { timeout: 60_000 });
-  let stdout = "", stderr = "";
-  child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+  const lines: string[] = [];
+  let stderr = "";
+  createInterface({ input: child.stdout }).on("line", (line: string) => lines.push(line));
   child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
   const end = once(child, "close");
-  const first = once(child.stdout, "data");
+  onTestFinished(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await end;
+  });
+  // The wait is shorter than one quiet interval. Only a notification can satisfy a change check.
+  const until = (seen: (lines: string[]) => boolean) =>
+    expect.poll(() => seen(lines), { timeout: 5_000 }).toBe(true);
   child.stdin.end(story.session);
-  await Promise.race([first, end]);
-  assert.ok(stdout.includes(run), "expected an initial snapshot");
+  await until((lines) => lines[0]?.includes(run) === true);
   return {
+    until,
     async stop() {
       child.kill();
       await end;
     },
+    async closePipe() {
+      child.stdout.destroy();
+      await until(() => child.exitCode !== null);
+      assert.deepEqual(await end, [0, null]);
+    },
+    async denied() {
+      await until(() => child.exitCode !== null);
+      assert.deepEqual(await end, [1, null]);
+      assert.equal(stderr, "Agent Trace unavailable.\n");
+      return lines;
+    },
     async done() {
       assert.deepEqual(await end, [0, null]);
       assert.equal(stderr, "");
-      assert.doesNotMatch(stdout, /private|session-a|SCRIPT:|Kept the narrator voice/i);
-      return stdout.trimEnd().split("\n");
+      assert.doesNotMatch(lines.join("\n"), /private|session-a|SCRIPT:|Kept the narrator voice/i);
+      return lines;
     },
   };
 }

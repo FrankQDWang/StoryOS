@@ -30,13 +30,7 @@ impl PostgresProjectReader {
     }
 }
 
-async fn progress(
-    client: &Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<Option<AgentTraceProgress>, CreateAgentRunError> {
-    let row = client.query_opt(
-        "SELECT (SELECT position::text FROM (
+const CURSORS: &str = "SELECT (SELECT position::text FROM (
             SELECT DISTINCT decision_position AS position FROM storyos.model_attempts
              WHERE (owner_user_id, project_id, run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
              ORDER BY decision_position DESC OFFSET $4 LIMIT 1
@@ -48,10 +42,26 @@ async fn progress(
         WHERE (owner_user_id, project_id, run_id) = ($1::text::uuid, $2::text::uuid, $3::text::uuid)
           AND current_user = 'storyos_runtime' AND session_user = current_user
           AND row_security_active('storyos.agent_runs') AND row_security_active('storyos.tool_calls')
-          AND row_security_active('storyos.model_attempts')",
-        &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &run_id,
-          &agent_trace_steps::PAGE_SIZE, &agent_trace_calls::PAGE_SIZE],
-    ).await.map_err(agent_run_database_error)?;
+          AND row_security_active('storyos.model_attempts')";
+
+async fn progress(
+    client: &Client,
+    scope: &ProjectScope,
+    run_id: &str,
+) -> Result<Option<AgentTraceProgress>, CreateAgentRunError> {
+    let row = client
+        .query_opt(
+            CURSORS,
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+                &agent_trace_steps::PAGE_SIZE,
+                &agent_trace_calls::PAGE_SIZE,
+            ],
+        )
+        .await
+        .map_err(agent_run_database_error)?;
     let Some(row) = row else { return Ok(None) };
     let steps_after: Option<String> = row.get("steps_after");
     let calls_after: Option<String> = row.get("calls_after");

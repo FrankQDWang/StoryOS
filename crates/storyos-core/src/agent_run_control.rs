@@ -19,7 +19,7 @@ pub enum AgentRunStatus {
 }
 
 impl AgentRunStatus {
-    /// A terminal Run cannot take another steering input.
+    /// The Run has reached its final state. A pause or a wait can still end.
     pub fn terminal(self) -> bool {
         match self {
             Self::Completed | Self::Refused | Self::Cancelled => true,
@@ -145,10 +145,13 @@ pub fn classify_steer_agent_run(
     lifecycle: AgentRunStatus,
     reader: SteeringReader,
 ) -> TransitionOutcome<Infallible, SteerAgentRunNoEffect, SteerAgentRunConflict, Infallible> {
-    if lifecycle.terminal() || reader == SteeringReader::NoOrdinaryRunStep {
-        TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun)
-    } else {
-        TransitionOutcome::NoEffect(SteerAgentRunNoEffect::SteeringRetained)
+    match (lifecycle.terminal(), reader) {
+        (false, SteeringReader::OrdinaryRunStep) => {
+            TransitionOutcome::NoEffect(SteerAgentRunNoEffect::SteeringRetained)
+        }
+        (true, _) | (false, SteeringReader::NoOrdinaryRunStep) => {
+            TransitionOutcome::Conflicted(SteerAgentRunConflict::TerminalRun)
+        }
     }
 }
 

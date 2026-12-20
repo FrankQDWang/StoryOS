@@ -14,6 +14,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex, Semaphore};
 
+use crate::create_agent_run::admit_agent_run_read;
+use crate::{ServerConfig, ServerState, WebAssetSet, canonical_uuid, project_reader};
+
 #[path = "agent_trace_follow.rs"]
 mod follow;
 
@@ -24,9 +27,6 @@ struct Reader {
     checkout: Mutex<()>,
     followers: Arc<Semaphore>,
 }
-
-use crate::create_agent_run::admit_agent_run_read;
-use crate::{ServerConfig, ServerState, WebAssetSet, canonical_uuid, project_reader};
 
 /// The same Server and Client Session Bindings for the Web and the local reader.
 pub fn router_with_agent_trace(
@@ -140,7 +140,7 @@ impl Symptom {
     }
 }
 
-// A refusal closes the stream without any bytes, including for a missing Run.
+// A refused follow gets a stop signal. A refused one-time read gets no bytes.
 async fn answer(reader: &Arc<Reader>, mut stream: UnixStream) -> Option<()> {
     let size = stream.read_u16().await.ok()?;
     let mut bytes = vec![0; usize::from(size)];

@@ -35,7 +35,7 @@ For an author Run, `result_kinds` lists the available Proposal, Research Artifac
 
 A counted blank answer gives `empty_answer`. A completed Run with a recorded effect but no answer record gives `result_recorded`. A settled response at the RunStep limit with a continuation, no Decision and no result gives `no_result` only when the evidence is complete. A missing Proposal or Research Artifact link alone gives `unknown` when there is no other result. A Subrun with no answer that its parent can use gives `no_result`, or `conversation_too_long` for that refusal.
 
-Each invocation checks the current session, the Origin, the Host and the Project Scope. A summary requires the selected Run in that Project. A Subrun also requires the stored request of its parent. Each read uses a read-only transaction. A refusal gives no record. The local listener permits one database read at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
+Each invocation checks the current session, the Origin, the Host and the Project Scope. A summary requires the selected Run in that Project. A Subrun also requires the stored request of its parent. Each read uses a read-only transaction. The command keeps no transcript. A refusal gives no record. The local listener permits one database read at a time and closes a stalled exchange after 15 seconds. Only the request has a two-byte length prefix.
 
 ## Follow one Run
 
@@ -45,7 +45,7 @@ python3 scripts/agent-trace.py "$trace_dir" "$origin" follow "$project" "$run" <
 
 Use `--text` for the same facts in short form. Each `run_progress` record gives the current state, the last four positions with Model Attempts and the last four ToolCalls in one snapshot. It gives no private content. The reader does not request an item, search Project Activity for the inputs or read a log.
 
-The first snapshot is `initial`. A Run Watch notice can cause a `change` if the view changed. The reader also reads again after 15 seconds without output and gives a `refresh`, even after a missed notice. After a connection ends during a follow, the command requests a new snapshot and marks it `reconnect`. It checks the socket again on each connection. After a failure to connect, it waits 1 second and doubles the wait to a maximum of 8 seconds. The limit for silence from the Server is 40 seconds.
+The first snapshot is `initial`. A Run Watch notice can cause a `change` if the view changed. The reader also reads again after 15 seconds without output and gives a `refresh`, even after a missed notice. After the first snapshot, a lost connection, an incomplete line or a temporary store failure starts recovery. The command waits 1 second, checks the socket again and requests a new snapshot. It marks that snapshot `reconnect`. For repeated cuts it doubles the wait to a maximum of 8 seconds. The next snapshot on a connection resets the wait. The limit for silence from the Server is 40 seconds. A refusal or a failure before the first snapshot stops the command.
 
 Use the Project, Run and Attempt or ToolCall ID to compare snapshots. Replace the previous view. A repeated ToolCall or token count gives no new effect or usage. Read `gaps` as follows.
 
@@ -54,7 +54,7 @@ Use the Project, Run and Attempt or ToolCall ID to compare snapshots. Replace th
 
 Each follow shares the existing Run Watch listener. The Server checks current access on each read. It permits up to four local follows and holds no database connection during a wait. Each reader has one pending notice and one snapshot to accept. The command acknowledges a snapshot after it writes the output. The Server waits up to 15 seconds for this acknowledgement. A slow reader can miss intermediate states.
 
-A refusal or a terminal Run ends the follow. Press Control-C to close the reader. This does not cancel the Run. With no reader, the Server does no Agent Trace reads.
+A terminal Run ends the follow. A paused author Run or one that waits for a decision can resume. The command keeps it open. Press Control-C or close the output pipe to stop the reader. This does not cancel the Run. With no reader, the Server does no Agent Trace reads.
 
 ## Read the Model Attempts of one Run
 
