@@ -169,6 +169,37 @@ python3 scripts/agent-trace.py "$trace_dir" "$origin" compare "$project" "$left"
 
 The reader checks both Runs in one snapshot and lists them in the order given. It checks the first version of the turn, the stored predecessor and the parent of a Subrun. A predecessor in another Conversation identifies a branch point. A capture has a `capture_source` link to the first and last source Runs that its record names. The reader infers no link to an ID between them. `no_direct_link` means that these records do not show a direct link. It does not exclude a shared path. The reader does not reconstruct older missing links from the order of IDs.
 
+## Explain a Run or compare two Runs
+
+```sh
+python3 scripts/agent-trace.py "$trace_dir" "$origin" steps "$project" "$run" --explain --text < "$SESSION_FILE"
+python3 scripts/agent-trace.py "$trace_dir" "$origin" compare "$project" "$left" "$right" --explain < "$SESSION_FILE"
+```
+
+Add `--gateway-log FILE` after `--explain` to include local gateway observations. Use `--text` last for the short form. Both forms use the same explanation. No finding changes a Run, a prompt, a model setting, validation or a budget. The command makes no model request and opens no private item.
+
+The Server reads the summary and the selected window of each Run in one Project Scope and one database snapshot. It checks the session again before it sends the records. The command uses the same comparisons locally for both output forms. The comparison gives the stored relation. The left Run supplies a reference for the right Run. This order gives no evidence of cause, time or equal tasks.
+
+### Locate a step
+
+Start with `assessment`. Check the Run state, the task outcome and the evidence separately. For example, `recorded` shows that the Host kept an answer, result or observation. It gives no guarantee of quality. A Memory capture at `step_limit` accepted no observations, even with a completed Run. That task failed. A missing outcome stays unknown. A valid `no_observation` means that the capture had no observation to keep.
+
+Each finding gives the Run, the step position if known, the available Attempt or ToolCall ID, the facts and an alternative explanation. Look up IDs with `steps` or `calls` for that Project and Run. A `reference` can point to the earlier refusal, another read, a recovery source or a comparison value. Within a step, the order of requests does not prove execution order.
+
+`first_observed_step` is the least position with a finding or a linked source in the selected evidence. It excludes a value used only for comparison. A null position means the evidence does not locate a step. Check `gaps` before you infer where a problem started.
+
+- Each window covers up to four positions with Attempts and up to 16 calls in the range. A comparison reads the first window of each Run. It omits the input history.
+- For `later_steps`, use `steps PROJECT RUN NEXT_STEP --explain` with the value of `next_step`. For `earlier_steps`, start without a cursor. For `later_calls`, continue with `calls PROJECT RUN NEXT_CALL`. Only the selected calls can show a repeated read.
+- A new command reads a new snapshot. Check the IDs and the current state. The first observed position in a later window can differ from the first occurrence in the Run. An empty list of findings gives no proof about omitted work.
+
+### Interpret the evidence
+
+- Repeated refusals name the same registered operation. A refusal in the context of a later call gives a stronger link. A `corrected_refusal` requires that link and a settled effect. This does not prove that the author accepted a Proposal. Several possible sources remain ambiguous.
+- A repeated read needs two settled reads with a stored result, the same registered operation and the same digest of validated arguments. No digest leaves the Server. A second check can be intentional.
+- A successor, a Retrieve or a rebuilt input shows a recovery action. Check the recorded observation separately. A partial output can still change. A recovery read does not count the original usage again.
+- The totals include each Attempt with reported usage once in this window. A missing count differs from zero. Check `missing` for gaps. To find a large increase, compare with the previous position of the same role in this window. In a comparison also check the same position and role on the left. Flag a value at least twice a positive reference. Compare input tokens of the same kind, total reported tokens or gateway microseconds. This ratio is a local search aid. It sets no execution limit.
+- `database_wait` stays unknown. A gateway span cannot attribute elapsed time to the database. For an active Run, use `follow PROJECT RUN --explain`. A `quiet_view` means that two views of a claimed Run on the same connection agree at a refresh. The interval starts after the reader acknowledges the first view. It measures the local wait. It cannot prove a stall. The check starts again after a reconnect and gives no flag for a pause or a wait for the author.
+
 ## Recover the reader
 
 If the directory exists or the socket cannot start, the Server logs a warning and continues to serve the author. It leaves the existing path alone. A listener that cannot accept a connection waits and tries again.

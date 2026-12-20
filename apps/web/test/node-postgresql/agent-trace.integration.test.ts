@@ -287,6 +287,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     } finally {
       await mcp.close();
     }
+    const repeated = await start("Revise these passages in the narrator voice. SCRIPT:propose_always_refused");
+    await settleRun(baseUrl, story, repeated);
     const proposed = await start("Revise these passages in the narrator voice. SCRIPT:propose_refused_once");
     const jsonFollow = await openFollow(directory, story, proposed);
     const textFollow = await openFollow(directory, story, proposed, "--text");
@@ -337,14 +339,13 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const fix = corrected.findings.find((item: { kind: string }) => item.kind === "corrected_refusal");
     assert.deepEqual([corrected.runs[0].assessment, corrected.runs[0].first_observed_step,
       fix.tool_call_id, fix.reference.tool_call_id], ["recorded", "0", correction.tool_call_id, refusal.tool_call_id]);
-    const repeated = await start("Revise the title. SCRIPT:propose_always_refused");
-    await settleRun(baseUrl, story, repeated);
     const compared = explain("compare", proposed, repeated);
     assert.ok(compared.findings.some((item: { kind: string, run_id: string }) =>
       item.kind === "repeated_refusal" && item.run_id === repeated));
     assert.ok(compared.runs[1].gaps.includes("later_steps"));
     const lastPage = explain("steps", repeated, compared.runs[1].next_step);
     assert.ok(lastPage.runs[0].gaps.includes("earlier_steps"));
+    assert.equal(lastPage.runs[0].scope, "selected_window");
     const repeatRead = await start("SCRIPT:read_chapter 1;1");
     await settleRun(baseUrl, story, repeatRead);
     const reread = explain("steps", repeatRead);
@@ -360,6 +361,8 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const timed = steps(repeatRead, "--explain", "--gateway-log", diagnostic).explanation;
     const slower = timed.findings.find((item: { kind: string }) => item.kind === "longer_gateway");
     assert.deepEqual([slower.facts.before, slower.facts.after, timed.database_wait], [1000, 3000, "unknown"]);
+    const timedText = output(directory, story, "compare", proposed, repeatRead, "--explain", "--gateway-log", diagnostic, "--text");
+    assert.ok(timedText.includes("kind=longer_gateway") && timedText.includes("before=1000 after=3000"));
     // Read one item through the command. The other fields of the same source must stay out.
     const model = traced.attempts.at(-1).attempt_id;
     const selected = JSON.parse(await queryStoryOSPostgres(`

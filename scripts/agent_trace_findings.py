@@ -126,6 +126,9 @@ def report(source, after, findings):
         missing.append("outcome_or_result")
     if not attempts:
         missing.append("attempts")
+    if any(item["role"] in ("retrieval", "late_retrieval", "successor") and not item["related_attempt_id"]
+           for item in attempts):
+        missing.append("recovery_link")
     if any(item["gateway_elapsed_us"] is None for item in attempts):
         missing.append("gateway_time")
     if any(not call["operation"] or not call["attempt_id"] or call["result"] == "missing" for call in source["calls"]):
@@ -142,7 +145,8 @@ def report(source, after, findings):
     first = min((position for position in positions if position is not None), key=int, default=None)
     return dict(run_id=source["run_id"], run_kind=source["run_kind"], state=source["state"],
                 outcome=source["task_outcome"], evidence=source["evidence"], assessment=assessment(source),
-                first_observed_step=first, after=after, next_step=source["next_step"], next_call=source["next_call"],
+                result_kinds=source.get("result_kinds", []), first_observed_step=first, scope="selected_window",
+                after=after, next_step=source["next_step"], next_call=source["next_call"],
                 gaps=gaps, missing=missing, attempts=len(attempts), calls=len(source["calls"]),
                 reported_attempts=len(reported),
                 reported_input_tokens=sum(u["input_tokens"] for u in reported.values()) if reported else None,
