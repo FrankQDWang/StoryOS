@@ -157,6 +157,29 @@ async fn only_the_read_of_one_model_attempt_takes_the_evidence_from_the_database
     let (attempt, attempt_sent) = read(&reader, &answers, run, selection).await;
     let evidence = attempt.model.unwrap().evidence.unwrap();
 
+    answers.lock().unwrap().clear();
+    let page = reader
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, successor] = page.attempts.as_slice() else {
+        panic!("expected two Attempts")
+    };
+    // A shared Invocation and position cannot replace the missing predecessor link.
+    assert_eq!(
+        (
+            original.request,
+            successor.request,
+            successor.related_attempt_id.as_ref()
+        ),
+        (true, true, None)
+    );
+    let replies = answers.lock().unwrap();
+    for marker in [SENT, WIRE, SUCCESSOR_SENT, SUCCESSOR_WIRE] {
+        assert!(!String::from_utf8_lossy(&replies).contains(marker));
+    }
+
     assert_eq!(current.model.unwrap().evidence, None);
     assert_eq!(
         (direct_sent, current_sent, attempt_sent),

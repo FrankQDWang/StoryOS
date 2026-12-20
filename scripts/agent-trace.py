@@ -69,12 +69,14 @@ def steps(record):
             tokens += f":{usage['input_tokens']}/{usage['output_tokens']}"
         links = "".join(f" {name}={item[name]}" for name in (
             "decision_id", "related_attempt_id", "retrieval", "compaction", "installed_from") if item[name])
+        if item["role"] in ("retrieval", "late_retrieval", "successor", "abort", "successor_abort") and not item["related_attempt_id"]:
+            links += " related_attempt_id=unknown"
         flags = "".join(f" {name}" for name in ("rebuilt", "late_evidence") if item[name])
         timing = item["gateway_elapsed_us"]
         count = item["output_items"]
         lines.append(f"step {item['position']} {item['role']} {item['attempt_id']} invocation={item['invocation_id']} "
                      f"{item['dispatch']} observation={item['observation'] or 'unknown'}{links}{flags} "
-                     f"request={item['request']} output_items={count if count is not None else 'unknown'} "
+                     f"request={item['request']} output={item['output']} output_items={count if count is not None else 'unknown'} "
                      f"usage={tokens} cost=unknown duration_us=unknown "
                      f"gateway_elapsed_us={timing if timing is not None else 'unknown'}")
     return "\n".join(lines)

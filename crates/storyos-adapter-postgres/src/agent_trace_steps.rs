@@ -24,6 +24,7 @@ pub struct AgentTraceAttempt {
     pub late_evidence: bool,
     pub request: bool,
     pub output_items: Option<i32>,
+    pub partial_output: bool,
     pub usage: ModelUsage,
 }
 
@@ -88,6 +89,9 @@ SELECT run.run_kind, run.status, run.initial, (SELECT count(*) FROM positions) >
             THEN p.original_result_retrieval->>'disposition' END AS retrieval,
        COALESCE(jsonb_typeof(p.wire->'serialized_payload') = 'string', false) AS request,
        CASE WHEN jsonb_typeof(p.items) = 'array' THEN jsonb_array_length(p.items) END AS output_items,
+       COALESCE(p.items @? '$[*] ? (@.state != \"complete\")'
+             OR p.result = 'incomplete' OR p.observation = 'outcome_unknown'
+             OR a.dispatch_state = 'uncertain', false) AS partial_output,
        CASE WHEN p.usage->>'kind' IN ('reported','estimated') THEN p.usage->>'kind' END AS usage_kind,
        CASE WHEN jsonb_typeof(p.usage->'input_tokens') = 'number' THEN p.usage->>'input_tokens' END AS input_tokens,
        CASE WHEN jsonb_typeof(p.usage->'output_tokens') = 'number' THEN p.usage->>'output_tokens' END AS output_tokens
@@ -168,6 +172,7 @@ async fn steps(
             late_evidence: row.get("late_evidence"),
             request: row.get("request"),
             output_items: row.get("output_items"),
+            partial_output: row.get("partial_output"),
             usage: usage(row),
         });
     }

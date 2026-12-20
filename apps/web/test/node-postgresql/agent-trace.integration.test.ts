@@ -174,8 +174,22 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const rendered = output(directory, story, "steps", recovered, "--gateway-log", diagnostic, "--text");
     assert.ok(rendered.includes("gateway_elapsed_us=" + dispatch.elapsed_us) && rendered.includes("usage=reported:0/0"));
     for (const item of page.attempts) assert.ok(rendered.includes(item.attempt_id));
-    writeFileSync(diagnostic, logged + logged);
-    assert.equal(steps(recovered, "--gateway-log", diagnostic).attempts[2].gateway_elapsed_us, null);
+    for (const ambiguous of [logged + logged, logged.replaceAll(projectId, randomUUID())]) {
+      writeFileSync(diagnostic, ambiguous);
+      assert.equal(steps(recovered, "--gateway-log", diagnostic).attempts[2].gateway_elapsed_us, null);
+    }
+    const partial = await start("SCRIPT:retrieve-incomplete");
+    await settleOnce();
+    const gap = steps(partial);
+    const retrieved = gap.attempts[1];
+    assert.deepEqual([gap.state, retrieved.role, retrieved.observation, retrieved.output,
+      retrieved.output_items, retrieved.related_attempt_id],
+      ["waiting", "retrieval", "incomplete", "partial", 1, gap.attempts[0].attempt_id]);
+    assert.match(output(directory, story, "steps", partial, "--text"), /observation=incomplete .*output=partial/);
+    await story.send("cancelAgentRun", { path: { runId: partial }, request: {
+      command_schema: "storyos.command.cancel-agent-run.request.v1", cancel_agent_run_input: story.binding(),
+    } });
+    await drainLeftoverWork();
     const empty = await start("SCRIPT:empty_final_answer");
     await settleRun(baseUrl, story, empty);
     check(empty, "author", "completed", "empty_answer", "available");

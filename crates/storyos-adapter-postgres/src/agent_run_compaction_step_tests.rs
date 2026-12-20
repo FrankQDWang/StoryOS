@@ -42,6 +42,27 @@ async fn the_first_run_step_with_a_prior_response_installs_the_summary_and_the_r
             &[&run_id],
         )
         .await;
+        let page = store
+            .agent_trace_steps(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let summary = &page.attempts[position];
+        let later = &page.attempts[position + 1];
+        assert_eq!(
+            (
+                summary.role.as_str(),
+                summary.compaction.as_deref(),
+                later.role.as_str(),
+                later.installed_from.as_ref()
+            ),
+            (
+                "compaction",
+                Some("installed"),
+                "decision",
+                Some(&summary.attempt_id)
+            ),
+        );
         let steps = steps(&admin, &run_id).await;
         // The later request sends no prior response, and the RunStep after it continues it.
         let prior: Vec<_> = steps

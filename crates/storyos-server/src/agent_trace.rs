@@ -288,6 +288,12 @@ fn attempt(item: &storyos_adapter_postgres::AgentTraceAttempt) -> Value {
         }
         ModelUsage::Unknown => json!({"kind":"unknown"}),
     };
+    let output = match item.output_items {
+        None => "missing",
+        Some(0) => "empty",
+        Some(_) if item.partial_output => "partial",
+        Some(_) => "stored",
+    };
     json!({
         "kind": "model_attempt", "position": item.position.to_string(), "role": item.role,
         "attempt_id": item.attempt_id, "invocation_id": item.invocation_id,
@@ -296,7 +302,7 @@ fn attempt(item: &storyos_adapter_postgres::AgentTraceAttempt) -> Value {
         "late_evidence": item.late_evidence, "rebuilt": item.rebuilt,
         "compaction": item.compaction, "installed_from": item.installed_from,
         "request": if item.request { "stored" } else { "missing" },
-        "output_items": item.output_items, "usage": usage, "cost": null, "duration_us": null,
+        "output": output, "output_items": item.output_items, "usage": usage, "cost": null, "duration_us": null,
         "gateway_elapsed_us": null,
     })
 }
