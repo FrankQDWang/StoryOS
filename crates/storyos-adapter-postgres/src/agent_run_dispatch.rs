@@ -52,8 +52,7 @@ impl ModelDispatchStore for PostgresProjectReader {
                 WorkPhase::ToolCalls => return Ok(NextDispatchWork::ToolCalls),
                 WorkPhase::BetweenSteps(position) => {
                     checked_step = Some(position);
-                    if self.should_give_way(position, adapters).await? {
-                        self.give_back(claim).await?;
+                    if self.give_way_if_needed(claim, position, adapters).await? {
                         return Ok(NextDispatchWork::Settled(CompleteAgentRun::Settled));
                     }
                 }

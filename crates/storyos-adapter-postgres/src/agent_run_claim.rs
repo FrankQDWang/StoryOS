@@ -20,7 +20,7 @@ static SCOPE_WITH_WAIT: LazyLock<String> =
     LazyLock::new(|| format!("{WORKER_SCOPE}, {COMMAND_WAITING} AS command_waiting"));
 static INDEX_WAIT: LazyLock<String> = LazyLock::new(|| format!("SELECT {COMMAND_WAITING}"));
 
-/// Set Worker Scope and sample the same command wait for a claim and between Memory steps.
+/// Set Worker Scope and sample the same command wait for a claim and before a new Memory request.
 pub(crate) async fn worker_scope_with_wait(
     client: &impl crate::statement_cache::GenericClient,
 ) -> Result<BackgroundWork, tokio_postgres::Error> {

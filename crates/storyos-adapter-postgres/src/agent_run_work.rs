@@ -20,8 +20,8 @@ pub(crate) enum WorkPhase {
     Abort(CommittedCancellation),
     /// The durable Decision has unresolved ToolCalls for the Tool Gateway.
     ToolCalls,
-    /// A background Run is between two RunSteps at this position, before the request of the
-    /// next RunStep. It can give its claim back for work of the author.
+    /// This background Run has no Attempt at this position. It can give its claim back
+    /// before a new request, also at position zero.
     BetweenSteps(u64),
 }
 
