@@ -21,7 +21,7 @@ const PREVIOUSLY_OMITTED_OPERATIONS: [&str; 6] = [
 
 #[test]
 fn fixture_corpus_digest_covers_every_golden_wire_fixture() {
-    let generated = super::tests::generated_examples();
+    let generated = super::tests::all_generated_files();
     let digest_paths = fixture_files(&release1_protocol_profile())
         .into_iter()
         .map(|(path, _)| path)

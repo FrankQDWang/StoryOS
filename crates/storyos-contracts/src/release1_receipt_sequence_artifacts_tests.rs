@@ -1,6 +1,6 @@
 //! The published shape of the Receipt Author Action sequence (#1680).
 
-use super::tests::{GeneratedFiles, generated_examples};
+use super::tests::{GeneratedFiles, all_generated_files};
 use crate::release1_author_edit::DomainReceiptResult;
 use crate::release1_undo_latest_author_action::{
     UndoLatestAuthorActionConflictReason, UndoLatestAuthorActionEffect,
@@ -19,7 +19,7 @@ fn each_schema_with_a_receipt_gives_the_sequence_one_nullable_shape() {
         {"type": "string", "pattern": crate::release1_wire::U64_WIRE},
         {"type": "null"},
     ]});
-    let generated = generated_examples();
+    let generated = all_generated_files();
     let mut checked = 0;
     for path in generated
         .keys()
@@ -47,7 +47,7 @@ fn each_schema_with_a_receipt_gives_the_sequence_one_nullable_shape() {
 /// unavailable Undo, as the Server writes each one.
 #[test]
 fn the_undo_response_schema_accepts_each_receipt_sequence_of_undo() {
-    let generated = generated_examples();
+    let generated = all_generated_files();
     let schema = json(
         generated,
         &format!("{SCHEMA_DIRECTORY}/undo-latest-author-action-response.schema.json"),
