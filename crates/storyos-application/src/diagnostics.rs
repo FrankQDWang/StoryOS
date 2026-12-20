@@ -327,6 +327,8 @@ impl DiagnosticField for crate::CompleteAgentRun {
         match self {
             Self::Settled => "settled",
             Self::AlreadySettled => "already_settled",
+            Self::DeferredForCommand => "deferred_for_command",
+            Self::DeferredForAuthorRun => "deferred_for_author_run",
         }
     }
 }

@@ -148,7 +148,7 @@ export async function setup(baseUrl, mode) {
     createInterface({ input: worker.stderr }).on("line", (line) => {
       const { fields, span } = JSON.parse(line);
       if (fields.message === "Worker background work deferred for a command lock wait") ++events.deferred;
-      if (fields.message === "Worker background work resumed") ++events.resumed;
+      if (fields.message === "Worker background work can continue after a command lock wait") ++events.resumed;
       if (fields.message === "close" && span?.name === "dispatch" && span.project_id === project.projectId) {
         if (span.request_kind !== "create" || span.observation !== "terminal" || dispatched.has(span.run_id)) {
           ++unexpected;
@@ -165,14 +165,17 @@ export async function setup(baseUrl, mode) {
     'attempts', (SELECT count(*) FROM storyos.model_attempts WHERE ${scope}
       AND run_id IN (SELECT run_id FROM storyos.memory_captures WHERE ${scope})))
     FROM storyos.memory_captures AS c WHERE ${scope}`));
-  const recovered = async () => {
+  const checkClaims = async (expectedCapture) => {
     await until(async () => await lease() === "completed 2"
-      && await sql(`SELECT count(*) FROM storyos.agent_runs WHERE ${scope} AND run_kind = 'memory_capture'
-        AND status = 'completed' AND claim_generation = 2`) === "1", "The Worker did not recover both Runs.");
+      && await sql(`SELECT status || ' ' || claim_generation FROM storyos.agent_runs
+        WHERE ${scope} AND run_kind = 'memory_capture' AND claim_generation >= 2
+        AND lease_expires_at IS NULL`) === expectedCapture, `Expected author Run completed 2 and capture ${expectedCapture}.`);
     assert.equal(await sql(`SELECT count(*) FROM storyos.model_attempts WHERE ${run}`), "1");
   };
   async function finish(worker, restart) {
-    await recovered();
+    // The expired capture has no Attempt. In control mode it completes on its second claim.
+    // In background mode it releases that claim and stays queued until the wait ends.
+    await checkClaims(mode === "control" ? "completed 2" : "queued 2");
     const during = await state();
     const current = await captures();
     const empty = { queued: 0, due: 0, index: { mark, claim: 1, fence: 1, completed: mark, leased: false } };
@@ -184,10 +187,10 @@ export async function setup(baseUrl, mode) {
       assert.deepEqual([dispatched.size, unexpected], [4, 0]);
       return { initial, during, current, retries, requests: dispatched.size };
     }
-    assert.deepEqual(during, initial);
+    assert.deepEqual(during, { ...initial, queued: 2 });
     assert.ok(await marker() === marked);
-    assert.deepEqual(current, { settled: 1, conversations: 2, attempts: 1 });
-    assert.equal(dispatched.size, 2);
+    assert.deepEqual(current, { settled: 0, conversations: 2, attempts: 0 });
+    assert.equal(dispatched.size, 1);
     assert.equal(events.deferred, 1);
     const oneShot = await pass();
     assert.ok(oneShot.includes("Worker background work deferred for a command lock wait"));
@@ -198,14 +201,14 @@ export async function setup(baseUrl, mode) {
     restart();
     await until(() => events.deferred === 2, "The next Worker did not defer.");
     const restarted = await state();
-    assert.deepEqual(restarted, initial);
+    assert.deepEqual(restarted, during);
     assert.ok(await marker() === marked);
     let delay, catchUp, retries;
     await withOtherWait(async () => {
       const end = performance.now();
       delay = Math.round(end - started);
       retries = await unlock();
-      await until(() => events.resumed === 1, "The Worker did not resume.");
+      await until(() => events.resumed === 1, "The Worker did not report the end of the command lock wait.");
       await until(async () => (await captures()).settled === 3 && (await state()).index.completed === mark,
         "The Worker did not catch up.");
       catchUp = Math.round(performance.now() - end);
@@ -215,7 +218,7 @@ export async function setup(baseUrl, mode) {
     const completed = await captures();
     assert.deepEqual(completed, full);
     assert.deepEqual(events, { deferred: 2, resumed: 1 });
-    await recovered();
+    await checkClaims("completed 3");
     assert.deepEqual([dispatched.size, unexpected], [4, 0]);
     return { initial, during, restarted, current, delay, catchUp, after, completed, events, retries, requests: dispatched.size };
   }

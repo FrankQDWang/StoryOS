@@ -12,11 +12,13 @@ pub struct ClaimedAgentRun {
     pub fence_token: i64,
 }
 
-/// Settlement of one claimed AgentRun.
+/// Result of one Worker claim. A deferred Run stays queued at the same RunStep.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CompleteAgentRun {
     Settled,
     AlreadySettled,
+    DeferredForCommand,
+    DeferredForAuthorRun,
 }
 
 /// Failure while completing one claimed AgentRun.
