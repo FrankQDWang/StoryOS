@@ -19,6 +19,9 @@ use crate::{ServerConfig, ServerState, WebAssetSet, canonical_uuid, project_read
 
 #[path = "agent_trace_follow.rs"]
 mod follow;
+#[cfg(test)]
+#[path = "agent_trace_tests.rs"]
+mod tests;
 #[path = "agent_trace_views.rs"]
 mod views;
 
@@ -162,15 +165,31 @@ async fn answer(reader: &Arc<Reader>, mut stream: UnixStream) -> Option<()> {
         return Some(());
     }
     let mut extra = [0];
-    let record = tokio::select! {
+    let (scope, record) = tokio::select! {
         _ = stream.read(&mut extra) => return None,
         value = async {
             let _read = reader.checkout.lock().await;
-            read(&reader.state, headers, project_id, request.operation).await
+            let scope = admit_agent_run_read(&reader.state, &headers, &project_id).ok()?;
+            let record = read(&reader.state, &scope, request.operation).await?;
+            Some((scope, record))
         } => value?,
     };
-    let mut line = serde_json::to_vec(&record).ok()?;
+    send_one(&reader.state, &headers, &scope, &record, stream).await
+}
+
+async fn send_one(
+    state: &ServerState,
+    headers: &HeaderMap,
+    scope: &crate::ApplicationScope,
+    record: &Value,
+    mut stream: UnixStream,
+) -> Option<()> {
+    let mut line = serde_json::to_vec(record).ok()?;
     line.push(b'\n');
+    // The session can change while the reader waits for the store or prepares the answer.
+    if admit_agent_run_read(state, headers, scope.project_id.as_ref()).ok()? != *scope {
+        return None;
+    }
     stream.write_all(&line).await.ok()
 }
 
@@ -197,11 +216,10 @@ fn source(request: &Request) -> Option<(HeaderMap, String)> {
 
 async fn read(
     state: &ServerState,
-    headers: HeaderMap,
-    project_id: String,
+    scope: &crate::ApplicationScope,
     operation: Operation,
 ) -> Option<Value> {
-    let scope = admit_agent_run_read(state, &headers, &project_id).ok()?;
+    let project_id = scope.project_id.as_ref();
     let reader = project_reader(state).await.ok()?;
     let run_id = match operation {
         Operation::Follow { .. } => return None,
@@ -216,13 +234,10 @@ async fn read(
                 return None;
             }
             let evidence = reader
-                .agent_trace_evidence(&scope, &run_id, right.as_deref(), after)
+                .agent_trace_evidence(scope, &run_id, right.as_deref(), after)
                 .await
                 .ok()??;
-            if admit_agent_run_read(state, &headers, &project_id).ok()? != scope {
-                return None;
-            }
-            return views::evidence(&project_id, &run_id, after, evidence);
+            return views::evidence(project_id, &run_id, after, evidence);
         }
         Operation::Item {
             run_id,
@@ -246,13 +261,9 @@ async fn read(
             };
             let id = canonical_uuid(id.as_deref().unwrap_or(&run_id)).ok()?;
             let selected = reader
-                .agent_trace_item(&scope, &run_id, &id, item)
+                .agent_trace_item(scope, &run_id, &id, item)
                 .await
                 .ok()??;
-            // A session can end while the reader waits for the pool.
-            if admit_agent_run_read(state, &headers, &project_id).ok()? != scope {
-                return None;
-            }
             let mut record = json!({
                 "kind": "private_item", "project_id": project_id, "run_id": run_id,
                 "source": source, "id": id, "index": index, "field": field,
@@ -266,7 +277,7 @@ async fn read(
             let right = canonical_uuid(&right).ok()?;
             let runs = reader
                 .agent_trace_candidates(
-                    &scope,
+                    scope,
                     AgentTraceSelection::Pair {
                         left: &left,
                         right: &right,
@@ -275,7 +286,7 @@ async fn read(
                 .await
                 .map_err(crate::create_agent_run::agent_run_read_error)
                 .ok()??;
-            return views::comparison(&project_id, &left, &runs);
+            return views::comparison(project_id, &left, &runs);
         }
         Operation::Find {
             from_us,
@@ -289,7 +300,7 @@ async fn read(
             let after = after.as_deref().map(canonical_uuid).transpose().ok()?;
             let mut page = reader
                 .agent_trace_candidates(
-                    &scope,
+                    scope,
                     AgentTraceSelection::Page {
                         after: after.as_deref(),
                     },
@@ -337,7 +348,7 @@ async fn read(
             let run_id = canonical_uuid(&run_id).ok()?;
             let after = after.as_deref().map(canonical_uuid).transpose().ok()?;
             let page = reader
-                .agent_trace_calls(&scope, &run_id, after.as_deref())
+                .agent_trace_calls(scope, &run_id, after.as_deref())
                 .await
                 .map_err(crate::create_agent_run::agent_run_read_error)
                 .ok()??;
@@ -355,20 +366,20 @@ async fn read(
         Operation::Steps { run_id, after } => {
             let run_id = canonical_uuid(&run_id).ok()?;
             let page = reader
-                .agent_trace_steps(&scope, &run_id, after)
+                .agent_trace_steps(scope, &run_id, after)
                 .await
                 .map_err(crate::create_agent_run::agent_run_read_error)
                 .ok()??;
-            return Some(views::steps(&project_id, &run_id, after, page));
+            return Some(views::steps(project_id, &run_id, after, page));
         }
         Operation::Summary { run_id } => canonical_uuid(&run_id).ok()?,
     };
     let run = reader
-        .agent_trace_summary(&scope, &run_id)
+        .agent_trace_summary(scope, &run_id)
         .await
         .map_err(crate::create_agent_run::agent_run_read_error)
         .ok()??;
-    Some(views::summary(&project_id, &run_id, run))
+    Some(views::summary(project_id, &run_id, run))
 }
 
 fn tool_call(item: &storyos_adapter_postgres::AgentTraceCall) -> Value {

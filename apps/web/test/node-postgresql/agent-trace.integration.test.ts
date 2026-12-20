@@ -415,7 +415,14 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     // Lose the two evidence fields after the comparison. Keep the original settlement.
     await queryStoryOSPostgres(`UPDATE storyos.model_attempts SET payload = (payload - 'items') #- '{wire,serialized_payload}'
       WHERE model_attempt_id = '${models[0].attempt_id}'`);
+    assert.ok(!corrected.findings.some((item: { kind: string }) => item.kind === "missing_call_result"));
+    await queryStoryOSPostgres(`UPDATE storyos.tool_calls SET result_text = NULL, result_digest = NULL, result_bytes = NULL
+       WHERE tool_call_id = '${correction.tool_call_id}'`);
     const lost = explain("compare", proposed, repeatRead);
+    const lostResult = lost.findings.find((item: { kind: string }) => item.kind === "missing_call_result");
+    assert.ok(lostResult);
+    assert.deepEqual([lostResult.run_id, lostResult.position, lostResult.tool_call_id, lostResult.facts.effect, lost.runs[0].assessment],
+      [proposed, "1", correction.tool_call_id, "proposal", "recorded"]);
     assert.ok(lost.runs[1].missing.includes("request") && lost.runs[1].missing.includes("output"));
     const gap = lost.findings.find((item: { kind: string }) => item.kind === "missing_evidence");
     assert.deepEqual([gap.run_id, gap.position, gap.attempt_id], [repeatRead, "0", models[0].attempt_id]);

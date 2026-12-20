@@ -232,6 +232,28 @@ async fn a_retrieved_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
         .await
         .unwrap();
 
+    // A refused call keeps its raw arguments. Its unexposed name is not a known operation.
+    let page = store
+        .agent_trace_calls(&claim.project_scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let call = &page.calls[0];
+    let item = store
+        .agent_trace_item(
+            &claim.project_scope,
+            &run_id,
+            &call.tool_call_id,
+            crate::AgentTraceItem::Arguments,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (call.tool.operation, item.content.as_deref()),
+        (None, Some(ARGUMENTS))
+    );
+
     assert_eq!(
         (
             recovery(&admin, &run_id).await,

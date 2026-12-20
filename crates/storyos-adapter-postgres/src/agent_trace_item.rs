@@ -206,6 +206,7 @@ const EXCHANGE: &str = concat!(
                    AND successor.payload->>'predecessor_model_attempt_id' = original.model_attempt_id::text END)
              IS NOT TRUE THEN NULL
       WHEN (attempt.attempt_role IN ('retrieval','late_retrieval')
+            OR recovered.arguments
             OR (attempt.attempt_role = 'decision' AND $10 = 'output'
                 AND (retrieved.model_attempt_id IS NOT NULL OR origin.recovery->>'retrieval_attempt_id' IS NOT NULL
                   OR origin.recovery->>'disposition' = 'settled')))
@@ -221,6 +222,44 @@ const EXCHANGE: &str = concat!(
           AND retrieved.payload->>'operation' = 'retrieve_original_result'
           AND retrieved.model_invocation_id = attempt.model_invocation_id
           AND retrieved.conversation_id IS NOT DISTINCT FROM run.conversation_id) IS NOT TRUE THEN NULL
+      -- A recovered call belongs to the original Decision. Its arguments also come from the Retrieve.
+      -- The result of the Tool has its own source.
+      WHEN recovered.arguments AND (origin.recovery->>'disposition' = 'settled'
+          AND origin.recovery->'supplies_decision' = 'true'::jsonb
+          AND origin.recovery->'supplies_tool_call' = 'true'::jsonb
+          AND origin.recovery->>'owner_user_id' = run.owner_user_id::text
+          AND origin.recovery->>'project_id' = run.project_id::text
+          AND origin.recovery->>'conversation_id' = run.conversation_id::text
+          AND origin.recovery->>'assembly_manifest_id' = assembly.context_assembly_manifest_id::text
+          AND (retrieved.destination_context_manifest_id, retrieved.outbound_disclosure_manifest_id) =
+              (assembly.destination_context_manifest_id, assembly.outbound_disclosure_manifest_id)
+          AND retrieved.dispatch_state = 'settled' AND retrieved.payload->>'result' = 'complete_selected'
+          AND ", unrestricted!("retrieved"), "
+          AND jsonb_typeof(retrieved.payload->'wire') = 'object'
+          AND retrieved.payload #>> '{evidence,0,kind}' = 'stored_reference'
+          AND retrieved.payload #>> '{evidence,0,availability}' = 'current'
+          AND origin.sent->>'kind' = 'sent_content' AND origin.sent->>'availability' = 'current'
+          AND origin.sent->>'attempt_id' = origin.id::text
+          AND p.decision->>'decision_id' = call.decision_id::text AND p.decision->>'kind' = 'tool_request'
+          AND p.decision->'selected' = 'true'::jsonb
+          AND p.decision->'call_ids'->>call.call_position = call.call_id
+          AND p.tool_call_batch->>'kind' = 'valid' AND p.tool_call_batch->'call_ids' = p.decision->'call_ids'
+          AND (WITH selected AS (
+                 SELECT entry FROM jsonb_array_elements(p.items) AS entry WHERE entry->>'call_id' = call.call_id LIMIT 2
+               ), source AS (
+                 SELECT entry FROM jsonb_array_elements(CASE WHEN jsonb_typeof(peer.items) = 'array' THEN peer.items END)
+                     AS entry WHERE entry->>'call_id' = call.call_id LIMIT 2
+               )
+               SELECT count(*) = 1 AND bool_and(selected.entry = source.entry
+                    AND jsonb_typeof(selected.entry->'item_id') = 'string'
+                    AND selected.entry->>'name' = call.function_name
+                    AND selected.entry->>'role' = 'tool' AND selected.entry->>'state' = 'complete'
+                    AND selected.entry->>'native_type' = 'function_call'
+                    AND jsonb_typeof(selected.entry->'arguments') = 'string'
+                    AND CASE WHEN jsonb_typeof(call.arguments) = 'string' THEN selected.entry->'arguments' = call.arguments
+                             WHEN pg_input_is_valid(selected.entry->>'arguments', 'jsonb')
+                             THEN (selected.entry->>'arguments')::jsonb = call.arguments END)
+                 FROM selected CROSS JOIN source)) IS NOT TRUE THEN NULL
       -- A selected response is kept on both Attempts. Settlement can change item order.
       WHEN $10 = 'output' AND attempt.attempt_role IN ('decision','retrieval')
        AND (origin.recovery->>'disposition' = 'settled' OR
@@ -275,7 +314,7 @@ const EXCHANGE: &str = concat!(
       LEFT JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(attempt.payload) = 'object' THEN attempt.payload END)
         AS p(wire jsonb, items jsonb, evidence jsonb, covered_copy_restricted jsonb, produced_binding jsonb,
              original_model_attempt_id text, response_reference_id text, operation text, rejection text, assembly_manifest_id text,
-             original_result_retrieval jsonb, unknown_create_successor jsonb) ON true
+             original_result_retrieval jsonb, unknown_create_successor jsonb, decision jsonb, tool_call_batch jsonb) ON true
       LEFT JOIN storyos.model_attempts AS original ON attempt.attempt_role IN ('successor','retrieval','late_retrieval')
        AND (original.owner_user_id, original.project_id, original.run_id, original.decision_position,
             original.model_invocation_id) = (attempt.owner_user_id, attempt.project_id, attempt.run_id,
@@ -305,6 +344,15 @@ const EXCHANGE: &str = concat!(
         ON (retrieved.owner_user_id, retrieved.project_id, retrieved.run_id, retrieved.decision_position) =
            (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position)
        AND retrieved.attempt_role = 'retrieval'
+      LEFT JOIN storyos.context_assembly_manifests AS assembly
+        ON $10 = 'arguments' AND attempt.attempt_role = 'decision' AND assembly.manifest_role = 'retrieval'
+       AND (assembly.owner_user_id, assembly.project_id, assembly.run_id, assembly.decision_position) =
+           (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position)
+      CROSS JOIN LATERAL (
+          SELECT $10 = 'arguments' AND attempt.attempt_role = 'decision' AND
+              (origin.recovery IS NOT NULL OR retrieved.model_attempt_id IS NOT NULL
+                OR assembly.context_assembly_manifest_id IS NOT NULL) AS arguments
+      ) AS recovered
       CROSS JOIN LATERAL (
           SELECT CASE WHEN attempt.attempt_role = 'decision' THEN retrieved.payload->'items'
                       ELSE original.payload->'items' END AS items
