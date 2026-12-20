@@ -21,7 +21,7 @@ pub(crate) enum WorkPhase {
     /// The durable Decision has unresolved ToolCalls for the Tool Gateway.
     ToolCalls,
     /// A background Run is between two RunSteps at this position, before the request of the
-    /// next RunStep. It gives its claim back when a Run of the author is queued.
+    /// next RunStep. It can give its claim back for work of the author.
     BetweenSteps(u64),
 }
 
@@ -326,7 +326,7 @@ pub(crate) struct ClaimedRunPhase {
 }
 
 /// Locks the fenced Run and selects its work phase. `checked_step`: the RunStep position at which
-/// the claim already checked the queue of the author.
+/// the claim already checked for work of the author.
 pub(crate) async fn load_work_phase(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

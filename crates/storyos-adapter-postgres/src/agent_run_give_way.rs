@@ -1,6 +1,5 @@
-//! Background work gives way to the Runs of the author (ADR 0094). Between two
-//! RunSteps, a background Run gives its claim back when a Run of the author that this Worker can
-//! claim is queued. Core decides it (`storyos_core::yields_to_author`).
+//! A background Run can give its claim back between RunSteps for a queued Run of the author
+//! (ADR 0094) or a Project command that waits for a lock.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{AgentRunKind, ModelAdapter};
@@ -9,11 +8,11 @@ use super::PostgresProjectReader;
 use crate::agent_run_work::{complete_unavailable, update_run};
 
 impl PostgresProjectReader {
-    /// Whether a queued Run of the author waits for a Worker with `adapters`: its Model
-    /// Registration binds the model kind of one of them. The Runs that another claim locked do
-    /// not count.
-    pub(crate) async fn author_run_queued(
+    /// Only a queued Run that this Worker can claim counts. A Run that another claim locked
+    /// does not count.
+    pub(crate) async fn should_give_way(
         &self,
+        position: u64,
         adapters: &[ModelAdapter],
     ) -> Result<bool, CompleteAgentRunError> {
         let unavailable = |error| CompleteAgentRunError::Unavailable(Box::new(error));
@@ -26,8 +25,7 @@ impl PostgresProjectReader {
             .batch_execute("BEGIN")
             .await
             .map_err(complete_unavailable)?;
-        client
-            .execute(crate::export_work::WORKER_SCOPE, &[])
+        let background = crate::agent_run_claim::worker_scope_with_wait(&*client)
             .await
             .map_err(complete_unavailable)?;
         let queued = client
@@ -49,7 +47,7 @@ impl PostgresProjectReader {
             .batch_execute("COMMIT")
             .await
             .map_err(complete_unavailable)?;
-        Ok(queued)
+        Ok(background.yields_to_author(position, queued))
     }
 
     /// Gives the claim of a background Run back to the queue between two RunSteps. The next

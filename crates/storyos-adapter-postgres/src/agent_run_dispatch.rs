@@ -52,8 +52,7 @@ impl ModelDispatchStore for PostgresProjectReader {
                 WorkPhase::ToolCalls => return Ok(NextDispatchWork::ToolCalls),
                 WorkPhase::BetweenSteps(position) => {
                     checked_step = Some(position);
-                    let queued = self.author_run_queued(adapters).await?;
-                    if storyos_core::yields_to_author(position, queued) {
+                    if self.should_give_way(position, adapters).await? {
                         self.give_back(claim).await?;
                         return Ok(NextDispatchWork::Settled(CompleteAgentRun::Settled));
                     }

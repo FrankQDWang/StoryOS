@@ -47,7 +47,7 @@ impl std::error::Error for CompleteAgentRunError {
     }
 }
 
-/// Whether the Worker can start a background Run, a due schedule or an index step.
+/// Whether the Worker can start a background Run, a later RunStep, a due schedule or an index step.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BackgroundWork {
     #[default]
@@ -63,6 +63,14 @@ impl BackgroundWork {
         } else {
             Self::Ready
         }
+    }
+
+    /// A command lock wait has the same priority as a queued Run of the author between steps.
+    pub fn yields_to_author(self, decision_position: u64, author_run_queued: bool) -> bool {
+        storyos_core::yields_to_author(
+            decision_position,
+            author_run_queued || self == Self::DeferredForCommand,
+        )
     }
 
     /// Restricts queued Runs to one kind, or permits all dispatched kinds. Lease recovery
