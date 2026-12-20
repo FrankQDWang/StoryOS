@@ -1,7 +1,10 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import statisticsFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-statistics.json";
+import { uuidV7 } from "../../src/client-identity.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
+import { arrivalServer } from "./chapter-arrival-harness.ts";
 import { ManuscriptStatisticsPanel } from "../../src/manuscript-statistics.tsx";
 import { CHAPTER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -10,32 +13,28 @@ const STATISTICS = `GET /api/v1/projects/${PROJECT}/manuscript/statistics`;
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** Mounts the panel. The fake serves only the statistics read and records each other request. */
-async function mountPanel(answers: Record<string, () => Response | Promise<Response>> = {
-  [STATISTICS]: () => jsonResponse(statisticsFixture),
-}) {
+function ready(watermark: string, projectId: string = PROJECT, chapterId: string = CHAPTER) {
+  const scope = { ...statisticsFixture.project_scope, project_id: projectId };
+  return jsonResponse({ ...statisticsFixture, project_scope: scope, query_id: uuidV7(crypto), correlation_id: uuidV7(crypto),
+    page_bytes: String(new TextEncoder().encode(JSON.stringify(statisticsFixture.manuscript)).length),
+    current_chapter: { ...statisticsFixture.current_chapter, chapter_id: chapterId },
+    projection_watermark: watermark, projection_generation: watermark,
+    source_snapshot: { ...statisticsFixture.source_snapshot, project_scope: scope, snapshot_id: uuidV7(crypto),
+      project_activity_position: watermark } });
+}
+
+async function mountPanel() {
+  const { server, fetchImpl } = arrivalServer();
+  server.routes.set(STATISTICS, () => ready("4"));
   const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const requests: string[] = [];
-  const unexpected: string[] = [];
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-    const request = `${method} ${url.pathname}${url.search}`;
-    const answer = answers[request];
-    if (answer === undefined) {
-      unexpected.push(request);
-      throw new Error(`unexpected request: ${request}`);
-    }
-    requests.push(request);
-    return answer();
-  };
   cleanups.push(async () => {
     await act(async () => { root.unmount(); });
     host.remove();
@@ -47,7 +46,8 @@ async function mountPanel(answers: Record<string, () => Response | Promise<Respo
       currentChapterId: CHAPTER, openTree: true, ...props }));
   });
   const watermark = () => host.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-watermark");
-  return { show, requests, unexpected, host, watermark };
+  const release = () => act(async () => { server.release(STATISTICS); });
+  return { show, server, requests: server.requests, unexpected: server.unexpected, host, watermark, release };
 }
 
 it("reads the statistics one time for an open and its first tree, and again for a later tree of the open", async () => {
@@ -121,62 +121,93 @@ it("reads nothing again for a later tree of an open with the revision of the tre
   expect({ all: panel.requests.length, unexpected: panel.unexpected }).toEqual({ all: 1, unexpected: [] });
 });
 
-function delayedRead() {
-  let answer!: (value: Response) => void;
-  const pending = new Promise<Response>((resolve) => { answer = resolve; });
-  return { pending, finish: (value: Response) => act(async () => { answer(value); }) };
-}
-
-function ready(watermark: string, projectId: string = PROJECT, chapterId: string = CHAPTER) {
-  const scope = { ...statisticsFixture.project_scope, project_id: projectId };
-  return jsonResponse({ ...statisticsFixture, project_scope: scope,
-    current_chapter: { ...statisticsFixture.current_chapter, chapter_id: chapterId },
-    projection_watermark: watermark, projection_generation: watermark,
-    source_snapshot: { ...statisticsFixture.source_snapshot, project_scope: scope, project_activity_position: watermark } });
-}
+const saved = { open: {}, treeRevision: "3", saveState: "saved" };
+const saving = { ...saved, saveState: "saving" };
 
 it("starts one fresh read for a burst even when the earlier read fails", async () => {
-  const first = delayedRead();
-  let count = 0;
-  const panel = await mountPanel({ [STATISTICS]: () => ++count === 1 ? first.pending : ready("12") });
-  const props = { open: {}, treeRevision: "3" };
-  await panel.show({ ...props, saveState: "saved" });
+  const panel = await mountPanel();
+  panel.server.holdAnswer(STATISTICS);
+  panel.server.routes.set(STATISTICS, () => jsonResponse({ schema_id: "storyos.problem.v1",
+    code: "project_store_unavailable", message: "The Project store is unavailable." }, 503));
+  await panel.show(saved);
+  panel.server.routes.set(STATISTICS, () => ready("12"));
   for (let i = 0; i < 3; ++i) {
-    await panel.show({ ...props, saveState: "saving" });
-    await panel.show({ ...props, saveState: "saved" });
+    await panel.show(saving);
+    await panel.show(saved);
   }
-  const during = count;
-  // The statistics read maps a store fault to service_unavailable.
-  await first.finish(jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
-    message: "The Project store is unavailable." }, 503));
+  const during = panel.requests.length;
+  await panel.release();
   await expect.poll(panel.watermark).toBe("12");
-  expect({ during, count, unexpected: panel.unexpected }).toEqual({ during: 1, count: 2, unexpected: [] });
+  expect({ during, count: panel.requests.length, unexpected: panel.unexpected })
+    .toEqual({ during: 1, count: 2, unexpected: [] });
+});
+
+it("waits for a save in progress when the earlier read finishes", async () => {
+  const panel = await mountPanel();
+  panel.server.holdAnswer(STATISTICS);
+  for (const state of [saved, saving, saved, saving]) await panel.show(state);
+  await panel.release();
+  const during = { requests: panel.requests.length, watermark: panel.watermark() };
+  panel.server.routes.set(STATISTICS, () => ready("12"));
+  await panel.show(saved);
+  await expect.poll(panel.watermark).toBe("12");
+  expect({ during, requests: panel.requests })
+    .toEqual({ during: { requests: 1, watermark: null }, requests: [STATISTICS, STATISTICS] });
+});
+
+it("replaces a stalled read once after the last save, ignores a late answer and resumes normal reads", async () => {
+  const panel = await mountPanel();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const idle = () => act(async () => { await vi.advanceTimersByTimeAsync(AUTHOR_EDIT_BATCH_IDLE_MS); });
+  let signal: AbortSignal | null | undefined;
+  panel.server.routes.set(STATISTICS, (init) => { signal = init?.signal; return ready("4"); });
+  panel.server.holdAnswer(STATISTICS);
+  for (const state of [saved, saving, saved, saving]) await panel.show(state);
+  await idle();
+  const during = panel.requests.length;
+  panel.server.routes.set(STATISTICS, () => ready("12"));
+  panel.server.holdAnswer(STATISTICS);
+  await panel.show(saved);
+  await idle();
+  await idle();
+  const waiting = panel.requests.length;
+  await act(async () => { panel.server.releaseLast(STATISTICS); });
+  vi.useRealTimers();
+  await expect.poll(panel.watermark).toBe("12");
+  await panel.release();
+  const after = panel.watermark();
+  panel.server.routes.set(STATISTICS, () => ready("13"));
+  await panel.show(saving);
+  await panel.show(saved);
+  await expect.poll(panel.watermark).toBe("13");
+  expect({ during, waiting, after, aborted: signal?.aborted, requests: panel.requests.length })
+    .toEqual({ during: 1, waiting: 2, after: "12", aborted: true, requests: 3 });
 });
 
 it("opens another Project at once and discards a delayed response and its pending refresh", async () => {
   const projectId = "018f0000-0000-7001-8000-000000000a64";
   const currentChapterId = "018f0000-0000-7001-8000-000000000a65";
   const other = `GET /api/v1/projects/${projectId}/manuscript/statistics`;
-  const first = delayedRead();
-  const panel = await mountPanel({ [STATISTICS]: () => first.pending, [other]: () => ready("5", projectId, currentChapterId) });
-  const props = { open: {}, treeRevision: "3" };
-  for (const saveState of ["saved", "saving", "saved"]) await panel.show({ ...props, saveState });
+  const panel = await mountPanel();
+  panel.server.holdAnswer(STATISTICS);
+  panel.server.routes.set(STATISTICS, () => ready("21"));
+  panel.server.routes.set(other, () => ready("5", projectId, currentChapterId));
+  for (const state of [saved, saving, saved]) await panel.show(state);
   await panel.show({ open: {}, projectId, currentChapterId, treeRevision: "2", saveState: "saved" });
   await expect.poll(panel.watermark).toBe("5");
-  await first.finish(ready("21"));
+  await panel.release();
   expect({ after: panel.watermark(), requests: panel.requests, unexpected: panel.unexpected })
     .toEqual({ after: "5", requests: [STATISTICS, other], unexpected: [] });
 });
 
 it("keeps the newer watermark when a later tree answers before the old read", async () => {
-  const first = delayedRead();
-  let count = 0;
-  const panel = await mountPanel({ [STATISTICS]: () => ++count === 1 ? first.pending : ready("12") });
-  const open = {};
-  await panel.show({ open, saveState: "saved", treeRevision: "3" });
-  await panel.show({ open, saveState: "saved", treeRevision: "4", openTree: false });
+  const panel = await mountPanel();
+  panel.server.holdAnswer(STATISTICS);
+  await panel.show(saved);
+  panel.server.routes.set(STATISTICS, () => ready("12"));
+  await panel.show({ ...saved, treeRevision: "4", openTree: false });
   await expect.poll(panel.watermark).toBe("12");
-  await first.finish(ready("8"));
-  expect({ after: panel.watermark(), count, unexpected: panel.unexpected })
+  await panel.release();
+  expect({ after: panel.watermark(), count: panel.requests.length, unexpected: panel.unexpected })
     .toEqual({ after: "12", count: 2, unexpected: [] });
 });

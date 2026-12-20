@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 
 import {
-  getStatistics,
   StoryOSProtocolError,
   type GetStatisticsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
-import type { ProjectReads } from "./project-reads.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "./local-edit-journal.ts";
+import { startStatisticsRead, type ProjectReads } from "./project-reads.ts";
+
+type Reading = { cancel: () => void; refresh?: () => Promise<void>; idle?: ReturnType<typeof setTimeout> };
+
+function stop(request: Reading | undefined) {
+  if (!request) return;
+  clearTimeout(request.idle);
+  request.cancel();
+}
 
 type StatisticsOutcome =
   | { kind: "ready"; page: GetStatisticsResponse }
@@ -54,20 +62,25 @@ export function ManuscriptStatisticsPanel({
   const shownCount = useShownChapterCharacterCount();
   const last = useRef<{ projectId: string; open: unknown; chapterId: string; treeRevision: string | undefined;
     saveState: string; saving: boolean }>(undefined);
-  const reading = useRef<{ refresh?: () => Promise<void> }>(undefined);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
+  const reading = useRef<Reading>(undefined);
+  useEffect(() => () => {
+    stop(reading.current);
+    reading.current = undefined;
+    last.current = undefined;
   }, []);
 
   useEffect(() => {
-    const early = reads?.take("statistics");
+    const early = reads?.takeStatistics();
     const earlier = last.current;
     const sameChapter = earlier !== undefined && earlier.projectId === projectId
       && earlier.open === open && earlier.chapterId === currentChapterId;
-    if (!sameChapter) reading.current = undefined;
     if (saveState === "saving") {
+      early?.cancel();
+      if (sameChapter) clearTimeout(reading.current?.idle);
+      else {
+        stop(reading.current);
+        reading.current = undefined;
+      }
       last.current = sameChapter ? { ...earlier, saving: true } : undefined;
       return;
     }
@@ -81,26 +94,38 @@ export function ManuscriptStatisticsPanel({
     last.current = { projectId, open, chapterId: currentChapterId, treeRevision, saveState, saving: false };
 
     const read = async () => {
-      const request: { refresh?: () => Promise<void> } = {};
+      const { page, cancel } = early ?? startStatisticsRead({ baseUrl, projectId, fetchImpl });
+      const request: Reading = { cancel };
       reading.current = request;
       let result: StatisticsOutcome;
       try {
-        const page = await (early ?? getStatistics({ baseUrl, projectId, fetchImpl }));
-        result = { kind: "ready", page };
+        result = { kind: "ready", page: await page };
       } catch (error) {
         result = problemCode(error) === "projection_not_ready"
           ? { kind: "projection_not_ready" }
           : { kind: "unavailable" };
       }
-      if (!mounted.current || reading.current !== request) return;
+      if (reading.current !== request) return;
+      clearTimeout(request.idle);
       reading.current = undefined;
       if (request.refresh === undefined) setAnswer({ projectId, outcome: result });
       else if (!last.current?.saving) void request.refresh();
     };
 
-    // A later save replaces the pending refresh. A new open, Chapter or tree reads immediately.
-    if (sameTree && reading.current !== undefined && early === undefined) reading.current.refresh = read;
-    else void read();
+    const current = reading.current;
+    if (!sameTree || !current) {
+      stop(current);
+      void read();
+      return;
+    }
+    // Keep the latest save. After a full edit batch gap with no new edits, it need not wait for the obsolete read.
+    current.refresh = read;
+    clearTimeout(current.idle);
+    current.idle = setTimeout(() => {
+      if (reading.current !== current || last.current?.saving) return;
+      current.cancel();
+      void read();
+    }, AUTHOR_EDIT_BATCH_IDLE_MS);
   }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, treeRevision, openTree, open]);
 
   // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.

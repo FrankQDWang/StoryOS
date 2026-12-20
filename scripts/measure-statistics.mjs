@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { getStatistics } from "../generated/typescript/storyos-public-release-1/client.mjs";
 
-export async function compareStatistics({ page, project, server, texts, measure, settle, now, editor, ready,
+export async function compareStatistics({ mode, page, project, server, texts, measure, settle, now, editor, ready,
   revision, installed, end, traffic }) {
   const panel = page.locator("[data-manuscript-statistics]");
   const watermark = () => panel.getAttribute("data-statistics-watermark");
@@ -30,12 +30,15 @@ export async function compareStatistics({ page, project, server, texts, measure,
     observer.observe(panel, { attributes: true, attributeFilter: ["data-statistics-watermark"] });
     window.statisticsWatermarks = () => { observer.disconnect(); return seen; };
   });
+  const slow = mode !== "statistics-normal";
   const first = Promise.withResolvers();
   const release = Promise.withResolvers();
   const answered = Promise.withResolvers();
   const route = "**/manuscript/statistics";
+  // The route can fail before the first save finishes. Observe both failures now and await the original promises below.
+  void first.promise.catch(() => {});
   void answered.promise.catch(() => {});
-  await page.route(route, async (request) => {
+  const intercept = async (request) => {
     try {
       const response = await request.fetch();
       assert.equal(response.status(), 200);
@@ -46,11 +49,14 @@ export async function compareStatistics({ page, project, server, texts, measure,
     } catch (error) {
       first.reject(error);
       answered.reject(error);
+      await request.abort().catch(() => {});
     }
-  }, { times: 1 });
+  };
   const saves = [];
-  const burst = await measure(async () => {
-    try {
+  let burst, seen;
+  try {
+    if (slow) await page.route(route, intercept, { times: 1 });
+    burst = await measure(async () => {
       for (let i = 0; i < 6; ++i) {
         const before = await revision();
         await end();
@@ -66,7 +72,7 @@ export async function compareStatistics({ page, project, server, texts, measure,
         await installed(before);
         await ready(0, texts[0]);
         saves.push({ input, save: now() - started });
-        if (i === 0) {
+        if (slow && i === 0) {
           const timeout = setTimeout(() => first.reject(new Error("No refresh after the first save.")), 15000);
           try { await first.promise; } finally { clearTimeout(timeout); }
         }
@@ -75,27 +81,33 @@ export async function compareStatistics({ page, project, server, texts, measure,
       const explicit = await read();
       const duringExplicitFromDatabase = traffic.fromDatabase - before;
       const latest = explicit.projection_watermark;
-      const held = await first.promise;
-      assert.ok(BigInt(latest) > BigInt(held));
+      const held = slow ? await first.promise : null;
+      if (slow) assert.ok(BigInt(latest) > BigInt(held));
       assert.equal(explicit.current_chapter.character_count, String(texts[0].length));
       assert.equal(explicit.manuscript.character_count, String(texts.reduce((n, t) => n + t.length, 0)));
-      const beforeRelease = await watermark();
       const idle = now();
-      release.resolve();
-      await answered.promise;
+      if (mode === "statistics-stalled") {
+        await page.locator(`[data-statistics-watermark="${latest}"]`).waitFor({ state: "attached" });
+      }
+      const beforeRelease = await watermark();
+      if (slow) {
+        release.resolve();
+        await answered.promise;
+      }
       await settle(page, texts);
       const final = await watermark();
       assert.equal(final, latest);
       return { saves, held, beforeRelease, latest, final, duringExplicitFromDatabase, catchUp: now() - idle };
-    } finally {
-      release.resolve();
-    }
-  });
+    });
+  } finally {
+    release.resolve();
+    if (slow) await page.unroute(route, intercept);
+    seen = await page.evaluate(() => window.statisticsWatermarks());
+  }
   const fullReads = successfulReads() - opened;
   assert.equal(fullReads, burst.statistics + 1, "One explicit read runs during the automatic refreshes.");
-  const seen = await page.evaluate(() => window.statisticsWatermarks());
   assert.ok(seen.every((mark, i) => i === 0 || BigInt(mark) >= BigInt(seen[i - 1])));
   const after = await read(burst.latest);
   assert.equal(after.projection_watermark, burst.final);
-  return { initial, burst, fullReads, seen, afterIdle: after.projection_watermark };
+  return { mode, initial, burst, fullReads, seen, afterIdle: after.projection_watermark };
 }

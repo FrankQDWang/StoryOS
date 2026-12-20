@@ -30,7 +30,7 @@ assert.equal(database.hostname, "127.0.0.1");
 const profile = process.argv[2];
 assert.ok(["manual", "daily", "novel", "path", "retained"].includes(profile));
 const mode = process.argv[4];
-const statistics = mode === "statistics";
+const statistics = ["statistics", "statistics-stalled", "statistics-normal"].includes(mode);
 if (statistics) assert.ok(["daily", "novel"].includes(profile));
 else if (mode) assert.ok(profile === "daily" && ["control", "background"].includes(mode));
 const trial = mode && !statistics ? await import("./measure-writing-background.mjs") : undefined;
@@ -229,7 +229,7 @@ async function scenario(page, baseUrl) {
   if (statistics) {
     const { compareStatistics } = await import("./measure-statistics.mjs");
     result.statisticsTrial = await withChallengeBudget(projectId, () => compareStatistics({
-      page, project, server, texts, measure, settle: settleStatistics, now, editor, ready, revision, installed, end, traffic,
+      mode, page, project, server, texts, measure, settle: settleStatistics, now, editor, ready, revision, installed, end, traffic,
     }));
     return;
   }
