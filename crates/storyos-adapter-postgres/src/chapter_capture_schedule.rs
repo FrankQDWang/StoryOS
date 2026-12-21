@@ -95,18 +95,34 @@ pub(crate) async fn release_held(
     client: &Client,
     claim: &ClaimedAgentRun,
 ) -> Result<(), CompleteAgentRunError> {
-    release_held_rows(client, &claim.project_scope, Some(&claim.run_id))
-        .await
-        .map_err(complete_unavailable)
+    release_held_rows(
+        client,
+        &claim.project_scope,
+        HeldRelease::Completed(&claim.run_id),
+    )
+    .await
+    .map_err(complete_unavailable)
 }
 
-/// Makes each `held` row of a Chapter of the Project due by the rule of Core. With `author_run`,
-/// only when that Run is a Run of the author.
+/// The cause of a release of the `held` rows of a Chapter.
+#[derive(Clone, Copy)]
+pub(crate) enum HeldRelease<'a> {
+    /// The completed Run with this ID. Only a Run of the author releases the rows.
+    Completed(&'a str),
+    /// A Run of the author that binds a new route (issue 2522).
+    Rebind,
+}
+
+/// Makes each `held` row of a Chapter of the Project due by the rule of Core, for `release`.
 pub(crate) async fn release_held_rows(
     client: &Client,
     scope: &ProjectScope,
-    author_run: Option<&str>,
+    release: HeldRelease<'_>,
 ) -> Result<(), tokio_postgres::Error> {
+    let completed_run = match release {
+        HeldRelease::Completed(run_id) => Some(run_id),
+        HeldRelease::Rebind => None,
+    };
     let held = client
         .query(
             "SELECT work.source_id::text,
@@ -129,7 +145,7 @@ pub(crate) async fn release_held_rows(
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &author_run,
+                &completed_run,
                 &CHAPTER_CAPTURE,
             ],
         )

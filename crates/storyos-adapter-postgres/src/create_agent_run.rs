@@ -360,7 +360,7 @@ impl ProjectCommand for CreateAgentRunInput {
                     bind_deployment_destination(client, envelope, &destination, revision).await?;
                 // A background start refused the old route and wrote no Run, so the rows that it
                 // left with no due time become due on the new route (ADR 0097).
-                crate::memory_work_schedule::mark_due_after_rebind(client, &envelope.project_scope)
+                crate::memory_work_due::mark_due_after_rebind(client, &envelope.project_scope)
                     .await
                     .map_err(unavailable)?;
                 record

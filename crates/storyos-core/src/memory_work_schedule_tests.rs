@@ -329,3 +329,23 @@ fn the_consolidation_decision_follows_its_order() {
         ["no_observation_waits", "pass_in_progress", "start_refused"]
     );
 }
+
+/// Issue 2522: a rebind makes each empty row of a Conversation due, except a row whose newest
+/// capture failed or stopped at its step limit with no completed Run after it.
+#[test]
+fn a_rebind_leaves_a_stopped_capture_with_no_later_run_empty() {
+    use crate::CaptureOutcome::*;
+    assert_eq!(
+        [
+            (None, false),
+            (Some(ObservationsRecorded), false),
+            (Some(NoObservation), false),
+            (Some(Failed), false),
+            (Some(StepLimit), false),
+            (Some(Failed), true),
+            (Some(StepLimit), true),
+        ]
+        .map(|(newest, later_run)| rebind_makes_conversation_due(newest, later_run)),
+        [true, true, true, false, false, true, true]
+    );
+}

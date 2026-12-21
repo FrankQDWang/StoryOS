@@ -38,18 +38,20 @@ pub(crate) async fn admitted_assistance(
     let route = match &assistance {
         Some(record) => client
             .query_opt(
-                "SELECT destination_grant.grant_scope, binding.budget_bounds,
-                        EXISTS (SELECT 1 FROM storyos.model_registration_heads AS head
-                                 WHERE head.model_registration_revision =
-                                       binding.model_registration_revision)
-                   FROM storyos.project_external_use_binding_revisions AS binding
+                concat!(
+                    "SELECT destination_grant.grant_scope, binding.budget_bounds, ",
+                    crate::model_registration::registration_current!(
+                        "binding.model_registration_revision"
+                    ),
+                    " FROM storyos.project_external_use_binding_revisions AS binding
                    LEFT JOIN storyos.project_destination_grants AS destination_grant
                      ON (destination_grant.owner_user_id, destination_grant.project_id,
                          destination_grant.grant_id) =
                         (binding.owner_user_id, binding.project_id, binding.grant_id)
                   WHERE (binding.owner_user_id, binding.project_id,
                          binding.project_model_use_binding_revision) =
-                        ($1::text::uuid, $2::text::uuid, $3::text::uuid)",
+                        ($1::text::uuid, $2::text::uuid, $3::text::uuid)"
+                ),
                 &[
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),
@@ -386,8 +388,7 @@ pub(crate) async fn record_observations(
         .map_err(complete_unavailable)?
         .ok_or_else(|| damaged("The running capture of the Run is missing"))?
         .get(/*idx*/ 0);
-    crate::memory_work_schedule::mark_due_after_capture(client, claim, &capture_id, outcome)
-        .await?;
+    crate::memory_work_due::mark_due_after_capture(client, claim, &capture_id, outcome).await?;
     crate::chapter_capture_schedule::mark_due_after_capture(client, claim, &capture_id).await?;
     // Each item as its kind, its type, title, and text, or its entry number and reason.
     let rows: Vec<serde_json::Value> = observations

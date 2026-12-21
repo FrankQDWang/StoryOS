@@ -311,6 +311,7 @@ pub use memory_work_schedule::{
     ConversationCaptureFacts, ConversationCaptureInput, ConversationCaptureSkip, ConversationRole,
     ConversationRunMessages, capture_settlement_due, consolidation_due, conversation_capture_due,
     conversation_capture_input, decide_consolidation, decide_conversation_capture,
+    rebind_makes_conversation_due,
 };
 pub use model_output::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,

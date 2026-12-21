@@ -69,15 +69,21 @@ pub fn admit_route(route: &RouteFacts<'_>) -> Result<(), &'static str> {
 /// The part of a route that a Run has before its first Context Assembly.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegistrationRoute<'a> {
+    /// The Model Registration revision of the route.
     pub model_registration_revision: &'a str,
+    /// The route has the current use binding and compatibility Decision of its Project.
     pub binding_current: bool,
+    /// The Registration is still the head Registration of its adapter.
     pub registration_current: bool,
+    /// The qualification of the current compatibility Decision.
     pub qualification: RuntimeQualification,
+    /// The request bounds of the use binding.
     pub budget_bounds: BudgetBounds,
 }
 
 impl<'a> RouteFacts<'a> {
-    pub fn registration(&self) -> RegistrationRoute<'a> {
+    /// The route with no grant facts, for `admit_registration`.
+    fn registration(&self) -> RegistrationRoute<'a> {
         RegistrationRoute {
             model_registration_revision: self.model_registration_revision,
             binding_current: self.binding_current,
