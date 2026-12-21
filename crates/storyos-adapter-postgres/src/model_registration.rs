@@ -4,6 +4,24 @@ use storyos_application::{
 };
 use storyos_core::{BudgetBounds, ModelAdapter, ModelRegistration};
 
+/// Whether the Model Registration `$revision` is the head Registration of its adapter. The read of
+/// the route of a Run and the start of a background Run use this one text.
+macro_rules! registration_current {
+    ($revision:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM storyos.model_registration_revisions AS registration
+                       JOIN storyos.model_registration_heads AS head
+                         ON head.model_kind = registration.model_kind
+                      WHERE registration.model_registration_revision = ",
+            $revision,
+            " AND head.model_registration_revision = ",
+            $revision,
+            ")"
+        )
+    };
+}
+pub(crate) use registration_current;
+
 use crate::agent_run_work::complete_unavailable;
 
 /// The adapter and model of the Registration that the claimed AgentRun pinned, and the endpoint,

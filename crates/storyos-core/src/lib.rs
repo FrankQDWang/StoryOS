@@ -181,7 +181,8 @@ pub use continuation_input::{
     prior_response_attempt,
 };
 pub use create_admission::{
-    CreateAdmission, CreateAdmissionFacts, RouteFacts, admit_create, admit_route,
+    CreateAdmission, CreateAdmissionFacts, RegistrationRoute, RouteFacts, admit_create,
+    admit_registration, admit_route,
 };
 pub use create_agent_run::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
@@ -310,6 +311,7 @@ pub use memory_work_schedule::{
     ConversationCaptureFacts, ConversationCaptureInput, ConversationCaptureSkip, ConversationRole,
     ConversationRunMessages, capture_settlement_due, consolidation_due, conversation_capture_due,
     conversation_capture_input, decide_consolidation, decide_conversation_capture,
+    empty_conversation_row_may_be_due,
 };
 pub use model_output::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,

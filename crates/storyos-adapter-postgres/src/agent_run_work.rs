@@ -412,13 +412,26 @@ pub(crate) async fn update_run(
     // A capture or a pass that the Run ends before an output call settled gets its outcome in the
     // same transaction (ADR 0094, ADR 0101). A stale fence changes nothing.
     if updated == 1 {
+        use crate::memory_work_due::AuthorRunEnd::{Completed, NotCompleted};
         let end = storyos_core::CaptureRunEnd::Status { status, reason };
         crate::memory_capture::settle_end(client, claim, end).await?;
         crate::memory_consolidation::settle_end(client, claim, end).await?;
         crate::intent_pass::settle_end(client, claim, end).await?;
+        let scope = &claim.project_scope;
         if status == "completed" {
-            crate::memory_work_schedule::mark_conversation_due(client, claim).await?;
+            crate::memory_work_due::mark_conversation_due(client, scope, &claim.run_id, Completed)
+                .await
+                .map_err(complete_unavailable)?;
             crate::chapter_capture_schedule::release_held(client, claim).await?;
+        } else if matches!(status, "failed" | "refused" | "cancelled") {
+            crate::memory_work_due::mark_conversation_due(
+                client,
+                scope,
+                &claim.run_id,
+                NotCompleted,
+            )
+            .await
+            .map_err(complete_unavailable)?;
         }
     }
     Ok(())
