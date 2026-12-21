@@ -88,6 +88,13 @@ B2 found the contradiction of the sample (thirty years, then ten years) and chan
 
 The local settings have the research key, so W1 sent one governed web search with the research Registration `…0e0002`: 3 `web_search` calls through StoryOS (each settled, 3 research exchanges in the guard), then `submit_research` and `finish`. The answer gives St. John's, San Francisco, and Valparaíso with the cause of their fog. After the end, the panel shows `搜索了 3 次`, each query, and one source chip for each search result (`W1-end-open`).
 
+## Faults of the Batch Review
+
+The batch review of the tip found two display faults (issue 2524, [decision table](https://github.com/FrankQDWang/StoryOS/issues/2495#issuecomment-7924144091)):
+
+- **(a) A text answer shows two times between the stored Decision and the settlement of the Run.** The run does not show it and does not exclude it. A2 and B1 end at a text, but the page took no picture of them in that interval. A related state shows in `S1-working-09` (19:44:02 UTC): the request S1-M3 (the `finish` call) started at 19:43:59, but the panel still shows `正在写修改建议…` and the candidate of S1-M2 in the dashed box of the Run Preview, and the stored Proposals of S1-M2 show below it.
+- **(b) A web search shows two lines of progress.** The run does not show it and does not exclude it. The page took no picture of W1 while it worked.
+
 ## Method
 
 `run.sh` installs the request guard (`request-guard.sql`) and starts the Server. `live.ts` writes the sample, sends the Runs, takes the pictures, starts and stops the Worker, and writes the evidence after the last Run and after the Web Client case, in the same `dev-postgres.sh with`. The guard refuses a 9th model request of one Run, more than 30 model requests, more than 6 Author Runs, more than 1 Subrun, a Run of another kind, more than 4 research exchanges, and each embedding request, and it keeps each due time of background Memory work empty. Before the push, a search of each file of the tag found no key, no e-mail address, and no home path.
