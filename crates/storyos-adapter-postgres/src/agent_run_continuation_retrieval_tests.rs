@@ -814,7 +814,11 @@ async fn a_failed_condition_or_a_cancellation_stops_the_continuation_with_no_suc
         Fault::Sql(crate::shared_tests::agent_run_tool_call::quarantine_statement())
     })
     .await;
-    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(&admin).await;
+    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(
+        &admin,
+        storyos_core::EXA_TOOL_REGISTRATION.revision,
+    )
+    .await;
     // The author cancels the Run during the Retrieve.
     let cancelled = failed_condition(&store, &admin, "a94", 3, |_| Fault::Cancel(0xa94b)).await;
 

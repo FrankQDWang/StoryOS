@@ -6,6 +6,7 @@ use crate::shared_tests::command_sequence_structure::{
     update_chapter, update_volume,
 };
 use crate::shared_tests::command_sequence_support::applied;
+use crate::shared_tests::test_leads::block_suffix;
 use storyos_application::{
     CanonicalManuscriptTree, ChapterId, GetManuscriptTree, ProjectScope, StructureAuthority,
     UpdateChapterInput, UpdateChapterSettlement, UpdateVolumeInput, UpdateVolumeSettlement,
@@ -98,7 +99,7 @@ impl Sibling {
         scope: &ProjectScope,
         base: u16,
     ) -> Seeded {
-        let suffix = |offset: u16| format!("{:04x}", base + offset);
+        let suffix = |offset: u16| format!("{:04x}", block_suffix(base, offset));
         match self {
             Self::Volume => {
                 let a = titled_volume(store, scope, &suffix(1), "Volume A", 1).await;

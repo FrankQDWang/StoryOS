@@ -6,6 +6,7 @@ use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState, ToolProbe}
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::model_registration::keeping_agent_plan_head;
 use crate::shared_tests::runtime_qualification::{
     AUTHORIZATION, ScriptedAgentPlan, authorized, settle,
 };
@@ -98,6 +99,10 @@ async fn probe_evidence(admin: &Client, run_id: &str) -> [Option<String>; 5] {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_decision() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    keeping_agent_plan_head(a_head_test_body()).await;
+}
+
+async fn a_head_test_body() {
     let (store, admin) = stores().await;
     let (scope, chapter_id, _) = queued_run(&store, "b4a", authorized()).await;
     let response = |reference: &str, items| {
