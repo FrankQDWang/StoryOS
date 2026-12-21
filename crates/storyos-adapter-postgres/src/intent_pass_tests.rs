@@ -32,7 +32,7 @@ pub(crate) fn character(title: &str, text: &str) -> Value {
 }
 
 /// A consolidation update of the entry `entry` to the title `title` and the text `text`.
-pub(super) fn change(entry: u64, title: &str, text: &str) -> Value {
+pub(crate) fn change(entry: u64, title: &str, text: &str) -> Value {
     json!({
         "action": "update", "entry": entry, "entries": null, "type": null, "title": title,
         "description": "船夫。", "text": text, "observations": [1], "reason": null

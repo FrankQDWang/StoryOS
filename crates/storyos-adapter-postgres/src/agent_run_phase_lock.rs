@@ -44,6 +44,7 @@ async fn lock_run_phase(
             // The current author message is the one `author_instruction` item that is not an
             // earlier author message of a later request (ADR 0093) and not a message of
             // an earlier turn (ADR 0102).
+            concat!(
             "SELECT run.status, COALESCE((SELECT item->>'content' FROM jsonb_array_elements(assembly.payload->'selected') AS item WHERE item->>'source_class'='author_instruction'
                       AND NOT COALESCE(assembly.payload #> '{operation_requirement,earlier_author_messages}', '[]') @> jsonb_build_array(jsonb_build_object('message_id', item->'source_version'))
                       AND NOT COALESCE(assembly.payload #> '{operation_requirement,earlier_turns,sources}', '[]') @> jsonb_build_array(jsonb_build_object('message_id', item->'source_version'))),run.author_message,'') AS author_message,
@@ -57,16 +58,9 @@ async fn lock_run_phase(
                     run.active_decision_position::text AS decision_position,
                     assembly.payload::text AS assembly_payload,
                     run.model_registration_revision::text AS model_registration_revision,
-                    run.project_model_use_binding_revision::text AS binding_revision,
-                    EXISTS (
-                      SELECT 1
-                        FROM storyos.model_registration_revisions AS registration
-                        JOIN storyos.model_registration_heads AS head
-                          ON head.model_kind = registration.model_kind
-                       WHERE registration.model_registration_revision =
-                               run.model_registration_revision
-                         AND head.model_registration_revision = run.model_registration_revision
-                    ) AS registration_current,
+                    run.project_model_use_binding_revision::text AS binding_revision, ",
+                crate::model_registration::registration_current!("run.model_registration_revision"),
+                " AS registration_current,
                     binding.budget_bounds,
                     run.owner_user_id::text AS owner_user_id, run.project_id::text AS project_id,
                     destination_grant.grant_id::text AS grant_id, destination_grant.grant_scope,
@@ -115,7 +109,8 @@ async fn lock_run_phase(
                          (run.owner_user_id, run.project_id, run.run_id)
                      AND parent.status = 'claimed'
                      AND parent.lease_expires_at > clock_timestamp()))
-              FOR UPDATE OF run",
+              FOR UPDATE OF run"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

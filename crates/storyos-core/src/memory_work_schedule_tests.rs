@@ -329,3 +329,24 @@ fn the_consolidation_decision_follows_its_order() {
         ["no_observation_waits", "pass_in_progress", "start_refused"]
     );
 }
+
+/// Issue 2522: a rebind or a Run of the author that did not complete makes an empty row of a
+/// Conversation due, except a row whose newest capture failed or stopped at its step limit with
+/// no completed Run after it.
+#[test]
+fn an_empty_row_after_a_stopped_capture_with_no_later_run_stays_empty() {
+    use crate::CaptureOutcome::*;
+    assert_eq!(
+        [
+            (None, false),
+            (Some(ObservationsRecorded), false),
+            (Some(NoObservation), false),
+            (Some(Failed), false),
+            (Some(StepLimit), false),
+            (Some(Failed), true),
+            (Some(StepLimit), true),
+        ]
+        .map(|(newest, later_run)| empty_conversation_row_may_be_due(newest, later_run)),
+        [true, true, true, false, false, true, true]
+    );
+}
