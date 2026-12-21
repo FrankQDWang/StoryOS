@@ -1,11 +1,13 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { AgentRunSteeringInspect, ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+import { InkedText } from "./answer-text.tsx";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { usePacedText } from "./paced-text.ts";
 import {
   groupLabel, liveWords, previewNote, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
-  type WorkStep,
+  type WorkNote, type WorkStep,
 } from "./run-work.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
 import {
@@ -51,10 +53,10 @@ function LiveText({ step }: { step: WorkStep | undefined }) {
 function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: string; open: boolean; onToggle: () => void }) {
   const list = useId();
   return <li className="work-step-opens" data-tool-use-state="done">
-    <button type="button" aria-expanded={open} aria-controls={list} onClick={onToggle}>
+    <button type="button" aria-expanded={open} aria-controls={list} data-step-key={step.key} onClick={onToggle}>
       <StepMark step={step} /><span className="work-text">{text}</span><FoldSymbol />
     </button>
-    <ul id={list} className="work-sources" aria-label="来源" hidden={!open}>
+    <ul id={list} className="work-sources" aria-label="来源" data-sources-of={step.key} hidden={!open}>
       {stepSources(step).map((source, index) => {
         const chip = sourceChip(source);
         const words = <><span>{chip.site}</span>{chip.title === undefined ? null : <span>{chip.title}</span>}</>;
@@ -67,9 +69,38 @@ function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: str
   </li>;
 }
 
+/**
+ * The selector of the control `element` of the work in the next render: the line of its group, a step with sources, a
+ * link of a source by its step and its place, or a Subrun line. When the groups of a Run join at its end, a group after
+ * the first is a new element.
+ */
+function controlOf(element: HTMLElement): string | undefined {
+  const sources = element.closest<HTMLElement>("[data-sources-of]");
+  if (sources !== null && element.parentElement !== null) {
+    const place = [...sources.children].indexOf(element.parentElement) + 1;
+    return `[data-sources-of="${CSS.escape(sources.dataset.sourcesOf!)}"] > :nth-child(${place}) > a`;
+  }
+  const { groupKeys, stepKey, assistantSubrun } = element.dataset;
+  if (groupKeys !== undefined) return `[data-group-keys~="${CSS.escape(groupKeys.split(" ")[0]!)}"]`;
+  if (stepKey !== undefined) return `[data-step-key="${CSS.escape(stepKey)}"]`;
+  return assistantSubrun === undefined ? undefined : `[data-assistant-subrun="${CSS.escape(assistantSubrun)}"]`;
+}
+
+/** The pacing of a Work Note: its key, the Run of the key, and `ended` when the note is complete. */
+type NotePace = { key: string; group: string; ended: boolean };
+
+/** A Work Note, paced as the answer text (ADR 0145). */
+function NoteLine({ element: Line, text, pace }: { element: "p" | "li"; text: string; pace: NotePace }) {
+  const shown = usePacedText(pace.key, text, text.length, pace.ended, pace.group);
+  return <Line className="work-say" data-work-note="" aria-busy={shown.busy ? true : undefined}>
+    <InkedText text={text} shown={shown} />
+  </Line>;
+}
+
 /** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
-function StepLines({ group, id, line: label, open, steps, onSubrun }: {
+function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: {
   group: WorkGroup;
+  notePace: (note: WorkNote) => NotePace;
   id: string;
   /** The identity of the line of the group, which names the list. */
   line: string;
@@ -79,7 +110,7 @@ function StepLines({ group, id, line: label, open, steps, onSubrun }: {
 }) {
   return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
     {group.items.map((step) => {
-      if (step.kind === "note") return <li key={step.key} className="work-say" data-work-note="">{step.text}</li>;
+      if (step.kind === "note") return <NoteLine key={step.key} element="li" text={step.text} pace={notePace(step)} />;
       const line = stepLine(step);
       if (stepSources(step).length > 0) {
         return <SourcesLine key={step.key} step={step} text={line.text} open={steps.open.has(step.key)}
@@ -105,8 +136,9 @@ function StepLines({ group, id, line: label, open, steps, onSubrun }: {
 type OpenSteps = { open: ReadonlySet<string>; toggle: (key: string) => void };
 
 /** One group: the live line while a step of it works, else one folded line. A click opens and closes its steps. */
-function Group({ group, label, live, open, steps, onToggle, onSubrun }: {
+function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }: {
   group: WorkGroup;
+  notePace: (note: WorkNote) => NotePace;
   label: string;
   live: WorkStep | undefined;
   open: boolean;
@@ -119,10 +151,11 @@ function Group({ group, label, live, open, steps, onToggle, onSubrun }: {
   return <div className="assistant-steps">
     {live === undefined
       ? <button type="button" id={line} aria-expanded={open} aria-controls={list} data-assistant-steps=""
-        onClick={onToggle}>{label}<FoldSymbol /></button>
+        data-group-keys={group.keys.join(" ")} onClick={onToggle}>{label}<FoldSymbol /></button>
       : <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
-        data-assistant-run-status="" onClick={onToggle}><LiveText step={live} /></button>}
-    <StepLines group={group} id={list} line={line} open={open} steps={steps} onSubrun={onSubrun} />
+        data-assistant-run-status="" data-group-keys={group.keys.join(" ")} onClick={onToggle}>
+        <LiveText step={live} /></button>}
+    <StepLines group={group} id={list} line={line} open={open} steps={steps} notePace={notePace} onSubrun={onSubrun} />
   </div>;
 }
 
@@ -144,6 +177,16 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<{ subrunId: string; line: HTMLButtonElement }>();
   const work = useRef<HTMLDivElement>(null);
+  // The control of the work that has the focus. When a render removes it, its control in the new tree gets the focus.
+  const focused = useRef<{ element: HTMLElement; control: string }>(undefined);
+  useLayoutEffect(() => {
+    const last = focused.current;
+    if (last === undefined || last.element.isConnected) return;
+    focused.current = undefined;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      work.current?.querySelector<HTMLElement>(last.control)?.focus();
+    }
+  });
   const parts = workParts(run);
   const groups = parts.flatMap((part) => part.kind === "group" ? [part.group] : []);
   const settled = settledRun(run);
@@ -177,16 +220,31 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
   const processingLine = processing && !groups.some((group) => live(group) !== undefined);
   const note = previewNote(run);
+  // The key of a Work Note is its place among the notes of the Run, so the note of the Run Preview keeps its pacing
+  // when its call comes into the Run Timeline.
+  const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
+  const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
+  const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
   if (parts.length === 0 && !processingLine && note === undefined) return null;
   const last = groups.at(-1);
-  return <div className="assistant-work" data-assistant-work="" ref={work}>
+  return <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
+    const control = controlOf(event.target);
+    focused.current = control === undefined ? undefined : { element: event.target, control };
+  }} onBlur={(event) => {
+    const element = event.target;
+    // A blur of a control that stays is a move of the focus; a control that a render removed keeps its place.
+    queueMicrotask(() => {
+      if (element.isConnected && focused.current?.element === element) focused.current = undefined;
+    });
+  }}>
     {parts.map((part) => part.kind === "input"
       ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
-      : part.kind === "note" ? <p key={part.note.key} className="work-say" data-work-note="">{part.note.text}</p>
+      : part.kind === "note" ? <NoteLine key={part.note.key} element="p" text={part.note.text} pace={stored(part.note)} />
       : <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)} steps={steps}
+        notePace={stored}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
         onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
-    {note === undefined ? null : <p className="work-say" data-work-note="">{note}</p>}
+    {note === undefined ? null : <NoteLine element="p" text={note} pace={notePace(notes.length, false)} />}
     {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}

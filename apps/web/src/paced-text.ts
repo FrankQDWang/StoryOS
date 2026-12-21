@@ -15,6 +15,10 @@ const holders = new Map<string, number>();
 // The keys whose texts are paced from their first character.
 const waiting = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
+// The group of each key, and the keys whose released text is shorter than the text that can show now.
+const groups = new Map<string, string>();
+const releasing = new Set<string>();
+const releaseListeners = new Set<() => void>();
 let loop: number | undefined;
 let lastFrame = 0;
 
@@ -28,7 +32,16 @@ function shownOf(pacing: Pacing): Paced {
 const same = (a: Paced, b: Paced) => a.released === b.released && a.batches === b.batches && a.busy === b.busy
   && a.text === b.text && a.bound === b.bound && a.ended === b.ended;
 
+/** Keeps the release state of `key`, and tells each listener of the release state when it changes. */
+function markRelease(key: string, releases: boolean) {
+  if (releasing.has(key) === releases) return;
+  if (releases) releasing.add(key);
+  else releasing.delete(key);
+  for (const listener of releaseListeners) listener();
+}
+
 function put(key: string, pacing: Pacing) {
+  markRelease(key, pacing.released < pacing.bound);
   const before = shownTexts.get(key);
   const shown = shownOf(pacing);
   pacings.set(key, pacing);
@@ -69,6 +82,8 @@ function hold(key: string): () => void {
       holders.delete(key);
       pacings.delete(key);
       shownTexts.delete(key);
+      groups.delete(key);
+      markRelease(key, false);
     });
   };
 }
@@ -79,10 +94,8 @@ function hold(key: string): () => void {
  */
 export function expectPacedText(key: string): () => void {
   const known = pacings.get(key);
-  if (known === undefined || (known.ended && pacingDone(known))) {
-    put(key, expectText());
-    waiting.add(key);
-  }
+  if (known === undefined || (known.ended && pacingDone(known))) put(key, expectText());
+  waiting.add(key);
   const release = hold(key);
   return () => {
     release();
@@ -124,6 +137,9 @@ export function usePacedText(key: string | undefined, text: string, bound: numbe
   const stored = useSyncExternalStore(subscribe, snapshot, snapshot);
   useLayoutEffect(() => key === undefined ? undefined : hold(key), [key]);
   useLayoutEffect(() => {
+    if (key !== undefined) groups.set(key, group ?? key);
+  }, [key, group]);
+  useLayoutEffect(() => {
     if (key === undefined) return;
     const known = pacings.get(key);
     put(key, arrival(known, group, text, bound, ended));
@@ -135,4 +151,17 @@ export function usePacedText(key: string | undefined, text: string, bound: numbe
     return stored !== undefined && stored.text === text && stored.bound === bound && stored.ended === ended ? stored
       : shownOf(arrival(pacing, group, text, bound, ended));
   }, [stored, key, text, bound, ended, group]);
+}
+
+const subscribeReleases = (listener: () => void) => {
+  releaseListeners.add(listener);
+  return () => {
+    releaseListeners.delete(listener);
+  };
+};
+
+/** True while a text of the group `group` (a key, or the group of a key) has characters that wait to show. */
+export function useTextReleases(group: string | undefined): boolean {
+  const read = () => group !== undefined && [...releasing].some((key) => (groups.get(key) ?? key) === group);
+  return useSyncExternalStore(subscribeReleases, read, read);
 }

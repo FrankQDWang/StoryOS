@@ -169,6 +169,19 @@ export function rowRunWorks(status: AgentRunStatus): boolean {
 }
 
 /**
+ * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
+ * answer text, a change text, or its Work Note. A text that `keptRun` keeps from an earlier read is not new.
+ */
+export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
+  if (settledRun(result)) return false;
+  const now = result.run_preview;
+  const was = before?.run_id === result.run_id ? before.run_preview : undefined;
+  const changed = (text: string | undefined, earlier: string | undefined) => (text ?? "") !== "" && text !== earlier;
+  return changed(now?.answer_text, was?.answer_text) || changed(now?.work_note, was?.work_note)
+    || (now?.change_texts ?? []).some((text, at) => changed(text, was?.change_texts?.[at]));
+}
+
+/**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
  * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109). The
  * Work Notes of the Run Preview are only those of `result`, because they are the notes of the calls that are not stored.

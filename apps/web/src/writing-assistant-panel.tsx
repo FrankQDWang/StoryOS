@@ -8,7 +8,7 @@ import type {
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { AnswerText } from "./answer-text.tsx";
-import { expectPacedText, pacedTextMoves } from "./paced-text.ts";
+import { expectPacedText, pacedTextMoves, useTextReleases } from "./paced-text.ts";
 import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
@@ -191,8 +191,8 @@ export function WritingAssistantPanel({
   const [fieldFocus, setFieldFocus] = useState(0);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
-  // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
-  // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
+  // The follow of the end of the conversation (`followView`). A load, a send, and the selection of a Conversation set
+  // it; each change of the content then shows the newest message.
   const followNewest = useRef(true);
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
@@ -206,13 +206,14 @@ export function WritingAssistantPanel({
     onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
-      followNewest.current = true;
+      if (follower.current === undefined) followNewest.current = true;
+      else follower.current.start();
     },
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, textGrows, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+  const { reference, shownSend, run, textGrew, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -241,12 +242,11 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
     const follow = followView(view, followNewest, () => placeEnd.current());
     follower.current = follow;
-    // The rule of ADR 0148, read at each event that can change it.
+    // The button shows while the follow is off and the end is below (ADR 0148).
     placeEnd.current = () => {
-      const below = !follow.moving() && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
+      const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
       if (!below && toEndButton.current !== null && document.activeElement === toEndButton.current) {
         setFieldFocus((requests) => requests + 1);
       }
@@ -256,9 +256,12 @@ export function WritingAssistantPanel({
       placeQuestionPin(view);
       placeEnd.current();
     };
-    // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
-    // as an open fold or a late read does, places the copy of the question and the button again. It moves no view.
-    const resized = new ResizeObserver(placed);
+    // One observer of the view and of each part of its content. A change of a height that adds or removes no node is a
+    // size change for the follow, and places the copy of the question again.
+    const resized = new ResizeObserver(() => {
+      follow.resized();
+      placed();
+    });
     const watch = () => {
       // The callback changes the size of the copy of the question, so an observer of it gives a ResizeObserver loop.
       for (const part of view.children) if (!part.hasAttribute("data-question-pin")) resized.observe(part);
@@ -268,18 +271,37 @@ export function WritingAssistantPanel({
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
       placed();
     };
+    // A change of `hidden` in the frame of a click on the control of a fold is a fold of the author (the steps of a
+    // group, the sources of a step, the memory). With no click, it is a change of the content: the groups of a Run
+    // join at its end, and the joined group shows open when the author opened one of them.
+    let clicked = false;
+    const click = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest("[aria-expanded]") === null) return;
+      clicked = true;
+      requestAnimationFrame(() => { clicked = false; });
+    };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
-      if (!records.every((record) => pin?.contains(record.target))) changedContent();
+      const parts = records.filter((record) => !pin?.contains(record.target));
+      const folds = clicked ? parts.filter((record) => record.type === "attributes") : [];
+      if (folds.length > 0) {
+        follow.folded(folds.some((record) => record.oldValue !== null
+          && !(record.target as Element).hasAttribute("hidden")));
+        placed();
+      }
+      if (parts.length > folds.length) changedContent();
     });
+    view.addEventListener("click", click, true);
     view.addEventListener("scroll", placed);
-    changed.observe(view, { childList: true, subtree: true, characterData: true });
+    changed.observe(view, { childList: true, subtree: true, characterData: true, attributeFilter: ["hidden"],
+      attributeOldValue: true });
     resized.observe(view);
     watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
+      view.removeEventListener("click", click, true);
       view.removeEventListener("scroll", placed);
       follow.dispose();
       follower.current = undefined;
@@ -299,7 +321,7 @@ export function WritingAssistantPanel({
   // the newest message, or a steering input that came in, when it opens again.
   useLayoutEffect(() => {
     const view = conversationView.current;
-    if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+    if (!collapsed && view !== null && !reveal(view) && followNewest.current) follower.current?.toEnd(false);
   }, [collapsed]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
@@ -490,6 +512,9 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
   // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
+  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
+  // show, also between two reads of a text that grows.
+  const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
   const busy = sending || opening !== undefined;
   // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -630,7 +655,7 @@ export function WritingAssistantPanel({
               {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
                 above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} answers={answers}
-                processing={waiting && !(textGrows && currentRun === run)} input={steeringBubble(current.guidance)} />}
+                processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
@@ -687,9 +712,8 @@ export function WritingAssistantPanel({
           starting={sending || started} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
           toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
-            followNewest.current = true;
+            follower.current?.start();
             follower.current?.toEnd(true);
-            placeEnd.current();
           }}><MoveDownSymbol /></SymbolButton> : null}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {

@@ -1,0 +1,49 @@
+import { expect } from "vitest";
+import { userEvent } from "vitest/browser";
+import { openWorkspace } from "./chapter-arrival-harness.ts";
+
+/** The conversation of the panel in the workspace. */
+export const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
+/** The message field of the composer. */
+export const messageField = () => document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+
+/** Writes `text` in the message field and sends it with Enter. */
+export async function send(text: string) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(messageField(), text);
+  messageField().dispatchEvent(new Event("input", { bubbles: true }));
+  messageField().focus();
+  await userEvent.keyboard("{Enter}");
+}
+
+/**
+ * Opens the workspace with a Server that admits each Run, sends `message`, and waits for the Run Watch. `give` sends
+ * the next Run read as an event of the Run Watch, and the Server gives it at a later Run read. The Server gives the Runs
+ * `runIds`, then `RUN`. With `firstText`, the first Run read has that answer text.
+ */
+export async function sendMessage({ runIds = [], message = "这一章的节奏对吗？", firstText }: {
+  runIds?: string[]; message?: string; firstText?: string } = {}) {
+  const workspace = await openWorkspace((server) => {
+    server.assistance = true;
+    server.acceptEdits = true;
+    server.sessionBases = true;
+    server.acceptRuns = true;
+    server.admitRuns = true;
+    server.runIds = runIds;
+  });
+  if (firstText !== undefined) {
+    let run = workspace.server.run;
+    Object.defineProperty(workspace.server, "run", { configurable: true, get: () => run, set: (value: typeof run) => {
+      run = run === undefined && value !== undefined ? { ...value, run_preview: { answer_text: firstText } } : value;
+    } });
+  }
+  await send(message);
+  await expect.poll(() => workspace.server.watch.open).toBe(1);
+  return {
+    workspace,
+    give(fields: object) {
+      const read = { ...workspace.server.run!, ...fields };
+      workspace.server.run = read;
+      workspace.server.watch.last.send(read);
+    },
+  };
+}
