@@ -386,7 +386,8 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
 
 /// #2174: a text entry of a Subrun is the text of the model, also when the record keeps it in
 /// its escaped form. The response of the Subrun has a text with a backslash and U+0000, and a
-/// `read_chapter` call. A private read gives only the text while the parent call is valid.
+/// `read_chapter` call. A Retrieve supplies the response of this Subrun without a Conversation.
+/// A private read gives only the text on the original Attempt while the parent call is valid.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
@@ -395,11 +396,12 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
     let model_text = "先读\\第一章\0。";
     let text = json!({"id": "msg_01", "type": "message", "role": "assistant",
         "status": "completed", "content": [{"type": "output_text", "text": model_text}]});
-    let mut subrun = vec![response(
-        "resp_913_read",
-        Reference::Kept,
-        &[text, read_call("call_read")],
-    )];
+    let body = json!({"id": "resp_913_read", "status": "completed",
+        "output": [text, read_call("call_read")], "usage": {"input_tokens": 40, "output_tokens": 12}});
+    let mut subrun = vec![
+        crate::shared_tests::agent_run_retrieval::broken_stream("resp_913_read"),
+        crate::shared_tests::agent_run_retrieval::http_reply(&body.to_string()),
+    ];
     subrun.push(subrun_finish_stream("resp_913_subrun"));
     let (scope, run_id, served) = plan_parent(&store, &admin, "913", subrun).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
@@ -414,14 +416,23 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
         .await
         .unwrap()
         .unwrap();
-    let private = async |item| {
+    let [original, retrieval, ..] = page.attempts.as_slice() else {
+        panic!("expected a Create and its Retrieve")
+    };
+    assert_eq!(original.retrieval.as_deref(), Some("settled"));
+    let private = async |attempt: &crate::AgentTraceAttempt, item| {
         store
-            .agent_trace_item(&scope, &subrun, &page.attempts[0].attempt_id, item)
+            .agent_trace_item(&scope, &subrun, &attempt.attempt_id, item)
             .await
             .unwrap()
     };
+    assert!(
+        private(retrieval, crate::AgentTraceItem::OutputText(0))
+            .await
+            .is_none()
+    );
     assert_eq!(
-        private(crate::AgentTraceItem::OutputText(0))
+        private(original, crate::AgentTraceItem::OutputText(0))
             .await
             .unwrap()
             .content
@@ -429,12 +440,12 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
         Some(model_text)
     );
     assert!(
-        private(crate::AgentTraceItem::OutputText(1))
+        private(original, crate::AgentTraceItem::OutputText(1))
             .await
             .is_none()
     );
     assert!(
-        private(crate::AgentTraceItem::OutputSummary(0))
+        private(original, crate::AgentTraceItem::OutputSummary(0))
             .await
             .is_none()
     );
@@ -447,7 +458,7 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
         .await
         .unwrap();
     assert!(
-        private(crate::AgentTraceItem::OutputText(0))
+        private(original, crate::AgentTraceItem::OutputText(0))
             .await
             .is_none()
     );
@@ -458,7 +469,7 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
             SubrunStep::Text {
                 text: model_text.to_owned(),
             },
-            4,
+            5,
         )
     );
 }

@@ -238,9 +238,12 @@ const EXCHANGE: &str = concat!(
       WHEN (attempt.attempt_role IN ('retrieval','late_retrieval')
             OR recovered.arguments
             OR (attempt.attempt_role = 'decision' AND $10 = 'output'
-                AND (retrieved.model_attempt_id IS NOT NULL OR origin.recovery->>'retrieval_attempt_id' IS NOT NULL
-                  OR origin.recovery->>'disposition' = 'settled')))
+                AND (retrieved.model_attempt_id IS NOT NULL OR assembly.context_assembly_manifest_id IS NOT NULL
+                  OR origin.recovery->>'retrieval_attempt_id' IS NOT NULL OR origin.recovery->>'disposition' = 'settled')))
         AND (origin.recovery->>'reconciled' = 'true'
+          AND origin.recovery->>'owner_user_id' = run.owner_user_id::text
+          AND origin.recovery->>'project_id' = run.project_id::text
+          AND origin.recovery->>'conversation_id' = COALESCE(run.conversation_id::text, '')
           AND origin.recovery->>'original_model_attempt_id' = origin.id::text
           AND origin.recovery->>'retrieval_attempt_id' = retrieved.model_attempt_id::text
           AND origin.recovery->>'response_reference_id' = origin.recovery->>'reference_id'
@@ -249,13 +252,26 @@ const EXCHANGE: &str = concat!(
           AND origin.recovery->'reservation_released' = to_jsonb(origin.recovery->>'disposition' = 'settled')
           AND origin.recovery->'supplies_decision' = to_jsonb(origin.decision_id IS NOT NULL)
           AND origin.recovery->'supplies_tool_call' = to_jsonb(origin.decision_kind IS NOT DISTINCT FROM 'tool_request')
-          AND (origin.recovery->>'disposition' <> 'settled'
-               OR (origin.response_reference = origin.recovery->>'reference_id'
-                 -- Only settlement adds the stored_reference of the received response.
-                 AND CASE origin.network_io
-                   WHEN 'false'::jsonb THEN origin.evidence @> jsonb_build_array(jsonb_build_object(
-                       'kind','provider_report','attempt_id',origin.id::text,'availability','current','report',$14::text))
-                   WHEN 'true'::jsonb THEN (
+          AND (origin.recovery->>'disposition' <> 'settled' OR (
+             origin.response_reference = origin.recovery->>'reference_id'
+             AND retrieved.dispatch_state = 'settled'
+             AND retrieved.payload->>'result' IN ('complete_selected','complete_function_request')
+             AND ", unrestricted!("retrieved"), "
+             AND jsonb_typeof(origin.wire) = 'object' AND jsonb_typeof(retrieved.payload->'wire') = 'object'
+             AND retrieved.payload #>> '{evidence,0,kind}' = 'stored_reference'
+             AND retrieved.payload #>> '{evidence,0,availability}' = 'current'))
+          AND CASE
+            -- An unselected Retrieve leaves the original stream under its own manifest.
+            WHEN attempt.attempt_role = 'decision' AND $10 = 'output'
+             AND origin.recovery->>'disposition' IN ('kept_unknown','evidence_only') THEN attempt.dispatch_state = 'uncertain'
+            WHEN (origin.recovery->>'assembly_manifest_id' = assembly.context_assembly_manifest_id::text
+              AND (retrieved.destination_context_manifest_id, retrieved.outbound_disclosure_manifest_id) =
+                  (assembly.destination_context_manifest_id, assembly.outbound_disclosure_manifest_id)) IS NOT TRUE THEN false
+            WHEN origin.network_io = 'false'::jsonb THEN origin.evidence @> jsonb_build_array(jsonb_build_object(
+                 'kind','provider_report','attempt_id',origin.id::text,'availability','current','report',$14::text))
+            -- Only settlement adds the stored_reference of the received response.
+            WHEN origin.network_io = 'true'::jsonb THEN attempt.attempt_role <> 'late_retrieval'
+                 AND origin.recovery->>'disposition' = 'settled' AND (
                        SELECT count(*) FROM jsonb_array_elements(
                           CASE WHEN jsonb_typeof(origin.evidence) = 'array' THEN origin.evidence END) AS proof
                         WHERE proof @> jsonb_build_object('kind','stored_reference','attempt_id',origin.id::text,
@@ -265,11 +281,11 @@ const EXCHANGE: &str = concat!(
                          + CASE jsonb_typeof(origin.prior_binding)
                              WHEN 'null' THEN 0
                              WHEN 'string' THEN (origin.prior_binding = to_jsonb(origin.response_reference))::int END
-                   END))
+          END
           AND (origin.recovery->>'disposition' = 'settled' OR (
               origin.decision_id IS NULL AND origin.decision_kind IS NULL
               AND origin.recovery->'advances_continuation' = 'false'::jsonb
-              AND (origin.recovery->>'disposition' = 'kept_unknown'
+              AND ((origin.recovery->>'disposition' = 'kept_unknown' AND retrieved.payload->>'result' IN ('unknown','incomplete'))
                    OR (origin.recovery->>'disposition' = 'evidence_only' AND run.status = 'cancelled'
                        AND retrieved.payload->>'result' IN ('complete_selected','complete_function_request')))))
           AND retrieved.payload #>> '{evidence,0,attempt_id}' = retrieved.model_attempt_id::text
@@ -282,33 +298,18 @@ const EXCHANGE: &str = concat!(
       WHEN recovered.arguments AND (origin.recovery->>'disposition' = 'settled'
           AND origin.recovery->'supplies_decision' = 'true'::jsonb
           AND origin.recovery->'supplies_tool_call' = 'true'::jsonb
-          AND origin.recovery->>'owner_user_id' = run.owner_user_id::text
-          AND origin.recovery->>'project_id' = run.project_id::text
-          AND origin.recovery->>'conversation_id' = run.conversation_id::text
-          AND origin.recovery->>'assembly_manifest_id' = assembly.context_assembly_manifest_id::text
-          AND (retrieved.destination_context_manifest_id, retrieved.outbound_disclosure_manifest_id) =
-              (assembly.destination_context_manifest_id, assembly.outbound_disclosure_manifest_id)
-          AND retrieved.dispatch_state = 'settled' AND retrieved.payload->>'result' = 'complete_selected'
-          AND ", unrestricted!("retrieved"), "
-          AND jsonb_typeof(retrieved.payload->'wire') = 'object'
-          AND retrieved.payload #>> '{evidence,0,kind}' = 'stored_reference'
-          AND retrieved.payload #>> '{evidence,0,availability}' = 'current'
+          AND retrieved.payload->>'result' = 'complete_selected'
           AND origin.sent->>'kind' = 'sent_content' AND origin.sent->>'availability' = 'current'
           AND origin.sent->>'attempt_id' = origin.id::text
           AND ", super::agent_trace_calls::selected_batch!(), ") IS NOT TRUE THEN NULL
       -- A selected response is kept on both Attempts. Settlement can change item order.
       WHEN $10 = 'output' AND attempt.attempt_role IN ('decision','retrieval')
-       AND (origin.recovery->>'disposition' = 'settled' OR
-            (retrieved.payload->>'result' IN ('complete_selected','complete_function_request')
-                AND origin.recovery->>'disposition' IS DISTINCT FROM 'evidence_only'))
-       AND (origin.recovery->>'disposition' = 'settled' AND retrieved.payload->>'result' IN ('complete_selected','complete_function_request')
-            AND ", unrestricted!("retrieved"), "
-            AND retrieved.payload #>> '{evidence,0,availability}' = 'current'
-            AND (SELECT count(*) = 1 FROM jsonb_array_elements(
+       AND origin.recovery->>'disposition' = 'settled'
+       AND (SELECT count(*) FROM jsonb_array_elements(
                  CASE WHEN jsonb_typeof(peer.items) = 'array' THEN peer.items END) AS sibling
                  WHERE sibling->>'item_id' = item->>'item_id' AND sibling->$11 = item->$11
-                   AND COALESCE(sibling->'escaped_fields' ? $11, false) = COALESCE(item->'escaped_fields' ? $11, false)))
-            IS NOT TRUE THEN NULL
+                   AND COALESCE(sibling->'escaped_fields' ? $11, false) = COALESCE(item->'escaped_fields' ? $11, false)) <> 1
+            THEN NULL
       -- A later request still contains the summary if its installation row disappears.
       WHEN attempt.attempt_role <> 'compaction' AND (manifest.manifest_role = 'later_request'
             OR compact.install_state = 'installed' OR manifest.payload #>> '{selected,0,projection_mode}' = 'derived_summary')
@@ -414,7 +415,8 @@ const EXCHANGE: &str = concat!(
            (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position)
        AND retrieved.attempt_role = 'retrieval'
       LEFT JOIN storyos.context_assembly_manifests AS assembly
-        ON $10 = 'arguments' AND attempt.attempt_role = 'decision' AND assembly.manifest_role = 'retrieval'
+        ON $10 IN ('arguments','output') AND attempt.attempt_role IN ('decision','retrieval','late_retrieval')
+       AND assembly.manifest_role = 'retrieval'
        AND (assembly.owner_user_id, assembly.project_id, assembly.run_id, assembly.decision_position) =
            (attempt.owner_user_id, attempt.project_id, attempt.run_id, attempt.decision_position)
       CROSS JOIN LATERAL (

@@ -263,6 +263,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     await settleOnce();
     const retrieved = steps(partial).attempts[1];
     assert.deepEqual([retrieved.observation, retrieved.output], ["incomplete", "partial"]);
+    assert.equal(read("item", partial, "output", retrieved.attempt_id, "0").evidence, "available");
     const incomplete = explain("compare", partial, recovered);
     assert.ok(incomplete.findings.some((item: { kind: string; attempt_id: string }) =>
       item.kind === "unconfirmed_output" && item.attempt_id === retrieved.attempt_id));

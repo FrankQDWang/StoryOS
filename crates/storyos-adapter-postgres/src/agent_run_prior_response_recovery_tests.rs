@@ -126,16 +126,21 @@ async fn the_retrieved_response_replaces_a_stream_call_that_the_finish_rule_keep
             .await
             .unwrap();
     }
-    for damage in [
-        "jsonb_set(payload, '{original_model_attempt_id}', to_jsonb(gen_random_uuid()))",
-        "payload #- '{items,1,text}'",
-        "'null'::jsonb",
+    for (attempt, damage) in [
+        (original, "payload - 'wire'"),
+        (retrieval, "payload - 'wire'"),
+        (
+            retrieval,
+            "jsonb_set(payload, '{original_model_attempt_id}', to_jsonb(gen_random_uuid()))",
+        ),
+        (retrieval, "payload #- '{items,1,text}'"),
+        (retrieval, "'null'::jsonb"),
     ] {
         let old: String = admin
             .query_one(
                 "SELECT payload::text FROM storyos.model_attempts
             WHERE model_attempt_id = $1::text::uuid",
-                &[&retrieval.attempt_id],
+                &[&attempt.attempt_id],
             )
             .await
             .unwrap()
@@ -146,7 +151,7 @@ async fn the_retrieved_response_replaces_a_stream_call_that_the_finish_rule_keep
                     "UPDATE storyos.model_attempts SET payload = {damage}
             WHERE model_attempt_id = $1::text::uuid"
                 ),
-                &[&retrieval.attempt_id],
+                &[&attempt.attempt_id],
             )
             .await
             .unwrap();
@@ -155,7 +160,7 @@ async fn the_retrieved_response_replaces_a_stream_call_that_the_finish_rule_keep
             .execute(
                 "UPDATE storyos.model_attempts SET payload = $2::text::jsonb
             WHERE model_attempt_id = $1::text::uuid",
-                &[&retrieval.attempt_id, &old],
+                &[&attempt.attempt_id, &old],
             )
             .await
             .unwrap();
