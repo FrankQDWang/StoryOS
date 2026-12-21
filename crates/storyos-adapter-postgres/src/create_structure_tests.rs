@@ -27,6 +27,7 @@ use crate::shared_tests::create_structure::current_chapter;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::shared_tests::test_leads::block_suffix;
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
 const USER_B: &str = "018f0000-0000-7001-8000-000000000101";
@@ -382,10 +383,9 @@ async fn each_project_keeps_its_own_structure_author_action_sequence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
     let mut observed = Vec::new();
-    for (owner, project) in [(USER_A, "9640"), (USER_A, "9643"), (USER_B, "9646")] {
-        let scope = seed_owned_project(&store, owner, project).await;
-        let suffix =
-            |offset: u16| format!("{:04x}", u16::from_str_radix(project, 16).unwrap() + offset);
+    for (owner, project) in [(USER_A, 0x9640), (USER_A, 0x9643), (USER_B, 0x9646)] {
+        let scope = seed_owned_project(&store, owner, &format!("{project:04x}")).await;
+        let suffix = |offset: u16| format!("{:04x}", block_suffix(project, offset));
         let volume = settle_volume(&store, &scope, &suffix(1), "Volume A", 1).await;
         let chapter = settle_chapter(
             &store,

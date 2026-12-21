@@ -164,7 +164,7 @@ async fn a_text_with_no_function_call_ends_the_run_and_is_its_final_answer() {
     let (scope, chapter_id, _, run_id) = tool_loop_run(
         &store,
         &admin,
-        ["308", "328"],
+        ["d08", "d09"],
         "SCRIPT:text_answer",
         None,
         true,
@@ -206,10 +206,10 @@ async fn a_text_with_no_function_call_ends_the_run_and_is_its_final_answer() {
     );
     let next = Admission {
         message: "Help again.",
-        conversation: conversation_of("308"),
+        conversation: conversation_of("d08"),
         ..Default::default()
     }
-    .admit(&store, &scope, &chapter_id, "348")
+    .admit(&store, &scope, &chapter_id, "d0a")
     .await;
     complete(&store, &admin, &scope, &next).await;
     assert_eq!(steps(&admin, &next).await[0][3], ended[0][2]);
@@ -259,9 +259,9 @@ async fn the_next_run_of_the_conversation_continues_from_the_response_with_the_f
 async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    for ([a, b, c], suffix, request, rejected_at) in [
-        (["8f4", "8f5", "8f6"], 0x8f6f, 2, 0),
-        (["8f1", "8f2", "8f3"], 0x8f3f, 1, 1),
+    for ([a, b, c], [suffix, second_suffix], request, rejected_at) in [
+        (["8f4", "8f5", "8f6"], [0x8f6f, 0x8f6e], 2, 0),
+        (["8f1", "8f2", "8f3"], [0x8f3f, 0x8f3e], 1, 1),
     ] {
         // The destination lost the reference of the finish response of the second Run.
         let message = "Help with this passage. SCRIPT:reference-expires";
@@ -280,7 +280,7 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
         if request == 2 {
             // A second retained input must wait for the first input to get its request.
             let next = steering(&admin, &third, /*characters*/ 2).await;
-            calls.push(issued(&store, &scope, suffix - 1, &STEER_AGENT_RUN, next).await);
+            calls.push(issued(&store, &scope, second_suffix, &STEER_AGENT_RUN, next).await);
         }
         let author = AuthorAt::new(
             &store,

@@ -16,6 +16,7 @@ use crate::shared_tests::command_sequence_support::{
 };
 use crate::shared_tests::delete_structure::settle_delete_volume;
 use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::test_leads::block_suffix;
 
 async fn removed_volume_state(
     admin: &crate::statement_cache::Client,
@@ -46,7 +47,10 @@ async fn volume_rank_batch_keeps_sparse_order_and_removed_volume_rows() {
     let scope = seed_project(&store, "6870").await;
     let mut volumes = Vec::new();
     for index in 0..4 {
-        let suffix = format!("{:04x}", 0x6871 + index);
+        let suffix = format!(
+            "{:04x}",
+            block_suffix(0x6871, u16::try_from(index).unwrap())
+        );
         let title = format!("Volume {}", index + 1);
         volumes.push(titled_volume(&store, &scope, &suffix, &title, index + 1).await);
     }
@@ -203,7 +207,10 @@ async fn volume_rank_batch_keeps_sparse_order_and_removed_volume_rows() {
             .unwrap();
         let removed_before = removed_volume_state(&admin, &scope).await;
         let revision = 6 + index;
-        let suffix = format!("{:04x}", 0x7051 + index);
+        let suffix = format!(
+            "{:04x}",
+            block_suffix(0x7051, u16::try_from(index).unwrap())
+        );
         let input = UpdateVolumeInput {
             volume_id: VolumeId::new(volumes[3].clone()),
             title: title.to_owned(),

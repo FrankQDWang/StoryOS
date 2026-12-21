@@ -22,6 +22,7 @@ use crate::shared_tests::memory_work_schedule::{claim_due, due};
 use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::project_archive_build::{export_command, zip_store_files};
 use crate::shared_tests::skill_instruction_context::{of_conversation, selected};
+use crate::shared_tests::test_leads::lead_prefix;
 
 /// The Runs of the tree. Conversation A: `a1`, `a2` (its response expires at the next
 /// continuation), `a3`, `a4` (a version of the turn of `a3`), `a5` (after `a4`, with a
@@ -81,7 +82,7 @@ async fn open_window(admin: &Client, scope: &ProjectScope) {
 /// selects the first fixture Skill, and `a3` selects the second.
 async fn tree(store: &PostgresProjectReader, admin: &Client, lead: u16) -> Tree {
     park_queued_author_runs(admin).await;
-    let prefix = |index: u16| format!("{:03x}", lead + index);
+    let prefix = |index: u16| lead_prefix(lead, index);
     let (packages, skills, _) = selected();
     let (scope, chapter_id, a1) = queued(store, &prefix(0)).await;
     complete(store, admin, &scope, &a1).await;
@@ -695,7 +696,7 @@ async fn a_version_continues_the_run_before_it_and_a_branch_carries_the_skills_o
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x408 + index);
+    let prefix = |index: u16| lead_prefix(0x408, index);
     let (packages, skills, _) = selected();
     let (scope, chapter_id, c1) = queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &c1).await;
@@ -773,7 +774,7 @@ async fn each_reader_keeps_the_line_of_rows_with_the_two_columns_null() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x458 + index);
+    let prefix = |index: u16| lead_prefix(0x458, index);
     let (packages, skills, _) = selected();
     let (scope, chapter_id, r1) = queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &r1).await;
@@ -847,7 +848,7 @@ async fn the_memory_work_reads_the_newest_path_after_the_last_read_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x468 + index);
+    let prefix = |index: u16| lead_prefix(0x468, index);
     let (scope, chapter_id, m1) = queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &m1).await;
     let ConversationSelection::Existing { conversation_id } = conversation_of(&prefix(0)) else {
@@ -935,7 +936,7 @@ async fn an_admission_below_the_newest_run_of_its_conversation_is_busy_and_write
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x4b8 + index);
+    let prefix = |index: u16| lead_prefix(0x4b8, index);
     let (scope, chapter_id, newest) = queued(&store, &prefix(1)).await;
     complete(&store, &admin, &scope, &newest).await;
     open_window(&admin, &scope).await;

@@ -16,6 +16,7 @@ use crate::shared_tests::command_sequence_structure::{
 use crate::shared_tests::command_sequence_support::{CommandCall, applied, seed_project, stores};
 use crate::shared_tests::delete_structure::settle_delete_chapter;
 use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::test_leads::block_suffix;
 
 const USER_B: &str = "018f0000-0000-7001-8000-000000000101";
 
@@ -34,7 +35,7 @@ async fn apply_live_chapters(
     let mut chapter_ids = Vec::new();
     for index in 0..count {
         let title = format!("Chapter {}", index + 1);
-        let suffix = hex_suffix(first_suffix + index as u16);
+        let suffix = hex_suffix(block_suffix(first_suffix, index as u16));
         let revision = first_tree_revision + index;
         chapter_ids.push(titled_chapter(store, scope, &suffix, volume_id, &title, revision).await);
     }

@@ -5,6 +5,7 @@ use crate::shared_tests::agent_run_propose_edit::{REVISE, complete};
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
 use crate::shared_tests::model_gateway::{Admission, queued_run_offering};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
+use crate::shared_tests::test_leads::lead_prefix;
 use crate::statement_cache::Client;
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorEditProposalTarget, EditorSessionStore, ProjectScope,
@@ -51,7 +52,7 @@ impl Fixture {
         lead: u16,
         destination: DeploymentDestination,
     ) -> Self {
-        let prefix = |offset: u16| format!("{:03x}", lead + offset);
+        let prefix = |offset: u16| lead_prefix(lead, offset);
         let (scope, chapter_id, first) =
             queued_run_offering(store, &prefix(0), destination.clone(), None).await;
         complete(store, admin, &scope, &first).await;
@@ -136,7 +137,7 @@ impl Fixture {
         message: &str,
         references: Vec<SelectionReference>,
     ) -> String {
-        let prefix = format!("{:03x}", self.lead + offset);
+        let prefix = lead_prefix(self.lead, offset);
         Admission {
             destination: self.destination.clone(),
             message,
@@ -210,7 +211,7 @@ impl Fixture {
 
     /// The Editor Session of the fixture, and the Chapter head that its commands expect.
     pub(crate) fn writer(&self) -> (storyos_application::EditorSessionId, &str) {
-        let prefix = format!("{:03x}", self.lead + 7);
+        let prefix = lead_prefix(self.lead, 7);
         let editor_session_id = format!("018f0000-0000-7001-8000-00000001{prefix}0");
         (
             storyos_application::EditorSessionId::new(editor_session_id),
@@ -285,7 +286,7 @@ impl Fixture {
                 }
             })
             .collect();
-        let prefix = format!("{:03x}", self.lead + 7);
+        let prefix = lead_prefix(self.lead, 7);
         let (editor_session_id, _) = self.writer();
         let edit = NamedEdit {
             editor_session_id: editor_session_id.as_ref(),
@@ -333,7 +334,7 @@ impl Fixture {
             CandidateChange::RemoveAll => (all, ""),
             CandidateChange::ReplaceAll(text) => (all, text),
         };
-        let prefix = format!("{:03x}", self.lead + 7);
+        let prefix = lead_prefix(self.lead, 7);
         let (editor_session_id, _) = self.writer();
         let edit = NamedEdit {
             editor_session_id: editor_session_id.as_ref(),
