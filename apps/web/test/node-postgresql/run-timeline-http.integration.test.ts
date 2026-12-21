@@ -60,9 +60,9 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
     assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1]),
       settled.steering_inputs.map((input) => [input.input_position, input.input_snapshot_id !== null])],
       ["completed", ["0", "1"], [["1", true]]]);
-    // While no RunStep read the input, it is the last item.
+    // While the Subrun works, the read after it has not started, and the input that no RunStep read is the last item.
     assert.deepEqual([working.status, working.steering_inputs.map((input) => input.input_snapshot_id), working.timeline],
-      ["claimed", [null], [subrun("working"), read(0, 1), steering(working.steering_inputs[0])]]);
+      ["claimed", [null], [subrun("working"), steering(working.steering_inputs[0])]]);
     assert.equal(working.ended_at, undefined);
     // The input comes before the read of RunStep 1, which read it.
     assert.deepEqual(settled.timeline,
