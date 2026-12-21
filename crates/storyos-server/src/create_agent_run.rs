@@ -178,25 +178,18 @@ pub(super) async fn read_agent_run(
         },
         memory_settings_revision: record.memory_settings_revision,
         run_id: record.run_id,
-        steering_inputs: record
-            .steering_inputs
-            .into_iter()
-            .map(|input| contracts::AgentRunSteeringInspect {
-                steering_input_id: input.steering_input_id,
-                input_position: input.input_position,
-                author_message: input.author_message,
-                input_snapshot_id: input.input_snapshot_id,
-                model_attempt_id: input.model_attempt_id,
-            })
-            .collect(),
         status: storyos_application::wire_agent_run_status(record.status),
+        started_at: record.started_at,
+        ended_at: record.ended_at,
+        timeline: super::agent_run_shown::timeline(
+            record.timeline,
+            super::agent_run_shown::TimelineRead::Run,
+        ),
         context: inspect_context(&record.context, record.adapter),
         decision: inspect_decision(&record.decision),
         results: record.results,
         skill_uses: super::agent_run_shown::skill_uses(record.skill_uses),
-        tool_uses: super::agent_run_shown::tool_uses(record.tool_uses),
         plan: super::agent_run_shown::plan(record.plan),
-        subruns: super::agent_run_shown::subruns(record.subruns),
         run_preview: record.run_preview,
         model_attempt: inspect_model(record.model.as_ref()),
         active_compaction: inspect_active_compaction(record.compactions.last()),

@@ -116,6 +116,7 @@ mod update_project_assistance;
 mod update_project_instruction;
 mod update_volume;
 mod withdraw_proposal;
+mod work_note;
 mod write_memory;
 
 pub use accept_proposal::{
@@ -180,7 +181,8 @@ pub use continuation_input::{
     prior_response_attempt,
 };
 pub use create_admission::{
-    CreateAdmission, CreateAdmissionFacts, RouteFacts, admit_create, admit_route,
+    CreateAdmission, CreateAdmissionFacts, RegistrationRoute, RouteFacts, admit_create,
+    admit_registration, admit_route,
 };
 pub use create_agent_run::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
@@ -232,6 +234,7 @@ pub use embedding_request::{
     EmbeddingRefusal, EmbeddingRegistration, EmbeddingSettlement, HOST_FAKE_EMBEDDING_REGISTRATION,
     MANUSCRIPT_EMBEDDING_PURPOSE, admit_embedding, embedding_binding_to_make,
 };
+pub(crate) use finish_rule::message_text;
 pub use finish_rule::{
     EARLIER_RUN_CALL_OUTPUT, FinishRuleLimit, FinishRuleOutcome, MAX_RUN_STEPS,
     NO_FUNCTION_CALL_FACTS, NO_FUNCTION_CALL_INPUT, RunStepLimit, RunStepPlace, StepCall,
@@ -308,6 +311,7 @@ pub use memory_work_schedule::{
     ConversationCaptureFacts, ConversationCaptureInput, ConversationCaptureSkip, ConversationRole,
     ConversationRunMessages, capture_settlement_due, consolidation_due, conversation_capture_due,
     conversation_capture_input, decide_consolidation, decide_conversation_capture,
+    empty_conversation_row_may_be_due,
 };
 pub use model_output::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,
@@ -335,9 +339,9 @@ pub use passage_ranking::{
 };
 pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
-    ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive,
+    ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive, MemberOrder,
     PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectArchiveBuildRefusal, ProjectArchiveRootFacts,
-    build_project_archive, canonical_json, classify_export_record, hex_sha256,
+    build_project_archive, canonical_json, classify_export_record, hex_sha256, ordered_json,
     package_verified_project_archive_zip, require_delivered_families,
 };
 pub use project_export_tables::{
@@ -473,8 +477,9 @@ pub use tool_loop_profile::{
     HOST_FAKE_TOOL_LOOP_MAPPING_REVISION, HOST_FAKE_TOOL_LOOP_REGISTRATION,
 };
 pub use tool_registration::{
-    ContractCheck, ContractDifference, MCP_STREAMABLE_HTTP_ADAPTER_REVISION, RegisteredTool,
-    ToolCallRefusal, ToolRegistration, ToolRegistrationKind, ToolRegistrationLifecycle,
+    ContractCheck, ContractDifference, InputSchemaChange, MCP_STREAMABLE_HTTP_ADAPTER_REVISION,
+    RegisteredTool, ToolCallRefusal, ToolRegistration, ToolRegistrationKind,
+    ToolRegistrationLifecycle,
 };
 pub use tool_result::{
     BoundedToolResult, TOOL_RESULT_SOURCE_TAG_INSTRUCTION, ToolResultProjection, Unavailability,
@@ -491,8 +496,8 @@ pub use tool_spec::{
     ToolIntake, ToolOperation, ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
 };
 pub use tool_use::{
-    ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, result_part,
-    tool_use, tool_uses,
+    ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, WebSource,
+    result_part, tool_use,
 };
 pub use transition_outcome::{ReasonCode, ReceiptResult, TransitionOutcome};
 pub use undo_acceptance_link::{UndoAcceptanceLink, UndoAcceptanceLinkFacts, undo_acceptance_link};
@@ -855,7 +860,8 @@ pub use propose_edit::{
     ProposeEditRefusal, ProposedEdit, propose_edit_parameters, screen_proposed_edits,
 };
 mod run_preview;
-pub use run_preview::RunPreview;
+pub use run_preview::{DecisionShows, RunPreview};
+pub use work_note::WORK_NOTE;
 mod selection_reference;
 pub use selection_reference::{
     AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,

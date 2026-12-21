@@ -65,7 +65,7 @@ fn a_run_with_memory_use_declares_search_memory_with_a_strict_schema() {
                 names(revision, false),
                 search.name,
                 search.description,
-                search.parameters
+                crate::shared_tests::without_work_note(search.parameters)
             ),
             (
                 [

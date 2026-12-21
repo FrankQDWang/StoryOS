@@ -226,7 +226,7 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     // The label has the name of the Skill list, as the picker shows it.
     await expect(page.locator("[data-assistant-current-run] [data-sent-skill-label]")).toHaveText(["核对前后矛盾"]);
     await expect(page.locator("[data-assistant-current-run] [data-assistant-skill-uses]"))
-      .toHaveText(["用了技能：conflict-check"]);
+      .toHaveText(["用了技能：核对前后矛盾"]);
     await expect(page.locator("[data-assistant-current-run] [data-proposal-location]")).toHaveCount(0);
     await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
     // The Project has only the Proposal of the first Run.

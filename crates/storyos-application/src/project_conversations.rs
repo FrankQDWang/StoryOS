@@ -10,8 +10,7 @@ use storyos_contracts::{
 use storyos_core::AgentRunStatus;
 
 use crate::{
-    AgentRunDecisionInspect, AgentRunSteeringInspect, ProjectReadError, ProjectScope, SubrunEntry,
-    UnknownCreateSuccessorInspect,
+    AgentRunDecisionInspect, ProjectReadError, ProjectScope, UnknownCreateSuccessorInspect,
 };
 
 /// One Run on the path of a Project Conversation read (ADR 0137).
@@ -34,14 +33,15 @@ pub struct ProjectConversationRunItem {
 /// (ADR 0115).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentRunShown {
-    pub steering_inputs: Vec<AgentRunSteeringInspect>,
     pub decision: AgentRunDecisionInspect,
     pub results: Vec<storyos_contracts::AgentRunResultInspect>,
     pub skill_uses: Vec<storyos_core::SkillUse>,
-    pub tool_uses: Vec<storyos_core::ToolUse>,
     pub plan: Option<Vec<storyos_core::PlanStep>>,
-    pub subruns: Option<Vec<SubrunEntry>>,
     pub unknown_create_successor: Option<UnknownCreateSuccessorInspect>,
+    /// The stored time of the settlement that ended the Run, as UTC text, when it has one.
+    pub ended_at: Option<String>,
+    /// The Run Timeline.
+    pub timeline: Vec<crate::RunTimelineItem>,
 }
 
 /// The Run of another Conversation that the first Run of a branch comes after (ADR 0137).

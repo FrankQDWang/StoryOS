@@ -214,6 +214,7 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
                 "argument_digest": SEARCH_DIGEST,
                 "state": "refused",
                 "refusal": "destination_request_unsupported",
+                "work_note": null,
                 "destination_attempt_id": null,
                 "attempt": null,
                 "effect_outcome": null,
@@ -572,7 +573,7 @@ async fn revoked_create(
     complete_agent_run(store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    reactivate_research_revision(admin).await;
+    reactivate_research_revision(admin, EXA_TOOL_REGISTRATION.revision).await;
     served.await.unwrap();
     let mut facts = decision_facts(admin, &run_id).await;
     facts.as_object_mut().unwrap().remove("model_attempt_id");
@@ -815,7 +816,7 @@ async fn successor_run(
     complete_agent_run(store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    reactivate_research_revision(admin).await;
+    reactivate_research_revision(admin, EXA_TOOL_REGISTRATION.revision).await;
     let facts: serde_json::Value = json_of(
         admin,
         "SELECT jsonb_build_object(

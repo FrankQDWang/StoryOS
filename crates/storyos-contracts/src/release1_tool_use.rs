@@ -10,6 +10,17 @@ pub enum ToolUseStateInspect {
     Done,
 }
 
+/// One search result of a `web_search` call: the URL that the search server reported, and its
+/// title when the result gives one. The URL is not checked: a client links only a safe scheme.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct WebSourceInspect {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+}
+
 /// One Tool Use of a Run (ADR 0119). No entry has a result text or a ToolCall identity. A field
 /// that only the result of the call gives is present only when the state is `done`.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -67,10 +78,13 @@ pub enum ToolUseInspect {
         state: ToolUseStateInspect,
         skill: String,
     },
-    /// A `web_search` call.
+    /// A `web_search` call and each search result of its result, in result order.
     WebSearch {
         state: ToolUseStateInspect,
         query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sources: Option<Vec<WebSourceInspect>>,
     },
     /// A `web_fetch` call.
     WebFetch {

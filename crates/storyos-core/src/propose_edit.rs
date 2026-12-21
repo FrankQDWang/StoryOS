@@ -301,6 +301,8 @@ pub fn screen_proposed_edits(
                     registration_id: tool.registration_id,
                     registration_revision: tool.registration_revision,
                     spec_revision: tool.spec_revision,
+                    // A refused call keeps no Work Note.
+                    takes_work_note: false,
                 }),
                 call_id: tool.call_id,
                 name: tool.name,

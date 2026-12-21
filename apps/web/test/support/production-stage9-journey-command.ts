@@ -6,7 +6,7 @@ import type { BrowserContext, Locator } from "playwright";
 import { expect } from "playwright/test";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { USER_A, drainLeftoverWork, inspectRun, prepare, runWorker, settleRun } from "./acceptance.ts";
+import { USER_A, drainLeftoverWork, inspectRun, prepare, runWorker, settleRun, timelineSubruns } from "./acceptance.ts";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
 import { addChapter } from "./production-memory-settings-command.ts";
 import { send } from "./production-project-conversations-command.ts";
@@ -107,7 +107,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
       }
     };
     await shownPlan(["in_progress", "pending", "pending"]);
-    await expect(turn.locator("[data-assistant-run-status] + [data-assistant-plan]")).toHaveCount(1);
+    await expect(turn.locator("[data-assistant-work] + [data-assistant-plan]")).toHaveCount(1);
     await expect(turn.locator("[data-assistant-run-status]")).toHaveText("正在处理…");
     await release();
     const planRun = await settleRun(server.baseUrl, setup, plan.runId);
@@ -118,19 +118,23 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await shownPlan(["completed", "completed", "completed"]);
     await expect(turn.locator("[data-assistant-plan] + .assistant-result")).toHaveText(planAnswer.text);
 
-    // 2. While the Subrun works, its card says that it reads, and its drawer opens from the right side with the brief
-    // and the state text of a Subrun in work. The same open drawer then shows the record of the ended Subrun.
+    // 2. While the Subrun works, the live line names it (ADR 0143). Its group opens to the Subrun line with its state,
+    // and its drawer opens from the right side with the brief and the state text of a Subrun in work. The same open
+    // drawer then shows the record of the ended Subrun.
     const delegated = await message(SUBRUN_SCRIPT);
     release = holdFrom(2);
-    const card = turn.locator("[data-assistant-subrun]");
-    await expect(card).toHaveAttribute("data-subrun-state", "working");
-    await shown(card.locator(".assistant-subrun-state"), "正在通读前文");
-    await shown(card.locator(".assistant-subrun-title"), "读当前章");
-    const working = (await inspectRun(server.baseUrl, setup, delegated.runId)).subruns?.[0];
+    const live = turn.locator("[data-assistant-run-status]");
+    await shown(live.locator(".work-text"), "正在做子任务「读当前章」…");
+    await live.click();
+    const line = turn.locator("[data-assistant-subrun]");
+    await expect(line).toHaveAttribute("data-subrun-state", "working");
+    await shown(line.locator(".work-state"), "进行中");
+    await shown(line.locator(".work-text"), "子任务：读当前章");
+    const working = timelineSubruns(await inspectRun(server.baseUrl, setup, delegated.runId))[0];
     assert.ok(working !== undefined && working.state === "working");
     const brief = (await getSubrun({ baseUrl: server.baseUrl, fetchImpl: setup.fetchImpl, projectId: project,
       subrunId: working.subrun_id })).brief;
-    await card.click();
+    await line.click();
     const drawer = page.getByRole("dialog", { name: "子任务记录" });
     const state = drawer.locator("[data-subrun-drawer-state]");
     const sections = drawer.locator("section");
@@ -162,12 +166,14 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
     await ended(delegated.runId);
-    await expect(card).toHaveAttribute("data-subrun-state", "completed");
-    await shown(card.locator(".assistant-subrun-state"), "已通读前文");
-    await shown(card.locator(".assistant-subrun-title"), "读当前章");
+    // The group stays open after the end, and its folded line starts with the time of the work.
+    await expect(line).toHaveAttribute("data-subrun-state", "completed");
+    await shown(line.locator(".work-state"), "已完成");
+    await shown(line.locator(".work-text"), "子任务：读当前章");
+    await expect(turn.locator("[data-assistant-steps]")).toHaveText(/^用时 \d+ 秒 · 做了 1 步$/);
     const delegatedAnswer = subrunRun.results?.[0];
     assert.ok(delegatedAnswer?.kind === "answer" && delegatedAnswer.text.includes(subrun.answer));
-    await expect(turn.locator(".assistant-subruns + .assistant-result")).toHaveText(delegatedAnswer.text);
+    await expect(turn.locator("[data-assistant-work] + .assistant-result")).toHaveText(delegatedAnswer.text);
 
     // 3. The fake model answers a simple request with its text answer, and with no plan and no Subrun.
     const simple = await message(SIMPLE);

@@ -118,9 +118,9 @@ const SEARCH_TEXT = `Title: Liverpool tide table 1890\nURL: ${PAGE_URL}\nPublish
   + "The port log notes a calm morning.";
 const PAGE_TEXT = `# Liverpool tide table 1890\nURL: ${PAGE_URL}\n\nHigh water at the Prince's Dock came at 10.42 in the morning.`;
 
-/** The tool list of the Discovery Record appendix of `exa-mcp-discovery-2026-11-03.md`, as `tools/list` gives it. */
+/** The tool list of the Discovery Record appendix of `exa-mcp-discovery-2026-12-21.md`, as `tools/list` gives it. */
 function recordedTools(repositoryRoot: string): unknown {
-  const record = readFileSync(`${repositoryRoot}/docs/research/exa-mcp-discovery-2026-11-03.md`, "utf8");
+  const record = readFileSync(`${repositoryRoot}/docs/research/exa-mcp-discovery-2026-12-21.md`, "utf8");
   const appendix = record.slice(record.indexOf("## Appendix"));
   const start = appendix.indexOf("```json\n") + "```json\n".length;
   const recorded = JSON.parse(appendix.slice(start, appendix.indexOf("\n```", start))) as {
@@ -166,7 +166,7 @@ export function fakeExaMcp(repositoryRoot: string): Promise<FakeDestination & {
     switch (body.method) {
       case "initialize":
         answer({ protocolVersion: "2025-11-25", capabilities: { tools: {} },
-          serverInfo: { name: "exa-search-server", version: "3.5.0" } });
+          serverInfo: { name: "exa-search-server", version: "3.7.0" } });
         return;
       case "tools/list":
         answer(tools);

@@ -1,6 +1,7 @@
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{create_project_command, create_project_issue};
+use crate::shared_tests::test_leads::lead_suffix;
 use storyos_application::{
     ChapterId, CreateProjectCommand, ManuscriptSearchCompleteness, ManuscriptSearchRequest,
     ManuscriptSearchSelection, ProjectId, ProjectScope, SearchManuscript, UserId, create_project,
@@ -374,8 +375,14 @@ async fn several_live_chapters_load_membership_in_one_statement() {
 
     const REPRESENTATIVE_LIVE_CHAPTERS: usize = 32;
     for index in 0..(REPRESENTATIVE_LIVE_CHAPTERS - 3) {
-        let chapter_id = format!("018f0000-0000-7001-8000-00000000{:04x}", 0xf000 + index);
-        let revision_id = format!("018f0000-0000-7001-8000-00000000{:04x}", 0xf200 + index);
+        let chapter_id = format!(
+            "018f0000-0000-7001-8000-00000000{:04x}",
+            lead_suffix(0xf00, u16::try_from(index).unwrap())
+        );
+        let revision_id = format!(
+            "018f0000-0000-7001-8000-00000000{:04x}",
+            lead_suffix(0xf20, u16::try_from(index).unwrap())
+        );
         let tree_order = (100 + index).to_string();
         transaction
             .execute(

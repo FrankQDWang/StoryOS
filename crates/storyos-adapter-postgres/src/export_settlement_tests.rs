@@ -17,6 +17,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{
     Route, issued, run_without_foreign_keys, seed_project, stores,
 };
+use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
 
 /// The kind of one export.
@@ -271,7 +272,7 @@ async fn each_archive_export_adds_the_same_rows_to_the_next_archive() {
     let scope = seed_project(&store, &format!("{base:04x}")).await;
     let mut archives = Vec::new();
     for index in 0..5 {
-        let export = admit(&store, &scope, base + 1 + index, Kind::Archive).await;
+        let export = admit(&store, &scope, block_suffix(base + 1, index), Kind::Archive).await;
         assert_eq!(settle(&store, &export).await, Settled::Ready);
         archives.push(archive_entry_sizes(&admin, &export.export_id).await);
     }

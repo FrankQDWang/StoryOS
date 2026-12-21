@@ -36,10 +36,15 @@ pub(super) async fn load_agent_run(
                           THEN attempt.payload - 'evidence' #- '{wire,serialized_payload}'
                           ELSE attempt.payload END)::text,
                     settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
-                    registration.model_kind
+                    registration.model_kind,
+                    to_char(receipt.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
                FROM storyos.agent_runs AS run
                JOIN storyos.model_registration_revisions AS registration
                  ON registration.model_registration_revision = run.model_registration_revision
+               JOIN storyos.domain_receipts AS receipt
+                 ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
+                    (run.owner_user_id, run.project_id, run.receipt_id)
                LEFT JOIN storyos.conversation_memory_settings AS settings
                  ON (settings.owner_user_id, settings.project_id, settings.conversation_id,
                      settings.memory_settings_revision) =
@@ -165,7 +170,8 @@ pub(super) async fn load_agent_run(
             }),
         run_id: row.get(3),
         status,
-        steering_inputs: reads.steering_inputs,
+        started_at: row.get(/*idx*/ 18),
+        ended_at: row.get(/*idx*/ 19),
         context: storyos_application::AgentRunContext {
             joinable_block_ids: payload
                 .as_ref()
@@ -184,9 +190,8 @@ pub(super) async fn load_agent_run(
         ),
         results: None,
         skill_uses: None,
-        tool_uses: None,
         plan: None,
-        subruns: None,
+        timeline: None,
         run_preview: None,
         model,
         compactions: reads.compactions,
@@ -214,6 +219,7 @@ pub(super) async fn load_agent_run(
     }
     let mut call_results = Vec::new();
     let mut answer = None;
+    let mut preview = None;
     if let Some(current) = reads.current {
         let shown = super::read_groups::shown(
             current.shown,
@@ -225,10 +231,14 @@ pub(super) async fn load_agent_run(
         answer = shown.answer;
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
-        record.tool_uses = Some(shown.tool_uses);
+        record.timeline = Some(super::read_groups::timeline(
+            &shown.work_notes,
+            &shown.tool_uses,
+            &shown.subruns,
+            &current.steering_inputs,
+        )?);
         record.plan = shown.plan;
-        record.subruns = shown.subruns;
-        record.run_preview = current.run_preview;
+        preview = current.run_preview;
     }
     Box::pin(super::read_groups::answer_reads(
         client,
@@ -238,6 +248,9 @@ pub(super) async fn load_agent_run(
         &mut record.decision,
     ))
     .await?;
+    // The Decision of the read is final here, so the Run Preview has no text that it gives.
+    record.run_preview =
+        preview.and_then(|preview| crate::agent_run_preview::inspect(preview, &record.decision));
     if requested_attempt.is_none() {
         record.results = Some(storyos_core::run_results(call_results, answer));
     }

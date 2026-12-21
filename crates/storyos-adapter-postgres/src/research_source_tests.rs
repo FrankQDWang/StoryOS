@@ -1,7 +1,8 @@
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_application::{
-    NoContractFaults, ProjectScope, ResearchSourceReadStore, complete_agent_run_with_tools,
+    AgentRunReadStore, NoContractFaults, ProjectScope, ResearchSourceReadStore,
+    complete_agent_run_with_tools,
 };
 
 use crate::PostgresProjectReader;
@@ -609,5 +610,74 @@ async fn the_project_export_packs_the_sources_and_a_reload_reads_them_unchanged(
             after,
         ),
         (vec![("source_snapshots", 1), ("source_gaps", 1)], before)
+    );
+}
+
+/// The Run read gives each settled `web_search` call the address and the title of each of its
+/// own search results, in result order. A `web_fetch` call of the same Run gives no list.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_run_read_gives_each_web_search_its_own_search_results() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let tides = r#"{"query":"tide tables of 1890","result_count":null}"#;
+    let fares = r#"{"query":"ferry fares","result_count":null}"#;
+    let urls = r#"{"urls":["https://example.org/a"]}"#;
+    let fares_text = "Title: Ferry fares\nURL: https://example.net/fares\nPublished: N/A\n\
+                      Author: N/A\nHighlights:\nOne penny.";
+    let (scope, run_id) = settled_research_run(
+        &store,
+        &admin,
+        "5a9",
+        &[
+            ("call_01", "web_search", tides),
+            ("call_02", "web_fetch", urls),
+            ("call_03", "web_search", fares),
+        ],
+        &[
+            SEARCH_TEXT,
+            "# Tide table\nURL: https://example.org/a\n\nHigh water at 10.42.",
+            fares_text,
+        ],
+    )
+    .await;
+    let run = store
+        .read_agent_run(
+            &scope,
+            &run_id,
+            &storyos_application::AgentRunReadSelection::Current,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let source = |url: &str, title: &str| storyos_core::WebSource {
+        url: url.to_owned(),
+        title: Some(title.to_owned()),
+    };
+    let search = |query: &str, sources| storyos_core::ToolUse::WebSearch {
+        state: storyos_core::ToolUseState::Done,
+        query: query.to_owned(),
+        sources: Some(sources),
+    };
+
+    assert_eq!(
+        (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses),
+        Some(vec![
+            search(
+                "tide tables of 1890",
+                vec![
+                    source("https://example.org/tides", "Liverpool tide table 1890"),
+                    source("https://example.org/port", "Port log"),
+                ]
+            ),
+            storyos_core::ToolUse::WebFetch {
+                state: storyos_core::ToolUseState::Done,
+                urls: vec!["https://example.org/a".to_owned()],
+            },
+            search(
+                "ferry fares",
+                vec![source("https://example.net/fares", "Ferry fares")]
+            ),
+        ])
     );
 }

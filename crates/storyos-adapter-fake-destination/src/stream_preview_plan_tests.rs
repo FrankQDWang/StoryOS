@@ -65,7 +65,7 @@ async fn batch_previews(request: DestinationRequest) -> Vec<Option<RunPreview>> 
         .exchange(prepared.prepared, &mut batches)
         .await;
     (batches.0.iter())
-        .map(|batch| RunPreview::of_items(batch))
+        .map(|batch| RunPreview::of_attempt(batch, &[], storyos_core::DecisionShows::Nothing))
         .collect()
 }
 
@@ -73,12 +73,14 @@ fn preview(answer_text: &str, change_text: &str) -> Option<RunPreview> {
     Some(RunPreview {
         answer_text: Some(answer_text.to_owned()),
         change_texts: Some(vec![change_text.to_owned()]),
+        work_notes: None,
     })
 }
 
 /// The script commits the partial message, the partial change, and the partial `answer` of the
 /// `finish` call first, then the complete items. With no script, the fake commits its complete
-/// items once. The preview shows the answer as text (ADR 0111).
+/// items once. The preview shows the answer of `finish` as text (ADR 0111), and not the message
+/// beside the calls (issue 2524).
 #[tokio::test]
 async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_complete_items() {
     let half: String = (ADVISORY_TEXT.chars())
@@ -96,16 +98,8 @@ async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_com
         previews,
         [
             vec![
-                preview(
-                    &format!("I revise the passage and\n\n{half}"),
-                    "Guard the narrator v"
-                ),
-                preview(
-                    &format!(
-                        "I revise the passage and keep the narrator voice.\n\n{ADVISORY_TEXT}"
-                    ),
-                    PROSE_CHANGE_TEXT
-                ),
+                preview(&half, "Guard the narrator v"),
+                preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT),
             ],
             vec![preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT)],
         ]
@@ -132,12 +126,16 @@ fn the_partial_call_stops_in_the_first_half_of_the_decoded_candidate_text() {
     let partial = super::partial_call(&call).unwrap();
 
     assert_eq!(
-        (partial.state, RunPreview::of_items(&[partial])),
+        (
+            partial.state,
+            RunPreview::of_attempt(&[partial], &[], storyos_core::DecisionShows::Nothing)
+        ),
         (
             StreamItemState::Provisional,
             Some(RunPreview {
                 answer_text: None,
                 change_texts: Some(vec!["First text.".to_owned(), "\"Run,\" s".to_owned()]),
+                work_notes: None,
             })
         )
     );

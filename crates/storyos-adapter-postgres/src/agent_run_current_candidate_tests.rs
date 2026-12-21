@@ -28,6 +28,7 @@ use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
+use crate::shared_tests::test_leads::lead_prefix;
 
 const EDITED: &str = "Still, ";
 const FINAL_TEXT: &str =
@@ -646,7 +647,7 @@ async fn a_call_that_revises_a_candidate_of_a_replaced_answer_is_refused_as_stal
         .admit(&store, 2, REVISE, vec![reference.clone()])
         .await;
     let version = Admission {
-        conversation: conversation_of(&format!("{:03x}", lead + 1)),
+        conversation: conversation_of(&lead_prefix(lead, 1)),
         place: RunPlace::VersionOf {
             run_id: fixture.source_run.clone(),
         },
@@ -656,7 +657,7 @@ async fn a_call_that_revises_a_candidate_of_a_replaced_answer_is_refused_as_stal
         &store,
         &fixture.scope,
         &fixture.chapter_id,
-        &format!("{:03x}", lead + 3),
+        &lead_prefix(lead, 3),
     )
     .await;
     let author = AuthorAt::new(

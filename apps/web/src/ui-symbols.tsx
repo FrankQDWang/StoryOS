@@ -10,8 +10,8 @@ export const SendSymbol = () => <svg {...symbol} width="16" height="16">
 </svg>;
 
 /** The spark of a Skill. With `name`, the spark is an image with that name. */
-export const SkillSymbol = ({ name }: { name?: string }) => <svg {...symbol}
-  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width="12" height="12">
+export const SkillSymbol = ({ name, size = 12 }: { name?: string; size?: number }) => <svg {...symbol}
+  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width={size} height={size}>
   <path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor" />
 </svg>;
 
@@ -70,7 +70,8 @@ export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M10 3v10" {...line} />
 </svg>;
 
-export const SearchSymbol = () => <svg {...symbol} viewBox="0 0 20 20" width="15" height="15">
+export const SearchSymbol = ({ size = 15 }: { size?: number } = {}) => <svg {...symbol} viewBox="0 0 20 20"
+  width={size} height={size}>
   <circle cx="8" cy="8" r="5.5" {...line} />
   <path d="m12 12 5 5" {...line} />
 </svg>;
@@ -186,7 +187,7 @@ export const CreateBelowSymbol = () => <svg {...symbol} width="15" height="15">
 </svg>;
 
 /** 创建章: a page. */
-export const ChapterSymbol = () => <svg {...symbol} width="15" height="15">
+export const ChapterSymbol = ({ size = 15 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
   <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" {...line} />
 </svg>;
 
@@ -216,4 +217,15 @@ export const BoxCheckSymbol = () => <svg {...symbol} width="10" height="10">
 /** The line in a checkbox of a group with only a part selected. */
 export const BoxPartSymbol = () => <svg {...symbol} width="10" height="10">
   <path d="M4 8h8" {...line} />
+</svg>;
+
+/** 网上搜索: a globe. */
+export const GlobeSymbol = ({ size = 14 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
+  <circle cx="8" cy="8" r="5.7" {...line} />
+  <path d="M2.3 8h11.4M8 2.3c-1.7 1.5-2.5 3.4-2.5 5.7s.8 4.2 2.5 5.7c1.7-1.5 2.5-3.4 2.5-5.7S9.7 3.8 8 2.3z" {...line} />
+</svg>;
+
+/** 打开网页: a window. */
+export const WindowSymbol = ({ size = 14 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
+  <rect x="2.5" y="3.5" width="11" height="9" rx="1.8" {...line} /><path d="M2.5 6.5h11" {...line} />
 </svg>;

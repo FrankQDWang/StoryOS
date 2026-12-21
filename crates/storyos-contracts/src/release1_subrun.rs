@@ -1,5 +1,5 @@
-//! The reads of the Subruns of a Run of the author (ADR 0103): the field
-//! `subruns` of the Run read, and the query of one Subrun.
+//! The reads of the Subruns of a Run of the author (ADR 0103): the Subrun entries of the Run
+//! Timeline of the Run read, and the query of one Subrun.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

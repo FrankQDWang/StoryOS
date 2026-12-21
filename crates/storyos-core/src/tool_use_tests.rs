@@ -94,10 +94,11 @@ fn uses(calls: &[Call]) -> Vec<ToolUse> {
                 arguments,
                 result_text: result.as_deref(),
                 memory_entry_id: None,
+                web_sources: &[],
             },
         )
         .collect();
-    tool_uses(&stored)
+    stored.iter().filter_map(tool_use).collect()
 }
 
 /// The calls of each Tool of a Tool Use, first dispatched and then settled with the result of a
@@ -234,11 +235,13 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                 },
                 ToolUse::WebSearch {
                     state: working,
-                    query: "明代渡船".to_owned()
+                    query: "明代渡船".to_owned(),
+                    sources: None
                 },
                 ToolUse::WebSearch {
                     state: done,
-                    query: "明代渡船".to_owned()
+                    query: "明代渡船".to_owned(),
+                    sources: Some(Vec::new())
                 },
                 ToolUse::WebFetch {
                     state: working,
@@ -256,6 +259,53 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
             ],
             [false; 5],
         )
+    );
+}
+
+/// A done web search gives the sources of its stored call with no change. A working web search
+/// has no sources, also when the read gives some.
+#[test]
+fn a_done_web_search_gives_the_sources_of_its_stored_call() {
+    let sources = [
+        WebSource {
+            url: "https://zh.wikipedia.org/wiki/渡口".to_owned(),
+            title: Some("渡口".to_owned()),
+        },
+        WebSource {
+            url: "https://example.org/".to_owned(),
+            title: None,
+        },
+    ];
+    let arguments = json!({"query": "明代渡船", "result_count": null});
+    let call = |state| StoredManuscriptCall {
+        tool_spec_revision: WEB_SEARCH_TOOL_SPEC.revision,
+        state,
+        arguments: &arguments,
+        result_text: None,
+        memory_entry_id: None,
+        web_sources: &sources,
+    };
+
+    assert_eq!(
+        [
+            call(ToolCallState::Dispatched),
+            call(ToolCallState::Settled)
+        ]
+        .iter()
+        .filter_map(tool_use)
+        .collect::<Vec<_>>(),
+        [
+            ToolUse::WebSearch {
+                state: ToolUseState::Working,
+                query: "明代渡船".to_owned(),
+                sources: None
+            },
+            ToolUse::WebSearch {
+                state: ToolUseState::Done,
+                query: "明代渡船".to_owned(),
+                sources: Some(sources.to_vec())
+            },
+        ]
     );
 }
 

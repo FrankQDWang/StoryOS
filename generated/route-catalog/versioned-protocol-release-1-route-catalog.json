@@ -2491,7 +2491,7 @@
       "schemas": {
         "request": "storyos.query.agent-run.request.v2",
         "request_source": "protocol",
-        "response": "storyos.query.agent-run.response.v3",
+        "response": "storyos.query.agent-run.response.v4",
         "response_source": "protocol",
         "semantic_source": "context"
       },
@@ -2548,7 +2548,7 @@
       "schemas": {
         "request": "storyos.query.agent-run-watch.request.v1",
         "request_source": "protocol",
-        "response": "storyos.query.agent-run.response.v3",
+        "response": "storyos.query.agent-run.response.v4",
         "response_source": "protocol",
         "semantic_source": "context"
       },
@@ -2717,7 +2717,7 @@
       "schemas": {
         "request": "storyos.query.project-conversation.request.v1",
         "request_source": "protocol",
-        "response": "storyos.query.project-conversation.response.v2",
+        "response": "storyos.query.project-conversation.response.v3",
         "response_source": "protocol",
         "semantic_source": "core"
       },

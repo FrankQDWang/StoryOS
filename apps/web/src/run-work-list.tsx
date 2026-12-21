@@ -1,0 +1,259 @@
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+import type {
+  AgentRunSteeringInspect, SkillCatalogEntry, ToolUseInspect,
+} from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+
+import { InkedText } from "./answer-text.tsx";
+import { runNotes, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { usePacedText } from "./paced-text.ts";
+import {
+  groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
+  type WorkNote, type WorkStep,
+} from "./run-work.ts";
+import { shownSkillName } from "./skill-selection.ts";
+import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
+import {
+  ChapterSymbol, FoldSymbol, GlobeSymbol, MemorySymbol, SearchSymbol, SkillSymbol, WindowSymbol,
+} from "./ui-symbols.tsx";
+import type { AssistantContext } from "./writing-assistant-panel.tsx";
+
+/** The words of the live line when no step works and no text grows. */
+export const PROCESSING_WORDS = "正在处理…";
+
+/**
+ * The symbol of the kind of a step of a Run, 14 px: a page for a Chapter read, the magnifier for a search of the
+ * manuscript or of the Memory, the bookmark for a Memory read, the spark for a Skill, a globe for a web search, and a
+ * window for a web page.
+ */
+function StepSymbol({ kind }: { kind: ToolUseInspect["kind"] }) {
+  switch (kind) {
+    case "chapter_read": return <ChapterSymbol size={14} />;
+    case "keyword_search": case "hybrid_search": case "memory_search": return <SearchSymbol size={14} />;
+    case "memory_read": return <MemorySymbol size={14} />;
+    case "skill_load": return <SkillSymbol size={14} />;
+    case "web_search": return <GlobeSymbol size={14} />;
+    case "web_fetch": return <WindowSymbol size={14} />;
+  }
+}
+
+/** The symbol of a step: the symbol of the kind of a Tool Use, or the mark of a Subrun with its state. */
+function StepMark({ step }: { step: WorkStep }) {
+  return <span className="work-symbol">
+    {step.kind === "tool_use" ? <StepSymbol kind={step.use.kind} />
+      : <span className="assistant-subrun-mark" data-subrun-state={step.subrun.state} />}
+  </span>;
+}
+
+/** The live line: the symbol of the step that works and its present words, or `正在处理…`, with the shimmer. */
+function LiveText({ step }: { step: WorkStep | undefined }) {
+  return <>
+    {step === undefined ? null : <StepMark step={step} />}
+    <span className="work-text">{step === undefined ? PROCESSING_WORDS : liveWords(step)}</span>
+  </>;
+}
+
+function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: string; open: boolean; onToggle: () => void }) {
+  const list = useId();
+  return <li className="work-step-opens" data-tool-use-state="done">
+    <button type="button" aria-expanded={open} aria-controls={list} data-step-key={step.key} onClick={onToggle}>
+      <StepMark step={step} /><span className="work-text">{text}</span><FoldSymbol />
+    </button>
+    <ul id={list} className="work-sources" aria-label="来源" data-sources-of={step.key} hidden={!open}>
+      {stepSources(step).map((source, index) => {
+        const chip = sourceChip(source);
+        const words = <><span>{chip.site}</span>{chip.title === undefined ? null : <span>{chip.title}</span>}</>;
+        return <li key={index}>
+          {chip.href === undefined ? <span className="work-source">{words}</span>
+            : <a className="work-source" href={chip.href} target="_blank" rel="noopener noreferrer">{words}</a>}
+        </li>;
+      })}
+    </ul>
+  </li>;
+}
+
+/**
+ * The selector of the control `element` of the work in the next render: the line of its group, a step with sources, a
+ * link of a source by its step and its place, or a Subrun line. When the groups of a Run join at its end, a group after
+ * the first is a new element.
+ */
+function controlOf(element: HTMLElement): string | undefined {
+  const sources = element.closest<HTMLElement>("[data-sources-of]");
+  if (sources !== null && element.parentElement !== null) {
+    const place = [...sources.children].indexOf(element.parentElement) + 1;
+    return `[data-sources-of="${CSS.escape(sources.dataset.sourcesOf!)}"] > :nth-child(${place}) > a`;
+  }
+  const { groupKeys, stepKey, assistantSubrun } = element.dataset;
+  if (groupKeys !== undefined) return `[data-group-keys~="${CSS.escape(groupKeys.split(" ")[0]!)}"]`;
+  if (stepKey !== undefined) return `[data-step-key="${CSS.escape(stepKey)}"]`;
+  return assistantSubrun === undefined ? undefined : `[data-assistant-subrun="${CSS.escape(assistantSubrun)}"]`;
+}
+
+/** The pacing of a Work Note: its key, the Run of the key, and `ended` when the note is complete. */
+type NotePace = { key: string; group: string; ended: boolean };
+
+/** A Work Note, paced as the answer text (ADR 0145). */
+function NoteLine({ element: Line, text, pace }: { element: "p" | "li"; text: string; pace: NotePace }) {
+  const shown = usePacedText(pace.key, text, text.length, pace.ended, pace.group);
+  return <Line className="work-say" data-work-note="" aria-busy={shown.busy ? true : undefined}>
+    <InkedText text={text} shown={shown} />
+  </Line>;
+}
+
+/** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
+function StepLines({ group, id, line: label, open, steps, notePace, onSubrun }: {
+  group: WorkGroup;
+  notePace: (note: WorkNote) => NotePace;
+  id: string;
+  /** The identity of the line of the group, which names the list. */
+  line: string;
+  open: boolean;
+  steps: OpenSteps;
+  onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
+}) {
+  return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
+    {group.items.map((step) => {
+      if (step.kind === "note") return <NoteLine key={step.key} element="li" text={step.text} pace={notePace(step)} />;
+      const line = stepLine(step);
+      if (stepSources(step).length > 0) {
+        return <SourcesLine key={step.key} step={step} text={line.text} open={steps.open.has(step.key)}
+          onToggle={() => steps.toggle(step.key)} />;
+      }
+      return step.kind === "tool_use"
+        ? <li key={step.key} data-tool-use-state={step.use.state}>
+          <StepMark step={step} /><span className="work-text">{line.text}</span>
+        </li>
+        : <li key={step.key}>
+          <button type="button" className="work-subtask" data-assistant-subrun={step.subrun.subrun_id}
+            data-subrun-state={step.subrun.state}
+            aria-label={`${line.text}，${line.state ?? ""}`} onClick={(event) => onSubrun(step.subrun.subrun_id, event.currentTarget)}>
+            <StepMark step={step} /><span className="work-text">{line.text}</span>
+            <span className="work-state">{line.state}</span>
+          </button>
+        </li>;
+    })}
+  </ul>;
+}
+
+/** The steps that the author opened, by their key. */
+type OpenSteps = { open: ReadonlySet<string>; toggle: (key: string) => void };
+
+/** One group: the live line while a step of it works, else one folded line. A click opens and closes its steps. */
+function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }: {
+  group: WorkGroup;
+  notePace: (note: WorkNote) => NotePace;
+  label: string;
+  live: WorkStep | undefined;
+  open: boolean;
+  steps: OpenSteps;
+  onToggle: () => void;
+  onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
+}) {
+  const list = useId();
+  const line = useId();
+  return <div className="assistant-steps">
+    {live === undefined
+      ? <button type="button" id={line} aria-expanded={open} aria-controls={list} data-assistant-steps=""
+        data-group-keys={group.keys.join(" ")} onClick={onToggle}>{label}<FoldSymbol /></button>
+      : <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
+        data-assistant-run-status="" data-group-keys={group.keys.join(" ")} onClick={onToggle}>
+        <LiveText step={live} /></button>}
+    <StepLines group={group} id={list} line={line} open={open} steps={steps} notePace={notePace} onSubrun={onSubrun} />
+  </div>;
+}
+
+/**
+ * The work of a Run (ADR 0143, ADR 0144; the UI standards give the form). With `processing`, the line `正在处理…`
+ * follows the parts when no step works. The fold changes only the `hidden` attribute of its list, so the panel does not
+ * take it as new content.
+ */
+export function RunWorkList({ run, processing = false, context, answers, input, catalog }: {
+  run: ShownRun;
+  /** The Skills that the page read, which give the name of a Skill for the author. */
+  catalog: readonly SkillCatalogEntry[] | undefined;
+  /** The bubble of a Steering Input. */
+  input: (input: AgentRunSteeringInspect) => ReactNode;
+  processing?: boolean;
+  context: AssistantContext | undefined;
+  /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
+  answers?: RunAnswers | undefined;
+}) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
+  const [opened, setOpened] = useState<{ subrunId: string; line: HTMLButtonElement }>();
+  const work = useRef<HTMLDivElement>(null);
+  // The control of the work that has the focus. When a render removes it, its control in the new tree gets the focus.
+  const focused = useRef<{ element: HTMLElement; control: string }>(undefined);
+  useLayoutEffect(() => {
+    const last = focused.current;
+    if (last === undefined || last.element.isConnected) return;
+    focused.current = undefined;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      work.current?.querySelector<HTMLElement>(last.control)?.focus();
+    }
+  });
+  const parts = workParts(run, (name) => shownSkillName(name, catalog));
+  const groups = parts.flatMap((part) => part.kind === "group" ? [part.group] : []);
+  const settled = settledRun(run);
+  const live = (group: WorkGroup) => settled ? undefined : workingStep(group);
+  const time = settled ? workTime(run) : undefined;
+  const subrunShown = opened !== undefined && groups.some((group) => group.steps.some((step) =>
+    step.kind === "subrun" && step.subrun.subrun_id === opened.subrunId));
+  // A Run that no longer has the opened Subrun, for example after a change of the Conversation, closes the drawer.
+  useEffect(() => {
+    if (opened !== undefined && !subrunShown) setOpened(undefined);
+  }, [opened, subrunShown]);
+  // The line of the Subrun can be a new element when the groups of the Run join at its end.
+  const closeDrawer = useCallback(() => {
+    const line = opened?.line.isConnected ? opened.line : work.current?.querySelector<HTMLElement>(
+      `[data-assistant-subrun="${CSS.escape(opened?.subrunId ?? "")}"]`);
+    line?.focus();
+    setOpened(undefined);
+  }, [opened]);
+  const shown = (group: WorkGroup) => group.keys.some((key) => open.has(key));
+  const toggle = (group: WorkGroup) => setOpen((keys) => {
+    const next = new Set(keys);
+    if (group.keys.some((key) => next.has(key))) group.keys.forEach((key) => next.delete(key));
+    else next.add(group.key);
+    return next;
+  });
+  const steps: OpenSteps = { open: openSteps, toggle: (key) => setOpenSteps((keys) => {
+    const next = new Set(keys);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  }) };
+  const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
+  const processingLine = processing && !groups.some((group) => live(group) !== undefined);
+  // The Work Notes of the Run Preview are the last part of the work until their calls arrive (ADR 0144). The key of a
+  // note is its place among the notes of the Run (`runNotes`).
+  const { stored: storedCount, texts: noteTexts } = runNotes(run);
+  const previewNotes = noteTexts.slice(storedCount);
+  const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
+  const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
+  const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
+  if (parts.length === 0 && !processingLine && previewNotes.length === 0) return null;
+  const last = groups.at(-1);
+  return <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
+    const control = controlOf(event.target);
+    focused.current = control === undefined ? undefined : { element: event.target, control };
+  }} onBlur={(event) => {
+    const element = event.target;
+    // A blur of a control that stays is a move of the focus; a control that a render removed keeps its place.
+    queueMicrotask(() => {
+      if (element.isConnected && focused.current?.element === element) focused.current = undefined;
+    });
+  }}>
+    {parts.map((part) => part.kind === "input"
+      ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
+      : part.kind === "note" ? <NoteLine key={part.note.key} element="p" text={part.note.text} pace={stored(part.note)} />
+      : <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)} steps={steps}
+        notePace={stored}
+        label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
+        onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
+    {previewNotes.map((text, at) =>
+      <NoteLine key={`preview ${storedCount + at}`} element="p" text={text} pace={notePace(storedCount + at, false)} />)}
+    {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
+    {opened === undefined || !subrunShown || context === undefined ? null
+      : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
+  </div>;
+}

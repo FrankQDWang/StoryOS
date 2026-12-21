@@ -12,6 +12,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{seed_project, stores, undo_named};
 use crate::shared_tests::create_structure::current_chapter;
 use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::shared_tests::test_leads::block_suffix;
 use crate::shared_tests::update_structure::{Seeded, Sibling, tree};
 
 const USER_B: &str = "018f0000-0000-7001-8000-000000000101";
@@ -57,7 +58,7 @@ async fn each_update_classifies_its_outcomes_and_writes_its_effect_rows() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     for (kind, base) in [(Sibling::Volume, 0x9670), (Sibling::Chapter, 0x9680)] {
-        let suffix = |offset: u16| format!("{:04x}", base + offset);
+        let suffix = |offset: u16| format!("{:04x}", block_suffix(base, offset));
         let scope = seed_project(&store, &suffix(0)).await;
         let Seeded { a, b, chapter } = kind.seed(&store, &scope, base).await;
         let identity = chapter_identity(&admin, &scope).await;
@@ -162,7 +163,7 @@ async fn author_undo_of_each_update_restores_the_prior_title_and_live_sibling_pl
         (Sibling::Chapter, 0x96b0, true),
         (Sibling::Chapter, 0x96c0, false),
     ] {
-        let suffix = |offset: u16| format!("{:04x}", base + offset);
+        let suffix = |offset: u16| format!("{:04x}", block_suffix(base, offset));
         let scope = seed_project(&store, &suffix(0)).await;
         let Seeded { a, b, chapter } = kind.seed(&store, &scope, base).await;
         let mut expected_tree_revision = 4;

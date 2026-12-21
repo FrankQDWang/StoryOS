@@ -188,9 +188,10 @@ async fn a_run_step_after_a_steering_input_an_author_edit_or_a_head_move_continu
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
-    // The first response of each Run with an Author Edit is a text, so the Run has a next
-    // RunStep. A `finish` call that counted would end the Run (ADR 0111).
-    let message = "SCRIPT:text_first";
+    // The first response of each Run with an Author Edit has no text and no function call, so
+    // the Run has a next RunStep. A `finish` call that counted or a text would end the Run (ADR
+    // 0111, ADR 0142).
+    let message = "SCRIPT:blank_first";
     let edited = "Still, ";
     // A steering input while the first request is out.
     let (scope, _, steered) = queued(&store, "cca").await;

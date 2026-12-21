@@ -62,6 +62,41 @@ pub fn admit_create(facts: &CreateAdmissionFacts<'_>) -> CreateAdmission {
 /// Admits a new Create submission on the pinned route, or names why the route refuses it. Each
 /// Create Attempt, an automatic successor included, needs this current admission.
 pub fn admit_route(route: &RouteFacts<'_>) -> Result<(), &'static str> {
+    admit_registration(&route.registration())?;
+    admit_disclosure(&route.grant).map(|_| ())
+}
+
+/// The part of a route that a Run has before its first Context Assembly.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RegistrationRoute<'a> {
+    /// The Model Registration revision of the route.
+    pub model_registration_revision: &'a str,
+    /// The route has the current use binding and compatibility Decision of its Project.
+    pub binding_current: bool,
+    /// The Registration is still the head Registration of its adapter.
+    pub registration_current: bool,
+    /// The qualification of the current compatibility Decision.
+    pub qualification: RuntimeQualification,
+    /// The request bounds of the use binding.
+    pub budget_bounds: BudgetBounds,
+}
+
+impl<'a> RouteFacts<'a> {
+    /// The route with no grant facts, for `admit_registration`.
+    fn registration(&self) -> RegistrationRoute<'a> {
+        RegistrationRoute {
+            model_registration_revision: self.model_registration_revision,
+            binding_current: self.binding_current,
+            registration_current: self.registration_current,
+            qualification: self.qualification,
+            budget_bounds: self.budget_bounds,
+        }
+    }
+}
+
+/// Admits a route with no examination of the disclosure. The start of a background Run uses it,
+/// so a background Run starts only on a route that admits a Create submission (ADR 0097).
+pub fn admit_registration(route: &RegistrationRoute<'_>) -> Result<(), &'static str> {
     if !route.binding_current {
         return Err("model_use_binding_stale");
     }
@@ -84,7 +119,7 @@ pub fn admit_route(route: &RouteFacts<'_>) -> Result<(), &'static str> {
 fn admit_qualified(
     profile: &ModelCapabilityProfile,
     requirement: &[ModelCapability],
-    route: &RouteFacts<'_>,
+    route: &RegistrationRoute<'_>,
 ) -> Result<(), &'static str> {
     // An authorized qualification admits a pending profile, and does not report it as qualified.
     if !profile.qualifies(requirement)
@@ -95,7 +130,7 @@ fn admit_qualified(
     if !route.budget_bounds.known() {
         return Err("model_request_bounds_unknown");
     }
-    admit_disclosure(&route.grant).map(|_| ())
+    Ok(())
 }
 
 #[cfg(test)]

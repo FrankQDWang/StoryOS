@@ -7,6 +7,7 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { pacedTextMoves } from "../../src/paced-text.ts";
 import { PAGE_TIMERS, WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -48,12 +49,13 @@ const DONE = runRead("completed", { decision: { kind: "advisory", decision_id: i
 // A settled answer of another Run. Had the panel applied it, the panel would show the Run settled.
 const FOREIGN = { ...DONE, run_id: id("102") };
 const plan = (status: string) => [{ text: "读第一章", status: "completed" }, { text: "改写第三章", status }];
-// A Run that works, with a search line, a plan, and the text that the model writes.
+// A Run that works, with a search line, a plan, and the text that the model writes. Only a call with no step in the
+// Run Timeline has a search line (issue 2524).
 const PREVIEW = runRead("claimed", { decision: { kind: "tool_request", decision_id: id("112"),
-  calls: [{ kind: "search", query: "tide tables", outcome: "settled" }] }, plan: plan("in_progress"),
+  calls: [{ kind: "search", query: "tide tables", outcome: "unknown" }] }, plan: plan("in_progress"),
 run_preview: { answer_text: "I revise **the** passage", change_texts: ["Guard the narr"] } } as Partial<GetAgentRunResponse>);
 // The first result line of `PREVIEW`.
-const SEARCHED = "已联网搜索：tide tables";
+const SEARCHED = "可能已联网搜索，但没有收到结果：tide tables";
 // A settled Run with a plan and a result list.
 const RESULT = "The settled result.";
 const SETTLED = { ...DONE, plan: plan("completed"), results: [{ kind: "answer", decision_id: id("111"), text: RESULT }] };
@@ -279,6 +281,8 @@ it.each([
   await until(() => byEvent.watch.open === 1);
   await send(byEvent, body);
   await until(() => first.panel.host.textContent?.includes(text) === true);
+  // The text of the event grows at the pace of the page (ADR 0145), and a text at the load shows at once.
+  await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
   const fromEvent = first.panel.host.innerHTML;
   await first.close();
   const byRead = fakeServer({ [RUN_READ]: [ok(body)] });

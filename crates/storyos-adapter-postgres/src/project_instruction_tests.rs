@@ -12,6 +12,7 @@ use crate::statement_cache::Client;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{seed_owned_project, seed_project, stores};
 use crate::shared_tests::project_instruction::{applied, save};
+use crate::shared_tests::test_leads::block_suffix;
 
 const OTHER_USER: &str = "018f0000-0000-7001-8000-000000000101";
 
@@ -214,7 +215,7 @@ async fn the_read_after_eleven_saves_gives_the_eleventh_revision() {
             &save(
                 &store,
                 &scope,
-                0xd900 + revision,
+                block_suffix(0xd900, revision),
                 &text,
                 u64::from(revision) - 1,
             )

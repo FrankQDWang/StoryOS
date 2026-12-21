@@ -1,5 +1,5 @@
-//! The reads of the Subruns of a Run: the field `subruns` of the Run read and the record of one
-//! Subrun (ADR 0103). Test prefix leads `91` and `92`.
+//! The reads of the Subruns of a Run: the Subrun entries of the Run Timeline of the Run read and
+//! the record of one Subrun (ADR 0103). Test prefix leads `91` and `92`.
 
 use crate::statement_cache::Client;
 use serde_json::json;
@@ -24,23 +24,25 @@ use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::memory_work_schedule::claim_due;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
+use crate::shared_tests::run_timeline_items::subruns as timeline_subruns;
 
 /// The Blocks of Chapter A of the Project of the first test.
 const SENTENCES: [&str; 2] = ["灯在渡口亮着。", "林舟没有上船。"];
 
-/// The states of the entries `subruns` of the Run read of `run_id`.
+/// The states of the Subrun entries of the Run Timeline of the Run read of `run_id`, or `None`
+/// when it has none.
 async fn states(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     run_id: &str,
 ) -> Option<Vec<SubrunState>> {
     let record = store.read_agent_run(scope, run_id, &AgentRunReadSelection::Current);
-    let entries = record.await.unwrap().unwrap().subruns;
-    entries.map(|entries| entries.into_iter().map(|entry| entry.state).collect())
+    let entries = timeline_subruns(&record.await.unwrap().unwrap().timeline.unwrap_or_default());
+    (!entries.is_empty()).then(|| entries.into_iter().map(|entry| entry.state).collect())
 }
 
-/// The Contract Fault Point observer that keeps, at each dispatch claim, the states of the field
-/// `subruns` of the Run read of the parent Run.
+/// The Contract Fault Point observer that keeps, at each dispatch claim, the states of the Subrun
+/// entries of the Run read of the parent Run.
 struct SubrunsAtDispatch<'a> {
     store: &'a PostgresProjectReader,
     scope: &'a ProjectScope,
@@ -106,7 +108,7 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
         .unwrap();
     let subrun = subruns(&admin, &run_id).await.remove(0);
     let read = store.read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current);
-    let entries = read.await.unwrap().unwrap().subruns;
+    let entries = timeline_subruns(&read.await.unwrap().unwrap().timeline.unwrap_or_default());
     let record = record(&store, &scope, &subrun).await;
     let shown = format!("{record:?}");
     let stored_read: String = admin
@@ -132,11 +134,11 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
             // The first claim of the parent, the two claims of the Subrun, and the later claim of
             // the parent, whose `finish` call ends it (ADR 0111).
             vec![None, working.clone(), working, completed],
-            Some(vec![SubrunEntry {
+            vec![SubrunEntry {
                 subrun_id: subrun.clone(),
                 title: SUBRUN_SCRIPT_TITLE.to_owned(),
                 state: SubrunState::Completed,
-            }]),
+            }],
             Some(SubrunRecord {
                 title: SUBRUN_SCRIPT_TITLE.to_owned(),
                 // Chapter A is the first Chapter of the Chapter list.
@@ -203,11 +205,11 @@ async fn the_reads_give_no_result_stopped_and_working_for_a_paused_parent() {
     );
 }
 
-/// Item 1 of #1836: a Run with no Subrun Request has no field `subruns`, and a refused
-/// `start_subrun` call gives no entry.
+/// Item 1 of #1836: a Run with no Subrun Request has no Subrun entry in its Run Timeline, and a
+/// refused `start_subrun` call gives no entry.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_with_no_subrun_request_has_no_field_subruns() {
+async fn a_run_with_no_subrun_request_has_no_subrun_entry() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (reader, reader_run) = parent(&store, &admin, "928", "929").await;

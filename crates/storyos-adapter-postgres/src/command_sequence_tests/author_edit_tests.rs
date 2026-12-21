@@ -257,7 +257,8 @@ async fn every_author_edit_outcome_replays_its_first_settlement_and_writes_only_
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (edit, base) in EDITS.into_iter().zip((0x3800..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; EDITS.len()] = [0x3800, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850];
+    for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let first = store.apply_author_edit(&command).await.unwrap();
         let replayed = store
@@ -285,7 +286,8 @@ async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_comp
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (edit, base) in EDITS.into_iter().zip((0x3860..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; EDITS.len()] = [0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0];
+    for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let failed = store
             .apply_author_edit_with_fault(&command, AuthorEditFault::CoreBeforeCommit)
@@ -326,7 +328,8 @@ async fn a_cut_after_the_admit_step_leaves_one_admission_and_an_exact_retry_conf
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (edit, base) in EDITS.into_iter().zip((0x38c0..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; EDITS.len()] = [0x38c0, 0x38d0, 0x38e0, 0x38f0, 0x3900, 0x3910];
+    for (edit, base) in EDITS.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         let cut = store
             .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
@@ -618,7 +621,12 @@ async fn a_replay_refuses_a_changed_binding_and_fails_on_a_damaged_receipt_shape
         ),
     ];
     let mut observed = Vec::new();
-    for ((edit, damage, statements), base) in rows.into_iter().zip((0x9900..).step_by(0x10)) {
+    let bases = [
+        0x9900, 0x9910, 0x9920, 0x9930, 0x9940, 0x9950, 0x9960, 0x9970, 0x9980, 0x9990, 0x99a0,
+        0x99b0, 0x99c0,
+    ];
+    assert_eq!(rows.len(), bases.len());
+    for ((edit, damage, statements), base) in rows.into_iter().zip(bases) {
         let command = edit_command(&store, &admin, edit, base).await;
         store.apply_author_edit(&command).await.unwrap();
         let statements = statements.replace("{receipt}", &command.ids.receipt_id);
@@ -701,11 +709,9 @@ async fn the_outcome_query_settles_a_cut_admission_with_the_receipt_of_an_uninte
     let (store, admin) = stores().await;
     let mut recovered = Vec::new();
     let mut uninterrupted = Vec::new();
-    for ((edit, cut_base), direct_base) in EDITS
-        .into_iter()
-        .zip((0x3a00..).step_by(/*step*/ 0x10))
-        .zip((0x3b00..).step_by(/*step*/ 0x10))
-    {
+    let cut_bases: [u16; EDITS.len()] = [0x3a00, 0x3a10, 0x3a20, 0x3a30, 0x3a40, 0x3a50];
+    let direct_bases: [u16; EDITS.len()] = [0x3b00, 0x3b10, 0x3b20, 0x3b30, 0x3b40, 0x3b50];
+    for ((edit, cut_base), direct_base) in EDITS.into_iter().zip(cut_bases).zip(direct_bases) {
         let command = edit_command(&store, &admin, edit, cut_base).await;
         store
             .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)

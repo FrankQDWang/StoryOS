@@ -129,12 +129,18 @@ impl ModelProviderAdapter for Hooks<'_> {
     }
 }
 
+/// The Run read with no end time: `drain` claims a settled Run again, so each drain stores a new
+/// end time.
 async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str) -> AgentRunRecord {
-    store
+    let record = store
         .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
-        .unwrap()
+        .unwrap();
+    AgentRunRecord {
+        ended_at: None,
+        ..record
+    }
 }
 
 /// The `getAgentRun` facts of the recovery: the status, the Decision kind, the dispatch state of
@@ -808,7 +814,11 @@ async fn a_failed_condition_or_a_cancellation_stops_the_continuation_with_no_suc
         Fault::Sql(crate::shared_tests::agent_run_tool_call::quarantine_statement())
     })
     .await;
-    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(&admin).await;
+    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(
+        &admin,
+        storyos_core::EXA_TOOL_REGISTRATION.revision,
+    )
+    .await;
     // The author cancels the Run during the Retrieve.
     let cancelled = failed_condition(&store, &admin, "a94", 3, |_| Fault::Cancel(0xa94b)).await;
 

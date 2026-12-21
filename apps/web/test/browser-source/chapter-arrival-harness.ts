@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
+import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
@@ -162,6 +163,8 @@ export function arrivalServer() {
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
+    /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
+    runIds: [] as string[],
     sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
@@ -488,7 +491,8 @@ export function arrivalServer() {
           reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
     }
     // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
-    // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run `RUN`.
+    // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run of the next item of
+    // `runIds`, or else `RUN`.
     if (name === RUN_START && server.acceptRuns) {
       server.runRequests.push({ body: JSON.parse(String(init?.body)) as Record<string, unknown>,
         answered: [...server.answered] });
@@ -496,11 +500,12 @@ export function arrivalServer() {
       // As the Server answers: the correlation ID of the request, and one Run and Conversation in each field.
       const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
       const conversation = agentRunFixture.conversation_id;
-      server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed", decision: { kind: "absent" } };
+      const runId = server.runIds.shift() ?? RUN;
+      server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" } };
       return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
         project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
-        operation_ref: { kind: "agent_run", run_id: RUN },
-        effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
+        operation_ref: { kind: "agent_run", run_id: runId },
+        effect: { ...createRunFixture.effect, run_id: runId, conversation_id: conversation } }, 202);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
     // The fake applies a cancellation of the Run.
@@ -508,6 +513,19 @@ export function arrivalServer() {
       server.run = { ...server.run, status: "cancelled" };
       return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope },
         effect: { ...cancelFixture.effect, run_id: server.run.run_id } });
+    }
+    // The fake retains a steering input as the Server does (agent_run_steering.rs): the Run read has it as the last
+    // item of the Run Timeline, and no RunStep read it.
+    if (server.run !== undefined && name === `POST ${P}/agent-runs/${server.run.run_id}/steering-inputs`) {
+      const { author_message: { text } } = (JSON.parse(String(init?.body)) as {
+        steer_agent_run_input: { author_message: { text: string } } }).steer_agent_run_input;
+      const timeline = (server.run as { timeline?: { kind: string }[] }).timeline ?? [];
+      const position = String(timeline.filter((item) => item.kind === "steering_input").length + 1);
+      const input = { steering_input_id: uuidV7(), input_position: position, author_message: text };
+      server.run = { ...server.run, timeline: [...timeline, { kind: "steering_input", steering_input: input }] };
+      return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
+        effect: { ...steerFixture.effect, run_id: server.run.run_id, steering_input_id: input.steering_input_id,
+          input_position: position } });
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/watch`) {
       return server.watch.answer(init);

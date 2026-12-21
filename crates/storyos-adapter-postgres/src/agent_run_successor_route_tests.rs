@@ -2,16 +2,20 @@ use std::sync::Mutex;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    CacheUse, DestinationRequest, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
-    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ReferenceRetrieval,
-    ReportedBinding, ResponseReference, WirePayloadProjection, complete_agent_run,
+    AgentRunReadSelection, AgentRunReadStore, CacheUse, DestinationRequest, ModelProviderAdapter,
+    ModelResponse, ModelStreamSink, ModelUsage, NoContractFaults, Observation, PreDispatchRefusal,
+    PreparedRequest, ReferenceRetrieval, ReportedBinding, ResponseReference, StreamControl,
+    WirePayloadProjection, complete_agent_run,
 };
+use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
     AGENT_PLAN_REGISTRATION, DeploymentDestination, ModelAdapter, NativeStreamItem,
     ProposeEditRefusal, ProseChangeCandidate, RetrievalBounds,
 };
 
-use crate::shared_tests::agent_run_finish_rule::{finish_item, propose_edit_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::{
+    FINISH_ANSWER, finish_item, propose_edit_item, text_item,
+};
 use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
 use crate::shared_tests::agent_run_retrieval::{
     AfterExchange, adapter, broken_stream, destination, plan, real_run, research_run, stored,
@@ -412,7 +416,11 @@ async fn an_exposure_change_before_the_successor_claim_pauses_the_successor_befo
     complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(&admin).await;
+    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(
+        &admin,
+        storyos_core::EXA_TOOL_REGISTRATION.revision,
+    )
+    .await;
     let facts = successor_facts(&admin, &run_id).await;
     let declared: Vec<bool> = route
         .prepared
@@ -457,6 +465,8 @@ async fn an_exposure_change_before_the_successor_claim_pauses_the_successor_befo
 enum ProposeEditCalls {
     One,
     Two,
+    /// One call with no `finish` call, so the Run sends a later request.
+    Alone,
 }
 
 impl ProposeEditCalls {
@@ -466,7 +476,9 @@ impl ProposeEditCalls {
         if let Self::Two = self {
             items.push(propose_edit_item(&format!("{call_id}_second"), changes));
         }
-        items.push(finish_item("call_finish"));
+        if !matches!(self, Self::Alone) {
+            items.push(finish_item("call_finish"));
+        }
         items
     }
 }
@@ -474,12 +486,27 @@ impl ProposeEditCalls {
 /// An Agent Plan route whose first Create outcome is unknown and whose stored response is the
 /// `propose_edit` calls of each declared target beside a `finish` call. A later Create gets a
 /// `finish` call, or a text in the last RunStep. It records the declared targets of the Retrieve.
-struct StoredProseChange {
+/// With `read`, the later Create streams its items and reads the Run before its outcome.
+struct StoredProseChange<'a> {
     declared: Mutex<Vec<String>>,
     calls: ProposeEditCalls,
+    read: Option<LaterRead<'a>>,
 }
 
-impl ModelProviderAdapter for StoredProseChange {
+/// The Run read of a later Create of `StoredProseChange`: the Decision and the Run Preview of each.
+struct LaterRead<'a> {
+    store: &'a crate::PostgresProjectReader,
+    scope: storyos_application::ProjectScope,
+    run_id: String,
+    reads: Mutex<
+        Vec<(
+            storyos_application::AgentRunDecisionInspect,
+            Option<RunPreviewInspect>,
+        )>,
+    >,
+}
+
+impl ModelProviderAdapter for StoredProseChange<'_> {
     const ADAPTERS: &'static [ModelAdapter] = &[ModelAdapter::VolcengineAgentPlanResponses];
     type Prepared = Option<Vec<NativeStreamItem>>;
 
@@ -519,13 +546,34 @@ impl ModelProviderAdapter for StoredProseChange {
     async fn exchange(
         &self,
         prepared: Self::Prepared,
-        _sink: &mut impl ModelStreamSink,
+        sink: &mut impl ModelStreamSink,
     ) -> Observation {
         let Some(items) = prepared else {
             return Observation::OutcomeUnknown {
                 response_reference: Some(stored_reference("resp_c49")),
             };
         };
+        let later = items
+            .iter()
+            .any(|item| item.call_id.as_deref() == Some("call_finish_2"));
+        if let (Some(read), true) = (&self.read, later) {
+            let provisional: Vec<NativeStreamItem> = (items.iter().cloned())
+                .map(|item| NativeStreamItem {
+                    state: storyos_core::StreamItemState::Provisional,
+                    ..item
+                })
+                .collect();
+            assert_eq!(sink.append(&provisional).await, StreamControl::Continue);
+            let run = (read.store)
+                .read_agent_run(&read.scope, &read.run_id, &AgentRunReadSelection::Current)
+                .await
+                .unwrap()
+                .unwrap();
+            read.reads
+                .lock()
+                .unwrap()
+                .push((run.decision, run.run_preview));
+        }
         complete(items, "resp_c49")
     }
 }
@@ -593,6 +641,7 @@ async fn a_retrieved_prose_change_settles_with_its_proposal_and_sends_no_success
     let route = StoredProseChange {
         declared: Mutex::default(),
         calls: ProposeEditCalls::One,
+        read: None,
     };
     let claim = claim_run(&admin, scope, run_id.clone()).await;
     complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
@@ -644,6 +693,75 @@ async fn a_retrieved_prose_change_settles_with_its_proposal_and_sends_no_success
             // with no later request (ADR 0111).
             Some("decision,retrieval".to_owned()),
         )
+    );
+}
+
+/// Issue 2524, row 7 of the review of pull request 2529 (S1-working-09): the retrieved response
+/// opens a Proposal with one `propose_edit` call and no `finish` call, and a later request works.
+/// The Run read then has the `prose_change` of the earlier attempt and a Run Preview with only the
+/// texts of the later attempt: no change text of the attempt whose Proposal the Decision shows.
+/// The gate unit test of `agent_run_preview` proves the read between the store of the
+/// `propose_edit` Decision and the open of its Proposal.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_later_request_reads_the_opened_proposal_and_only_its_own_texts() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _, run_id) = queued_run(
+        &store,
+        "c4a",
+        DeploymentDestination::VolcengineAgentPlan {
+            qualification_authorization: None,
+        },
+    )
+    .await;
+    let route = StoredProseChange {
+        declared: Mutex::default(),
+        calls: ProposeEditCalls::Alone,
+        read: Some(LaterRead {
+            store: &store,
+            scope: scope.clone(),
+            run_id: run_id.clone(),
+            reads: Mutex::default(),
+        }),
+    };
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    let proposal_decision: String = admin
+        .query_one(
+            "SELECT source_decision_id::text FROM storyos.proposals
+              WHERE source_run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let reads: Vec<_> = (route.read.unwrap().reads.into_inner().unwrap().into_iter())
+        .map(|(decision, preview)| {
+            let decision = match decision {
+                storyos_application::AgentRunDecisionInspect::ProseChange {
+                    decision_id,
+                    opened_proposal_id,
+                    ..
+                } => Some((decision_id, opened_proposal_id.is_some())),
+                _ => None,
+            };
+            (decision, preview)
+        })
+        .collect();
+
+    assert_eq!(
+        reads,
+        [(
+            Some((proposal_decision, true)),
+            Some(RunPreviewInspect {
+                answer_text: Some(FINISH_ANSWER.to_owned()),
+                change_texts: None,
+                work_notes: None,
+            })
+        )]
     );
 }
 
@@ -842,6 +960,7 @@ async fn the_retrieved_original_result_refuses_a_second_propose_edit_call() {
     let route = StoredProseChange {
         declared: Mutex::default(),
         calls: ProposeEditCalls::Two,
+        read: None,
     };
 
     assert_eq!(

@@ -10,7 +10,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
-  keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
+  keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -127,7 +127,7 @@ export type ShownSend = Pick<RequestReference, "message" | "chapterId" | "conver
   | "referenceLabels" | "skillNames" | "sentAt" | "versions" | "versionOf" | "branchedFrom">;
 
 /** The Run of the current turn of a record: what the panel shows of it, and its Conversation. */
-export type RecordRun = ShownRun & Pick<GetAgentRunResponse, "conversation_id" | "run_preview">;
+export type RecordRun = ShownRun & Pick<GetAgentRunResponse, "conversation_id">;
 
 /** What the panel shows of the request record. */
 export type RequestSnapshot = {
@@ -135,6 +135,10 @@ export type RequestSnapshot = {
   readonly shownSend: ShownSend | undefined;
   /** The Run of the current turn of the record (`recordRun`). */
   readonly run: RecordRun | undefined;
+  /** True when a text of the last Run read is new (`readTextGrew`). */
+  readonly textGrew: boolean;
+  /** The place of the current answer among the answers of the Run (`nextAnswer`). It is a part of its pace key. */
+  readonly answer: number;
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
@@ -152,7 +156,8 @@ export type RequestSnapshot = {
 };
 
 /** The snapshot of a panel with no Project. */
-export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, status: "",
+export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrew: false,
+  answer: 0, status: "",
   sending: false, opening: undefined, openFailed: false, unresolved: false, exitsLocked: false, regenerable: false,
   branchOpen: false };
 
@@ -420,12 +425,14 @@ export function openedTurns(read: ConversationRows, conversationId: string)
 function openedExchange(row: ProjectConversationRun, conversationId: string)
   : TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {
-    run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,
+    run_id: row.run_id, status: row.status, decision: row.decision,
     results: row.results, unknown_create_successor: row.unknown_create_successor,
     ...(row.skill_uses === undefined ? {} : { skill_uses: row.skill_uses }),
-    ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),
     ...(row.plan === undefined ? {} : { plan: row.plan }),
-    ...(row.subruns === undefined ? {} : { subruns: row.subruns }),
+    // The Receipt time of the Run is its start time.
+    started_at: row.created_at,
+    ...(row.ended_at === undefined ? {} : { ended_at: row.ended_at }),
+    ...(row.timeline === undefined ? {} : { timeline: row.timeline }),
   };
   const result = resultText(run);
   return { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,
@@ -460,6 +467,10 @@ type State = {
   /** The exchange of a send or of a held message before the record of the send exists. */
   shownSend: ShownSend | undefined;
   run: GetAgentRunResponse | undefined;
+  /** True when a text of the last Run read of `run` is new (`RequestSnapshot.textGrew`). */
+  textGrew: boolean;
+  /** The current answer of the Run (`RequestSnapshot.answer`). */
+  answer: ShownAnswer;
   status: string;
   /**
    * The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
@@ -515,7 +526,8 @@ const exitsLocked = (state: State) => unresolved(state) && !state.notFound;
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
 const snapshotOf = (state: State): RequestSnapshot => {
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
-  return { reference, shownSend, run: recordRun(state), sending, opening, openFailed, unresolved: unresolved(state),
+  return { reference, shownSend, run: recordRun(state), textGrew: state.run !== undefined && state.textGrew,
+    answer: state.answer.place, sending, opening, openFailed, unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state),
     status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
@@ -555,7 +567,8 @@ export function createAssistantRequestRecord({
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
-  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, status: "",
+  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
+    answer: { place: 0 }, status: "",
     failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false, controlHeld: false };
   // True after the first change of the memory. Before it, `start` takes a stored record that a late answer changed.
   let changed = false;
@@ -691,13 +704,16 @@ export function createAssistantRequestRecord({
     }
   };
   /**
-   * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type. The module reads
-   * each such Run of the history again, and the exchange then shows the Run of the Server.
+   * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
+   * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
+   * Inputs (ADR 0143). The module reads each such Run of the history again one time, and the exchange then shows the
+   * Run of the Server.
    */
   const readOldRuns = (reference: RequestReference) => {
     for (const exchange of reference.history ?? []) {
       const runId = exchange.runId;
-      if (runId === undefined || !oldMemoryWrites(exchange.run?.results)) continue;
+      if (runId === undefined || exchange.run === undefined
+        || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
         const now = state.reference;
         if (now?.correlationId !== reference.correlationId || now.history === undefined
@@ -908,7 +924,8 @@ export function createAssistantRequestRecord({
       ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
     const last = newOutcome(from);
     answeredRecord = current.correlationId;
-    record(current, { failure: undefined, run,
+    record(current, { failure: undefined, run, textGrew: readTextGrew(result, state.run),
+      answer: nextAnswer(state.run, state.answer, result),
       status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
@@ -1018,7 +1035,8 @@ export function createAssistantRequestRecord({
         opened, ...selectedSkillNames(run), sentAt: row.created_at, ...shownVersions(row.versions),
         ...(read.branchedFrom === undefined ? {} : { branchedFrom: read.branchedFrom }),
       };
-      record(next, { opening: undefined, run, ...(after === undefined ? {} : { status: after }) });
+      record(next, { opening: undefined, run, textGrew: readTextGrew(run, undefined),
+        ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");
       answeredRecord = next.correlationId;

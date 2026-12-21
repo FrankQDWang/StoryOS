@@ -7,3 +7,25 @@
 .assistant-answer blockquote {
   padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted);
 }
+/* Inline code, a link, and a table, in the forms of sample 13 (docs/design/ui-standards.md, "Writing assistant"). */
+.assistant-answer code {
+  padding: 2px 5px; border-radius: var(--radius-4); background: var(--fill); font-family: var(--font-ui);
+  font-size: var(--text-12);
+}
+.assistant-answer a {
+  color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px;
+}
+.assistant-answer-table { overflow-x: auto; }
+.assistant-answer table { width: 100%; border-collapse: collapse; white-space: normal; line-height: 20px; }
+.assistant-answer th {
+  padding: 0 12px 5px 0; border-bottom: 1px solid var(--line-strong); color: var(--muted); font-size: var(--text-12);
+  font-weight: 400; text-align: left; white-space: nowrap;
+}
+.assistant-answer td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.assistant-answer :is(th, td):last-child { padding-right: 0; }
+.assistant-answer tr:last-child td { border-bottom: 0; }
+/* The fade of the characters of one release of a text that grows (ADR 0145). Only the opacity changes: a transform
+   changes the line breaks of Chinese text. */
+.answer-ink { animation: answer-ink 180ms ease-out both; }
+@keyframes answer-ink { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .answer-ink { animation: none; } }

@@ -416,9 +416,9 @@ it("reads the newest path and gives the message back when a late 409 comes after
       [`GET ${P}/conversations/${conversationId}`]: (_, url) => url.search !== "" ? undefined : jsonResponse({
         ...conversationFixture, project_scope: scope, conversation_id: conversationId, completeness: "complete",
         runs: [{ ...conversationFixture.runs[0], run_id: later, conversation_id: conversationId, chapter_id: CHAPTER,
-          author_message: "Later.", status: "completed", steering_inputs: [], results: [], decision }] }),
+          author_message: "Later.", status: "completed", results: [], decision }] }),
       [LATER_RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: later,
-        conversation_id: conversationId, status: "completed", results: [], steering_inputs: [], decision }),
+        conversation_id: conversationId, status: "completed", results: [], decision }),
       [`${LATER_RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: later,
         snapshots: [], gaps: [], unknown_calls: [] }) } });
     // The give-back is not an edit of the author, so a stored steering input that waits for its resend stays. It is of

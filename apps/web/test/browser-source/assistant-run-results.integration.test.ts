@@ -4,10 +4,11 @@ import { page, userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { COPY_REFUSED_SENTENCE, answerCopyText } from "../../src/answer-actions.tsx";
 import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { inActEnvironment, openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -46,16 +47,17 @@ const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, pro
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
-// The Tool Uses of a settled turn are in the fold above its first result (ADR 0124): one line for each done call of
+// The Tool Uses of a settled turn are in a folded group above its first result (ADR 0143): one line for each done call of
 // each kind.
-const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 },
+const WITH_USES = { ...WITH_SKILLS, timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin",
+  matches: 2 },
   { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 1 },
   { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" },
   { kind: "memory_read", state: "done", title: "铜铃" },
   { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
   { kind: "skill_load", state: "done", skill: "internal-comms" },
-  { kind: "web_search", state: "done", query: "明代渡船" },
-  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }] };
+  { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
+  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }]) };
 const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
   "打开了网页「example.org、tide.example.net」"];
@@ -80,19 +82,35 @@ const ARTIFACT_LINES = [
 
 /** Renders the panel for the stored request and returns its host, the opened Proposals, and a cleanup. */
 async function renderPanel(runs: readonly { run_id: string }[], stored: object,
-  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void) {
+  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void,
+  held?: { runId: string; released: Promise<void> }, failing?: { runId: string; reads: number; answered: () => void }) {
   seedProseRequest({ scope, chapterId: CHAPTER,
     conversationId: CONVERSATION, ...stored });
   const watch = runWatchFake();
+  const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const method = init?.method ?? "GET";
     // A Run that works opens its Run Watch, which stays open.
     if (runs.some((item) => path.endsWith(`/agent-runs/${item.run_id}/watch`))) return watch.answer(init);
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    // The Skills read of the panel, in the form of its golden wire file, with no Skill.
+    if (method === "GET" && path === `/api/v1/projects/${PROJECT}/skills`) {
+      return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    }
+    if (failing !== undefined && method === "GET" && path === `/api/v1/projects/${PROJECT}/agent-runs/${failing.runId}`) {
+      failing.reads += 1;
+      failing.answered();
+      // The problem of the Server when its Project store is unavailable (`command_admission.rs`).
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+        message: "The Project store is unavailable." }, 503);
+    }
     const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
+    if (run !== undefined && run.run_id === held?.runId) await held.released;
     if (run !== undefined) return jsonResponse(run);
     if (path.endsWith("/research-sources")) return jsonResponse({ code: "resource_unavailable" }, 404);
     if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
+    unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request ${path}`);
   };
   const opened: string[] = [];
@@ -106,13 +124,13 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     }));
   });
   // Each test waits for the results that it reads.
-  return { host: host.host, opened, remove: () => host.close() };
+  return { host: host.host, opened, unexpected, remove: () => host.close() };
 }
 
 /** The result lines of one exchange in their order, with the controls that go with them. */
 function shownResults(section: Element | null) {
   return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
-    + "[data-assistant-tool-uses] li, "
+    + "[data-assistant-tool-uses] > li .work-text, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
     + "[data-proposal-location], .memory-line-sum") ?? []]
     .map(item => item.textContent);
@@ -170,7 +188,8 @@ it.each([
 // A search by meaning that settled with the exact-term list only, because the embedding request gave no vector, has
 // the same entry (ADR 0119). The Agent got a result, so the turn shows the line in its fold and no error.
 it("shows the line of a search by meaning with no error, in the current turn and in a history turn", async () => {
-  const uses = { tool_uses: [{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？", passages: 1 }] };
+  const uses = { timeline: toolUseTimeline([{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？",
+    passages: 1 }]) };
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d44", [answer]), ...uses };
   const current = { ...completedRun("018f0000-0000-7001-8000-000000000d45", [answer]), ...uses };
   await inActEnvironment(async () => {
@@ -359,6 +378,89 @@ it("reads an earlier Run of a stored record from before the entry identity from 
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
       await expect.poll(() => history()?.querySelector(".memory-line-sum")?.textContent).toBe("已记住：伏笔 · 铜铃");
       expect(panel.host.textContent).not.toContain("undefined");
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, its
+// Tool Uses and its Subruns in two lists, and its Steering Inputs in a list. The Server gives none of these lists. Until
+// the read of that Run answers, its Tool Uses, then its Subruns, are one folded group with no time, and its Steering
+// Inputs are at the end of the work (issue 2524). The page reads that Run from the Server one time, and the turn then
+// shows the Run Timeline of the Server.
+it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
+  const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
+    author_message: "短一点。" };
+  const read = { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" };
+  const search = { kind: "keyword_search", state: "done", query: "Lin", matches: 2 };
+  const subrun = { subrun_id: "018f0000-0000-7001-8000-000000000d61", title: "通读前五章", state: "completed" };
+  const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]),
+    tool_uses: [read, search], subruns: [subrun], steering_inputs: [input] };
+  const served = { ...completedRun(stored.run_id, [answer]), timeline: [
+    ...toolUseTimeline([read]), { kind: "steering_input", steering_input: input }] };
+  const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [answer]);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([served, current], { message: "再看一遍。",
+      correlationId: "018f0000-0000-7001-8000-000000000d5d", idempotencyKey: "018f0000-0000-7001-8000-000000000d5e",
+      snapshotId: "018f0000-0000-7001-8000-000000000d5f", runId: current.run_id,
+      history: [{ requestId: "018f0000-0000-7001-8000-000000000d60", chapterId: CHAPTER, conversationId: CONVERSATION,
+        runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
+    () => undefined, { runId: stored.run_id, released });
+    try {
+      const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
+      const work = () => [...history()?.querySelectorAll(".assistant-steps > button, [data-steering-input], "
+        + "[data-assistant-tool-uses]:not([hidden]) > li .work-text") ?? []].map((part) => part.textContent);
+      await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "短一点。"]);
+      await act(async () => { history()!.querySelector<HTMLElement>(".assistant-steps > button")!.click(); });
+      expect(work()).toEqual(
+        ["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在全书中搜索了「Lin」（2 处）", "子任务：通读前五章", "短一点。"]);
+      release();
+      await expect.poll(() => work()[0]).toBe("读了 1 章");
+      expect(work()).toEqual(["读了 1 章", "短一点。"]);
+    } finally {
+      release();
+      await panel.remove();
+    }
+  });
+});
+
+// Issue 2524, finding 4: when the read of the earlier Run of a stored record from before the Run Timeline fails, the
+// turn keeps the work of the record, with its Steering Inputs. The read of a second such Run answers after the failed
+// read, so when its turn shows the Run of the Server, the module handled the failure.
+it("keeps the Steering Inputs of a stored record from before the Run Timeline after a failed read of its Run", async () => {
+  const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d62", input_position: 2,
+    author_message: "再短一点。" };
+  const read = { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" };
+  const old = (runId: string) => {
+    const { started_at: _started, ...run } = { ...completedRun(runId, [answer]), tool_uses: [read], steering_inputs: [input] };
+    return run;
+  };
+  const stored = old("018f0000-0000-7001-8000-000000000d63");
+  const later = old("018f0000-0000-7001-8000-000000000d69");
+  const current = completedRun("018f0000-0000-7001-8000-000000000d64", [answer]);
+  let answered = () => {};
+  const released = new Promise<void>((resolve) => { answered = resolve; });
+  const failing = { runId: stored.run_id, reads: 0, answered };
+  const exchange = (run: { run_id: string }, requestId: string) => ({ requestId, chapterId: CHAPTER,
+    conversationId: CONVERSATION, runId: run.run_id, run, message: "改成铜铃声。", status: "completed", result: ANSWER });
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([current, completedRun(later.run_id, [answer])], { message: "再看一遍。",
+      correlationId: "018f0000-0000-7001-8000-000000000d65", idempotencyKey: "018f0000-0000-7001-8000-000000000d66",
+      snapshotId: "018f0000-0000-7001-8000-000000000d67", runId: current.run_id,
+      history: [exchange(stored, "018f0000-0000-7001-8000-000000000d68"),
+        exchange(later, "018f0000-0000-7001-8000-000000000d6a")] },
+    () => undefined, { runId: later.run_id, released }, failing);
+    try {
+      const work = (runId: string) => [...panel.host.querySelector(`[data-assistant-history-run="${runId}"]`)
+        ?.querySelectorAll(".assistant-steps > button, [data-steering-input]") ?? []].map((part) => part.textContent);
+      // The Run of the Server of the later record has no Run Timeline, so its turn shows no work.
+      await expect.poll(() => work(later.run_id)).toEqual([]);
+
+      expect({ work: work(stored.run_id), reads: failing.reads, unexpected: panel.unexpected })
+        .toEqual({ work: ["读了 1 章", "再短一点。"], reads: 1, unexpected: [] });
     } finally {
       await panel.remove();
     }
@@ -563,8 +665,8 @@ it.each([
 
 // After the Run settles, the step of a read of an entry that the answer used is in the memory line (ADR 0131).
 it("folds no step line of a read of an entry that the answer used", async () => {
-  const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
-    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }] };
+  const reads = { timeline: toolUseTimeline([{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
+    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }]) };
   const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "foreshadowing", "铜铃", 2),
     answer]), ...reads };
   await inActEnvironment(async () => {
@@ -586,9 +688,9 @@ it("copies each answer as the page shows it, with its results and no step, Skill
   async () => {
   // The author stopped the earlier Run after a change of a Memory entry and a Proposal settled.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d55", [change, proposal]), status: "cancelled",
-    decision: { kind: "absent" }, tool_uses: WITH_USES.tool_uses };
+    decision: { kind: "absent" }, timeline: WITH_USES.timeline };
   const current = { ...completedRun(ALL.run_id, [research, create, proposal, LIST_ANSWER]),
-    skill_uses: WITH_SKILLS.skill_uses, tool_uses: WITH_USES.tool_uses };
+    skill_uses: WITH_SKILLS.skill_uses, timeline: WITH_USES.timeline };
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current);
     try {
@@ -682,12 +784,31 @@ it("keeps the start of each line of an answer, and leaves out an empty list and 
   }
 });
 
-it("folds the steps of a settled Run into one line above its result, which a click and the keyboard open", async () => {
+it("copies inline code and a link of an answer as their text, and each row of a table as one line with a tab between "
+  + "its cells", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d60", [{ ...answer, text: ["用 `青枫渡`，见[来源](https://example.org/)。",
+    "", "| 位置 | 建议 |", "| --- | --- |", "| 第 3 章 | **改**成三文 |", "| | 不改 |"].join("\n") }]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    try {
+      await expect.poll(() => panel.turns()[1]?.querySelector("[data-copy-answer]")).not.toBeNull();
+      await act(async () => panel.copy(1).click());
+      await expect.poll(() => panel.copies.length).toBe(1);
+
+      expect(panel.copies).toEqual(["用 青枫渡，见来源。\n\n位置\t建议\n第 3 章\t改成三文\n\t不改"]);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+it("folds the steps of a settled Run into one line with their counts above its result, which a click and the keyboard open", async () => {
   // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",
     decision: { kind: "execution_refused", capability: "destination_refused" },
-    tool_uses: [{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }] };
-  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), tool_uses: WITH_USES.tool_uses };
+    timeline: toolUseTimeline([{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }]) };
+  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), timeline: WITH_USES.timeline };
   const noStep = completedRun("018f0000-0000-7001-8000-000000000d5a", [answer]);
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current, { result: REFUSED_SENTENCE });
@@ -711,14 +832,14 @@ it("folds the steps of a settled Run into one line above its result, which a cli
       await userEvent.keyboard(" ");
       expect({ closed, opened, closedAgain: shown(1).open }).toEqual({
         closed: [
-          { line: "做了 1 步", open: "false", hidden: true, copy: 0,
+          { line: "读了 1 章", open: "false", hidden: true, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "做了 8 步", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 4 次", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
         ],
         opened: [
-          { line: "做了 1 步", open: "true", hidden: false, copy: 0,
+          { line: "读了 1 章", open: "true", hidden: false, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "做了 8 步", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 4 次", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
         ],
         closedAgain: "false",
       });
@@ -741,7 +862,7 @@ it.each([
   ["was refused", { status: "refused", results: [], decision: { kind: "execution_refused",
     capability: "destination_refused" } }],
   ["was stopped after a search only", { status: "cancelled", results: [], decision: { kind: "absent" },
-    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }] }],
+    timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }]) }],
 ] as const)("gives the last turn whose Run %s no 复制, and shows the row of the earlier answer only at hover",
   async (name, fields) => {
     const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);

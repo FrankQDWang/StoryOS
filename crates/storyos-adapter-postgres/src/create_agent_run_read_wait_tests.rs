@@ -46,7 +46,7 @@ async fn the_read_of_a_completed_run_with_an_answer_and_no_tool_call_waits_6_tim
     // The model calls no function, so the Run ends at the limit of its RunSteps and its answer is
     // the text of the last RunStep.
     let run_id = Admission {
-        message: "SCRIPT:always_text",
+        message: "SCRIPT:always_blank",
         ..Default::default()
     }
     .admit(&store, &scope, &chapter_id, "a05")

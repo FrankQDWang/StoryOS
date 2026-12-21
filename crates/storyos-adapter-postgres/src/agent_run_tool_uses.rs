@@ -1,8 +1,10 @@
 //! The Run and Conversation reads share one ordered list of ToolCalls per Run for
-//! Tool Uses, Skill Uses and the plan (ADRs 0119, 0089 and 0103).
+//! Tool Uses, Skill Uses, the plan, and the Work Notes (ADRs 0119, 0089, 0103, and 0144).
 
-use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState, ToolUse};
+use storyos_application::{
+    CallPlace, CreateAgentRunError, PlacedToolUse, PlacedWorkNote, ProjectScope,
+};
+use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -20,19 +22,37 @@ pub(crate) async fn shown_calls(
     stored_calls(client, scope, run_id, &revisions).await
 }
 
-pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<ToolUse> {
-    let calls: Vec<StoredManuscriptCall<'_>> = stored
-        .iter()
+/// The Tool Use of each call of `stored` that gives one, with the place of the call.
+pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<PlacedToolUse> {
+    (stored.iter())
         .filter(|call| TOOL_USE_REVISIONS.contains(&call.tool_spec_revision.as_str()))
-        .map(|call| StoredManuscriptCall {
-            tool_spec_revision: &call.tool_spec_revision,
-            state: call.state,
-            arguments: &call.arguments,
-            result_text: call.result_text.as_deref(),
-            memory_entry_id: call.memory_entry_id.as_deref(),
+        .filter_map(|call| {
+            Some(PlacedToolUse {
+                place: CallPlace {
+                    decision_position: call.decision_position,
+                    call_position: call.call_position,
+                },
+                tool_call_id: call.tool_call_id.clone(),
+                tool_use: storyos_core::tool_use(&call.manuscript_call())?,
+            })
         })
-        .collect();
-    storyos_core::tool_uses(&calls)
+        .collect()
+}
+
+/// The Work Note of each call of `stored` that has one, with the place of the call (ADR 0144).
+pub(crate) fn work_notes(stored: &[StoredCall]) -> Vec<PlacedWorkNote> {
+    (stored.iter())
+        .filter_map(|call| {
+            Some(PlacedWorkNote {
+                place: CallPlace {
+                    decision_position: call.decision_position,
+                    call_position: call.call_position,
+                },
+                tool_call_id: call.tool_call_id.clone(),
+                text: call.work_note.clone()?,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>> {
@@ -48,20 +68,44 @@ pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>>
 }
 
 pub(crate) struct StoredCall {
+    pub(crate) tool_call_id: String,
     /// The RunStep of the call and its position in the RunStep.
     pub(crate) decision_position: u64,
     pub(crate) call_position: u64,
     pub(crate) tool_spec_revision: String,
     pub(crate) state: ToolCallState,
+    /// The arguments of a dispatched or settled call of an asked revision, else `null`: no rule
+    /// reads the arguments of a call in another state or of a call that the read gets only for its
+    /// Work Note.
     pub(crate) arguments: serde_json::Value,
     /// The part of the stored result that `storyos_core::result_part` names for the revision.
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
+    /// The Work Note of the call (ADR 0144).
+    pub(crate) work_note: Option<String>,
+    /// The search results of a settled `web_search` call, from its Source Snapshots.
+    pub(crate) web_sources: Vec<storyos_core::WebSource>,
 }
 
-/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, in the
-/// order of their RunSteps and calls. Each result is only its part that the rules read.
+impl StoredCall {
+    pub(crate) fn manuscript_call(&self) -> StoredManuscriptCall<'_> {
+        StoredManuscriptCall {
+            tool_spec_revision: &self.tool_spec_revision,
+            state: self.state,
+            arguments: &self.arguments,
+            result_text: self.result_text.as_deref(),
+            memory_entry_id: self.memory_entry_id.as_deref(),
+            web_sources: &self.web_sources,
+        }
+    }
+}
+
+/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, and each call
+/// with a Work Note, in the order of their RunSteps and calls. Only a call of a Run of the author
+/// has a Work Note (ADR 0144), so a Subrun gets only the calls of `revisions`. Each result is only
+/// its part that the rules read, and only a dispatched or settled call of `revisions` has its
+/// arguments.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -75,18 +119,29 @@ pub(crate) async fn stored_calls(
     };
     let rows = client
         .query(
-            "SELECT call.tool_spec_revision, call.state, call.arguments::text,
+            "SELECT call.tool_spec_revision, call.state,
+                    CASE WHEN call.tool_spec_revision = ANY($4::text[])
+                          AND call.state IN ('dispatched', 'settled')
+                         THEN call.arguments::text END,
                     CASE WHEN call.tool_spec_revision = ANY($5::text[]) THEN call.result_text
                          WHEN call.tool_spec_revision = ANY($6::text[])
                          THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     call.decision_position::text AS run_step, call.call_position::text AS place,
-                    read.memory_entry_id::text
+                    read.memory_entry_id::text, call.tool_call_id::text, call.work_note,
+                    CASE WHEN call.tool_spec_revision = $7 THEN
+                      (SELECT jsonb_agg(jsonb_build_array(source.locator, source.title)
+                                        ORDER BY source.entry_position)
+                         FROM storyos.source_snapshots AS source
+                        WHERE (source.owner_user_id, source.project_id, source.tool_call_id) =
+                              (call.owner_user_id, call.project_id, call.tool_call_id))::text END
                FROM storyos.tool_calls AS call
                LEFT JOIN storyos.memory_entry_reads AS read
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =
                     (call.owner_user_id, call.project_id, call.tool_call_id)
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
-                AND call.run_id = $3::text::uuid AND call.tool_spec_revision = ANY($4::text[])
+                AND call.run_id = $3::text::uuid
+                AND (call.tool_spec_revision = ANY($4::text[])
+                     OR call.work_note IS NOT NULL)
               ORDER BY call.decision_position, call.call_position",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -95,6 +150,7 @@ pub(crate) async fn stored_calls(
                 &revisions,
                 &part(ResultPart::Whole),
                 &part(ResultPart::Head),
+                &storyos_core::WEB_SEARCH_TOOL_SPEC.revision,
             ],
         )
         .await
@@ -107,18 +163,37 @@ pub(crate) async fn stored_calls(
             )))
         })?;
         stored.push(StoredCall {
+            tool_call_id: row.get(/*idx*/ 7),
             decision_position: (row.get::<_, &str>(/*idx*/ 4).parse())
                 .map_err(agent_run_parse_error)?,
             call_position: (row.get::<_, &str>(/*idx*/ 5).parse())
                 .map_err(agent_run_parse_error)?,
             tool_spec_revision: row.get(/*idx*/ 0),
             state,
-            arguments: serde_json::from_str(row.get(/*idx*/ 2)).map_err(agent_run_parse_error)?,
+            arguments: (row.get::<_, Option<&str>>(/*idx*/ 2))
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(agent_run_parse_error)?
+                .unwrap_or_default(),
             result_text: row.get(/*idx*/ 3),
             memory_entry_id: row.get(/*idx*/ 6),
+            work_note: row.get(/*idx*/ 8),
+            web_sources: web_sources(row.get(/*idx*/ 9))?,
         });
     }
     Ok(stored)
+}
+
+/// The search results of the JSON list of `[locator, title]` pairs of a statement, or none.
+fn web_sources(list: Option<&str>) -> Result<Vec<storyos_core::WebSource>, CreateAgentRunError> {
+    let pairs: Vec<(String, Option<String>)> = match list {
+        Some(list) => serde_json::from_str(list).map_err(agent_run_parse_error)?,
+        None => Vec::new(),
+    };
+    Ok(pairs
+        .into_iter()
+        .map(|(url, title)| storyos_core::WebSource { url, title })
+        .collect())
 }
 
 #[cfg(test)]

@@ -104,10 +104,10 @@ fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_ans
 }
 
 /// ADR 0111: a response before the last RunStep that is cut before its first Tool item, or that
-/// has an incomplete item, makes no Agent Decision and opens no next RunStep. Only a complete
-/// response with complete items and no call opens one. A background Run keeps its rule: each of
-/// these responses opens its next RunStep. A text of only white space, also U+00A0, is a blank
-/// final answer.
+/// has an incomplete item, makes no Agent Decision and opens no next RunStep. A complete response
+/// with complete items and no call is the final answer (ADR 0142). A background Run keeps its
+/// rule: each of these responses opens its next RunStep. A text of only white space, also U+00A0,
+/// is a blank final answer.
 #[test]
 fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
     let text = NativeStreamItem {
@@ -151,6 +151,12 @@ fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
     };
     let no_decision = FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision);
     let next = FinishRuleOutcome::NextRunStep;
+    let answer = FinishRuleOutcome::Settle(AgentDecisionOutcome::Decision {
+        kind: AgentDecisionKind::Advisory {
+            text: "Keep the".to_owned(),
+        },
+        advances_continuation: true,
+    });
     assert_eq!(
         [
             cases(FinishRuleLimit::Open),
@@ -161,7 +167,7 @@ fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
                 no_decision.clone(),
                 no_decision.clone(),
                 no_decision,
-                next.clone()
+                answer
             ],
             [next.clone(), next.clone(), next.clone(), next]
         ]
@@ -296,11 +302,12 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
             vec![text.clone(), cut_call],
             no_decision,
         ),
+        // A complete text with no call is the final answer (ADR 0142).
         (
             FinishRuleLimit::Open,
             AgentDecisionOutcome::NoDecision,
             vec![text],
-            FinishRuleOutcome::NextRunStep,
+            answer(true),
         ),
     ];
     for (limit, outcome, items, expected) in cases {
@@ -308,6 +315,88 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
             apply_finish_rule(limit, outcome, StreamItemState::Complete, &items),
             expected,
             "{limit:?} {items:?}"
+        );
+    }
+}
+
+/// One complete assistant item `item_id` with `text` and `refusal`.
+fn message(item_id: &str, text: Option<&str>, refusal: Option<&str>) -> NativeStreamItem {
+    NativeStreamItem {
+        item_id: item_id.to_owned(),
+        role: StreamItemRole::Assistant,
+        state: StreamItemState::Complete,
+        text: text.map(str::to_owned),
+        summary: None,
+        call_id: None,
+        arguments: None,
+        refusal: refusal.map(str::to_owned),
+        native_type: None,
+        name: None,
+    }
+}
+
+/// ADR 0142: before its last RunStep, a complete response of a Run of the author or of a Subrun
+/// with a text that is not blank and with no function call ends the Run, and that text is the
+/// final answer: the text of the Run Preview of that response. A response with no text, with only
+/// a blank text, with a refusal, or with a text that the store cannot hold opens the next RunStep
+/// with the Host sentence. A background Run keeps its rule.
+#[test]
+fn a_complete_text_with_no_function_call_ends_a_run_of_the_author_and_a_subrun() {
+    let rule = |kind: crate::AgentRunKind, items: &[NativeStreamItem]| {
+        apply_finish_rule(
+            kind.finish_rule_limit(/*decision_position*/ 0),
+            AgentDecisionOutcome::NoDecision,
+            StreamItemState::Complete,
+            items,
+        )
+    };
+    let answer = |text: &str| {
+        FinishRuleOutcome::Settle(AgentDecisionOutcome::Decision {
+            kind: AgentDecisionKind::Advisory {
+                text: text.to_owned(),
+            },
+            advances_continuation: true,
+        })
+    };
+    // Two texts with an empty text between them, as the route can stream them.
+    let texts = [
+        message("msg_1", Some("First part."), None),
+        message("msg_2", Some(""), None),
+        message("msg_3", Some("Second part."), None),
+    ];
+    let preview = crate::RunPreview::of_attempt(&texts, &[], crate::DecisionShows::Nothing)
+        .and_then(|preview| preview.answer_text);
+    assert_eq!(preview.as_deref(), Some("First part.\n\nSecond part."));
+    let no_answer: [Vec<NativeStreamItem>; 5] = [
+        vec![],
+        vec![message("msg_1", None, None)],
+        vec![message("msg_1", Some(" \u{a0}\n"), None)],
+        vec![message("msg_1", Some("I cannot."), Some("refused"))],
+        vec![message("msg_1", Some("Keep\0it."), None)],
+    ];
+    for kind in [crate::AgentRunKind::Author, crate::AgentRunKind::Subrun] {
+        assert_eq!(
+            rule(kind, &texts),
+            answer(preview.as_deref().unwrap()),
+            "{kind:?}"
+        );
+        for items in &no_answer {
+            assert_eq!(
+                rule(kind, items),
+                FinishRuleOutcome::NextRunStep,
+                "{kind:?} {items:?}"
+            );
+        }
+    }
+    for kind in [
+        crate::AgentRunKind::MemoryCapture,
+        crate::AgentRunKind::MemoryConsolidation,
+        crate::AgentRunKind::IntentPass,
+    ] {
+        assert_eq!(
+            rule(kind, &texts),
+            FinishRuleOutcome::NextRunStep,
+            "{kind:?}"
         );
     }
 }

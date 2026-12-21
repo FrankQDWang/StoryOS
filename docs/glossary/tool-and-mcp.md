@@ -41,7 +41,7 @@ No Project selection enables or disables a Tool Registration. `createAgentRun` b
 _Avoid_: research switch, Tool Registration, Tool Exposure, Capability Grant
 
 **Tool Contract Drift**:
-The condition in which a Tool Registration's pinned implementation identity, trusted model-visible callable contract, input or output contract, or trusted adapter mapping no longer matches the currently discovered implementation. Drift quarantines the Registration for new calls, clears derived Exposure, and requires a new StoryOS-controlled mapping; untrusted descriptive provenance alone does not cause Drift, and name equality never carries authority across versions.
+The condition in which a Tool Registration's pinned implementation identity, trusted model-visible callable contract, input or output contract, or trusted adapter mapping no longer matches the currently discovered implementation. An input schema is Drift only when a request of StoryOS can fail on it: a property that the Registration sends is absent, the schema of such a property without its descriptions is different, the schema requires a property that a request does not always send, or another top-level keyword that can constrain a request is different. Each other change of an input schema is a recorded change, and the call continues ([ADR 0141](../adr/0141-quarantine-a-research-registration-only-when-storyos-cannot-call-its-tools.md)). Drift quarantines the Registration for new calls, clears derived Exposure, and requires a new StoryOS-controlled mapping; untrusted descriptive provenance alone does not cause Drift, and name equality never carries authority across versions.
 _Avoid_: Compatible runtime update, automatic permission inheritance, retryable tool error
 
 **Tool Exposure**:
@@ -61,7 +61,7 @@ The RunStep that a Run opens when each ToolCall of its durable function request 
 _Avoid_: Tool replay, second ToolCall, author message
 
 **Run Finish Request**:
-The ToolCall to the Host Tool `finish` with which the Agent says that the work of the AgentRun is complete. Its argument `answer` is the final answer of the Run. A request that counts has an empty result, and the Run completes at its response with no other model request. A request in one response with a refused call does not count, and its result says that the Run continues. A text with no request that counts does not end the Run. The ADR gives one exception: the RunStep limit of a Run ([ADR 0111](../adr/0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)).
+The ToolCall to the Host Tool `finish` with which the Agent says that the work of the AgentRun is complete. Its argument `answer` is the final answer of the Run. A request that counts has an empty result, and the Run completes at its response with no other model request. A request in one response with a refused call does not count, and its result says that the Run continues. A text beside a function call does not end the Run. Two other ends exist: a complete response with a text that is not blank and no function call ends a Run of the author or a Subrun, and that text is the final answer ([ADR 0142](../adr/0142-end-a-run-at-a-text-with-no-function-call-and-keep-internal-names-out-of-the-answer.md)), and the RunStep limit of a Run ends it ([ADR 0111](../adr/0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)).
 _Avoid_: Terminal Tool, stop call, Run Cancellation, final answer
 
 **Tool Gateway**:

@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
-import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { listMemoryEntries, listResearchSources } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
-  prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, waitFor } from "../support/http-harness.ts";
+  prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, timelineToolUses, waitFor } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 
 const ADVISORY = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
@@ -53,6 +53,21 @@ test("the Run read gives each result in the order in which the model made them",
     assert.equal(answer.text, ADVISORY);
     // The `finish` call is in the response of the Proposal, so the two results have one Decision (ADR 0111).
     assert.equal(answer.decision_id, proposal.decision_id);
+
+    // The web search of the Run Timeline names the ToolCall of each source of the search.
+    const sources = await listResearchSources({ baseUrl: started.baseUrl, projectId: prepared.projectId,
+      runId: created.effect.run_id, fetchImpl: prepared.fetchImpl });
+    const searches = (run.timeline ?? []).filter((item) => item.kind === "tool_use")
+      .filter((item) => item.tool_use.kind === "web_search");
+    assert.equal(searches.length, 1);
+    assert.ok(sources.snapshots.length > 0);
+    assert.deepEqual(new Set(sources.snapshots.map((source) => source.tool_call_id)),
+      new Set([searches[0]?.tool_call_id]));
+    // The web search gives each search result of its Source Snapshots, in their order, for its chips (#2502).
+    const search = searches[0]?.tool_use;
+    assert.deepEqual(search?.kind === "web_search" ? search.sources : undefined, sources.snapshots
+      .filter((source) => source.kind === "search_result")
+      .map((source) => ({ url: source.locator, ...(source.title === null ? {} : { title: source.title }) })));
 
     // A read of one Model Attempt gives the Decision of its RunStep and no results of the Run. The last RunStep made
     // the Proposal and the `finish` call, so its Decision is the tool request.
@@ -118,7 +133,7 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
     const finishDecision = await queryPostgres(`SELECT decision_id::text FROM storyos.tool_calls
       WHERE run_id = '${usedRun.run_id}'::uuid AND function_name = 'finish'`);
     assert.deepEqual([usedRun.results?.filter((result) => result.kind === "memory_use"),
-      usedRun.tool_uses?.filter((use) => use.kind === "memory_read")], [
+      timelineToolUses(usedRun).filter((use) => use.kind === "memory_read")], [
       [{ kind: "memory_use", decision_id: finishDecision, memory_entry_id: entry?.memory_entry_id, entry_type: "other",
         title: "铜铃", sentence: "铜铃会再出现。", sentence_number: 1, current: true }],
       [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: entry?.memory_entry_id }],

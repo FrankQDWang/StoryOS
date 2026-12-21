@@ -310,16 +310,18 @@ impl<S: RunRead> Watch<S> {
 /// Subrun that it shows as `working`.
 async fn marked_read<S: RunRead>(source: &mut S) -> Result<MarkedRead, ApiError> {
     let mut answer = source.read().await?;
-    let working = answer
-        .subruns
-        .iter()
-        .flatten()
-        .filter(|subrun| matches!(subrun.state, contracts::SubrunStateInspect::Working));
+    let working: Vec<String> = (answer.timeline.iter().flatten())
+        .filter_map(|item| match item {
+            contracts::RunTimelineItemInspect::Subrun { subrun }
+                if matches!(subrun.state, contracts::SubrunStateInspect::Working) =>
+            {
+                Some(subrun.subrun_id.clone())
+            }
+            _ => None,
+        })
+        .collect();
     let mut digest = Sha256::new();
-    for subrun_id in working
-        .map(|subrun| subrun.subrun_id.clone())
-        .collect::<Vec<_>>()
-    {
+    for subrun_id in working {
         let mut subrun = source.read_subrun(&subrun_id).await?;
         subrun.correlation_id.clear();
         digest.update(serde_json::to_vec(&subrun).expect("the Subrun answer serializes"));

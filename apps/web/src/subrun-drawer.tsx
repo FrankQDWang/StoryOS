@@ -1,25 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   getSubrun,
-  type GetSubrunResponse, type SubrunStateInspect,
+  type GetSubrunResponse,
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "./answer-text.tsx";
-import type { ShownRun } from "./assistant-run-outcome.ts";
 import { FIRST_WAIT_MS, LAST_WAIT_MS, failureOf } from "./run-watch.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The limit of RunSteps of a Subrun: `SUBRUN_MAX_RUN_STEPS` of `storyos-core`. */
 const SUBRUN_MAX_RUN_STEPS = 12;
-
-/** Line 1 of the card of each state (ADR 0103). */
-const CARD_LINES: Record<SubrunStateInspect, string> = {
-  working: "正在通读前文",
-  completed: "已通读前文",
-  no_result: "通读前文没有得出结论",
-  stopped: "已停止",
-};
 
 /**
  * The state text of the drawer. A working Subrun names its RunStep in work: `step_count` has only the RunSteps with a
@@ -80,7 +71,7 @@ export function runAnswers(): RunAnswers & { give: () => void } {
  * status 5xx is sent again, because the last read of a Subrun can come after the end of the Run Watch, and no Run
  * answer comes after that.
  */
-function SubrunDrawer({ context, subrunId, answers, onClose }: {
+export function SubrunDrawer({ context, subrunId, answers, onClose }: {
   context: AssistantContext;
   subrunId: string;
   /** The Run answers of the panel, or `undefined` for an exchange of the history. */
@@ -91,18 +82,22 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   // A read failed. The drawer shows the sentence only while it has no record.
   const [unreadable, setUnreadable] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDivElement>(null);
   const follows = answers !== undefined;
   useEffect(() => { close.current?.focus(); }, []);
   useEffect(() => {
-    // The close button is the only control, so Tab and Shift+Tab keep the focus on it, also after a click on the text
-    // of the drawer. The dim layer takes each pointer event outside the drawer. A modal card above the drawer, as the
-    // settings card after a failed save, has the keys.
+    // Tab and Shift+Tab go through the close button and each link of the conclusion, and keep the focus in the drawer,
+    // also after a click on its text. The dim layer takes each pointer event outside the drawer. A modal card above the
+    // drawer, as the settings card after a failed save, has the keys.
     const onKey = (event: KeyboardEvent) => {
       if (document.querySelector("dialog:modal") !== null) return;
       if (event.key === "Escape") onClose();
       if (event.key !== "Tab") return;
       event.preventDefault();
-      close.current?.focus();
+      const controls = [...drawer.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? []];
+      const at = controls.indexOf(document.activeElement as HTMLElement);
+      const step = event.shiftKey ? -1 : 1;
+      controls.at(at < 0 ? (event.shiftKey ? -1 : 0) : (at + step) % controls.length)?.focus();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -166,7 +161,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
     <div className="subrun-drawer-layer" data-subrun-drawer-layer="" onClick={onClose} />
     {/* A click on the text of the drawer keeps the focus in the drawer. */}
     <div className="subrun-drawer soft-edge" role="dialog" aria-modal="true" aria-label="子任务记录" data-subrun-drawer=""
-      tabIndex={-1}>
+      tabIndex={-1} ref={drawer}>
       <header>
         <h2>子任务：通读前文</h2>
         {/* The place of the state text. A failed read with no record shows the sentence of the panel for a result
@@ -193,39 +188,4 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
       </>}
     </div>
   </>, document.body);
-}
-
-/**
- * One card for each Subrun of the Run, in the order of the read (ADR 0103). A click on a card opens the
- * drawer with its record. The focus goes back to the card when the drawer closes. A Run with no Subrun shows nothing.
- */
-export function SubrunList({ run, context, answers }: {
-  run: ShownRun;
-  context: AssistantContext | undefined;
-  /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
-  answers?: RunAnswers | undefined;
-}) {
-  const [opened, setOpened] = useState<{ subrunId: string; card: HTMLButtonElement }>();
-  const subruns = run.subruns ?? [];
-  const openedEntry = subruns.find((subrun) => subrun.subrun_id === opened?.subrunId);
-  // A Run that no longer has the opened Subrun, for example after a change of the Conversation, closes the drawer.
-  useEffect(() => {
-    if (opened !== undefined && openedEntry === undefined) setOpened(undefined);
-  }, [opened, openedEntry]);
-  const closeDrawer = useCallback(() => {
-    opened?.card.focus();
-    setOpened(undefined);
-  }, [opened]);
-  if (subruns.length === 0) return null;
-  return <div className="assistant-subruns">
-    {subruns.map((subrun) => <button type="button" key={subrun.subrun_id} data-assistant-subrun=""
-      data-subrun-state={subrun.state}
-      onClick={(event) => setOpened({ subrunId: subrun.subrun_id, card: event.currentTarget })}>
-      <span className="assistant-subrun-mark" aria-hidden="true" />
-      <span className="assistant-subrun-state">{CARD_LINES[subrun.state]}</span>
-      <span className="assistant-subrun-title">{subrun.title}</span>
-    </button>)}
-    {opened === undefined || openedEntry === undefined || context === undefined ? null
-      : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
-  </div>;
 }

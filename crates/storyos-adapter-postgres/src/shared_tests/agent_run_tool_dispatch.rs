@@ -19,7 +19,7 @@ pub(crate) const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count"
 pub(crate) const RESULT: &str = "Tide tables of 1890 list two high waters each day.";
 
 pub(crate) const DISCOVERY: &str =
-    include_str!("../../../../docs/research/exa-mcp-discovery-2026-11-03.md");
+    include_str!("../../../../docs/research/exa-mcp-discovery-2026-12-21.md");
 
 /// The value that `TestCredential` resolves. No record may hold it.
 pub(crate) const KEY: &str = "storyos-test-credential";

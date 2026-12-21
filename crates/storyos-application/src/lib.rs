@@ -86,6 +86,7 @@ mod readable_export;
 mod readable_export_work;
 mod reject_proposal_operations;
 mod research_source;
+mod run_timeline;
 mod set_current_chapter;
 mod snapshot;
 mod undo_latest_author_action;
@@ -260,6 +261,10 @@ pub use reject_proposal_operations::{
 };
 pub use research_source::{
     ResearchArtifactReadStore, ResearchSourceReadStore, ResearchSourceText, ResearchSources,
+};
+pub use run_timeline::{
+    CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, RunTimelineItem,
+    run_timeline,
 };
 pub use set_current_chapter::{
     CurrentChapterSelected, SetCurrentChapterInput, SetCurrentChapterSettlement,

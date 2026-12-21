@@ -16,6 +16,7 @@ use crate::shared_tests::memory_capture_loop::settlement;
 use crate::shared_tests::memory_consolidation::{create, scripted};
 use crate::shared_tests::memory_work_outcome::stopped_at_the_start;
 use crate::shared_tests::model_gateway::NoEmbeddings;
+use crate::shared_tests::test_leads::block_suffix;
 
 /// The fake destination with no Tool destination and no embedding destination.
 fn destination() -> storyos_worker::ModelDestination<
@@ -97,7 +98,7 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
             placement: CreateChapterPlacement::Append,
             expected_tree_revision: 3 + u64::try_from(index).unwrap(),
         };
-        let suffix = 0x89b1 + u16::try_from(index).unwrap();
+        let suffix = block_suffix(0x89b1, u16::try_from(index).unwrap());
         let call = issued(&f.store, &f.scope, suffix, &CREATE_CHAPTER, input).await;
         let outcome = create_chapter(&f.store, &call).await.unwrap().outcome;
         let TransitionOutcome::Applied(created) = outcome else {
@@ -114,10 +115,11 @@ async fn five_chapters_written_before_the_first_run_get_one_capture_each_in_chap
     let mut from = chapters[0].clone();
     for (sequence, chapter_id) in (1..).zip(chapters.iter().rev()) {
         if *chapter_id != from {
-            f.select(0x89b4 + sequence, chapter_id, &from).await;
+            f.select(block_suffix(0x89b4, sequence), chapter_id, &from)
+                .await;
         }
         f.edit(
-            (u64::from(sequence), 0x89b9 + sequence),
+            (u64::from(sequence), block_suffix(0x89b9, sequence)),
             chapter_id,
             &["雨。", call],
         )

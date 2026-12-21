@@ -129,10 +129,6 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
       ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
         : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
-      // A row has only the identity and the message of a steering input.
-      steering_inputs: ((more[stored.runId] as { steering_inputs?: { steering_input_id: string;
-        author_message: string }[] } | undefined)?.steering_inputs ?? [])
-        .map(({ steering_input_id, author_message }) => ({ steering_input_id, author_message })),
       unknown_create_successor: { kind: "absent" } })) });
   // The current exchange reads its research sources, as today. A Run with no research has empty lists.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
@@ -401,21 +397,24 @@ it.each(["queued", "claimed", "paused"] as const)(
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
 const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
-  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] li",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] > li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
 it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
   "shows only the message and the status line of the newest Run from a %s row with each part until its Run read",
   async (status, line) => {
     const decision = { ...PROSE.decision, locations: [revised(PROPOSAL_1, "3")] };
+    const subrun = { subrun_id: id("eb2"), title: "通读前五章", state: "completed" };
+    const search = { kind: "web_search", state: "done", query: "Lin",
+      sources: [{ url: "https://example.org/lin", title: "Lin" }] };
     const shown = { decision, results: [
       { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
-    steering_inputs: [{ steering_input_id: id("eb3"), input_position: "1", author_message: "Shorter, please.",
-      input_snapshot_id: null, model_attempt_id: null }], plan: [{ text: "Read the chapter.", status: "completed" }],
-    subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }],
+    plan: [{ text: "Read the chapter.", status: "completed" }],
     skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
-    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 1 }] };
+    timeline: [{ kind: "subrun", subrun }, { kind: "tool_use", tool_call_id: id("eb4"), tool_use: search },
+      { kind: "steering_input", steering_input: { steering_input_id: id("eb3"), input_position: "1",
+        author_message: "Shorter, please." } }] };
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
@@ -463,6 +462,33 @@ it("shows the time of each Run row of an opened Conversation below its answer, a
     expect({ before, opened: times(), unexpected: panel.unexpected }).toEqual({ before: [null],
       opened: [shown, shown, shown], unexpected: [] });
   });
+
+// ADR 0143: the row of a Run gives its Run Timeline, its start time, and its end time, so an earlier turn of an opened
+// Conversation has the groups and the time of the work of its Run read. A Run that ended before the end time was stored
+// has no end time, and its steps show no time.
+it("shows the groups and the time of the work of each row of an opened Conversation", async () => {
+  const [first, second] = RUNS.slice(0, 2).map((stored) => stored.runId) as [string, string];
+  const read = { kind: "chapter_read", state: "done", number: 1, chapter_id: CHAPTER, title: "渡口" };
+  const search = { kind: "web_search", state: "done", query: "明代渡船" };
+  // A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
+  // The row gives no snapshot and no Model Attempt of the input.
+  const input = { steering_input_id: id("ec2"), input_position: "1", author_message: "Shorter, please." };
+  const panel = await openPanel({ conversations: [A], shown: {
+    [first]: { timeline: [{ kind: "tool_use", tool_call_id: id("ec4"), tool_use: read }] },
+    [second]: { ended_at: "2026-11-27T09:31:12.000Z", timeline: [
+      { kind: "tool_use", tool_call_id: id("ec1"), tool_use: read },
+      { kind: "steering_input", steering_input: input },
+      { kind: "tool_use", tool_call_id: id("ec3"), tool_use: search }] } } });
+  await panel.select(A);
+  // The second turn shows its Steering Input (#2501 gives its place among the groups).
+  await expect.poll(() => panel.exchanges()).toEqual([A_SHOWN[0], ["A second", "Shorter, please.", "Answer to A second"],
+    A_SHOWN[2]]);
+  const lines = (runId: string) => [...panel.host.querySelectorAll(`[data-assistant-history-run="${runId}"] `
+    + "[data-assistant-steps]")].map((line) => line.textContent);
+
+  expect({ first: lines(first), second: lines(second), unexpected: panel.unexpected }).toEqual({
+    first: ["读了 1 章"], second: ["读了 1 章", "用时 1 分 12 秒 · 搜索了 1 次"], unexpected: [] });
+});
 
 it.each([
   ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],

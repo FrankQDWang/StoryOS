@@ -2255,9 +2255,105 @@
             "array",
             "null"
           ]
+        },
+        "work_notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "type": "object"
+    },
+    "RunTimelineItemInspect": {
+      "description": "One item of the Run Timeline. The `kind` tag names the item, so a later kind is one more variant.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One Tool Use. `tool_call_id` is the ToolCall that the research source read of the Run also\ngives for each source of that call.",
+          "properties": {
+            "kind": {
+              "const": "tool_use",
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "tool_use": {
+              "$ref": "#/$defs/ToolUseInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id",
+            "tool_use"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Steering Input of the Run.",
+          "properties": {
+            "kind": {
+              "const": "steering_input",
+              "type": "string"
+            },
+            "steering_input": {
+              "$ref": "#/$defs/AgentRunSteeringInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "steering_input"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Subrun Request of the Run.",
+          "properties": {
+            "kind": {
+              "const": "subrun",
+              "type": "string"
+            },
+            "subrun": {
+              "$ref": "#/$defs/SubrunEntryInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "subrun"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Work Note of one call (ADR 0144). It comes before the item of its call, and a call with\nno Tool Use, for example a failed call, can have one.",
+          "properties": {
+            "kind": {
+              "const": "work_note",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id",
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SelectionCoordinateProfile": {
       "enum": [
@@ -2815,7 +2911,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A `web_search` call.",
+          "description": "A `web_search` call and each search result of its result, in result order.",
           "properties": {
             "kind": {
               "const": "web_search",
@@ -2823,6 +2919,15 @@
             },
             "query": {
               "type": "string"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/WebSourceInspect"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "state": {
               "$ref": "#/$defs/ToolUseStateInspect"
@@ -2878,9 +2983,28 @@
         "prohibited"
       ],
       "type": "string"
+    },
+    "WebSourceInspect": {
+      "additionalProperties": false,
+      "description": "One search result of a `web_search` call: the URL that the search server reported, and its\ntitle when the result gives one. The URL is not checked: a client links only a safe scheme.",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
     }
   },
-  "$id": "storyos.query.agent-run.response.v3",
+  "$id": "storyos.query.agent-run.response.v4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -2915,6 +3039,13 @@
     },
     "decision": {
       "$ref": "#/$defs/OptionalDecisionInspect"
+    },
+    "ended_at": {
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "evidence": {
       "items": {
@@ -2986,7 +3117,7 @@
       ]
     },
     "schema_id": {
-      "const": "storyos.query.agent-run.response.v3",
+      "const": "storyos.query.agent-run.response.v4",
       "type": "string"
     },
     "skill_uses": {
@@ -2998,30 +3129,18 @@
         "null"
       ]
     },
+    "started_at": {
+      "format": "date-time",
+      "type": "string"
+    },
     "status": {
       "$ref": "#/$defs/AgentRunStatus"
     },
-    "steering_inputs": {
+    "timeline": {
       "items": {
-        "$ref": "#/$defs/AgentRunSteeringInspect"
+        "$ref": "#/$defs/RunTimelineItemInspect"
       },
-      "type": "array"
-    },
-    "subruns": {
-      "items": {
-        "$ref": "#/$defs/SubrunEntryInspect"
-      },
-      "maxItems": 4,
       "minItems": 1,
-      "type": [
-        "array",
-        "null"
-      ]
-    },
-    "tool_uses": {
-      "items": {
-        "$ref": "#/$defs/ToolUseInspect"
-      },
       "type": [
         "array",
         "null"
@@ -3042,9 +3161,9 @@
     "conversation_id",
     "memory_settings_revision",
     "captured_memory_settings",
-    "steering_inputs",
     "run_id",
     "status",
+    "started_at",
     "context",
     "decision",
     "model_attempt",

@@ -304,7 +304,9 @@ pub(crate) async fn execute(
         )
         .await
         .map_err(complete_unavailable)?;
-    crate::memory_work_schedule::mark_consolidation_due(client, scope).await?;
+    crate::memory_work_schedule::mark_consolidation_due(client, scope)
+        .await
+        .map_err(complete_unavailable)?;
     // The intent passes wait for the consolidation pass (ADR 0101).
     crate::intent_pass::mark_due_when_needed(client, scope)
         .await
@@ -341,7 +343,9 @@ pub(crate) async fn settle_end(
         .await
         .map_err(complete_unavailable)?;
     if failed > 0 {
-        crate::memory_work_schedule::mark_consolidation_due(client, scope).await?;
+        crate::memory_work_schedule::mark_consolidation_due(client, scope)
+            .await
+            .map_err(complete_unavailable)?;
         crate::intent_pass::mark_due_when_needed(client, scope)
             .await
             .map_err(complete_unavailable)?;

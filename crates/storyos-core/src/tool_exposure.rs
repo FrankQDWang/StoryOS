@@ -183,6 +183,9 @@ pub struct ExposedTool {
     pub registration_id: &'static str,
     pub registration_revision: &'static str,
     pub spec: &'static ToolSpec,
+    /// Whether the declaration has the Work Note `note`: each Tool of a Run of the author other
+    /// than `finish` (ADR 0144).
+    pub work_note: bool,
 }
 
 /// The function declaration of one exposed Tool: provider-neutral data that the adapter
@@ -234,10 +237,11 @@ impl ToolOperation {
             }
             Self::WebFetch => "Reads the text of up to 5 web pages that you give by URL.",
             // A Run of the author and a Subrun declare the same `finish` call. Their instructions
-            // say who gets the answer (ADR 0111).
+            // say who gets the answer (ADR 0111) and give the other end of the work, a text with
+            // no function call (ADR 0142).
             Self::Finish => {
-                "Ends your work on the request and gives your complete final answer. Only this \
-                 answer is given: the text that you write outside it is not."
+                "Ends your work on the request and gives your complete final answer in the \
+                 argument answer. A text that you write beside a function call is not given."
             }
             Self::ProposeEdit => {
                 "Proposes a change of blocks of the manuscript. You can change each block that no other Proposal holds. Such a block is in the \
@@ -304,7 +308,7 @@ impl ExposedTool {
             properties.insert(field.name().to_owned(), field.schema());
             required.push(field.name());
         }
-        let parameters = match self.spec.operation {
+        let mut parameters = match self.spec.operation {
             ToolOperation::ProposeEdit => crate::propose_edit_parameters(),
             ToolOperation::SubmitResearch => crate::submit_research::parameters(),
             ToolOperation::ReadToolResult => crate::read_tool_result::parameters(),
@@ -344,6 +348,12 @@ impl ExposedTool {
                 "additionalProperties": false,
             }),
         };
+        if self.work_note {
+            parameters["properties"][crate::WORK_NOTE] = crate::work_note::declaration();
+            if let Some(required) = parameters["required"].as_array_mut() {
+                required.insert(0, Value::from(crate::WORK_NOTE));
+            }
+        }
         FunctionDeclaration {
             name: self.name,
             description: self.spec.operation.description(),
@@ -390,6 +400,8 @@ impl ToolExposure {
             return Self::empty();
         };
         let mut tools: Vec<ExposedTool> = Vec::new();
+        let author = matches!(facts.run_kind, AgentRunKind::Author);
+        let work_note = |spec: &ToolSpec| author && spec.operation != ToolOperation::Finish;
         // A background Run and a Subrun get no research Tool.
         let bound = match facts.run_kind {
             AgentRunKind::Author => facts.bound,
@@ -417,6 +429,7 @@ impl ToolExposure {
                     registration_id: research.id,
                     registration_revision: research.revision,
                     spec: tool.spec,
+                    work_note: work_note(tool.spec),
                 });
             }
         }
@@ -430,6 +443,7 @@ impl ToolExposure {
                     registration_id: host.id,
                     registration_revision: host.revision,
                     spec,
+                    work_note: work_note(spec),
                 }),
         );
         Self { tools }
@@ -459,12 +473,17 @@ impl ToolExposure {
             .tools
             .iter()
             .map(|tool| {
-                json!({
+                let mut pinned = json!({
                     "name": tool.name,
                     "registration_id": tool.registration_id,
                     "registration_revision": tool.registration_revision,
                     "spec_revision": tool.spec.revision,
-                })
+                });
+                // Only a Tool that declares the Work Note names it (ADR 0144).
+                if tool.work_note {
+                    pinned["work_note"] = Value::Bool(true);
+                }
+                pinned
             })
             .collect();
         json!({ "digest": self.digest(), "tools": tools })

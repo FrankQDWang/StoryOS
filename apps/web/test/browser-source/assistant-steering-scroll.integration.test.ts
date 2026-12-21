@@ -38,8 +38,6 @@ const runRead = (runId: string, message: string) => ({ ...agentRunFixture, proje
   status: "completed", decision: advisory(answerTo(message)) });
 // A kept answer of the current Run that is higher than the panel.
 const LONG_ANSWER = Array.from({ length: 16 }, (_, at) => `保留的第${at + 1}行`).join("\n");
-/** The status line of a retained steering input. */
-const RETAINED = "要求已收到，将用于当前任务。";
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
 const style = document.createElement("style");
@@ -70,9 +68,8 @@ async function openPanel(kept: string | undefined) {
   const unexpected: string[] = [];
   const watch = runWatchFake();
   const claimedRun = () => ({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed",
-    decision: kept === undefined ? { kind: "absent" } : advisory(kept), steering_inputs: steered ? [{
-      steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE, input_snapshot_id: null,
-      model_attempt_id: null }] : [] });
+    decision: kept === undefined ? { kind: "absent" } : advisory(kept), ...steered ? { timeline: [{ kind: "steering_input",
+      steering_input: { steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE } }] } : {} });
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
@@ -116,6 +113,8 @@ async function openPanel(kept: string | undefined) {
     /** The number of shown results of all exchanges. */
     results: () => host.querySelectorAll(".assistant-result").length,
     status: () => host.querySelector("[role=status]")?.textContent ?? null,
+    /** The name of the run control of the composer. It is not there while a run control waits for its reply. */
+    control: () => host.querySelector(".composer-actions button")?.getAttribute("aria-label") ?? null,
     releaseSteer: () => releaseSteer(),
     collapse: () => render(true),
     expand: () => render(false),
@@ -174,12 +173,13 @@ it.each([
     await expect.poll(panel.shown).toBe(true);
   }
   panel.releaseSteer();
-  // The status line of the reply comes after the steering input in each order.
-  await expect.poll(panel.status).toBe(RETAINED);
+  // The run control comes back after the reply in each order, and the reply shows no sentence (#2501).
+  await expect.poll(() => [panel.control() !== null, panel.status()]).toEqual([true, null]);
   if (collapsed) await panel.expand();
 
   // With no result, the input is at the bottom, as a sent request is. Else it is at the place of the question at the
-  // top, so its text does not move when the copy takes it.
+  // top, so its text does not move when the copy takes it, and the button 回到底部 shows (ADR 0148).
+  await expect.poll(() => document.querySelector('button[aria-label="回到底部"]') !== null).toBe(kept !== undefined);
   expect({ visible: panel.visible(), bottom: panel.atBottom(), top: kept === undefined ? "bottom" : panel.top() })
     .toEqual({ visible: true, bottom: kept === undefined, top: kept === undefined ? "bottom" : PIN_TOP });
 });

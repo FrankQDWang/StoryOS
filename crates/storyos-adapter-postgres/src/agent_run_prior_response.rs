@@ -46,6 +46,8 @@ pub(crate) struct PriorResponse {
     decision_id: Option<String>,
     /// Each call of a function request Decision is a ToolCall of the Run.
     function_request: bool,
+    /// The response settled an advisory Decision: the final answer of its Run (ADR 0142).
+    final_answer: bool,
     /// The function call items of the response, in item order.
     calls: Vec<PriorCall>,
     /// The Run of the Model Attempt of the response.
@@ -86,9 +88,11 @@ impl PriorResponse {
             .ok_or_else(|| damaged("The prior response of the request is missing"))?;
         let items: Vec<serde_json::Value> = serde_json::from_str(row.get(/*idx*/ 2))
             .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+        let kind = row.get::<_, Option<&str>>(/*idx*/ 1);
         Ok(Self {
             decision_id: row.get(/*idx*/ 0),
-            function_request: row.get::<_, Option<&str>>(/*idx*/ 1) == Some("tool_request"),
+            function_request: kind == Some("tool_request"),
+            final_answer: kind == Some("advisory"),
             calls: items.iter().filter_map(PriorCall::of).collect(),
             run_id: row.get(/*idx*/ 3),
         })
@@ -109,6 +113,7 @@ impl PriorResponse {
         PriorResponseCalls::of(
             self.run_id == claim.run_id,
             self.earlier_or_own_calls(claim),
+            self.final_answer,
             place,
         )
     }

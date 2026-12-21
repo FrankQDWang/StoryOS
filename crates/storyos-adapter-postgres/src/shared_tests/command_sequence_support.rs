@@ -19,6 +19,7 @@ use storyos_contracts::CommandKind;
 use storyos_core::{ReasonCode, TransitionOutcome};
 use tokio_postgres::NoTls;
 
+use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
 use uuid::Uuid;
 
@@ -425,7 +426,7 @@ pub(crate) async fn two_chapter_writer(
     store: &PostgresProjectReader,
     base: u16,
 ) -> (ProjectScope, String, String, String, String) {
-    let suffix = |offset: u16| format!("{:04x}", base + offset);
+    let suffix = |offset: u16| format!("{:04x}", block_suffix(base, offset));
     let (scope, _volume_id, chapter_a, chapter_b) = seed_two_chapters(
         store,
         "018f0000-0000-7001-8000-000000000001",

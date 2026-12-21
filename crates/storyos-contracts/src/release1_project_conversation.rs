@@ -9,7 +9,7 @@ use crate::release1_agent_run::{
     AgentRunResultInspect, AgentRunStatus, OptionalDecisionInspect,
     OptionalUnknownCreateSuccessorInspect,
 };
-use crate::{PlanStepInspect, SkillUseInspect, SubrunEntryInspect, ToolUseInspect};
+use crate::{PlanStepInspect, SkillUseInspect};
 
 pub const LIST_PROJECT_CONVERSATIONS_REQUEST_SCHEMA_ID: &str =
     "storyos.query.project-conversations.request.v1";
@@ -18,7 +18,7 @@ pub const LIST_PROJECT_CONVERSATIONS_RESPONSE_SCHEMA_ID: &str =
 pub const GET_PROJECT_CONVERSATION_REQUEST_SCHEMA_ID: &str =
     "storyos.query.project-conversation.request.v1";
 pub const GET_PROJECT_CONVERSATION_RESPONSE_SCHEMA_ID: &str =
-    "storyos.query.project-conversation.response.v2";
+    "storyos.query.project-conversation.response.v3";
 /// The Host bound of the entries of one Conversation list. It is an initial value.
 pub const PROJECT_CONVERSATION_LIST_MAX_ENTRIES: usize = 64;
 /// The Host bound of the characters of one Conversation label. It is an initial value.
@@ -108,17 +108,9 @@ pub struct ListProjectConversationsResponse {
     pub conversations: Vec<ProjectConversationEntry>,
 }
 
-/// One steering input of a Run of a Project Conversation.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct ProjectConversationSteeringInput {
-    pub steering_input_id: String,
-    pub author_message: String,
-}
-
-/// One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`.
-/// The other fields are the fields of the Run read that the panel shows for an exchange, with
-/// their values in the Run read (ADR 0115).
+/// One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`,
+/// which is the `started_at` of the Run read. The other fields are the fields of the Run read that
+/// the panel shows for an exchange, with their values in the Run read (ADR 0115).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConversationRun {
@@ -134,7 +126,9 @@ pub struct ProjectConversationRun {
     pub chapter_id: String,
     pub status: AgentRunStatus,
     pub created_at: String,
-    pub steering_inputs: Vec<ProjectConversationSteeringInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ended_at: Option<String>,
     pub decision: OptionalDecisionInspect,
     pub results: Vec<AgentRunResultInspect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,13 +136,10 @@ pub struct ProjectConversationRun {
     pub skill_uses: Option<Vec<SkillUseInspect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub tool_uses: Option<Vec<ToolUseInspect>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub plan: Option<Vec<PlanStepInspect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub subruns: Option<Vec<SubrunEntryInspect>>,
+    pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,
     pub unknown_create_successor: OptionalUnknownCreateSuccessorInspect,
 }
 

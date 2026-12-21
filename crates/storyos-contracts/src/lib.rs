@@ -40,6 +40,7 @@ mod release1_research_artifact;
 mod release1_research_source;
 mod release1_route_catalog;
 mod release1_run_plan;
+mod release1_run_timeline;
 mod release1_selection_reference;
 mod release1_set_current_chapter;
 mod release1_skill_use;
@@ -234,7 +235,6 @@ pub use release1_project_conversation::{
     ListProjectConversationsResponse, PROJECT_CONVERSATION_LABEL_MAX_CHARACTERS,
     PROJECT_CONVERSATION_LIST_MAX_ENTRIES, PROJECT_CONVERSATION_RUNS_MAX_ENTRIES,
     ProjectConversationCompleteness, ProjectConversationEntry, ProjectConversationRun,
-    ProjectConversationSteeringInput,
 };
 pub use release1_project_export::{
     EXPORT_PROJECT_ARCHIVE_DIGEST_PROFILE, EXPORT_PROJECT_ARCHIVE_METHOD,
@@ -296,6 +296,7 @@ pub use release1_research_source::{
     SourceGapReason, SourceSnapshotInspect, SourceSnapshotKind, UnknownResearchCallInspect,
 };
 pub use release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
+pub use release1_run_timeline::RunTimelineItemInspect;
 pub use release1_set_current_chapter::{
     SET_CURRENT_CHAPTER_DIGEST_PROFILE, SET_CURRENT_CHAPTER_METHOD, SET_CURRENT_CHAPTER_PATH,
     SET_CURRENT_CHAPTER_REQUEST_SCHEMA_ID, SET_CURRENT_CHAPTER_RESPONSE_SCHEMA_ID,
@@ -312,7 +313,7 @@ pub use release1_subrun::{
     GET_SUBRUN_METHOD, GET_SUBRUN_PATH, GET_SUBRUN_RESPONSE_SCHEMA_ID, GetSubrunResponse,
     SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
 };
-pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect};
+pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 pub use release1_undo_latest_author_action::{
     UNDO_LATEST_AUTHOR_ACTION_DIGEST_PROFILE, UNDO_LATEST_AUTHOR_ACTION_METHOD,
     UNDO_LATEST_AUTHOR_ACTION_PATH, UNDO_LATEST_AUTHOR_ACTION_REQUEST_SCHEMA_ID,

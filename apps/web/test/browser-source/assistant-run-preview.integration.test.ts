@@ -1,12 +1,13 @@
 import { act, createElement } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
+import { pacedTextMoves } from "../../src/paced-text.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -81,6 +82,11 @@ function fakeServer(run: () => Promise<Response>) {
   };
 }
 
+/** Waits until each text that grows shows whole: the page paces it (ADR 0145). */
+async function textShown() {
+  await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
+}
+
 function seedRun() {
   seedProseRequest({
     scope, message: "Revise this passage: keep the voice.", chapterId: CHAPTER,
@@ -92,17 +98,17 @@ function seedRun() {
 const ADVISORY = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000010905", selected: true,
   text: "Keep the second sentence.", continuation: { kind: "absent" } } as GetAgentRunResponse["decision"];
 const SEARCH = { kind: "tool_request", decision_id: "018f0000-0000-7001-8000-000000010906",
-  calls: [{ kind: "search", query: "tide tables", outcome: "settled" }] } as GetAgentRunResponse["decision"];
+  calls: [{ kind: "search", query: "tide tables", outcome: "unknown" }] } as GetAgentRunResponse["decision"];
 
 it.each([
   ["a completed Run", runRead("completed", { decision: ADVISORY }), ["Keep the second sentence."]],
   ["a Run that stopped with no result", runRead("waiting"), [NO_RESULT_SENTENCE]],
   ["a cancelled Run", runRead("cancelled"), []],
-])("keeps the shown result and the preview text between requests, takes newer text, and removes the preview when %s "
+])("keeps the shown result and the change texts between requests, takes newer text, and removes the preview when %s "
   + "settles", async (_, settled, results) => {
   seedRun();
   const reads = [
-    // A search step shows its line, and the next request of the Run writes text.
+    // A search with no known result shows its line of `decision.calls`, and the next request of the Run writes text.
     runRead("claimed", { decision: SEARCH }),
     runRead("claimed", { run_preview: { answer_text: "I revise **the** passage", change_texts: ["Guard the narr"] } }),
     runRead("claimed"),
@@ -140,17 +146,24 @@ it.each([
     for (const event of reads.slice(1)) {
       await act(async () => { server.watch.last.send(event); });
       await server.settle();
+      await textShown();
       states.push(panelState());
     }
 
-    const working = { status: "正在处理…", results: ["已联网搜索：tide tables"], answer: null, bold: null, changes: [] };
-    const first = { ...working, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
+    // A call with no known result has no Tool Use, so its line of `decision.calls` is the shown result.
+    const working = { status: "正在处理…", results: ["可能已联网搜索，但没有收到结果：tide tables"], answer: null, bold: null,
+      changes: [] };
+    // No status line shows above a text that grows. A read with no text, or with empty text, keeps the change texts
+    // of the earlier request, and the line `正在处理…` shows above them (ADR 0143). The answer text is only that of the
+    // read (issue 2524).
+    const first = { ...working, status: null, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
+    const kept = { ...first, status: "正在处理…", answer: null, bold: null };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [
         working,
         first,
-        first,
-        first,
+        kept,
+        kept,
         { ...first, answer: "I revise the passage and keep the voice.", bold: null,
           changes: ["Keep the quiet pace.", "Wi"] },
         { status: null, results, answer: null, bold: null, changes: [] },
@@ -163,8 +176,42 @@ it.each([
   }
 });
 
-it("shows each Tool Use above the status line while the Run works, and its done calls in a closed fold above the "
-  + "result after the Run settles",
+it("shows inline code, a link, and a table in the answer text of the Run Preview", async () => {
+  seedRun();
+  const server = fakeServer(async () => jsonResponse(runRead("claimed", { run_preview: { answer_text:
+    "渡口叫 `青枫渡`，见[来源](https://example.org/a)。\n\n| 位置 | 建议 |\n| --- | --- |\n| 第 3 章 | 改成三文 |" } })));
+  const panel = openPanelHost();
+  try {
+    await act(async () => {
+      panel.root.render(createElement(WritingAssistantPanel, {
+        collapsed: false,
+        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl,
+          cryptoImpl: crypto },
+      }));
+    });
+    await server.settle();
+    const answer = panel.host.querySelector(".assistant-run-preview-answer")!;
+    const link = answer.querySelector("a");
+
+    expect({
+      code: answer.querySelector("code")?.textContent,
+      link: link === null ? null : [link.textContent, link.getAttribute("href"), link.target, link.rel],
+      table: [...answer.querySelectorAll("tr")].map((row) => [...row.children].map((cell) =>
+        `${cell.tagName.toLowerCase()} ${cell.textContent}`)),
+      unexpected: server.unexpected,
+    }).toEqual({
+      code: "青枫渡",
+      link: ["来源", "https://example.org/a", "_blank", "noopener noreferrer"],
+      table: [["th 位置", "th 建议"], ["td 第 3 章", "td 改成三文"]],
+      unexpected: [],
+    });
+  } finally {
+    await panel.close();
+  }
+});
+
+it("shows the step that works as the live line, `正在处理…` when no step works, and the done calls in a closed fold "
+  + "above the result after the Run settles",
   async () => {
     seedRun();
     const read = (state: "working" | "done") => state === "working"
@@ -172,9 +219,11 @@ it("shows each Tool Use above the status line while the Run works, and its done 
       : { kind: "chapter_read", state, number: 1, chapter_id: CHAPTER, title: "渡口" };
     const memory = (state: "working" | "done") => state === "working"
       ? { kind: "memory_search", state, query: "铜铃" } : { kind: "memory_search", state, query: "铜铃", entries: 2 };
-    const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船" });
+    // A done web search with a search result: its line is one line of the list, with no chip text.
+    const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船",
+      ...(state === "done" ? { sources: [{ url: "https://example.org/boat", title: "渡船" }] } : {}) });
     const fetching = { kind: "web_fetch", state: "working", urls: ["https://example.org/a"] };
-    const uses = (tool_uses: object[]) => ({ tool_uses } as Partial<GetAgentRunResponse>);
+    const uses = (tool_uses: object[]) => ({ timeline: toolUseTimeline(tool_uses) } as Partial<GetAgentRunResponse>);
     // One working call of each Tool.
     const working = [read("working"), { kind: "keyword_search", state: "working", query: "Lin" },
       { kind: "hybrid_search", state: "working", question: "谁在等船？" }, { kind: "memory_read", state: "working" },
@@ -194,11 +243,13 @@ it("shows each Tool Use above the status line while the Run works, and its done 
     const panel = openPanelHost();
     const { host, root } = panel;
     const turn = () => host.querySelector("[data-assistant-current-run]");
-    // The lines of the list, the line of the fold, and the shown parts of the turn in their order.
+    // The live line, the lines of the list, the line of the fold, and the shown parts of the turn in their order.
     const panelState = () => ({
+      live: turn()?.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       fold: turn()?.querySelector("[data-assistant-steps]")?.textContent ?? "",
       hidden: turn()?.querySelector<HTMLElement>("[data-assistant-tool-uses]")?.hidden,
-      lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] li") ?? []].map((line) => line.textContent),
+      lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] > li") ?? []]
+        .map((line) => line.querySelector(".work-text")?.textContent),
       order: [...turn()?.querySelectorAll("[data-assistant-tool-uses], [data-assistant-run-status], "
         + "[data-assistant-result]") ?? []].map((part) => part.hasAttribute("data-assistant-tool-uses") ? "list"
         : part.hasAttribute("data-assistant-run-status") ? "status" : "result"),
@@ -220,15 +271,16 @@ it("shows each Tool Use above the status line while the Run works, and its done 
       }
 
       const done = ["读了「渡口」", "检索了记忆「铜铃」（2 条）", "网上搜索了「明代渡船」"];
+      // The live line is the newest step that works, and it opens the list of its group.
       expect({ states, unexpected: server.unexpected }).toEqual({
         states: [
-          { lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」", "正在查看记忆", "正在检索记忆「铜铃」",
-            "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」", "正在打开网页「example.org」"],
-          order: ["list", "status"], fold: "", hidden: false },
-          { lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"], order: ["list", "status"], fold: "",
-            hidden: false },
-          { lines: done, order: ["list", "status"], fold: "", hidden: false },
-          { lines: done, order: ["list", "result"], fold: "做了 3 步", hidden: true },
+          { live: "正在打开网页「example.org」…", lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」",
+            "正在查看记忆", "正在检索记忆「铜铃」", "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」",
+            "正在打开网页「example.org」"], order: ["status", "list"], fold: "", hidden: true },
+          { live: "正在网上搜索「明代渡船」…", lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"],
+            order: ["status", "list"], fold: "", hidden: true },
+          { live: "正在处理…", lines: done, order: ["list", "status"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
+          { live: null, lines: done, order: ["list", "result"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
         ],
         unexpected: [],
       });

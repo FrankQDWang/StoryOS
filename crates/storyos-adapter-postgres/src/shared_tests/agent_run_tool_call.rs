@@ -47,15 +47,15 @@ pub(crate) fn quarantine_statement() -> String {
     )
 }
 
-/// Makes the shared research revision active again after a quarantine, so that later tests
+/// Makes the research revision `revision` active again after a quarantine, so that later tests
 /// expose it.
-pub(crate) async fn reactivate_research_revision(admin: &Client) {
+pub(crate) async fn reactivate_research_revision(admin: &Client, revision: &str) {
     admin
         .execute(
             "UPDATE storyos.tool_registration_revisions
                 SET lifecycle = 'active', quarantine_differences = NULL, quarantined_at = NULL
               WHERE tool_registration_revision = $1::text::uuid",
-            &[&EXA_TOOL_REGISTRATION.revision],
+            &[&revision],
         )
         .await
         .unwrap();

@@ -12,7 +12,7 @@ import { closedSpans, diagnosticLines } from "../support/diagnostic-canary.ts";
 import { checkExplanation, checkSummary, commandResult, openFollow, output } from "../support/agent-trace.ts";
 import { message, run as admit } from "../support/agent-run-http.ts";
 import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer, runWorker,
-  runRequest, settleHeld, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
+  runRequest, settleHeld, settleOnce, settleRun, startServer, steeringInputs, timelineSubruns } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
@@ -72,7 +72,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const check = checkSummary.bind(null, directory, story);
     check(parent, "author", "queued", "pending", "pending");
     const settled = await settleRun(baseUrl, story, parent);
-    const child = settled.subruns?.[0];
+    const child = timelineSubruns(settled)[0];
     assert.ok(child);
     assert.equal(child.state, "completed");
     check(parent, "author", "completed", "answer_recorded", "available");
@@ -163,7 +163,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     const children = calls(parent);
     assert.deepEqual([children.kind, children.truncated, children.next], ["tool_calls", true, children.calls[3].tool_call_id]);
     assert.deepEqual(children.calls.map((item: { position: string; call_position: number; subrun_id: string }) =>
-      [item.position, item.call_position, item.subrun_id]), settled.subruns?.map((item, index) => ["0", index, item.subrun_id]));
+      [item.position, item.call_position, item.subrun_id]), timelineSubruns(settled).map((item, index) => ["0", index, item.subrun_id]));
     const continued = calls(parent, children.next);
     const [blocked, end] = continued.calls;
     assert.deepEqual([continued.after, continued.next, blocked.call_position, blocked.state, blocked.subrun_id,
@@ -209,7 +209,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       childCalls.item_access, calls(consolidation).item_access], [true, "author", "subrun_text", "none", "none"]);
     assert.deepEqual(traced.inputs, [{ kind: "initial", input_id: steered.runId, position: null },
       { kind: "steering", input_id: steeringId, position: "1" }]);
-    assert.equal(traced.attempts[0].attempt_id, steeredRun.steering_inputs?.[0]?.model_attempt_id);
+    assert.equal(traced.attempts[0].attempt_id, steeringInputs(steeredRun)[0]?.model_attempt_id);
     const inputs = output(directory, story, "steps", steered.runId, "--text");
     assert.ok(inputs.includes("input - initial " + steered.runId) && inputs.includes("input 1 steering " + steeringId));
     const recovered = await start("SCRIPT:successor-late");
@@ -276,7 +276,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
     await settleRun(baseUrl, story, empty);
     check(empty, "author", "completed", "empty_answer", "available");
     const noResult = await start('SCRIPT:refuse start_subrun {"title":"Read","brief":"SCRIPT:empty_final_answer"}');
-    const noAnswer = (await settleRun(baseUrl, story, noResult)).subruns?.[0];
+    const noAnswer = timelineSubruns(await settleRun(baseUrl, story, noResult))[0];
     assert.ok(noAnswer);
     check(noAnswer.subrun_id, "subrun", "completed", "no_result", "available", noResult);
 

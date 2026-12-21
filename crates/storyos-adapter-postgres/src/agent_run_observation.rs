@@ -34,8 +34,8 @@ pub(crate) enum CreateSettlement<'a> {
     /// The Decision is a validated function request: its ToolCalls become durable with it, in
     /// state `pending`, and the claimed Run continues to the Tool Gateway.
     ToolCallsPending,
-    /// A text with no function call before a `finish` call that counted (ADR 0091): no Agent
-    /// Decision, and the claimed Run continues to the next RunStep.
+    /// A response with no function call and no final answer before the last RunStep (ADR 0091,
+    /// ADR 0142): no Agent Decision, and the claimed Run continues to the next RunStep.
     NextRunStep,
     /// A complete response of the last RunStep with no text (ADR 0091, ADR 0111): no Agent
     /// Decision, and the Run completes. The response gets its continuation binding, so the next
@@ -187,7 +187,7 @@ pub(crate) async fn persist_create_result(
         .await?;
     }
     if matches!(result.settlement, CreateSettlement::NextRunStep) {
-        return crate::agent_run_finish_rule::open_after_text(
+        return crate::agent_run_finish_rule::open_after_no_answer(
             client,
             claim,
             run,

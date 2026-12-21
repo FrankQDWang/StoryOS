@@ -2,12 +2,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyn
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
+  AgentRunSteeringInspect, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
-import { AnswerText } from "./answer-text.tsx";
+import { AnswerText, answerPace } from "./answer-text.tsx";
+import { expectPacedText, pacedTextMoves, useTextReleases } from "./paced-text.ts";
+import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
@@ -29,9 +31,9 @@ import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
-import { runAnswers, SubrunList } from "./subrun-list.tsx";
+import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
-import { ToolUseList } from "./tool-use-list.tsx";
+import { PROCESSING_WORDS, RunWorkList } from "./run-work-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -42,7 +44,7 @@ import { shownSkillName } from "./skill-selection.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
+import { ClockSymbol, MoveDownSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
 
 const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
@@ -102,38 +104,30 @@ function ReferenceLabels({ labels, skills, catalog }: {
 }
 
 /** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
-function AuthorMessage({ text, labels, skills, catalog }: {
+function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   text: string;
+  /** A steering input in the work of its Run, with the spaces of a part of the work. */
+  work?: boolean;
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
   catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
-  return <div className="assistant-author">
+  return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
     <p className="assistant-author-message" data-question="">{text}</p>
   </div>;
 }
 
-/** The author messages of an exchange: the request, then each steering input. */
-function AuthorMessages({ message, labels, skills, catalog, run, guidance }: {
-  message: string;
-  labels: readonly string[] | undefined;
-  skills: readonly string[] | undefined;
-  catalog: readonly SkillCatalogEntry[] | undefined;
-  run: ShownRun | undefined;
-  guidance: readonly GuidanceReferences[] | undefined;
-}) {
-  return <>
-    <AuthorMessage text={message} labels={labels} skills={skills} catalog={catalog} />
-    {run?.steering_inputs?.map((input) => <div key={input.steering_input_id} data-steering-input={input.steering_input_id}>
-      <AuthorMessage text={input.author_message}
-        labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
-    </div>)}
-  </>;
-}
+/**
+ * The bubble of a Steering Input at its place in the work of its Run, with the labels that the page kept for it
+ * (docs/design/ui-standards.md, "Writing assistant").
+ */
+const steeringBubble = (guidance: readonly GuidanceReferences[] | undefined) => (input: AgentRunSteeringInspect) =>
+  <div data-steering-input={input.steering_input_id}>
+    <AuthorMessage text={input.author_message} work
+      labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
+  </div>;
 
-/** The one status word of a Run that is not settled. */
-const PROCESSING_WORDS = "正在处理…";
 /** The timers of the page. A test fakes them at the time of the call, and can count them. */
 export const PAGE_TIMERS = {
   setTimeoutImpl: (callback: () => void, timeout: number) => globalThis.setTimeout(callback, timeout),
@@ -192,12 +186,13 @@ export function WritingAssistantPanel({
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [started, setStarted] = useState(false);
-  // The number of the clicks of 从这里分出新对话, after each of which the message field takes the focus.
-  const [branchFocus, setBranchFocus] = useState(0);
+  // The count of the requests for the focus of the message field: after 从这里分出新对话, and when the button 回到底部
+  // goes while it has the focus.
+  const [fieldFocus, setFieldFocus] = useState(0);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
-  // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
-  // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
+  // The follow of the end of the conversation (`followView`). A load, a send, and the selection of a Conversation set
+  // it; each change of the content then shows the newest message.
   const followNewest = useRef(true);
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
@@ -211,13 +206,14 @@ export function WritingAssistantPanel({
     onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
-      followNewest.current = true;
+      if (follower.current === undefined) followNewest.current = true;
+      else follower.current.start();
     },
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+  const { reference, shownSend, run, textGrew, answer, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -228,49 +224,87 @@ export function WritingAssistantPanel({
   // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
   // bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
+  const follower = useRef<ReturnType<typeof followView>>(undefined);
+  const [endBelow, setEndBelow] = useState(false);
+  const toEndButton = useRef<HTMLButtonElement>(null);
+  const placeEnd = useRef(() => {});
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
     // A collapsed panel has no layout, so the input waits until the panel opens.
     if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
-    // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
-    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - PIN_TOP;
+    // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom.
+    follower.current!.moveTo(view.scrollTop + line.getBoundingClientRect().top - view.getBoundingClientRect().top
+      - PIN_TOP);
     return true;
   };
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
-    const placePin = () => placeQuestionPin(view);
+    const follow = followView(view, followNewest, () => placeEnd.current());
+    follower.current = follow;
+    // The button shows while the follow is off and the end is below (ADR 0148).
+    placeEnd.current = () => {
+      const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
+      if (!below && toEndButton.current !== null && document.activeElement === toEndButton.current) {
+        setFieldFocus((requests) => requests + 1);
+      }
+      setEndBelow(below);
+    };
     const placed = () => {
-      followNewest.current = atBottom();
-      placePin();
+      placeQuestionPin(view);
+      placeEnd.current();
     };
-    // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
-    // as an open fold or a late read does, places the copy of the question again. It does not move the view.
-    const resized = new ResizeObserver(placePin);
+    // One observer of the view and of each part of its content. A change of a height that adds or removes no node is a
+    // size change for the follow, and places the copy of the question again.
+    const resized = new ResizeObserver(() => {
+      follow.resized();
+      placed();
+    });
     const watch = () => {
-      for (const part of view.children) resized.observe(part);
+      // The callback changes the size of the copy of the question, so an observer of it gives a ResizeObserver loop.
+      for (const part of view.children) if (!part.hasAttribute("data-question-pin")) resized.observe(part);
     };
-    const follow = () => {
+    const changedContent = () => {
       watch();
-      if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
-      placePin();
+      if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
+      placed();
+    };
+    // A change of `hidden` in the frame of a click on the control of a fold is a fold of the author (the steps of a
+    // group, the sources of a step, the memory). With no click, it is a change of the content: the groups of a Run
+    // join at its end, and the joined group shows open when the author opened one of them.
+    let clicked = false;
+    const click = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest("[aria-expanded]") === null) return;
+      clicked = true;
+      requestAnimationFrame(() => { clicked = false; });
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
-      if (!records.every((record) => pin?.contains(record.target))) follow();
+      const parts = records.filter((record) => !pin?.contains(record.target));
+      const folds = clicked ? parts.filter((record) => record.type === "attributes") : [];
+      if (folds.length > 0) {
+        follow.folded(folds.some((record) => record.oldValue !== null
+          && !(record.target as Element).hasAttribute("hidden")));
+        placed();
+      }
+      if (parts.length > folds.length) changedContent();
     });
+    view.addEventListener("click", click, true);
     view.addEventListener("scroll", placed);
-    changed.observe(view, { childList: true, subtree: true, characterData: true });
+    changed.observe(view, { childList: true, subtree: true, characterData: true, attributeFilter: ["hidden"],
+      attributeOldValue: true });
     resized.observe(view);
     watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
+      view.removeEventListener("click", click, true);
       view.removeEventListener("scroll", placed);
+      follow.dispose();
+      follower.current = undefined;
     };
   }, []);
   // Each render can change the exchange at the top, so the copy of its question is placed again.
@@ -287,7 +321,7 @@ export function WritingAssistantPanel({
   // the newest message, or a steering input that came in, when it opens again.
   useLayoutEffect(() => {
     const view = conversationView.current;
-    if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+    if (!collapsed && view !== null && !reveal(view) && followNewest.current) follower.current?.toEnd(false);
   }, [collapsed]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
@@ -471,6 +505,16 @@ export function WritingAssistantPanel({
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
   const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
+  // The texts of a Run that works while the panel shows it, or that a send of the panel started, are paced from their
+  // first character, and not shown as texts of the page load (ADR 0145).
+  const expected = currentTerminal ? undefined
+    : run !== undefined && currentRun === run ? run.run_id : started ? current?.runId : undefined;
+  useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
+  // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
+  const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
+  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
+  // show, also between two reads of a text that grows.
+  const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
   const busy = sending || opening !== undefined;
   // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -500,8 +544,7 @@ export function WritingAssistantPanel({
   const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
   const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
     actions: VersionSwitch | undefined) => <>
-    <AuthorMessages message={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills}
-      run={undefined} guidance={undefined} />
+    <AuthorMessage text={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills} />
     <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
     <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
   </>;
@@ -518,7 +561,7 @@ export function WritingAssistantPanel({
   const branchAt = (runId: string | undefined, turnRun: ShownRun | undefined) =>
     !branchOpen || runId === undefined || turnRun === undefined || !branchable(turnRun) ? undefined : () => {
       requests?.branch(runId);
-      setBranchFocus((clicks) => clicks + 1);
+      setFieldFocus((requests) => requests + 1);
     };
   // The line below the turns that a branch has from its original. 原对话 opens the original as 历史对话 does.
   const branchLine = branchPoint === undefined ? null : <p className="assistant-branch-line" data-assistant-branch-line="">
@@ -566,15 +609,14 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
               {index === cut ? loadingTurn(exchange, versionSwitch(exchange)) : <>
-              <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
-                skills={exchange.skillNames} catalog={skills} run={exchange.run} guidance={exchange.guidance} />
+              <AuthorMessage text={exchange.message} labels={exchange.referenceLabels}
+                skills={exchange.skillNames} catalog={skills} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
-                : <SubrunList run={exchange.run} context={context} />}
-              {exchange.run === undefined ? null : <ToolUseList run={exchange.run} />}
+                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
+                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
                   tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
@@ -583,7 +625,7 @@ export function WritingAssistantPanel({
                       : <p className="assistant-result"
                         data-answer-part={exchange.run !== undefined && answered(exchange.run) ? "" : undefined}>
                         {exchange.result}</p>}
-                  {exchange.run === undefined ? null : <SkillUseList run={exchange.run} />}
+                  {exchange.run === undefined ? null : <SkillUseList run={exchange.run} catalog={skills} />}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
                     : <ResearchTurn context={context} run={exchange.run} history />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
@@ -605,37 +647,45 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
-              <AuthorMessages message={current.message} labels={current.referenceLabels}
-                skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
+              <AuthorMessage text={current.message} labels={current.referenceLabels}
+                skills={current.skillNames} catalog={skills} />
+              {/* The plan is below the work while the Run works, and above it after the Run ends (ADR 0103). The
+                work keeps its place in the tree, so an open group and an open Subrun drawer stay at the end. */}
+              {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
+              {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
+                above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
+              {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
+                processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
-              {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
-              {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
-              {currentTerminal || (shownOpening === undefined && shownSend === undefined && !exitsLocked) ? null
-                : shownOpening !== undefined && currentRun === undefined
-                && (newestRow === undefined || !rowRunWorks(newestRow.status))
-                ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
-              {/* The plan and the Subruns are below the status line while the Run works, and above the first result
-                after it ends (ADR 0103). */}
-              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
-              {currentRun === undefined ? null
-                : <SubrunList run={currentRun} context={context} answers={answers} />}
-              {currentTerminal ? <ToolUseList run={currentRun} /> : null}
+              {currentRun !== undefined || !waiting ? null
+                : shownOpening !== undefined && (newestRow === undefined || !rowRunWorks(newestRow.status))
+                  ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
+                  : <p className="work-live" data-assistant-run-status=""><span className="work-text">
+                    {PROCESSING_WORDS}</span></p>}
+              {currentRun === undefined || currentTerminal ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
-                ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
+                ? <RunResultList run={currentRun} answer={answer} results={runResults(currentRun)!} context={context}
+                  catalog={skills}
+                  history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
+                : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
+                    when the Run settles (issue 2524). */}
+                  {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
+                  {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
+                    : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
+                      pace={answerPace(currentRun.run_id, answer, currentTerminal)} />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
-                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
-                  <RunPreviewChanges texts={preview?.changes ?? []} />
-                  <SkillUseList run={currentRun} />
+                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
+                      pace={answerPace(currentRun.run_id, answer, false)} />}
+                  <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
+                  <SkillUseList run={currentRun} catalog={skills} />
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
                   {currentRun.decision.kind !== "prose_change" ? null
@@ -666,7 +716,11 @@ export function WritingAssistantPanel({
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
           starting={sending || started} current={reference} run={run} regenerable={regenerable}
-          focusRequest={branchFocus}
+          focusRequest={fieldFocus}
+          toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
+            follower.current?.start();
+            follower.current?.toEnd(true);
+          }}><MoveDownSymbol /></SymbolButton> : null}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;
@@ -678,9 +732,10 @@ export function WritingAssistantPanel({
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
-            // reply or after it. The status line of the reply comes after it, so the panel shows it at that change.
+            // reply or after it: the panel shows it now when its bubble is in the work, else when the bubble comes.
             revealSteering.current = steeringInputId;
             requests?.retainGuidance(steeringInputId, labels, references);
+            if (conversationView.current !== null) reveal(conversationView.current);
           }}
           onStatus={(text) => requests?.setStatus(text)} />
       </div>

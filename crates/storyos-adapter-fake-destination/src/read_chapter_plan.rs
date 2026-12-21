@@ -6,15 +6,20 @@
 //! groups before a group gets that group. Each number is the JSON text of the argument `chapter`,
 //! so a script can also give a value that is not an integer. A number can have a range of Blocks,
 //! `<number>:<first>-<last>`, where `<first>` and `<last>` are the JSON text of `first_block` and
-//! `last_block`, for example `2:3-null`. Each other request gets the usual
-//! script of the fake model, so the next request calls `finish`. The script can follow the
-//! compaction prefix of the Host fake (ADR 0093).
+//! `last_block`, for example `2:3-null`. A number can end with `|<note>`, which gives the call
+//! the Work Note `<note>` in its argument `note` (ADR 0144). The token `subrun` in place of a
+//! number gets the `start_subrun` call of `subrun_plan` with the call identifier
+//! `call_start_subrun_<index>`. Each other request gets the usual script of the fake model, so
+//! the next request calls `finish`. The script can follow the compaction prefix of the Host fake (ADR 0093).
 
 use storyos_application::CreateRequest;
 use storyos_core::{ToolChoice, ToolOperation};
 
 use crate::create_plan::FakeCreate;
 use crate::research_plan::function_call;
+
+/// The token of a group that gets a `start_subrun` call.
+const SUBRUN: &str = "subrun";
 
 /// The scripted response of `request`, or `None` when the usual script applies.
 pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
@@ -23,12 +28,13 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         .next()?
         .strip_prefix("SCRIPT:read_chapter ")?;
     let reads = ToolOperation::ReadChapter.function_name();
+    let subruns = ToolOperation::StartSubrun.function_name();
     let sent = request.tool_outputs.len();
     if request.tool_choice == ToolChoice::None
         || request
             .tool_outputs
             .iter()
-            .any(|output| output.name != reads)
+            .any(|output| output.name != reads && output.name != subruns)
     {
         return None;
     }
@@ -41,11 +47,13 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
                 .iter()
                 .enumerate()
                 .map(|(index, number)| {
-                    function_call(
-                        ToolOperation::ReadChapter,
-                        &format!("_{}", first + index),
-                        &arguments(number),
-                    )
+                    let suffix = format!("_{}", first + index);
+                    match *number {
+                        SUBRUN => crate::subrun_plan::call(request, &suffix),
+                        number => {
+                            function_call(ToolOperation::ReadChapter, &suffix, &arguments(number))
+                        }
+                    }
                 })
                 .collect();
             return Some(FakeCreate { items });
@@ -55,10 +63,17 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     None
 }
 
-/// The arguments of the call of the script token `number`: `<number>` or
-/// `<number>:<first>-<last>`. The separator is the first `-` after the first character of the
-/// range, so `<first>` can have a sign.
-pub(crate) fn arguments(number: &str) -> String {
+/// The arguments of the call of the script token `token`: `<number>` or
+/// `<number>:<first>-<last>`, with an optional `|<note>` at the end. The separator is the first `-`
+/// after the first character of the range, so `<first>` can have a sign.
+pub(crate) fn arguments(token: &str) -> String {
+    let (number, note) = match token.split_once('|') {
+        Some((number, note)) => (
+            number,
+            format!("\"note\":{},", serde_json::Value::from(note)),
+        ),
+        None => (token, String::new()),
+    };
     match number.split_once(':') {
         Some((chapter, range)) => {
             let separator = range.char_indices().skip(1).find(|&(_, c)| c == '-');
@@ -66,9 +81,9 @@ pub(crate) fn arguments(number: &str) -> String {
                 Some((index, _)) => (&range[..index], &range[index + 1..]),
                 None => (range, "null"),
             };
-            format!("{{\"chapter\":{chapter},\"first_block\":{first},\"last_block\":{last}}}")
+            format!("{{{note}\"chapter\":{chapter},\"first_block\":{first},\"last_block\":{last}}}")
         }
-        None => format!("{{\"chapter\":{number}}}"),
+        None => format!("{{{note}\"chapter\":{number}}}"),
     }
 }
 

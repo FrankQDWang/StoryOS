@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
+import { finishEndedTexts } from "./paced-text.ts";
 import { relativeTime } from "./relative-time.ts";
 import { SymbolButton, useHoverName } from "./symbol-button.tsx";
 import { AgainSymbol, CheckSymbol, CopySymbol, ForkSymbol, NextSymbol, PreviousSymbol } from "./ui-symbols.tsx";
@@ -20,8 +22,8 @@ function marker(item: Element, index: number): string {
 }
 
 /**
- * The blocks of `parent` as the page shows them: the text of each paragraph, and each list as its items on their own
- * lines, each with its marker. A control and a hidden part are not text of the answer.
+ * The blocks of `parent` as the page shows them: the text of each paragraph, each list as its items on their own
+ * lines, each with its marker, and each table as its rows. A control and a hidden part are not text of the answer.
  */
 function blocks(parent: Element): string[] {
   const shown: string[] = [];
@@ -50,6 +52,10 @@ function blocks(parent: Element): string[] {
       });
       // A list with no text is not a block.
       if (items.length > 0) shown.push(items.join("\n"));
+    } else if (node instanceof HTMLTableElement) {
+      end();
+      // Each row is one line, with a tab between its cells.
+      shown.push([...node.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join("\t")).join("\n"));
     } else if (display.startsWith("inline")) line += node.innerText;
     else {
       end();
@@ -92,6 +98,8 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
   const shownTime = time === undefined || Number.isNaN(time.getTime()) ? undefined : time;
   const full = useHoverName(shownTime === undefined ? "" : FULL_TIME.format(shownTime));
   const copyAnswer = () => {
+    // The copy takes the complete answer, also while its last characters still show (ADR 0145).
+    flushSync(finishEndedTexts);
     const parts = [...actions.current?.closest(".assistant-exchange")?.querySelectorAll("[data-answer-part]") ?? []];
     const mine = ++press.current;
     clearTimeout(timer.current);

@@ -53,6 +53,10 @@ mod agent_run_version_of_migration_tests;
 mod proposal_superseding_run_migration_tests;
 
 #[cfg(test)]
+#[path = "agent_run_ended_at_migration_tests.rs"]
+mod agent_run_ended_at_migration_tests;
+
+#[cfg(test)]
 #[path = "project_settings_tests.rs"]
 mod project_settings_tests;
 
@@ -210,6 +214,7 @@ mod memory_consolidation_versions;
 mod memory_entries;
 mod memory_entry_list;
 mod memory_observation_return;
+mod memory_work_due;
 mod memory_work_schedule;
 mod model_attempt_items;
 mod model_attempt_record;

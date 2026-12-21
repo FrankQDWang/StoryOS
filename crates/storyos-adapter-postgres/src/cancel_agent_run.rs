@@ -21,8 +21,8 @@ use crate::command_sequence::{
 };
 
 /// Fences the Run `run_id` as cancelled and does the steps of a cancelled Run: the wakeup for a
-/// Model Attempt in flight, no automatic successor, and the fence of each ToolCall that did not
-/// end. Returns the fence generation.
+/// Model Attempt in flight, no automatic successor, the fence of each ToolCall that did not end,
+/// and the due time of the empty row of its Conversation. Returns the fence generation.
 async fn cancel_run(
     client: &Client,
     scope: &ProjectScope,
@@ -43,6 +43,14 @@ async fn cancel_run(
     crate::agent_run_tool_recovery::fence_on_cancel(client, scope, run_id, fence_generation)
         .await
         .map_err(unavailable)?;
+    crate::memory_work_due::mark_conversation_due(
+        client,
+        scope,
+        run_id,
+        crate::memory_work_due::AuthorRunEnd::NotCompleted,
+    )
+    .await
+    .map_err(unavailable)?;
     Ok(fence_generation)
 }
 

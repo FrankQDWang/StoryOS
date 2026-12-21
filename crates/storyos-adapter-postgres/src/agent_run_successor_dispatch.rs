@@ -326,8 +326,8 @@ pub(crate) async fn record(
                     ("settled", Some(decision_id), binding_id, tool_calls_pending)
                 }
                 // A response of the last RunStep with no text gets the continuation binding, so
-                // the next Run continues from it. A text with no function call gets its binding
-                // when the next RunStep opens.
+                // the next Run continues from it. A response with no function call and no final
+                // answer before the last RunStep gets its binding when the next RunStep opens.
                 AgentDecisionOutcome::NoDecision if rule == Some(FinishRuleOutcome::NoResult) => {
                     let binding_id = Uuid::now_v7().to_string();
                     if let Some(wire) = crate::agent_run_continuation::parse_wire(&row.payload) {

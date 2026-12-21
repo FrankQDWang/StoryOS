@@ -77,6 +77,9 @@ pub enum CaptureRefusal {
     PurposeNotGranted,
     /// The input is above the Context item limit (ADR 0052).
     InputOverItemLimit,
+    /// The route of the current binding does not admit a Create submission, with the reason of
+    /// `admit_registration`. The next Run of the author binds a current route (ADR 0097).
+    RouteRefused(&'static str),
 }
 
 impl CaptureRefusal {
@@ -86,6 +89,7 @@ impl CaptureRefusal {
             Self::AssistanceUnavailable => "assistance_unavailable",
             Self::PurposeNotGranted => "purpose_not_granted",
             Self::InputOverItemLimit => "input_over_item_limit",
+            Self::RouteRefused(reason) => reason,
         }
     }
 }

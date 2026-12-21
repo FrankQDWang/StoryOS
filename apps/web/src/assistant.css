@@ -41,9 +41,12 @@
   line-height: 1.7;
 }
 
+/* The follow of a text that grows owns the place of the view, and it is a little behind the end (ADR 0145). */
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
+  padding-bottom: 56px;
 }
 
 .assistant-exchange {
@@ -54,6 +57,8 @@
 
 /* A message of the author: its labels, then the bubble at the right, which is as wide as its text. */
 .assistant-author { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 22px; }
+/* A steering input in the work of its Run (run-work-list.tsx): 12 px after the part before it, 18 px before the next. */
+.assistant-author.work-author { margin: 12px 0 18px; }
 .assistant-author-message, .assistant-question-pin p {
   max-width: 85%;
   margin: 0;
@@ -96,33 +101,12 @@
 .assistant-plan li[data-plan-step-status="in_progress"] .assistant-plan-mark { border-radius: var(--radius-mark); transform: rotate(45deg); }
 .assistant-plan li[data-plan-step-status="completed"] .assistant-plan-mark { background: var(--muted); }
 .assistant-plan li[data-plan-step-status="completed"] > span:last-child { color: var(--faint); text-decoration: line-through; }
-/* A Subrun card: line 1 has the state, and line 2 has the title. The mark of each state has its own shape. */
-.assistant-subruns { display: grid; gap: 8px; margin: 0 0 18px; }
-.assistant-exchange .assistant-subruns button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 8px;
-  align-items: baseline;
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-8);
-  color: var(--ink-soft);
-  text-align: left;
-}
-.assistant-subrun-mark { width: 9px; height: 9px; border: 1.5px solid var(--muted); border-radius: var(--radius-round); }
-.assistant-subruns [data-subrun-state="working"] .assistant-subrun-mark { border-radius: var(--radius-mark); transform: rotate(45deg); }
-.assistant-subruns [data-subrun-state="completed"] .assistant-subrun-mark { background: var(--muted); }
-.assistant-subruns [data-subrun-state="no_result"] .assistant-subrun-mark { border-style: dashed; }
-.assistant-subruns [data-subrun-state="stopped"] .assistant-subrun-mark { border-radius: 0; }
-.assistant-subrun-title {
-  grid-column: 2;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-12);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* The mark of a Subrun: each state has its own shape (ADR 0103). */
+.assistant-subrun-mark { box-sizing: border-box; width: 9px; height: 9px; border: 1.5px solid var(--faint); border-radius: var(--radius-round); }
+.assistant-subrun-mark[data-subrun-state="working"] { border-radius: var(--radius-mark); transform: rotate(45deg); }
+.assistant-subrun-mark[data-subrun-state="completed"] { background: var(--faint); }
+.assistant-subrun-mark[data-subrun-state="no_result"] { border-style: dashed; }
+.assistant-subrun-mark[data-subrun-state="stopped"] { border-radius: 0; }
 /* The drawer covers the assistant panel from the right side, and the dim layer covers the rest of the window. */
 .subrun-drawer-layer { position: fixed; inset: 0; z-index: 60; background: var(--scrim); }
 .subrun-drawer {
@@ -163,14 +147,37 @@
 .subrun-drawer-line { color: var(--muted); }
 .assistant-exchange button { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
 
-/* The steps of a settled Run: one line 做了 N 步 above its first result, which opens the list (tool-use-list.tsx). */
+/* The work of a Run (run-work-list.tsx, ADR 0143): a folded line for each group of steps, which opens its list, and
+   the live line of the step that works. A line of the list has the symbol of the kind of its step. */
 .assistant-steps { margin: 0 -8px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
-.assistant-exchange .assistant-steps > button { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--radius-8); }
+.assistant-exchange .assistant-steps > button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 8px; border-radius: var(--radius-8); text-align: left; }
 .assistant-exchange .assistant-steps > button:hover { background: var(--fill); }
-.assistant-steps svg { color: var(--faint); transition: transform 140ms; }
-.assistant-steps [aria-expanded="true"] svg { transform: rotate(90deg); }
+.assistant-steps > button > svg, .work-step-opens > button > svg { flex: none; color: var(--faint); transition: transform 140ms; }
+.assistant-steps > [aria-expanded="true"] > svg, .work-step-opens > [aria-expanded="true"] > svg { transform: rotate(90deg); }
 .assistant-steps ul { margin: 0; padding: 0 8px; list-style: none; }
-.assistant-steps li { padding: 3px 0; }
+.assistant-steps li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.work-symbol { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--faint); }
+.work-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-exchange .assistant-steps .work-subtask { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; }
+.work-state { flex: none; margin-left: auto; padding-left: 12px; color: var(--faint); }
+/* A Work Note (sample 13, part 1). */
+.work-say { margin: 0 0 4px; color: var(--muted); }
+.assistant-steps li.work-say { display: block; margin: 0; font-size: var(--text-13); line-height: 1.9; }
+/* Sample 13, part 4. The link fills the chip, so the whole chip opens the page. */
+.assistant-steps li.work-step-opens { display: block; padding: 0; }
+.assistant-exchange .assistant-steps li.work-step-opens > button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 0; text-align: left; }
+.assistant-steps ul.work-sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 3px 0 7px; padding: 0 0 0 20px; }
+.assistant-steps ul.work-sources[hidden] { display: none; }
+.assistant-steps .work-sources li { box-sizing: border-box; gap: 0; min-width: 0; max-width: 100%; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-6); background: var(--fill); color: var(--ink-soft); white-space: nowrap; }
+.work-source { display: flex; align-items: center; min-width: 0; height: 100%; padding: 0 7px; color: inherit; text-decoration: none; }
+a.work-source:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; border-radius: var(--radius-6); }
+.work-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-source > span + span { color: var(--muted); }
+.work-source > span + span::before { content: " · "; white-space: pre; color: var(--faint); }
+/* The live line: the values of a folded line, with a soft shimmer over its text. It stops with reduced motion. */
+p.work-live { display: flex; align-items: center; gap: 6px; margin: 0 -8px 8px; padding: 4px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.work-live .work-text { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 38%, var(--faint) 50%, var(--muted) 62%, var(--muted) 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: work-shimmer 1.8s linear infinite; animation-delay: -1.05s; }
+@keyframes work-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /* The memory line of an answer (memory-line.tsx): one grey line below the answer, above 复制 and the time. A line of
    the list starts below the text of the count. An entry that does not exist has no link. */
@@ -206,7 +213,10 @@
 .answer-versions { display: flex; align-items: center; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .answer-versions .symbol-button { width: 20px; }
 .answer-actions:is([data-newest], [data-copy-refused], :focus-within), .assistant-exchange:hover .answer-actions { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .assistant-steps svg, .memory-line svg, .answer-actions { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-steps > button > svg, .work-step-opens > button > svg, .memory-line svg, .answer-actions { transition: none; }
+  .work-live .work-text { animation: none; background: none; color: inherit; }
+}
 .proposal-locations { margin-top: 22px; }
 .proposal-locations p { margin: 0 0 21px; }
 .proposal-location { display: block; width: 100%; text-align: left; }

@@ -1,20 +1,22 @@
-//! The Tool Uses of a Run, in the Run read (ADR 0119). Test prefix leads `ac`, `188`, `1a8`, and
-//! `feb` to `fef`.
+//! The Tool Uses of a Run, in the Run read (ADR 0119), and the Work Notes of its calls (ADR 0144).
+//! Test prefix leads `ac`, `188`, `1a8`, `be8`, `e18`, `e90`, and `feb` to `fef`.
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope,
+    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope, RunTimelineItem,
 };
 use storyos_core::{
-    AgentRunStatus, NO_SEARCH_BY_MEANING, READ_CHAPTER_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC,
-    ToolUse, ToolUseState,
+    AgentRunStatus, NO_SEARCH_BY_MEANING, PROPOSE_EDIT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC,
+    SEARCH_MANUSCRIPT_TOOL_SPEC, ToolUse, ToolUseState,
 };
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
+use crate::shared_tests::agent_run_propose_edit::REVISE;
+use crate::shared_tests::agent_run_propose_edit_revise::blocks;
 use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::chapter_list_context::admitted;
+use crate::shared_tests::chapter_list_context::{admitted, head};
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::project_embedding_binding::{FAKE, embedding_project};
 
@@ -42,8 +44,9 @@ fn hybrid_search(question: &str, passages: u32) -> ToolUse {
     }
 }
 
-/// The Tool Uses of the Run read of `run_id` in the Project Scope `scope`, or `None` when the
-/// read in that Scope has no Run.
+/// The Tool Uses of the Run Timeline of the Run read of `run_id` in the Project Scope `scope`
+/// (`Some(None)` when the read has no Run Timeline), or `None` when the read in that Scope has no
+/// Run.
 async fn uses(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -53,7 +56,9 @@ async fn uses(
         .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
-        .map(|run| run.tool_uses)
+        .map(|run| {
+            (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses)
+        })
 }
 
 #[tokio::test]
@@ -99,9 +104,14 @@ async fn the_run_read_names_each_settled_call_in_call_order() {
         .collect();
 
     // Each settled call is one entry, also the second read of Chapter A, and the refused read gives
-    // none. A read of one Model Attempt has no such field.
+    // none. A read of one Model Attempt has no Run Timeline.
     assert_eq!(
-        (run.status, states, run.tool_uses, attempt.tool_uses),
+        (
+            run.status,
+            states,
+            (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses),
+            attempt.timeline,
+        ),
         (
             AgentRunStatus::Completed,
             ["settled", "settled", "settled", "settled", "refused"]
@@ -287,6 +297,132 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
                 (stored[1].0.clone(), head(&stored[1].1)),
             ],
             vec![Some(true), Some(true)],
+        )
+    );
+}
+
+/// ADR 0144: the fake model writes a Work Note in a `read_chapter` call. The validation takes it
+/// out of the arguments, the store keeps it in its column, and the Run Timeline gives it before
+/// the Tool Use of the call. A call with no note gives no Work Note.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let blocks = ["Lin ran.", "The bell."];
+    let (scope, chapter_a, _, _) = project(&store, &admin, "ac7", 0xbd50, &blocks).await;
+    let message = "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1|先读第一章。";
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &chapter_a, "be8", message, new).await;
+    complete(&store, &admin, &scope, &run_id).await;
+    let rows: Vec<(String, String, Option<String>, String, String)> = admin
+        .query(
+            "SELECT function_name, tool_call_id::text, work_note, arguments::text, argument_digest
+               FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND function_name <> 'finish'
+              ORDER BY decision_position, call_position",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row.get(/*idx*/ 0),
+                row.get(/*idx*/ 1),
+                row.get(/*idx*/ 2),
+                row.get(/*idx*/ 3),
+                row.get(/*idx*/ 4),
+            )
+        })
+        .collect();
+    let (read, search) = (&rows[1], &rows[0]);
+    let arguments: serde_json::Value = serde_json::from_str(&read.3).unwrap();
+    let digest = storyos_core::canonical_json(&arguments);
+    let run = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        (
+            [&search.0, &read.0],
+            [&search.2, &read.2],
+            arguments,
+            read.4.clone(),
+        ),
+        (
+            ["search_manuscript", "read_chapter"]
+                .map(str::to_owned)
+                .each_ref(),
+            [&None, &Some("先读第一章。".to_owned())],
+            serde_json::json!({"chapter": 1, "first_block": null, "last_block": null}),
+            format!("sha256:{}", storyos_core::hex_sha256(digest.as_bytes())),
+        )
+    );
+    assert_eq!(
+        run.timeline,
+        Some(vec![
+            RunTimelineItem::ToolUse {
+                tool_call_id: search.1.clone(),
+                tool_use: keyword_search("Lin", 1),
+            },
+            RunTimelineItem::WorkNote {
+                tool_call_id: read.1.clone(),
+                text: "先读第一章。".to_owned(),
+            },
+            RunTimelineItem::ToolUse {
+                tool_call_id: read.1.clone(),
+                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+            },
+        ])
+    );
+}
+
+/// Finding 3 of issue 2524: the read takes a call that gives no Tool Use only for its Work Note,
+/// so it reads no arguments of it. A `propose_edit` call with a Work Note (the fake writes no note
+/// for `propose_edit`, so the setup puts one in its column) has its note and `null` arguments, and
+/// its stored arguments do not change.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_read_takes_no_arguments_of_a_call_that_it_gets_only_for_its_work_note() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_a, _, _) = project(&store, &admin, "e18", 0xbd60, &["Lin ran."]).await;
+    let (revision, _) = head(&admin, &chapter_a).await;
+    let block = blocks(&admin, &revision).await.remove(0);
+    let message = format!("{REVISE} SCRIPT:propose_block {block}");
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &chapter_a, "e90", &message, new).await;
+    crate::shared_tests::agent_run_propose_edit::complete(&store, &admin, &scope, &run_id).await;
+    let stored: String = admin
+        .query_one(
+            "UPDATE storyos.tool_calls SET work_note = '先改第一段。'
+              WHERE run_id = $1::text::uuid AND tool_spec_revision = $2
+              RETURNING arguments::text",
+            &[&run_id, &PROPOSE_EDIT_TOOL_SPEC.revision],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let read = super::shown_calls(&admin, &scope, &run_id).await.unwrap();
+    let read: Vec<_> = (read.into_iter())
+        .map(|call| (call.tool_spec_revision, call.work_note, call.arguments))
+        .collect();
+
+    assert_eq!(
+        (
+            read,
+            serde_json::from_str::<serde_json::Value>(&stored).unwrap()["changes"].is_array()
+        ),
+        (
+            vec![(
+                PROPOSE_EDIT_TOOL_SPEC.revision.to_owned(),
+                Some("先改第一段。".to_owned()),
+                serde_json::Value::Null,
+            )],
+            true,
         )
     );
 }

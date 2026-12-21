@@ -55,14 +55,13 @@ impl ProjectConversationReader for FixtureReader {
             status: AgentRunStatus::Completed,
             created_at: "2026-11-16T10:15:00.000Z".to_owned(),
             shown: AgentRunShown {
-                steering_inputs: Vec::new(),
                 decision: AgentRunDecisionInspect::Absent,
                 results: Vec::new(),
                 skill_uses: Vec::new(),
-                tool_uses: Vec::new(),
                 plan: None,
-                subruns: None,
                 unknown_create_successor: None,
+                ended_at: None,
+                timeline: Vec::new(),
             },
         };
         Ok(Some(StoredConversationRuns {

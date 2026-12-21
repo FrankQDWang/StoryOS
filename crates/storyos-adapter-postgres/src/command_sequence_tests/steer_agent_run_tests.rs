@@ -47,7 +47,7 @@ async fn a_steering_refusal_before_admission_writes_no_row_and_keeps_the_challen
         },
     ];
     let mut observed = Vec::new();
-    for (suffix, input) in (0xc702..).zip(refused) {
+    for (suffix, input) in [0xc702, 0xc703, 0xc704].into_iter().zip(refused) {
         let call = issued(&store, &scope, suffix, &STEER_AGENT_RUN, input).await;
         let refusal = match store.steer_agent_run(&call.envelope, &call.input).await {
             Err(RefusableCommandError::RefusedBeforeAdmission(refusal)) => Some(refusal),

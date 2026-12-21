@@ -24,6 +24,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::RuntimeClock;
 use crate::shared_tests::model_gateway::{Admission, claim_run, queued_run};
+use crate::shared_tests::model_registration::keeping_agent_plan_head;
 use crate::shared_tests::runtime_qualification::{ScriptedAgentPlan, authorized, settle};
 
 const REFERENCE: &str = storyos_core::AGENT_PLAN_CREDENTIAL_REFERENCE;
@@ -92,6 +93,10 @@ async fn pin_pending_registration(admin: &Client, scope: &ProjectScope, run_id: 
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_qualified_registration_rebinds_the_project_and_dispatches_each_request_once() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    keeping_agent_plan_head(a_head_test_body()).await;
+}
+
+async fn a_head_test_body() {
     let (store, admin) = stores().await;
     let (scope, chapter_id, early_run) = queued_run(&store, "e9a", authorized()).await;
     pin_pending_registration(&admin, &scope, &early_run).await;
