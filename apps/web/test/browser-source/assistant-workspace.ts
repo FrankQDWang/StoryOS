@@ -1,6 +1,8 @@
 import { expect } from "vitest";
 import { userEvent } from "vitest/browser";
-import { openWorkspace } from "./chapter-arrival-harness.ts";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import { openWorkspace, P } from "./chapter-arrival-harness.ts";
+import { OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 /** The conversation of the panel in the workspace. */
 export const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
@@ -18,10 +20,11 @@ export async function send(text: string) {
 /**
  * Opens the workspace with a Server that admits each Run, sends `message`, and waits for the Run Watch. `give` sends
  * the next Run read as an event of the Run Watch, and the Server gives it at a later Run read. The Server gives the Runs
- * `runIds`, then `RUN`. With `firstText`, the first Run read has that answer text.
+ * `runIds`, then `RUN`. With `firstText`, the first Run read has that answer text. With `skills`, the Skills read gives
+ * these Skills.
  */
-export async function sendMessage({ runIds = [], message = "这一章的节奏对吗？", firstText }: {
-  runIds?: string[]; message?: string; firstText?: string } = {}) {
+export async function sendMessage({ runIds = [], message = "这一章的节奏对吗？", firstText, skills }: {
+  runIds?: string[]; message?: string; firstText?: string; skills?: readonly object[] } = {}) {
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.acceptEdits = true;
@@ -29,6 +32,10 @@ export async function sendMessage({ runIds = [], message = "这一章的节奏�
     server.acceptRuns = true;
     server.admitRuns = true;
     server.runIds = runIds;
+    if (skills !== undefined) {
+      server.routes.set(`GET ${P}/skills`, () => jsonResponse({ ...skillsFixture,
+        project_scope: { owner_user_id: OWNER, project_id: PROJECT }, skills }));
+    }
   });
   if (firstText !== undefined) {
     let run = workspace.server.run;

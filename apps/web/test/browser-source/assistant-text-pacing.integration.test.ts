@@ -4,6 +4,7 @@ import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd } from "./frames.ts";
+import { CHAPTER } from "./scenario.ts";
 
 // ADR 0145: the text of a working Run shows at a constant rate, fades in, and the view follows it smoothly. Each test
 // sends a message in the workspace, and the Run Watch of the fake Server gives each Run read.
@@ -404,4 +405,87 @@ it("shows each text at once and goes to the end at once with reduced motion", as
   } finally {
     await updateReducedMotion({ reducedMotion: "no-preference" });
   }
+});
+
+/** Each sample of `sample` in each animation frame until `stop`. */
+function eachFrame<T>(sample: () => T) {
+  const samples: T[] = [];
+  let sampling = true;
+  const next = () => {
+    if (!sampling) return;
+    samples.push(sample());
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(next);
+  return { samples, stop: () => { sampling = false; } };
+}
+const answers = () => [...document.querySelectorAll("[data-assistant-current-run] .assistant-answer")];
+
+// Issue 2524, finding 1 (rows A1 to A3): the Server gives the text answer in one field. While the model writes, the
+// Run Preview has it; when the Decision is stored and the Run is still `claimed`, the Decision has it; then the Run
+// settles. At each frame one copy of the answer shows, the shown text does not start again, and no part goes at the end.
+it("shows a text answer one time between the stored Decision and the settlement, and goes on from its place",
+  async () => {
+    const { workspace, give } = await sendMessage();
+    const half = TEXT.slice(0, 120);
+    give({ run_preview: { answer_text: half } });
+    await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
+    const sampled = eachFrame(() => ({ copies: answers().length, length: answers()[0]?.textContent?.length ?? 0 }));
+    const atDecision = answers()[0]!.textContent!.length;
+    give({ status: "claimed", decision: advisory(TEXT), run_preview: undefined });
+    await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 })
+      .toBeGreaterThan(Math.max(atDecision, 140));
+    const stored = { copies: answers().length, busy: answers()[0]!.getAttribute("aria-busy") };
+    give(settled(TEXT));
+    await expect.poll(() => answers()[0]?.textContent).toBe(VISIBLE);
+    for (let frame = 0; frame < 3; frame++) await frameEnd();
+    sampled.stop();
+    const { samples } = sampled;
+
+    expect({ stored, copies: Math.max(...samples.map((sample) => sample.copies)),
+      back: samples.some((sample, at) => at > 0 && sample.length < samples[at - 1]!.length),
+      end: samples.at(-1), unexpected: workspace.server.unexpected }).toEqual({
+      stored: { copies: 1, busy: "true" }, copies: 1, back: false, end: { copies: 1, length: VISIBLE.length },
+      unexpected: [] });
+  });
+
+// Issue 2524, finding 1 (rows C1 and C2, S1-working-09 of the live run): the change texts grow in their box. Their
+// Decision is stored with its Proposals while one more request of the Run works, so the Server gives no change texts
+// of that Decision. The box goes in the frame in which the Proposals show: no frame shows the two.
+it("removes the kept change texts in the frame in which the Proposals of their Decision show", async () => {
+  const { workspace, give } = await sendMessage();
+  const change = "林舟把铜铃攥紧，没有回头。";
+  const box = () => document.querySelector("[data-assistant-current-run] [data-run-preview-changes]") !== null;
+  const proposals = () => document.querySelector("[data-assistant-current-run] .proposal-locations") !== null;
+  give({ run_preview: { change_texts: [change] } });
+  await expect.poll(box).toBe(true);
+  const sampled = eachFrame(() => ({ box: box(), proposals: proposals() }));
+  give({ status: "claimed", run_preview: undefined, decision: { kind: "prose_change", decision_id: id(0x10b04),
+    selected: true, text: "", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
+    opened_proposal: { kind: "absent" }, locations: [{ chapter_id: CHAPTER, manuscript_block_id: id(0x10b05),
+      base_authoritative_revision_id: id(0x10b06), candidate_text: change, explanation: "这一段已经有修改建议。",
+      outcome: { kind: "refused", reason: "conflicting_reservation" }, current: null }] } });
+  await expect.poll(proposals).toBe(true);
+  // The next request of the Run has no text and no Decision yet.
+  give({ decision: { kind: "absent" } });
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  sampled.stop();
+
+  expect({ both: sampled.samples.some((sample) => sample.box && sample.proposals), box: box(), proposals: proposals(),
+    unexpected: workspace.server.unexpected }).toEqual({ both: false, box: false, proposals: true, unexpected: [] });
+});
+
+// Issue 2524, finding 5 (row A4): the text of a response shows while it grows, and goes when a function call of the
+// same response starts, because only the `answer` of `finish` can be the answer. No later read brings it back.
+it("removes the text of a response when a function call of that response starts", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ run_preview: { answer_text: "我先看第三章。" } });
+  await expect.poll(() => answers()[0]?.textContent).toBe("我先看第三章。");
+  give({ run_preview: { work_notes: ["先读第三章。"] } });
+  await expect.poll(() => answers().length).toBe(0);
+  give({ run_preview: undefined, timeline: [{ kind: "tool_use", tool_call_id: CALL,
+    tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+
+  expect({ copies: answers().length, unexpected: workspace.server.unexpected }).toEqual({ copies: 0, unexpected: [] });
 });

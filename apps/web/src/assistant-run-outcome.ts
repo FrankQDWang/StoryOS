@@ -202,17 +202,17 @@ export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | und
 
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
- * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109). The
- * Work Notes of the Run Preview are only those of `result`, because they are the notes of the calls that are not stored.
- * The Decision of a kept text shows that text, so the panel keeps no answer text when the Decision is an answer, and no
- * change texts when it has Proposals (issue 2524).
+ * works, a read with no decision or no change texts keeps the decision and the change texts that the panel shows, and
+ * newer change texts replace them (ADR 0109). The Proposals of a Decision show its change texts, so the panel keeps no
+ * change texts when the Decision has Proposals. The answer text and the Work Notes are only those of `result` (issue
+ * 2524): the Server gives the answer text of a response only while it has no function call, and the Decision shows a
+ * stored answer, so a shown answer text that the read does not give is not an answer.
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;
   const kept = { ...result,
     decision: shown.decision.kind !== "absent" && result.decision.kind === "absent" ? shown.decision : result.decision };
-  const answer = result.run_preview?.answer_text
-    || (kept.decision.kind === "advisory" ? undefined : shown.run_preview?.answer_text);
+  const answer = result.run_preview?.answer_text || undefined;
   const fresh = result.run_preview?.change_texts;
   const changes = fresh?.some((text) => text.length > 0) ? fresh
     : kept.decision.kind === "prose_change" ? undefined : shown.run_preview?.change_texts;

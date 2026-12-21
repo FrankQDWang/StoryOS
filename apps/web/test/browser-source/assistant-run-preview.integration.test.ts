@@ -104,7 +104,7 @@ it.each([
   ["a completed Run", runRead("completed", { decision: ADVISORY }), ["Keep the second sentence."]],
   ["a Run that stopped with no result", runRead("waiting"), [NO_RESULT_SENTENCE]],
   ["a cancelled Run", runRead("cancelled"), []],
-])("keeps the shown result and the preview text between requests, takes newer text, and removes the preview when %s "
+])("keeps the shown result and the change texts between requests, takes newer text, and removes the preview when %s "
   + "settles", async (_, settled, results) => {
   seedRun();
   const reads = [
@@ -152,10 +152,11 @@ it.each([
 
     // The settled call of the tool request is a step of the Run Timeline, and it has no line of `decision.calls`.
     const working = { status: "正在处理…", results: [], answer: null, bold: null, changes: [] };
-    // No status line shows above a text that grows. A read with no text, or with empty text, keeps the text of the
-    // earlier request, and the line `正在处理…` shows above that kept text (ADR 0143).
+    // No status line shows above a text that grows. A read with no text, or with empty text, keeps the change texts
+    // of the earlier request, and the line `正在处理…` shows above them (ADR 0143). The answer text is only that of the
+    // read (issue 2524).
     const first = { ...working, status: null, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
-    const kept = { ...first, status: "正在处理…" };
+    const kept = { ...first, status: "正在处理…", answer: null, bold: null };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [
         working,
