@@ -700,12 +700,6 @@
         "status": {
           "$ref": "#/$defs/AgentRunStatus"
         },
-        "steering_inputs": {
-          "items": {
-            "$ref": "#/$defs/ProjectConversationSteeringInput"
-          },
-          "type": "array"
-        },
         "subruns": {
           "items": {
             "$ref": "#/$defs/SubrunEntryInspect"
@@ -757,29 +751,9 @@
         "chapter_id",
         "status",
         "created_at",
-        "steering_inputs",
         "decision",
         "results",
         "unknown_create_successor"
-      ],
-      "type": "object"
-    },
-    "ProjectConversationSteeringInput": {
-      "additionalProperties": false,
-      "description": "One steering input of a Run of a Project Conversation.",
-      "properties": {
-        "author_message": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "steering_input_id": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      "required": [
-        "steering_input_id",
-        "author_message"
       ],
       "type": "object"
     },
@@ -1383,7 +1357,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A `web_search` call.",
+          "description": "A `web_search` call and each search result of its result, in result order.",
           "properties": {
             "kind": {
               "const": "web_search",
@@ -1391,6 +1365,15 @@
             },
             "query": {
               "type": "string"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/WebSourceInspect"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "state": {
               "$ref": "#/$defs/ToolUseStateInspect"
@@ -1446,9 +1429,28 @@
         "prohibited"
       ],
       "type": "string"
+    },
+    "WebSourceInspect": {
+      "additionalProperties": false,
+      "description": "One search result of a `web_search` call: the URL that the search server reported, and its\ntitle when the result gives one. The URL is not checked: a client links only a safe scheme.",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
     }
   },
-  "$id": "storyos.query.project-conversation.response.v2",
+  "$id": "storyos.query.project-conversation.response.v3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The Runs of one path of a Project Conversation, the oldest first.",
@@ -1485,7 +1487,7 @@
       "type": "array"
     },
     "schema_id": {
-      "const": "storyos.query.project-conversation.response.v2",
+      "const": "storyos.query.project-conversation.response.v3",
       "type": "string"
     }
   },

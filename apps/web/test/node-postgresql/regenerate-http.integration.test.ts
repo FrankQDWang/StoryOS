@@ -14,7 +14,7 @@ import { type Conversation, type Input, message, refusal, run } from "../support
 import { queryStoryOSPostgres as queryPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 import {
   TestServer, type TestStory, createStory, drainLeftoverWork, id, inspectRun, restartServer, serverForFile,
-  settleRun, startServer,
+  settleRun, startServer, steeringInputs,
 } from "../support/http-harness.ts";
 
 // 重新生成 is a form of createAgentRun, and a message can name the Run that it comes after (ADR 0138).
@@ -105,7 +105,7 @@ test("重新生成 admits a version with the message, the Working Target, and th
   const fourth = await run(story, version(turn.conversationId, third.runId));
   const read = async (runId: string) => {
     const inspected = await inspectRun(story.baseUrl, story, runId);
-    return [inspected.steering_inputs.length, (inspected.context.selection_references ?? []).map((item) => item.availability.kind),
+    return [steeringInputs(inspected).length, (inspected.context.selection_references ?? []).map((item) => item.availability.kind),
       inspected.context.selected.filter((item) => item.source_class === "skill_instruction").map((item) => item.source_version)];
   };
   const reads = await Promise.all([turn.runId, second.runId, third.runId, fourth.runId].map(read));

@@ -129,10 +129,6 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
       ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
         : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
-      // A row has only the identity and the message of a steering input.
-      steering_inputs: ((more[stored.runId] as { steering_inputs?: { steering_input_id: string;
-        author_message: string }[] } | undefined)?.steering_inputs ?? [])
-        .map(({ steering_input_id, author_message }) => ({ steering_input_id, author_message })),
       unknown_create_successor: { kind: "absent" } })) });
   // The current exchange reads its research sources, as today. A Run with no research has empty lists.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
@@ -401,21 +397,25 @@ it.each(["queued", "claimed", "paused"] as const)(
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
 const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
-  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] li[data-tool-use-state]",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] > li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
 it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
   "shows only the message and the status line of the newest Run from a %s row with each part until its Run read",
   async (status, line) => {
     const decision = { ...PROSE.decision, locations: [revised(PROPOSAL_1, "3")] };
+    const subrun = { subrun_id: id("eb2"), title: "通读前五章", state: "completed" };
+    const search = { kind: "web_search", state: "done", query: "Lin",
+      sources: [{ url: "https://example.org/lin", title: "Lin" }] };
     const shown = { decision, results: [
       { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
-    steering_inputs: [{ steering_input_id: id("eb3"), input_position: "1", author_message: "Shorter, please.",
-      input_snapshot_id: null, model_attempt_id: null }], plan: [{ text: "Read the chapter.", status: "completed" }],
-    subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }],
+    plan: [{ text: "Read the chapter.", status: "completed" }],
     skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
-    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 1 }] };
+    subruns: [subrun], tool_uses: [search], timeline: [{ kind: "subrun", subrun },
+      { kind: "tool_use", tool_call_id: id("eb4"), tool_use: search }, { kind: "steering_input", steering_input: {
+        steering_input_id: id("eb3"), input_position: "1", author_message: "Shorter, please.", input_snapshot_id: null,
+        model_attempt_id: null } }] };
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
@@ -476,7 +476,7 @@ it("shows the groups and the time of the work of each row of an opened Conversat
     input_snapshot_id: id("ec4"), model_attempt_id: id("ec5") };
   const panel = await openPanel({ conversations: [A], shown: {
     [first]: { tool_uses: [read] },
-    [second]: { tool_uses: [read, search], steering_inputs: [input], ended_at: "2026-11-27T09:31:12.000Z", timeline: [
+    [second]: { tool_uses: [read, search], ended_at: "2026-11-27T09:31:12.000Z", timeline: [
       { kind: "tool_use", tool_call_id: id("ec1"), tool_use: read },
       { kind: "steering_input", steering_input: input },
       { kind: "tool_use", tool_call_id: id("ec3"), tool_use: search }] } } });

@@ -154,7 +154,7 @@ async function openPanel(setup: Setup) {
         runs: rows.map((run) => {
           const read = runRead(run);
           return { run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: run.status,
-            created_at: "2026-11-16T09:30:00.000Z", steering_inputs: [], decision: read.decision, results: read.results,
+            created_at: "2026-11-16T09:30:00.000Z", decision: read.decision, results: read.results,
             unknown_create_successor: read.unknown_create_successor,
             ...run.uses === undefined ? {} : { skill_uses: run.uses } };
         }), ...setup.conversationOverride });
@@ -437,8 +437,8 @@ it("shows the labels above each bubble at the right, keeps the line breaks and a
     "第一行\n\n\n第四行", "a".repeat(200)];
   const listed = { ...skillsFixture.skills[0]!, description: "对话：小说对话的规则。" };
   const steered = { ...agentRunFixture, project_scope: scope, run_id: EARLIER, conversation_id: B, status: "completed",
-    steering_inputs: [{ steering_input_id: STEERING, input_position: "1", author_message: WORD, input_snapshot_id: null,
-      model_attempt_id: null }] };
+    timeline: [{ kind: "steering_input", steering_input: { steering_input_id: STEERING, input_position: "1",
+      author_message: WORD, input_snapshot_id: null, model_attempt_id: null } }] };
   const panel = await openPanel({ runs: [current], stored: current, skills: [listed], history: [{ requestId: id("f33"),
     chapterId: CHAPTER, conversationId: B, runId: EARLIER, run: steered, message: LINES, status: "completed",
     result: "好的。", referenceLabels: [REFERENCE], skillNames: [listed.reference.name, "not-listed"],

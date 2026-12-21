@@ -54,7 +54,7 @@ const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state:
   { kind: "memory_read", state: "done", title: "铜铃" },
   { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
   { kind: "skill_load", state: "done", skill: "internal-comms" },
-  { kind: "web_search", state: "done", query: "明代渡船" },
+  { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
   { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }] };
 const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
@@ -112,7 +112,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
 /** The result lines of one exchange in their order, with the controls that go with them. */
 function shownResults(section: Element | null) {
   return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
-    + "[data-assistant-tool-uses] li, "
+    + "[data-assistant-tool-uses] > li .work-text, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
     + "[data-proposal-location], .memory-line-sum") ?? []]
     .map(item => item.textContent);
@@ -359,6 +359,33 @@ it("reads an earlier Run of a stored record from before the entry identity from 
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
       await expect.poll(() => history()?.querySelector(".memory-line-sum")?.textContent).toBe("已记住：伏笔 · 铜铃");
       expect(panel.host.textContent).not.toContain("undefined");
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, and
+// its Steering Inputs in a list that the Server no longer gives. The page reads that Run from the Server one time, and
+// the bubble of its Steering Input then shows at its place in the work.
+it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
+  const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
+    author_message: "短一点。", input_snapshot_id: null, model_attempt_id: null };
+  const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]),
+    steering_inputs: [input] };
+  const served = { ...completedRun(stored.run_id, [answer]),
+    timeline: [{ kind: "steering_input", steering_input: input }] };
+  const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([served, current], { message: "再看一遍。",
+      correlationId: "018f0000-0000-7001-8000-000000000d5d", idempotencyKey: "018f0000-0000-7001-8000-000000000d5e",
+      snapshotId: "018f0000-0000-7001-8000-000000000d5f", runId: current.run_id,
+      history: [{ requestId: "018f0000-0000-7001-8000-000000000d60", chapterId: CHAPTER, conversationId: CONVERSATION,
+        runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
+    () => undefined);
+    try {
+      const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
+      await expect.poll(() => history()?.querySelector("[data-steering-input]")?.textContent).toBe("短一点。");
     } finally {
       await panel.remove();
     }

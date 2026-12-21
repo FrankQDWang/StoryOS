@@ -77,6 +77,20 @@ pub(crate) fn exposure_facts(model_registration_revision: &str) -> ExposureFacts
     }
 }
 
+/// The parameters of the declaration of a Tool of a Run of the author without the Work Note
+/// (ADR 0144), which is the first name of the list `required`.
+pub(crate) fn without_work_note(mut parameters: serde_json::Value) -> serde_json::Value {
+    let required = parameters["required"]
+        .as_array_mut()
+        .expect("a list required");
+    assert_eq!(required.remove(0), "note");
+    let properties = parameters["properties"]
+        .as_object_mut()
+        .expect("properties");
+    assert!(properties.remove("note").is_some());
+    parameters
+}
+
 /// A `web_search` ToolCall of the Run `run-1` with `state` and `result_text`, with no source, in
 /// the exact form of a research result.
 pub(crate) fn tool_result_candidate<'a>(

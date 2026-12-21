@@ -66,14 +66,23 @@ pub enum ToolUse {
         state: ToolUseState,
         skill: String,
     },
+    /// `sources` is each search result of the call, in result order.
     WebSearch {
         state: ToolUseState,
         query: String,
+        sources: Option<Vec<WebSource>>,
     },
     WebFetch {
         state: ToolUseState,
         urls: Vec<String>,
     },
+}
+
+/// One search result of a web search: the URL that the search server reported, and its title.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WebSource {
+    pub url: String,
+    pub title: Option<String>,
 }
 
 /// One stored ToolCall of a Run: its ToolSpec revision, its state, its stored arguments, and the
@@ -86,6 +95,8 @@ pub struct StoredManuscriptCall<'a> {
     pub result_text: Option<&'a str>,
     /// The entry that a settled `read_memory_entry` call gave.
     pub memory_entry_id: Option<&'a str>,
+    /// The Source Snapshots of the search results of a settled `web_search` call, in result order.
+    pub web_sources: &'a [WebSource],
 }
 
 /// The part of the stored result of a call of `revision` that the Tool Use rule reads.
@@ -174,7 +185,11 @@ pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
             })?,
         },
         ToolIntake::LoadSkill { skill, .. } => ToolUse::SkillLoad { state, skill },
-        ToolIntake::WebSearch { query, .. } => ToolUse::WebSearch { state, query },
+        ToolIntake::WebSearch { query, .. } => ToolUse::WebSearch {
+            state,
+            query,
+            sources: (state == ToolUseState::Done).then(|| call.web_sources.to_vec()),
+        },
         ToolIntake::WebFetch { urls } => ToolUse::WebFetch { state, urls },
         ToolIntake::Finish { .. }
         | ToolIntake::ProposeEdit(_)

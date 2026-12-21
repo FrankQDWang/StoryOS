@@ -48,7 +48,7 @@ fn a_run_with_memory_use_declares_read_memory_entry_with_a_strict_schema() {
                 names(&declared),
                 names(&exposure(revision, false)),
                 read.description,
-                read.parameters
+                crate::shared_tests::without_work_note(read.parameters)
             ),
             (
                 [

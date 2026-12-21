@@ -1,8 +1,10 @@
 import { beforeEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { PIN_TOP } from "../../src/question-pin.tsx";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { CHAPTER } from "./scenario.ts";
-import { RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { P, RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // ADR 0143: the panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
 // works, and after the end the time of the work on the last folded line. Each test sends a message in the workspace,
@@ -35,6 +37,9 @@ const keyword = (key: number) => use(key, { kind: "keyword_search", state: "done
 const web = (key: number, state: "working" | "done") => use(key, { kind: "web_search", state, query: "明代渡船" });
 const subrun = (key: number, state: "working" | "completed") =>
   ({ kind: "subrun", subrun: { subrun_id: id(key), title: "通读前五章", state } });
+/** A done web search with the search results `sources`, or with no `sources` (a read of an earlier Server). */
+const searched = (key: number, sources?: readonly object[]) =>
+  use(key, { kind: "web_search", state: "done", query: "宋代渡船", ...(sources === undefined ? {} : { sources }) });
 // A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
 const INPUT = { steering_input_id: id(0x10a03), input_position: "1", author_message: "短一点。",
   input_snapshot_id: id(0x10a04), model_attempt_id: id(0x10a05) };
@@ -81,7 +86,7 @@ const groups = (section: Element | null = turn()) =>
     const list = group.querySelector<HTMLElement>("[data-assistant-tool-uses]")!;
     return { line: line.textContent, live: line.hasAttribute("data-assistant-run-status"),
       open: line.getAttribute("aria-expanded"), lines: list.hidden ? null
-        : [...list.querySelectorAll("li")].map((item) => item.querySelector(".work-text")?.textContent) };
+        : [...list.querySelectorAll(":scope > li")].map((item) => item.querySelector(".work-text")?.textContent) };
   });
 const lines = (section: Element | null = turn()) => groups(section).map((group) => group.line);
 /** The text of the line `正在处理…` at the end of the work, or `null`. */
@@ -100,13 +105,13 @@ it("shows the groups of one turn through its events, after a reload, and after t
   give({ timeline: [chapter(0x1)] });
   await expect.poll(() => [lines(), processing()]).toEqual([["读了 1 章"], "正在处理…"]);
   click(0);
-  give({ timeline: [chapter(0x1), steering, web(0x2, "working")], steering_inputs: [INPUT] });
+  give({ timeline: [chapter(0x1), steering, web(0x2, "working")] });
   await expect.poll(groups).toEqual([
     { line: "读了 1 章", live: false, open: "true", lines: ["读了「渡口」"] },
     { line: "正在网上搜索「明代渡船」…", live: true, open: "false", lines: null }]);
   const working = processing();
   give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),
-    timeline: [chapter(0x1), steering, web(0x2, "done")], steering_inputs: [INPUT] });
+    timeline: [chapter(0x1), steering, web(0x2, "done")] });
   await expect.poll(groups).toEqual([
     { line: "读了 1 章", live: false, open: "true", lines: ["读了「渡口」"] },
     { line: "用时 1 分 12 秒 · 搜索了 1 次", live: false, open: "false", lines: null }]);
@@ -211,4 +216,227 @@ it("shows the steps of a Run from before the Run Timeline as a folded group", as
 
   await expect.poll(groups).toEqual([{ line: "读了 1 章 · 搜索了 1 次", live: false, open: "true",
     lines: ["读了「渡口」", "在全书中搜索了「林舟」（3 处）", "子任务：通读前五章"] }]);
+});
+
+/** The parts of the work in their order: the line of each group, `「<text>」` for a Steering Input, and the live line. */
+const work = () => [...turn()?.querySelector("[data-assistant-work]")?.children ?? []].map((part) =>
+  part.matches("[data-steering-input]") ? `「${part.textContent}」` : part.matches(".assistant-steps")
+    ? part.querySelector(":scope > button")!.textContent : part.textContent);
+/** The Steering Input that the fake Server retained last, as a RunStep reads it. */
+const readInput = (server: { run?: Record<string, unknown> | undefined }) => {
+  const items = (server.run?.timeline ?? []) as { kind: string; steering_input?: object }[];
+  const input = items.filter((item) => item.kind === "steering_input").at(-1)!.steering_input!;
+  return { kind: "steering_input", steering_input: { ...input, input_snapshot_id: id(0x10a07),
+    model_attempt_id: id(0x10a08) } };
+};
+
+// #2501: a Steering Input is an item of the work at the place of its send. The author sends it in the composer while a
+// step works. Before a RunStep reads it, it is at the end of the work; after that, the steps of the RunStep that read it
+// are after it. It keeps its place at a page load during the work and after the end, and the reply shows no sentence.
+it("keeps a Steering Input at the place of its send, during the work, after the end, and at each page load",
+  async () => {
+    const { workspace, give } = await sendMessage();
+    give({ timeline: [chapter(0x51)] });
+    await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
+    await send("短一点。");
+    // The run control of the composer comes back after the reply.
+    await expect.poll(() => [workspace.server.requests.filter((name) => name.endsWith("/steering-inputs")).length,
+      document.querySelector("[data-writing-assistant] .composer-actions button") !== null]).toEqual([1, true]);
+    const sentence = document.querySelector("[data-writing-assistant] [role=status]")?.textContent ?? null;
+    // The next event gives the Run read with the retained input.
+    give({});
+    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
+    await workspace.reload();
+    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在处理…"]);
+    const input = readInput(workspace.server);
+    give({ timeline: [chapter(0x51), input, web(0x52, "working")] });
+    await expect.poll(work).toEqual(["读了 1 章", "「短一点。」", "正在网上搜索「明代渡船」…"]);
+    give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),
+      timeline: [chapter(0x51), input, web(0x52, "done")] });
+    const ended = ["读了 1 章", "「短一点。」", "用时 1 分 12 秒 · 搜索了 1 次"];
+    await expect.poll(work).toEqual(ended);
+    await workspace.reload();
+    await expect.poll(work).toEqual(ended);
+
+    expect({ sentence, unexpected: workspace.server.unexpected }).toEqual({ sentence: null, unexpected: [] });
+  });
+
+// A Run that the author stopped, or that the Server refused, before a RunStep read the input keeps the input at the end
+// of the work, after the folded line with the time of the work. A completed Run reads each retained input first: the
+// Server opens it again for the input (agent_run_dispatch.rs `advance_steering`).
+it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read at the end of the work of a %s Run",
+  async (status) => {
+  const { workspace, give } = await sendMessage();
+  give({ timeline: [chapter(0x61)] });
+  await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
+  await send("短一点。");
+  await expect.poll(() => workspace.server.requests.filter((name) => name.endsWith("/steering-inputs")).length)
+    .toBe(1);
+  give({ status, ended_at: endedAfter(42) });
+  await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
+  await workspace.reload();
+
+  await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
+});
+
+// The panel follows the end of a long text. The bubble of an input with a Selection Reference is in the work before
+// the reply, so the reply moves the view to the bubble. The labels of the input come then, and the view stays.
+it("keeps the view at a Steering Input with a label whose bubble showed before the reply", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ timeline: [chapter(0x71)], run_preview: { answer_text: Array(60).fill("林舟在渡口等船。").join("\n\n") } });
+  const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
+  const atBottom = () => view().scrollHeight - view().scrollTop - view().clientHeight < 2;
+  await expect.poll(() => atBottom() && view().scrollHeight > 2 * view().clientHeight).toBe(true);
+  const text = workspace.editor().querySelector("p")!.firstChild!;
+  focusManuscriptEnd(workspace.editor(), window);
+  workspace.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+  getSelection()!.setBaseAndExtent(text, 0, text, 2);
+  document.dispatchEvent(new Event("selectionchange"));
+  await expect.poll(() => workspace.root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
+  workspace.root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
+  await expect.poll(() => workspace.root.querySelectorAll("[data-selection-reference-label]").length).toBe(1);
+  const steer = `POST ${P}/agent-runs/${RUN}/steering-inputs`;
+  workspace.server.holdAnswer(steer);
+  await send("短一点。");
+  await expect.poll(() => workspace.server.isHeld(steer)).toBe(true);
+  give({});
+  await expect.poll(() => document.querySelector("[data-steering-input]") !== null).toBe(true);
+  workspace.server.release(steer);
+  await expect.poll(() => document.querySelector("[data-steering-input] [data-sent-reference-label]") !== null)
+    .toBe(true);
+  await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+  const place = document.querySelector("[data-steering-input]")!.getBoundingClientRect().top
+    - view().getBoundingClientRect().top;
+
+  expect({ place: Math.round(place), bottom: atBottom() }).toEqual({ place: PIN_TOP, bottom: false });
+});
+
+// #2502: a done web search step of an open group opens to one chip for each search result: the site (the host with no
+// `www.`) and the title. A chip with an `http` or `https` address opens its page in a new browser tab with no access to
+// this page. The address comes from a search result, so a chip of another address has no link.
+const SOURCES = [
+  { url: "https://zh.wikipedia.org/wiki/渡口", title: "渡口" },
+  { url: "http://www.example.org/boat", title: "宋代渡船的船资" },
+  { url: "https://example.com/" },
+  { url: "javascript:alert(1)", title: "不安全" },
+];
+/** The line of the web search `index` of the turn that opens, and the chips of its search results while they show. */
+const searchLine = (index = 0) =>
+  turn()?.querySelectorAll<HTMLButtonElement>(".work-step-opens > button")[index] ?? null;
+const chips = (index = 0) => [...searchLine(index)?.parentElement?.querySelectorAll<HTMLElement>(".work-source") ?? []]
+  .filter((chip) => chip.checkVisibility())
+  .map((chip) => ({ site: chip.querySelector("span")?.textContent,
+    title: chip.querySelector("span + span")?.textContent ?? null,
+    link: chip instanceof HTMLAnchorElement ? [chip.href, chip.target, chip.rel] : null }));
+
+it("opens a done web search step to the chips of its search results, and closes it", async () => {
+  const { give } = await sendMessage();
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42),
+    timeline: [chapter(0x81), searched(0x82, SOURCES)] });
+  await expect.poll(lines).toEqual(["用时 42 秒 · 读了 1 章 · 搜索了 1 次"]);
+  click(0);
+  await expect.poll(() => searchLine()?.textContent).toBe("网上搜索了「宋代渡船」");
+  const closed = { open: searchLine()!.getAttribute("aria-expanded"), chips: chips() };
+  searchLine()!.click();
+  await expect.poll(chips).toEqual([
+    { site: "zh.wikipedia.org", title: "渡口",
+      link: ["https://zh.wikipedia.org/wiki/%E6%B8%A1%E5%8F%A3", "_blank", "noopener noreferrer"] },
+    { site: "example.org", title: "宋代渡船的船资", link: ["http://www.example.org/boat", "_blank", "noopener noreferrer"] },
+    { site: "example.com", title: null, link: ["https://example.com/", "_blank", "noopener noreferrer"] },
+    { site: "javascript:alert(1)", title: "不安全", link: null },
+  ]);
+  const open = searchLine()!.getAttribute("aria-expanded");
+  // A closed group hides the chips, and the step stays open in it.
+  click(0);
+  await expect.poll(() => [groups()[0]?.open, chips().length]).toEqual(["false", 0]);
+  click(0);
+  await expect.poll(() => chips().length).toBe(4);
+  searchLine()!.click();
+
+  await expect.poll(chips).toEqual([]);
+  expect({ closed, open, controls: turn()!.querySelector(`#${CSS.escape(
+    searchLine()!.getAttribute("aria-controls")!)}`)?.getAttribute("aria-label") })
+    .toEqual({ closed: { open: "false", chips: [] }, open: "true", controls: "来源" });
+});
+
+// A web search with no result, of an earlier Server read with no list, or that works has no chips, and its line does
+// not open. A failed search has no Tool Use (ADR 0119), so it has no line.
+it("shows no chip row for a web search with no result or that works", async () => {
+  const { give } = await sendMessage();
+  give({ timeline: [searched(0x91, []), searched(0x92), web(0x93, "working")] });
+  await expect.poll(() => groups().map((group) => group.line)).toEqual(["正在网上搜索「明代渡船」…"]);
+  click(0);
+  await expect.poll(() => groups()[0]?.lines)
+    .toEqual(["网上搜索了「宋代渡船」", "网上搜索了「宋代渡船」", "正在网上搜索「明代渡船」"]);
+
+  expect([searchLine(), turn()?.querySelector(".work-sources") ?? null]).toEqual([null, null]);
+});
+
+// Two done searches of one group each open to their own chips, and each line of the list is one step.
+it("opens each done web search of one group to its own chips", async () => {
+  const { give } = await sendMessage();
+  const other = [{ url: "https://ctext.org/mengliang", title: "梦粱录" }];
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42),
+    timeline: [searched(0xa1, SOURCES.slice(0, 1)), chapter(0xa2), searched(0xa3, other)] });
+  await expect.poll(lines).toEqual(["用时 42 秒 · 读了 1 章 · 搜索了 2 次"]);
+  click(0);
+  await expect.poll(() => groups()[0]?.lines)
+    .toEqual(["网上搜索了「宋代渡船」", "读了「渡口」", "网上搜索了「宋代渡船」"]);
+  searchLine(1)!.click();
+  await expect.poll(() => [chips(0), chips(1)]).toEqual([[],
+    [{ site: "ctext.org", title: "梦粱录", link: ["https://ctext.org/mengliang", "_blank", "noopener noreferrer"] }]]);
+  searchLine(0)!.click();
+
+  await expect.poll(() => [chips(0).map((chip) => chip.site), chips(1).map((chip) => chip.site)])
+    .toEqual([["zh.wikipedia.org"], ["ctext.org"]]);
+});
+
+// At the smallest width of the panel, a long host and a long address with no host end with an ellipsis in their chip,
+// and the conversation does not scroll sideways.
+it("keeps a chip of a long host and of a long address with no host in the panel at its smallest width", async () => {
+  localStorage.setItem("column_widths", JSON.stringify({ assistant: 320 }));
+  const { give } = await sendMessage();
+  const long = "a".repeat(120);
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42), timeline: [
+    searched(0xb1, [{ url: `https://${long}.example.org/page`, title: `${"标题".repeat(40)}` },
+      { url: `urn:${long}${long}` }])] });
+  await expect.poll(() => turn()?.querySelector(".assistant-steps > button") !== null).toBe(true);
+  click(0);
+  await expect.poll(() => searchLine() !== null).toBe(true);
+  searchLine()!.click();
+  await expect.poll(() => chips().length).toBe(2);
+  const view = document.querySelector<HTMLElement>(".assistant-conversation")!;
+  const list = turn()!.querySelector(".work-sources")!.getBoundingClientRect();
+  const shown = [...turn()!.querySelectorAll<HTMLElement>(".work-source")].map((chip) => ({
+    inside: chip.getBoundingClientRect().right <= list.right,
+    cut: [...chip.querySelectorAll("span")].map((part) => part.scrollWidth > part.clientWidth
+      && getComputedStyle(part).textOverflow === "ellipsis"),
+  }));
+
+  expect({ panel: document.querySelector<HTMLElement>("[data-writing-assistant]")!.getBoundingClientRect().width,
+    shown, sideways: view.scrollWidth > view.clientWidth })
+    .toEqual({ panel: 320, shown: [{ inside: true, cut: [true, true] }, { inside: true, cut: [true] }],
+      sideways: false });
+});
+
+// With reduced motion, the arrow of a web search line turns at once, as the arrow of a group.
+it("turns the arrow of a web search line with no transition with reduced motion", async () => {
+  const { give } = await sendMessage();
+  give({ status: "completed", decision: settled, results: [answer], timeline: [searched(0xc1, SOURCES.slice(0, 1))] });
+  await expect.poll(() => turn()?.querySelector(".assistant-steps > button") !== null).toBe(true);
+  click(0);
+  await expect.poll(() => searchLine() !== null).toBe(true);
+  const arrow = () => getComputedStyle(searchLine()!.querySelector(":scope > svg")!);
+  const moving = arrow().transitionDuration;
+  try {
+    await updateReducedMotion({ reducedMotion: "reduce" });
+    const still = arrow().transitionDuration;
+    searchLine()!.click();
+    await expect.poll(() => searchLine()!.getAttribute("aria-expanded")).toBe("true");
+
+    expect({ moving, still, turned: arrow().transform }).toEqual({ moving: "0.14s", still: "0s",
+      turned: "matrix(0, 1, -1, 0, 0, 0)" });
+  } finally {
+    await updateReducedMotion({ reducedMotion: "no-preference" });
+  }
 });

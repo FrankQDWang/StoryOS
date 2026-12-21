@@ -219,7 +219,22 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
             ADVISORY_TEXT,
         ),
     ];
-    let prefixes = (0x630..).step_by(2).map(|lead: u32| format!("{lead:03x}"));
+    // The two leads of each Run: the first Run of its Project and the Run of the case. The list
+    // names each lead, so that the lead guard reads them (scripts/verify-store-test-leads.py).
+    let leads = [
+        ("630", "631"),
+        ("632", "633"),
+        ("634", "635"),
+        ("636", "637"),
+        ("638", "639"),
+        ("63a", "63b"),
+        ("63c", "63d"),
+        ("63e", "63f"),
+        ("640", "641"),
+        ("642", "643"),
+        ("644", "645"),
+        ("646", "647"),
+    ];
     let paths = [
         ("SCRIPT:retrieve-complete", true),
         ("SCRIPT:successor-once", false),
@@ -227,20 +242,20 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
     let runs = cases
         .iter()
         .flat_map(|case| paths.iter().map(move |path| (case, path)));
-    for (((recovered, expected_calls, expected_answer), (message, retrieved)), first) in
-        runs.zip(prefixes)
+    assert_eq!(cases.len() * paths.len(), leads.len());
+    for (((recovered, expected_calls, expected_answer), (message, retrieved)), (first, second)) in
+        runs.zip(leads)
     {
-        let second = format!("{:03x}", u32::from_str_radix(&first, 16).unwrap() + 1);
         let destination = DeploymentDestination::HostFakeToolLoop;
         let (scope, chapter_id, first_run) =
-            queued_run_offering(&store, &first, destination.clone(), None).await;
+            queued_run_offering(&store, first, destination.clone(), None).await;
         complete(&store, &admin, &scope, &first_run).await;
         let run_id = Admission {
             destination,
             message,
             ..Default::default()
         }
-        .admit(&store, &scope, &chapter_id, &second)
+        .admit(&store, &scope, &chapter_id, second)
         .await;
         let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
         let adapter = LoseOneCreate {

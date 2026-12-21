@@ -423,7 +423,7 @@ export function openedTurns(read: ConversationRows, conversationId: string)
 function openedExchange(row: ProjectConversationRun, conversationId: string)
   : TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {
-    run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,
+    run_id: row.run_id, status: row.status, decision: row.decision,
     results: row.results, unknown_create_successor: row.unknown_create_successor,
     ...(row.skill_uses === undefined ? {} : { skill_uses: row.skill_uses }),
     ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),
@@ -701,13 +701,16 @@ export function createAssistantRequestRecord({
     }
   };
   /**
-   * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type. The module reads
-   * each such Run of the history again, and the exchange then shows the Run of the Server.
+   * A stored record from before ADR 0130 keeps Runs with Memory writes that have no entry and no type, and a stored
+   * record from before the Run Timeline keeps Runs with no start time, no Run Timeline, and no place for their Steering
+   * Inputs (ADR 0143). The module reads each such Run of the history again one time, and the exchange then shows the
+   * Run of the Server.
    */
   const readOldRuns = (reference: RequestReference) => {
     for (const exchange of reference.history ?? []) {
       const runId = exchange.runId;
-      if (runId === undefined || !oldMemoryWrites(exchange.run?.results)) continue;
+      if (runId === undefined || exchange.run === undefined
+        || (!oldMemoryWrites(exchange.run.results) && exchange.run.started_at !== undefined)) continue;
       void getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId }).then((run) => {
         const now = state.reference;
         if (now?.correlationId !== reference.correlationId || now.history === undefined

@@ -1,5 +1,6 @@
 import type {
-  RunTimelineItemInspect, SubrunEntryInspect, SubrunStateInspect, ToolUseInspect,
+  AgentRunSteeringInspect, RunTimelineItemInspect, SubrunEntryInspect, SubrunStateInspect, ToolUseInspect,
+  WebSourceInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { usedEntries } from "./memory-writes.ts";
@@ -9,8 +10,11 @@ export type WorkStep =
   | { kind: "tool_use"; key: string; use: ToolUseInspect }
   | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
 
-/** The steps between two items of another kind of the Run Timeline. `key` is the key of its first step. */
+/** The steps between two Steering Inputs of the Run Timeline. `key` is the key of its first step. */
 export type WorkGroup = { key: string; steps: WorkStep[] };
+
+/** A part of the work of a Run: a group of steps, or a Steering Input at its place. */
+export type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect };
 
 /** The state words of a Subrun entry. */
 const SUBRUN_STATE_WORDS: Record<SubrunStateInspect, string> = {
@@ -20,15 +24,18 @@ const SUBRUN_STATE_WORDS: Record<SubrunStateInspect, string> = {
   stopped: "已停止",
 };
 
-/** The host of each URL of a `web_fetch` call, or the URL when it is not valid. */
+/** The parsed address `url`, or `undefined` when it is not valid. */
+function parsed(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The host of each URL of a `web_fetch` call. A URL with no host is its own host. */
 function hosts(urls: readonly string[]): string {
-  return urls.map((url) => {
-    try {
-      return new URL(url).host;
-    } catch {
-      return url;
-    }
-  }).join("、");
+  return urls.map((url) => parsed(url)?.host || url).join("、");
 }
 
 /** The words of a Tool Use: the present words while it works, and the past words when it is done. */
@@ -54,6 +61,24 @@ function toolUseWords(use: ToolUseInspect): string {
   }
 }
 
+/**
+ * The chip of a search result of a web search step: the host of its address with no `www.` as the site name, and its
+ * title. An address with no host is its own site name. The address comes from a search result, so only an `http` or
+ * `https` address is the link of the chip.
+ */
+export function sourceChip(source: WebSourceInspect): { site: string; title: string | undefined; href?: string } {
+  const address = parsed(source.url);
+  const linked = address !== undefined && ["http:", "https:"].includes(address.protocol);
+  return { site: address?.host.replace(/^www\./, "") || source.url, title: source.title,
+    ...(linked ? { href: address.href } : {}) };
+}
+
+/** The search results of a done web search step, when it has one or more. The step then opens to its chips. */
+export function stepSources(step: WorkStep): readonly WebSourceInspect[] {
+  return step.kind === "tool_use" && step.use.kind === "web_search" && step.use.state === "done"
+    ? step.use.sources ?? [] : [];
+}
+
 /** The line of a step in an open group, and the state words of a Subrun entry. */
 export function stepLine(step: WorkStep): { text: string; state?: string } {
   return step.kind === "tool_use" ? { text: toolUseWords(step.use) }
@@ -74,12 +99,12 @@ export function workingStep(group: WorkGroup): WorkStep | undefined {
   return [...group.steps].reverse().find(works);
 }
 
-/** A step of the Run Timeline, or the break between two groups: an item of another kind. */
-type TimelinePart = WorkStep | { kind: "break" };
+/** A step of the Run Timeline, or a Steering Input. */
+type TimelinePart = WorkStep | { kind: "input"; input: AgentRunSteeringInspect };
 
 /**
- * The steps and the breaks of the Run Timeline of `run`. A record with no list (a read before the list) gives its Tool
- * Uses, then its Subruns, with no break.
+ * The steps and the Steering Inputs of the Run Timeline of `run`. A stored record with no list (a read before the list)
+ * gives its Tool Uses, then its Subruns, and no Steering Input, until the read of the Run again (`readOldRuns`).
  */
 function timelineParts(run: ShownRun): TimelinePart[] {
   if (run.timeline === undefined) {
@@ -92,35 +117,39 @@ function timelineParts(run: ShownRun): TimelinePart[] {
     switch (item.kind) {
       case "tool_use": return { kind: "tool_use", key: item.tool_call_id, use: item.tool_use };
       case "subrun": return { kind: "subrun", key: item.subrun.subrun_id, subrun: item.subrun };
-      case "steering_input": return { kind: "break" };
+      case "steering_input": return { kind: "input", input: item.steering_input };
     }
   });
 }
 
 /**
- * The groups of the steps of `run`: the Tool Uses and the Subrun entries between two items of another kind of its Run
- * Timeline. After the Run settles, a group has only its done Tool Uses, and the read of an entry that the answer used
- * is in the memory line and not in a group (ADR 0131). The key of a group is the key of its first step before that
+ * The parts of the work of `run` in the order of its Run Timeline: each group of the Tool Uses and the Subrun entries
+ * between two Steering Inputs, and each Steering Input. After the Run settles, a group has only its done Tool Uses, and
+ * the read of an entry that the answer used is in the memory line and not in a group (ADR 0131). The key of a group is the key of its first step before that
  * filter, so a group keeps its key, and an open group stays open, when the Run settles.
  */
-export function workGroups(run: ShownRun): WorkGroup[] {
+export function workParts(run: ShownRun): WorkPart[] {
   const settled = settledRun(run);
   const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.memoryEntryId) : []);
   const shown = (step: WorkStep) => !settled || step.kind === "subrun" || (step.use.state === "done"
     && !(step.use.kind === "memory_read" && step.use.memory_entry_id !== undefined && used.has(step.use.memory_entry_id)));
-  const groups: WorkGroup[] = [];
+  const parts: WorkPart[] = [];
   let steps: WorkStep[] = [];
   const close = () => {
     const kept = steps.filter(shown);
-    if (kept.length > 0) groups.push({ key: steps[0]!.key, steps: kept });
+    if (kept.length > 0) parts.push({ kind: "group", group: { key: steps[0]!.key, steps: kept } });
     steps = [];
   };
   for (const part of timelineParts(run)) {
-    if (part.kind === "break") close();
-    else steps.push(part);
+    if (part.kind !== "input") {
+      steps.push(part);
+      continue;
+    }
+    close();
+    parts.push(part);
   }
   close();
-  return groups;
+  return parts;
 }
 
 /**

@@ -218,6 +218,7 @@ async fn the_current_mapping_declares_the_hybrid_search_after_the_keyword_search
                 "parameters": {
                     "type": "object",
                     "properties": {
+                        "note": crate::work_note_wire_tests::note(),
                         "question": {
                             "type": "string",
                             "description": "The question in ordinary words."
@@ -230,7 +231,7 @@ async fn the_current_mapping_declares_the_hybrid_search_after_the_keyword_search
                                             empty."
                         }
                     },
-                    "required": ["question", "terms"],
+                    "required": ["note", "question", "terms"],
                     "additionalProperties": false
                 },
                 "strict": true
@@ -302,7 +303,7 @@ async fn the_read_chapter_declaration_has_the_range_of_blocks() {
         (
             &json!("function"),
             &json!(true),
-            &json!(["chapter", "first_block", "last_block"]),
+            &json!(["note", "chapter", "first_block", "last_block"]),
             &json!(["integer", "null"]),
             &json!(["integer", "null"]),
         )

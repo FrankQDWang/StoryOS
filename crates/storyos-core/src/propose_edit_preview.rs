@@ -1,6 +1,6 @@
-//! The change texts and the answer text of a Run Preview (ADR 0109, ADR 0111). The
-//! arguments text of a `propose_edit` call or of a `finish` call grows while the model writes it,
-//! so it can stop at any character.
+//! The change texts, the answer text, and the Work Note of a Run Preview (ADR 0109, ADR 0111, ADR
+//! 0144). The arguments text of a function call grows while the model writes it, so it can stop
+//! at any character.
 
 use std::iter::Peekable;
 use std::str::Chars;
@@ -15,6 +15,12 @@ pub(crate) fn started_candidate_texts(arguments: &str) -> Vec<String> {
 /// complete character, or `None` when the value has not started.
 pub(crate) fn started_answer(arguments: &str) -> Option<String> {
     started_texts(arguments, in_answer).pop()
+}
+
+/// The decoded text of the started Work Note `note` of the arguments of a call (ADR 0144), or
+/// `None` when the value has not started.
+pub(crate) fn started_note(arguments: &str) -> Option<String> {
+    started_texts(arguments, in_note).pop()
 }
 
 /// The decoded text of each started string value at a path that `target` accepts.
@@ -50,6 +56,11 @@ fn in_candidate_text(path: &[Frame]) -> bool {
 /// Whether the next string is the value of the top member `answer`.
 fn in_answer(path: &[Frame]) -> bool {
     matches!(path, [Frame::Object { key: Some(key), value: true }] if key == "answer")
+}
+
+/// Whether the next string is the value of the top member `note`.
+fn in_note(path: &[Frame]) -> bool {
+    matches!(path, [Frame::Object { key: Some(key), value: true }] if key == crate::WORK_NOTE)
 }
 
 enum Frame {

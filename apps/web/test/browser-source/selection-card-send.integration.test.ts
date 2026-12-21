@@ -90,7 +90,7 @@ async function openPanel({ active = false, steer = "retained", create = "admitte
     if (request === `GET ${PREFIX}/conversations/${OTHER}`) return jsonResponse({ ...conversationFixture,
       project_scope: scope, conversation_id: OTHER, completeness: "complete", runs: [{ run_id: OTHER_RUN,
         author_message: "另一个问题", chapter_id: CHAPTER, status: "completed", created_at: "2026-11-27T09:30:00.000Z",
-        decision: { kind: "absent" }, results: [], steering_inputs: [], unknown_create_successor: { kind: "absent" } }] });
+        decision: { kind: "absent" }, results: [], unknown_create_successor: { kind: "absent" } }] });
     if (request === `GET ${PREFIX}/agent-runs/${OTHER_RUN}`) return jsonResponse({ ...agentRunFixture,
       project_scope: scope, run_id: OTHER_RUN, conversation_id: OTHER, status: "completed", decision: { kind: "absent" } });
     const run = [RUN, NEXT_RUN, OTHER_RUN].find((id) => request === `GET ${PREFIX}/agent-runs/${id}/research-sources`);

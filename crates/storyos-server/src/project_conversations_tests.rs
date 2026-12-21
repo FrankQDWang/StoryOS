@@ -32,13 +32,6 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
         status: AgentRunStatus::Completed,
         created_at: "2026-12-07T09:30:00.000Z".to_owned(),
         shown: AgentRunShown {
-            steering_inputs: vec![AgentRunSteeringInspect {
-                steering_input_id: STEERING.to_owned(),
-                input_position: "1".to_owned(),
-                author_message: "Keep the voice.".to_owned(),
-                input_snapshot_id: None,
-                model_attempt_id: None,
-            }],
             decision: AgentRunDecisionInspect::ProseChange {
                 decision_id: DECISION.to_owned(),
                 selected: true,
@@ -91,7 +84,12 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             }]),
             unknown_create_successor: None,
             ended_at: Some("2026-12-07T09:31:12.000Z".to_owned()),
+            // The contract gives no Work Note before part 2 of #2505.
             timeline: vec![
+                RunTimelineItem::WorkNote {
+                    tool_call_id: TOOL_CALL.to_owned(),
+                    text: "先读第一章。".to_owned(),
+                },
                 RunTimelineItem::ToolUse {
                     tool_call_id: TOOL_CALL.to_owned(),
                     tool_use: ToolUse::ChapterRead {
@@ -122,7 +120,6 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             "run_id": RUN, "conversation_id": CONVERSATION, "author_message": "Revise this passage.", "chapter_id": CHAPTER,
             "status": "completed", "created_at": "2026-12-07T09:30:00.000Z",
             "ended_at": "2026-12-07T09:31:12.000Z",
-            "steering_inputs": [{"steering_input_id": STEERING, "author_message": "Keep the voice."}],
             "decision": {"kind": "prose_change", "decision_id": DECISION, "selected": true,
                          "text": "Kept the voice.", "producer_input": "[]", "locations": [],
                          "continuation": {"kind": "absent"}, "authoritative": false,

@@ -50,13 +50,13 @@ const problem = (code: string, status: number) => jsonResponse({ schema_id: "sto
 
 // A completed Run has its final answer also as its `answer` result, as the Server gives it.
 const answered = (runId: string, text: string, status = "completed") => ({ ...agentRunFixture, project_scope: scope,
-  run_id: runId, conversation_id: CONVERSATION, status, steering_inputs: [],
+  run_id: runId, conversation_id: CONVERSATION, status,
   results: status === "completed" ? [{ kind: "answer", decision_id: id("90"), text }] : [],
   decision: status === "completed" ? { kind: "advisory", decision_id: id("90"), selected: true, text,
     continuation: { kind: "absent" } } : { kind: "absent" } });
 const row = (runId: string, message: string, text: string, versions?: string[]) => ({
   ...conversationFixture.runs[0], run_id: runId, conversation_id: CONVERSATION, chapter_id: CHAPTER,
-  author_message: message, status: "completed", steering_inputs: [], results: answered(runId, text).results,
+  author_message: message, status: "completed", results: answered(runId, text).results,
   decision: answered(runId, text).decision, ...(versions === undefined ? {} : { versions }) });
 
 type Answer = (init: RequestInit | undefined) => Response | Promise<Response>;

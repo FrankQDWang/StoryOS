@@ -214,6 +214,7 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
                 "argument_digest": SEARCH_DIGEST,
                 "state": "refused",
                 "refusal": "destination_request_unsupported",
+                "work_note": null,
                 "destination_attempt_id": null,
                 "attempt": null,
                 "effect_outcome": null,

@@ -21,6 +21,17 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_isolated, store, admin) =
         open_isolated_proof("storyos_agent_run_ended_at", Some(MIGRATION)).await;
+    let mut sources = crate::storage_activation::EMBEDDED_SOURCES
+        .iter()
+        .skip_while(|source| !source.path.ends_with(MIGRATION));
+    let migration = sources.next().unwrap();
+    // The present store writes the columns of each later migration, so they come before the Runs.
+    for source in sources {
+        admin
+            .batch_execute(&format!("BEGIN;\n{}\nCOMMIT;", source.sql))
+            .await
+            .unwrap();
+    }
     let (scope, chapter_a, first) = queued(&store, "1ac").await;
     complete(&store, &admin, &scope, &first).await;
     // RunStep 0 reads Chapter 1, and RunStep 1 reads it again.
@@ -35,15 +46,10 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
     )
     .await;
     complete(&store, &admin, &scope, &run_id).await;
-    for source in crate::storage_activation::EMBEDDED_SOURCES
-        .iter()
-        .skip_while(|source| !source.path.ends_with(MIGRATION))
-    {
-        admin
-            .batch_execute(&format!("BEGIN;\n{}\nCOMMIT;", source.sql))
-            .await
-            .unwrap();
-    }
+    admin
+        .batch_execute(&format!("BEGIN;\n{}\nCOMMIT;", migration.sql))
+        .await
+        .unwrap();
     let rows = admin
         .query(
             "SELECT call.tool_call_id::text,

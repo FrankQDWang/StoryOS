@@ -35,7 +35,7 @@ fn each_current_mapping_declares_the_tool_only_when_the_search_by_meaning_is_pos
                 names(revision, false),
                 declaration.name,
                 declaration.description,
-                declaration.parameters,
+                crate::shared_tests::without_work_note(declaration.parameters),
             ),
             (
                 vec![

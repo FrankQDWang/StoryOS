@@ -195,13 +195,30 @@ pub fn hex_sha256(bytes: &[u8]) -> String {
         })
 }
 
+/// The canonical JSON text of `value`: no white space, and the members of each object in the
+/// byte order of their keys.
 pub fn canonical_json(value: &serde_json::Value) -> String {
+    ordered_json(value, &|_, _| {})
+}
+
+/// The JSON text of `value` with no white space. The members of each object are in the byte order
+/// of their keys, and then `order` can move them: it gets the key of the object in its parent
+/// object, or `None` for the root and an item of an array, and the sorted keys.
+pub fn ordered_json(value: &serde_json::Value, order: &MemberOrder) -> String {
     let mut output = String::new();
-    append_canonical_json(&mut output, value).expect("writing to String cannot fail");
+    append_canonical_json(&mut output, value, None, order).expect("writing to String cannot fail");
     output
 }
 
-fn append_canonical_json(output: &mut impl Write, value: &serde_json::Value) -> fmt::Result {
+/// A rule that changes the order of the sorted keys of one object, from the key of the object.
+pub type MemberOrder = dyn Fn(Option<&str>, &mut Vec<&String>);
+
+fn append_canonical_json(
+    output: &mut impl Write,
+    value: &serde_json::Value,
+    key_in_parent: Option<&str>,
+    order: &MemberOrder,
+) -> fmt::Result {
     match value {
         serde_json::Value::Null => output.write_str("null"),
         serde_json::Value::Bool(true) => output.write_str("true"),
@@ -216,13 +233,14 @@ fn append_canonical_json(output: &mut impl Write, value: &serde_json::Value) -> 
                 if index > 0 {
                     output.write_char(',')?;
                 }
-                append_canonical_json(output, child)?;
+                append_canonical_json(output, child, None, order)?;
             }
             output.write_char(']')
         }
         serde_json::Value::Object(fields) => {
             let mut keys: Vec<&String> = fields.keys().collect();
             keys.sort();
+            order(key_in_parent, &mut keys);
             output.write_char('{')?;
             for (index, key) in keys.into_iter().enumerate() {
                 if index > 0 {
@@ -232,7 +250,7 @@ fn append_canonical_json(output: &mut impl Write, value: &serde_json::Value) -> 
                     &serde_json::to_string(key).expect("a JSON object key is serializable"),
                 )?;
                 output.write_char(':')?;
-                append_canonical_json(output, &fields[key])?;
+                append_canonical_json(output, &fields[key], Some(key), order)?;
             }
             output.write_char('}')
         }

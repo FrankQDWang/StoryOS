@@ -235,7 +235,6 @@ pub use release1_project_conversation::{
     ListProjectConversationsResponse, PROJECT_CONVERSATION_LABEL_MAX_CHARACTERS,
     PROJECT_CONVERSATION_LIST_MAX_ENTRIES, PROJECT_CONVERSATION_RUNS_MAX_ENTRIES,
     ProjectConversationCompleteness, ProjectConversationEntry, ProjectConversationRun,
-    ProjectConversationSteeringInput,
 };
 pub use release1_project_export::{
     EXPORT_PROJECT_ARCHIVE_DIGEST_PROFILE, EXPORT_PROJECT_ARCHIVE_METHOD,
@@ -314,7 +313,7 @@ pub use release1_subrun::{
     GET_SUBRUN_METHOD, GET_SUBRUN_PATH, GET_SUBRUN_RESPONSE_SCHEMA_ID, GetSubrunResponse,
     SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
 };
-pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect};
+pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 pub use release1_undo_latest_author_action::{
     UNDO_LATEST_AUTHOR_ACTION_DIGEST_PROFILE, UNDO_LATEST_AUTHOR_ACTION_METHOD,
     UNDO_LATEST_AUTHOR_ACTION_PATH, UNDO_LATEST_AUTHOR_ACTION_REQUEST_SCHEMA_ID,

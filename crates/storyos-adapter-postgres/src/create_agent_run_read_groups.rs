@@ -9,8 +9,8 @@
 use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
     AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect,
-    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, ProjectScope, ReferenceRecoveryInspect,
-    RunTimelineItem, SubrunEntry, UnknownCreateSuccessorInspect,
+    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, ProjectScope,
+    ReferenceRecoveryInspect, RunTimelineItem, SubrunEntry, UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
@@ -22,7 +22,6 @@ use crate::statement_cache::Client;
 
 /// The answers of the first group.
 pub(super) struct RunReads {
-    pub(super) steering_inputs: Vec<AgentRunSteeringInspect>,
     pub(super) context: AgentRunContext,
     pub(super) compactions: Vec<ActiveCompactionInspect>,
     pub(super) reference_recovery: Option<ReferenceRecoveryInspect>,
@@ -35,6 +34,8 @@ pub(super) struct RunReads {
 
 /// The answers of the first group that only the read of the current Run takes.
 pub(super) struct CurrentReads {
+    /// The Steering Inputs of the Run, for its Run Timeline.
+    pub(super) steering_inputs: Vec<AgentRunSteeringInspect>,
     pub(super) shown: ShownReads,
     pub(super) run_preview: Option<RunPreviewInspect>,
 }
@@ -46,6 +47,7 @@ pub(super) struct ShownReads {
     pub(super) counted_answer: Option<tokio_postgres::Row>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
+    pub(super) work_notes: Vec<PlacedWorkNote>,
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
@@ -60,14 +62,16 @@ pub(super) struct Shown {
     pub(super) answer: Option<AgentRunResultInspect>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
+    pub(super) work_notes: Vec<PlacedWorkNote>,
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
 }
 
-/// The Run Timeline of `tool_uses`, `subruns`, and the Steering Inputs `inputs`. The Run read and
-/// the Conversation read give it.
+/// The Run Timeline of the Work Notes `notes`, `tool_uses`, `subruns`, and the Steering Inputs
+/// `inputs`. The Run read and the Conversation read give it.
 pub(super) fn timeline(
+    notes: &[PlacedWorkNote],
     tool_uses: &[PlacedToolUse],
     subruns: &[PlacedSubrun],
     inputs: &[AgentRunSteeringInspect],
@@ -84,7 +88,7 @@ pub(super) fn timeline(
         })
         .collect::<Result<Vec<_>, CreateAgentRunError>>()?;
     Ok(storyos_application::run_timeline(
-        tool_uses, subruns, &inputs,
+        notes, tool_uses, subruns, &inputs,
     ))
 }
 
@@ -119,7 +123,6 @@ pub(super) async fn run_reads(
         }
     };
     let (
-        steering_inputs,
         context,
         compactions,
         reference_recovery,
@@ -128,7 +131,6 @@ pub(super) async fn run_reads(
         successor,
         current,
     ) = tokio::join!(biased;
-        crate::agent_run_steering::inspect(client, scope, run_id),
         super::assembled::load_assembled_context(client, scope, run_id, decision_position),
         crate::agent_run_compaction::load_compactions(client, scope, run_id),
         crate::agent_run_expiry::load_reference_recovery(client, scope, run_id),
@@ -142,7 +144,6 @@ pub(super) async fn run_reads(
         ),
         current,
     );
-    let steering_inputs = own_failure(steering_inputs)?;
     let context = own_failure(context)?;
     let compactions = own_failure(compactions)?;
     let reference_recovery = own_failure(reference_recovery)?;
@@ -151,7 +152,6 @@ pub(super) async fn run_reads(
     let successor = own_failure(successor)?;
     let current = own_failure(current)?;
     Ok(RunReads {
-        steering_inputs: steering_inputs?,
         context: context?,
         compactions: compactions?,
         reference_recovery: reference_recovery?,
@@ -175,13 +175,16 @@ async fn current_reads(
             false => Ok(None),
         }
     };
-    let (shown, run_preview) = tokio::join!(biased;
+    let (steering_inputs, shown, run_preview) = tokio::join!(biased;
+        crate::agent_run_steering::inspect(client, scope, run_id),
         shown_reads(client, scope, run_id),
         run_preview,
     );
+    let steering_inputs = own_failure(steering_inputs)?;
     let shown = own_failure(shown)?;
     let run_preview = own_failure(run_preview)?;
     Ok(CurrentReads {
+        steering_inputs: steering_inputs?,
         shown: shown?,
         run_preview: run_preview?,
     })
@@ -226,6 +229,7 @@ pub(super) async fn shown_reads(
         counted_answer,
         call_results,
         skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
+        work_notes: crate::agent_run_tool_uses::work_notes(&calls),
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
         plan: crate::agent_run_tool_uses::plan(&calls),
         subruns,
@@ -271,6 +275,7 @@ pub(super) fn shown(
         answer,
         call_results,
         skill_uses: reads.skill_uses,
+        work_notes: reads.work_notes,
         tool_uses: reads.tool_uses,
         plan: reads.plan,
         subruns: reads.subruns,

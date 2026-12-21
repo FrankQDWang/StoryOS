@@ -218,8 +218,12 @@ pub(super) async fn read(
     let newest_first = runs
         .into_iter()
         .map(|(head, steering_inputs, unknown_create_successor, shown)| {
-            let timeline =
-                super::read_groups::timeline(&shown.tool_uses, &shown.subruns, &steering_inputs)?;
+            let timeline = super::read_groups::timeline(
+                &shown.work_notes,
+                &shown.tool_uses,
+                &shown.subruns,
+                &steering_inputs,
+            )?;
             Ok(ProjectConversationRunItem {
                 run_id: head.run_id,
                 conversation_id: head.conversation_id,
@@ -229,7 +233,6 @@ pub(super) async fn read(
                 status: head.status,
                 created_at: head.created_at,
                 shown: AgentRunShown {
-                    steering_inputs,
                     results: storyos_core::run_results(shown.call_results, shown.answer),
                     decision: shown.decision,
                     skill_uses: shown.skill_uses,

@@ -37,12 +37,14 @@ fn research_exposure() -> ToolExposure {
                 registration_id: "web_research",
                 registration_revision: EXA_TOOL_REGISTRATION.revision,
                 spec: &WEB_SEARCH_TOOL_SPEC,
+                work_note: true,
             },
             ExposedTool {
                 name: "web_fetch",
                 registration_id: "web_research",
                 registration_revision: EXA_TOOL_REGISTRATION.revision,
                 spec: &WEB_FETCH_TOOL_SPEC,
+                work_note: true,
             },
         ],
     }
@@ -131,6 +133,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
                 registration_id: registration.id,
                 registration_revision: registration.revision,
                 spec,
+                work_note: spec.operation != crate::ToolOperation::Finish,
             })
             .collect(),
     };
@@ -203,7 +206,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
     let declared = host(&HOST_TOOL_REGISTRATION);
     assert_eq!(
         (
-            declared.tools[4].declaration().parameters,
+            crate::shared_tests::without_work_note(declared.tools[4].declaration().parameters),
             declared.tools[13].declaration().parameters["required"].clone(),
         ),
         (
@@ -232,6 +235,13 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
 
 #[test]
 fn the_declarations_are_the_typed_intake_as_a_strict_object_schema() {
+    let note = json!({
+        "type": ["string", "null"],
+        "description": "Write this argument first. At the first call of your work and at the first \
+                        call of each new part of the work: one short sentence for the author, in \
+                        the language of the author, that says what this part of the work does. At \
+                        each other call: null."
+    });
     let declarations: Vec<serde_json::Value> = research_exposure()
         .declarations()
         .into_iter()
@@ -254,6 +264,7 @@ fn the_declarations_are_the_typed_intake_as_a_strict_object_schema() {
                 "parameters": {
                     "type": "object",
                     "properties": {
+                        "note": note,
                         "query": {
                             "type": "string",
                             "description": "The search query, 1 to 512 characters."
@@ -264,7 +275,7 @@ fn the_declarations_are_the_typed_intake_as_a_strict_object_schema() {
                                             default."
                         }
                     },
-                    "required": ["query", "result_count"],
+                    "required": ["note", "query", "result_count"],
                     "additionalProperties": false
                 }
             }),
@@ -274,13 +285,14 @@ fn the_declarations_are_the_typed_intake_as_a_strict_object_schema() {
                 "parameters": {
                     "type": "object",
                     "properties": {
+                        "note": note,
                         "urls": {
                             "type": "array",
                             "items": {"type": "string"},
                             "description": "1 to 5 absolute http or https URLs."
                         }
                     },
-                    "required": ["urls"],
+                    "required": ["note", "urls"],
                     "additionalProperties": false
                 }
             }),
@@ -319,13 +331,15 @@ fn the_digest_follows_the_projection_and_the_snapshot_pins_the_revisions() {
                     "name": "web_search",
                     "registration_id": "web_research",
                     "registration_revision": EXA_TOOL_REGISTRATION.revision,
-                    "spec_revision": "storyos.tool.web-search.v1"
+                    "spec_revision": "storyos.tool.web-search.v1",
+                    "work_note": true
                 },
                 {
                     "name": "web_fetch",
                     "registration_id": "web_research",
                     "registration_revision": EXA_TOOL_REGISTRATION.revision,
-                    "spec_revision": "storyos.tool.web-fetch.v1"
+                    "spec_revision": "storyos.tool.web-fetch.v1",
+                    "work_note": true
                 }
             ]
         })
@@ -517,6 +531,51 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
             ]
         ]
     );
+}
+
+/// ADR 0144: each Tool of a Run of the author other than `finish` declares `note` as the first
+/// name of its list `required`, and a Subrun and a background Run declare no note.
+#[test]
+fn only_a_run_of_the_author_declares_the_work_note_on_each_tool_other_than_finish() {
+    // Each Tool with the place of `note` in its list `required`.
+    let notes = |run_kind| -> Vec<(&str, Option<usize>)> {
+        ToolExposure::compute(&ExposureFacts {
+            bound: &[bound(
+                ToolRegistrationLifecycle::Active,
+                Some(ToolCompatibilityDecision::Compatible),
+            )],
+            memory_use: true,
+            run_kind,
+            ..exposure_facts(AGENT_PLAN_REGISTRATION.revision)
+        })
+        .declarations()
+        .into_iter()
+        .map(|declaration| {
+            let required = declaration.parameters["required"].as_array().cloned();
+            let place = (required.unwrap_or_default().iter()).position(|name| name == "note");
+            let declared = declaration.parameters["properties"].get("note").is_some();
+            assert_eq!(declared, place.is_some(), "{}", declaration.name);
+            (declaration.name, place)
+        })
+        .collect()
+    };
+    let author = notes(crate::AgentRunKind::Author);
+    assert!(author.len() > 2);
+    for (name, place) in author {
+        let expected = (name != "finish").then_some(0);
+        assert_eq!(place, expected, "{name}");
+    }
+    for run_kind in [
+        crate::AgentRunKind::Subrun,
+        crate::AgentRunKind::MemoryCapture,
+        crate::AgentRunKind::MemoryConsolidation,
+        crate::AgentRunKind::IntentPass,
+    ] {
+        assert!(
+            notes(run_kind).iter().all(|(_, place)| place.is_none()),
+            "{run_kind:?}"
+        );
+    }
 }
 
 /// A Run of the author declares the `finish` call with the required list `used_memory`, and a
