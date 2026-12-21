@@ -40,7 +40,7 @@ use crate::release1_selection_reference::{
 };
 use crate::release1_skill_use::SkillUseInspect;
 use crate::release1_subrun::{SubrunEntryInspect, SubrunStateInspect};
-use crate::release1_tool_use::{ToolUseInspect, ToolUseStateInspect};
+use crate::release1_tool_use::{ToolUseInspect, ToolUseStateInspect, WebSourceInspect};
 
 pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
     operation: RegisteredOperation::command(
@@ -184,6 +184,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         SkillUseInspect::decl,
         ToolUseInspect::decl,
         ToolUseStateInspect::decl,
+        WebSourceInspect::decl,
         PlanStepInspect::decl,
         PlanStepStatusInspect::decl,
         SubrunEntryInspect::decl,

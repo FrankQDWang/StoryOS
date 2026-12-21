@@ -1,5 +1,6 @@
 import type {
   AgentRunSteeringInspect, RunTimelineItemInspect, SubrunEntryInspect, SubrunStateInspect, ToolUseInspect,
+  WebSourceInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { usedEntries } from "./memory-writes.ts";
@@ -23,15 +24,18 @@ const SUBRUN_STATE_WORDS: Record<SubrunStateInspect, string> = {
   stopped: "已停止",
 };
 
-/** The host of each URL of a `web_fetch` call, or the URL when it is not valid. */
+/** The parsed address `url`, or `undefined` when it is not valid. */
+function parsed(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The host of each URL of a `web_fetch` call. A URL with no host is its own host. */
 function hosts(urls: readonly string[]): string {
-  return urls.map((url) => {
-    try {
-      return new URL(url).host;
-    } catch {
-      return url;
-    }
-  }).join("、");
+  return urls.map((url) => parsed(url)?.host || url).join("、");
 }
 
 /** The words of a Tool Use: the present words while it works, and the past words when it is done. */
@@ -55,6 +59,24 @@ function toolUseWords(use: ToolUseInspect): string {
     case "web_fetch":
       return working ? `正在打开网页「${hosts(use.urls)}」` : `打开了网页「${hosts(use.urls)}」`;
   }
+}
+
+/**
+ * The chip of a search result of a web search step: the host of its address with no `www.` as the site name, and its
+ * title. An address with no host is its own site name. The address comes from a search result, so only an `http` or
+ * `https` address is the link of the chip.
+ */
+export function sourceChip(source: WebSourceInspect): { site: string; title: string | undefined; href?: string } {
+  const address = parsed(source.url);
+  const linked = address !== undefined && ["http:", "https:"].includes(address.protocol);
+  return { site: address?.host.replace(/^www\./, "") || source.url, title: source.title,
+    ...(linked ? { href: address.href } : {}) };
+}
+
+/** The search results of a done web search step, when it has one or more. The step then opens to its chips. */
+export function stepSources(step: WorkStep): readonly WebSourceInspect[] {
+  return step.kind === "tool_use" && step.use.kind === "web_search" && step.use.state === "done"
+    ? step.use.sources ?? [] : [];
 }
 
 /** The line of a step in an open group, and the state words of a Subrun entry. */

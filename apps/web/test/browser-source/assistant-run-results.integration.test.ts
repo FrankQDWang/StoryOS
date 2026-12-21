@@ -54,7 +54,7 @@ const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state:
   { kind: "memory_read", state: "done", title: "铜铃" },
   { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
   { kind: "skill_load", state: "done", skill: "internal-comms" },
-  { kind: "web_search", state: "done", query: "明代渡船" },
+  { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
   { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }] };
 const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
@@ -112,7 +112,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
 /** The result lines of one exchange in their order, with the controls that go with them. */
 function shownResults(section: Element | null) {
   return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
-    + "[data-assistant-tool-uses] li, "
+    + "[data-assistant-tool-uses] > li .work-text, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
     + "[data-proposal-location], .memory-line-sum") ?? []]
     .map(item => item.textContent);
