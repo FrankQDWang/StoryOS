@@ -97,11 +97,11 @@ fn pinned_by(report: &str) -> ToolRegistration {
                     goal,
                     result_count,
                 } => ServerArguments::Search {
-                    query: *query,
+                    query,
                     goal: *goal,
-                    result_count: *result_count,
+                    result_count,
                 },
-                ServerArguments::Fetch { urls } => ServerArguments::Fetch { urls: *urls },
+                ServerArguments::Fetch { urls } => ServerArguments::Fetch { urls },
             };
             let provenance = json!({
                 "annotations": observed.annotations,
