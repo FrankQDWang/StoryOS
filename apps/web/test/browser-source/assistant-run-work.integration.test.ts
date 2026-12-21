@@ -597,3 +597,18 @@ it("shows no line for a kind that the client does not know", async () => {
 
   await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
 });
+
+// #2505 with the paced text of ADR 0145: the Work Note of the Run Preview is the last part of the work, above the answer
+// text of the same Run Preview, while that text grows.
+it("shows the Work Note of the Run Preview above its paced answer text", async () => {
+  const { give } = await sendMessage();
+  const said = "我先读第 3 章。";
+  const text = "林舟停在渡口，等船。";
+  give({ run_preview: { answer_text: text, work_note: said } });
+  const shown = () => turn()!.querySelector<HTMLElement>(".assistant-run-preview-answer");
+  await expect.poll(() => shown()?.textContent).toBe(text);
+  const note = turn()!.querySelector("[data-assistant-work] > p.work-say")!;
+
+  expect({ work: work(), above: Boolean(note.compareDocumentPosition(shown()!) & Node.DOCUMENT_POSITION_FOLLOWING) })
+    .toEqual({ work: [said], above: true });
+});
