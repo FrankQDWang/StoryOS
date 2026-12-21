@@ -18,9 +18,10 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
   async () => {
     await drainLeftoverWork();
     const story = await createStory(server, { title: "Run Timeline Novel", assistance: true, chapters: ["Chapter A", "Fog"] });
-    // RunStep 0 reads Chapter 1 and starts a Subrun, and RunStep 1 reads Chapter 2. The Worker holds at the first
-    // request of the Subrun, and the input comes then. The hold file is in a folder of this test only.
-    const { runId, conversationId } = await admit(story, message(story, "SCRIPT:read_chapter 1,subrun;2"), false);
+    // RunStep 0 starts a Subrun and then reads Chapter 1, and RunStep 1 reads Chapter 2. The Subrun call comes first,
+    // so only the call positions put it before the read. The Worker holds at the first request of the Subrun, and the
+    // input comes then. The hold file is in a folder of this test only.
+    const { runId, conversationId } = await admit(story, message(story, "SCRIPT:read_chapter subrun,1;2"), false);
     const holds = mkdtempSync(join(tmpdir(), "storyos-2497-"));
     const hold = join(holds, "dispatch.hold");
     let working: GetAgentRunResponse;
@@ -61,11 +62,11 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       ["completed", ["0", "1"], [["1", true]]]);
     // While no RunStep read the input, it is the last item.
     assert.deepEqual([working.status, working.steering_inputs.map((input) => input.input_snapshot_id), working.timeline],
-      ["claimed", [null], [read(0, 1), subrun("working"), steering(working.steering_inputs[0])]]);
+      ["claimed", [null], [subrun("working"), read(0, 1), steering(working.steering_inputs[0])]]);
     assert.equal(working.ended_at, undefined);
     // The input comes before the read of RunStep 1, which read it.
     assert.deepEqual(settled.timeline,
-      [read(0, 1), subrun("completed"), steering(settled.steering_inputs[0]), read(1, 2)]);
+      [subrun("completed"), read(0, 1), steering(settled.steering_inputs[0]), read(1, 2)]);
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
   });

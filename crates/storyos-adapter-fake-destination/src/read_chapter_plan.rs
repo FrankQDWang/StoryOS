@@ -7,10 +7,9 @@
 //! so a script can also give a value that is not an integer. A number can have a range of Blocks,
 //! `<number>:<first>-<last>`, where `<first>` and `<last>` are the JSON text of `first_block` and
 //! `last_block`, for example `2:3-null`. The token `subrun` in place of a number gets the
-//! `start_subrun` call of `subrun_plan`, so the response has the reads and a Subrun. Each other
-//! request gets the usual
-//! script of the fake model, so the next request calls `finish`. The script can follow the
-//! compaction prefix of the Host fake (ADR 0093).
+//! `start_subrun` call of `subrun_plan` with the call identifier `call_start_subrun_<index>`.
+//! Each other request gets the usual script of the fake model, so the next request calls
+//! `finish`. The script can follow the compaction prefix of the Host fake (ADR 0093).
 
 use storyos_application::CreateRequest;
 use storyos_core::{ToolChoice, ToolOperation};

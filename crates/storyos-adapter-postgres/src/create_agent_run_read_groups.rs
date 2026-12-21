@@ -8,15 +8,15 @@
 
 use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
-    AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect, ProjectScope,
-    ReferenceRecoveryInspect, SubrunEntry, UnknownCreateSuccessorInspect,
+    AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect, PlacedSubrun,
+    PlacedToolUse, ProjectScope, ReferenceRecoveryInspect, SubrunEntry,
+    UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
 
 use crate::agent_run_results::CallResult;
 use crate::agent_run_successor::SuccessorSelection;
-use crate::agent_run_timeline::PlacedCall;
 use crate::create_agent_run::own_failure;
 use crate::statement_cache::Client;
 
@@ -46,10 +46,9 @@ pub(super) struct ShownReads {
     pub(super) counted_answer: Option<tokio_postgres::Row>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
-    pub(super) tool_uses: Vec<ToolUse>,
+    pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
-    pub(super) subruns: Option<Vec<SubrunEntry>>,
-    pub(super) timeline_calls: Vec<PlacedCall>,
+    pub(super) subruns: Vec<PlacedSubrun>,
     pub(super) last_proposed_edit: Option<tokio_postgres::Row>,
     pub(super) research_artifacts: Vec<tokio_postgres::Row>,
 }
@@ -61,10 +60,19 @@ pub(super) struct Shown {
     pub(super) answer: Option<AgentRunResultInspect>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
-    pub(super) tool_uses: Vec<ToolUse>,
+    pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
-    pub(super) subruns: Option<Vec<SubrunEntry>>,
-    pub(super) timeline_calls: Vec<PlacedCall>,
+    pub(super) subruns: Vec<PlacedSubrun>,
+}
+
+/// The Tool Uses of `placed`, in the order of their calls.
+pub(super) fn tool_use_list(placed: Vec<PlacedToolUse>) -> Vec<ToolUse> {
+    placed.into_iter().map(|placed| placed.tool_use).collect()
+}
+
+/// The Subrun Requests of `placed` in the order of their calls, or `None` when there is none.
+pub(super) fn subrun_list(placed: Vec<PlacedSubrun>) -> Option<Vec<SubrunEntry>> {
+    (!placed.is_empty()).then(|| placed.into_iter().map(|placed| placed.entry).collect())
 }
 
 /// The first group: each read of the Run `run_id` that needs only the Run ID or the
@@ -197,9 +205,7 @@ pub(super) async fn shown_reads(
         skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
         plan: crate::agent_run_tool_uses::plan(&calls),
-        timeline_calls: crate::agent_run_timeline::call_items(&calls, &subruns),
-        subruns: (!subruns.is_empty())
-            .then(|| subruns.into_iter().map(|(_, _, entry)| entry).collect()),
+        subruns,
         last_proposed_edit: last_proposed_edit?,
         research_artifacts: research_artifacts?,
     })
@@ -245,7 +251,6 @@ pub(super) fn shown(
         tool_uses: reads.tool_uses,
         plan: reads.plan,
         subruns: reads.subruns,
-        timeline_calls: reads.timeline_calls,
     })
 }
 

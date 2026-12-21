@@ -86,6 +86,7 @@ mod readable_export;
 mod readable_export_work;
 mod reject_proposal_operations;
 mod research_source;
+mod run_timeline;
 mod set_current_chapter;
 mod snapshot;
 mod undo_latest_author_action;
@@ -128,7 +129,7 @@ pub use create_agent_run::{
     CreateAgentRunApplied, CreateAgentRunCommandError, CreateAgentRunError, CreateAgentRunInput,
     CreateAgentRunSettlement, EvidenceAvailability, OriginalResultRetrievalDisposition,
     OriginalResultRetrievalInspect, ReferenceRecoveryDisposition, ReferenceRecoveryInspect,
-    RunPlace, RunTimelineItem, SubrunEntry, SubrunRecord, UnknownCreateSuccessorDisposition,
+    RunPlace, SubrunEntry, SubrunRecord, UnknownCreateSuccessorDisposition,
     UnknownCreateSuccessorInspect, WorkingTargetAvailability, inspect_agent_run, inspect_subrun,
     wire_agent_run_status,
 };
@@ -260,6 +261,9 @@ pub use reject_proposal_operations::{
 };
 pub use research_source::{
     ResearchArtifactReadStore, ResearchSourceReadStore, ResearchSourceText, ResearchSources,
+};
+pub use run_timeline::{
+    CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, RunTimelineItem, run_timeline,
 };
 pub use set_current_chapter::{
     CurrentChapterSelected, SetCurrentChapterInput, SetCurrentChapterSettlement,

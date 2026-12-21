@@ -1,7 +1,7 @@
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunEvidence, AgentRunModelInspect, AgentRunRecord,
-    AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectCommandError,
-    ProjectScope,
+    AgentRunSteeringInspect, AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability,
+    PlacedSteeringInput, ProjectCommandError, ProjectScope,
 };
 use storyos_core::{AgentRunKind, AgentRunStatus};
 
@@ -233,13 +233,14 @@ pub(super) async fn load_agent_run(
         answer = shown.answer;
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
-        record.tool_uses = Some(shown.tool_uses);
+        record.timeline = Some(storyos_application::run_timeline(
+            &shown.tool_uses,
+            &shown.subruns,
+            &placed_inputs(&record.steering_inputs)?,
+        ));
+        record.tool_uses = Some(super::read_groups::tool_use_list(shown.tool_uses));
         record.plan = shown.plan;
-        record.subruns = shown.subruns;
-        record.timeline = Some(crate::agent_run_timeline::timeline(
-            shown.timeline_calls,
-            &record.steering_inputs,
-        )?);
+        record.subruns = super::read_groups::subrun_list(shown.subruns);
         record.run_preview = current.run_preview;
     }
     Box::pin(super::read_groups::answer_reads(
@@ -254,6 +255,23 @@ pub(super) async fn load_agent_run(
         record.results = Some(storyos_core::run_results(call_results, answer));
     }
     Ok(Some(record))
+}
+
+/// The Steering Inputs `inputs` with their stored input positions.
+fn placed_inputs(
+    inputs: &[AgentRunSteeringInspect],
+) -> Result<Vec<PlacedSteeringInput>, CreateAgentRunError> {
+    (inputs.iter())
+        .map(|input| {
+            Ok(PlacedSteeringInput {
+                input_position: input
+                    .input_position
+                    .parse()
+                    .map_err(agent_run_parse_error)?,
+                input: input.clone(),
+            })
+        })
+        .collect()
 }
 
 fn parse_run_status(status: &str) -> Result<AgentRunStatus, CreateAgentRunError> {

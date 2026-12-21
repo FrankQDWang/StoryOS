@@ -1,7 +1,7 @@
 //! The wire form of the data of a Run that the panel shows for an exchange. The Run read and the
 //! Conversation read give them in the same form (ADR 0115).
 
-use storyos_application::{RunTimelineItem, SubrunEntry};
+use storyos_application::{AgentRunSteeringInspect, RunTimelineItem, SubrunEntry};
 use storyos_contracts as contracts;
 use storyos_core::{PlanStep, PlanStepStatus, SkillUse, ToolUse, ToolUseState};
 
@@ -43,7 +43,7 @@ pub(super) fn timeline(
                 },
                 RunTimelineItem::SteeringInput(input) => {
                     contracts::RunTimelineItemInspect::SteeringInput {
-                        steering_input: super::create_agent_run::steering_input(input),
+                        steering_input: steering_input(input),
                     }
                 }
                 RunTimelineItem::Subrun(entry) => contracts::RunTimelineItemInspect::Subrun {
@@ -144,6 +144,16 @@ pub(super) fn subruns(
     entries: Option<Vec<SubrunEntry>>,
 ) -> Option<Vec<contracts::SubrunEntryInspect>> {
     entries.map(|entries| entries.into_iter().map(subrun).collect())
+}
+
+pub(super) fn steering_input(input: AgentRunSteeringInspect) -> contracts::AgentRunSteeringInspect {
+    contracts::AgentRunSteeringInspect {
+        steering_input_id: input.steering_input_id,
+        input_position: input.input_position,
+        author_message: input.author_message,
+        input_snapshot_id: input.input_snapshot_id,
+        model_attempt_id: input.model_attempt_id,
+    }
 }
 
 fn subrun(entry: SubrunEntry) -> contracts::SubrunEntryInspect {

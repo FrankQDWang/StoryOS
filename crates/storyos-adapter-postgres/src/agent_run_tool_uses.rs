@@ -1,8 +1,8 @@
 //! The Run and Conversation reads share one ordered list of ToolCalls per Run for
 //! Tool Uses, Skill Uses and the plan (ADRs 0119, 0089 and 0103).
 
-use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState, ToolUse};
+use storyos_application::{CallPlace, CreateAgentRunError, PlacedToolUse, ProjectScope};
+use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -20,13 +20,21 @@ pub(crate) async fn shown_calls(
     stored_calls(client, scope, run_id, &revisions).await
 }
 
-pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<ToolUse> {
-    let calls: Vec<StoredManuscriptCall<'_>> = stored
-        .iter()
+/// The Tool Use of each call of `stored` that gives one, with the place of the call.
+pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<PlacedToolUse> {
+    (stored.iter())
         .filter(|call| TOOL_USE_REVISIONS.contains(&call.tool_spec_revision.as_str()))
-        .map(StoredCall::manuscript_call)
-        .collect();
-    storyos_core::tool_uses(&calls)
+        .filter_map(|call| {
+            Some(PlacedToolUse {
+                place: CallPlace {
+                    decision_position: call.decision_position,
+                    call_position: call.call_position,
+                },
+                tool_call_id: call.tool_call_id.clone(),
+                tool_use: storyos_core::tool_use(&call.manuscript_call())?,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>> {

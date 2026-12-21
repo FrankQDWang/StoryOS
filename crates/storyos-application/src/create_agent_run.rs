@@ -127,7 +127,7 @@ pub struct AgentRunRecord {
     /// Run read has it, and a Run with no Subrun Request has none.
     pub subruns: Option<Vec<SubrunEntry>>,
     /// The Run Timeline. Only the Run read has it.
-    pub timeline: Option<Vec<RunTimelineItem>>,
+    pub timeline: Option<Vec<crate::RunTimelineItem>>,
     /// The Run Preview (ADR 0109). Only the Run read of a Run that works has it.
     pub run_preview: Option<storyos_contracts::RunPreviewInspect>,
     pub model: Option<AgentRunModelInspect>,
@@ -473,17 +473,6 @@ pub async fn inspect_agent_run(
     selection: &AgentRunReadSelection,
 ) -> Result<Option<AgentRunRecord>, CreateAgentRunError> {
     store.read_agent_run(scope, run_id, selection).await
-}
-
-/// One item of the Run Timeline.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum RunTimelineItem {
-    ToolUse {
-        tool_call_id: String,
-        tool_use: storyos_core::ToolUse,
-    },
-    SteeringInput(AgentRunSteeringInspect),
-    Subrun(SubrunEntry),
 }
 
 /// One Subrun Request of a Run: the Subrun, the title of its call, and its state.

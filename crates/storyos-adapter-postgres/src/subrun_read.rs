@@ -3,7 +3,9 @@
 //! ToolCalls. The Core rules `subrun_state` and `subrun_steps` decide the state and the entries.
 
 use crate::statement_cache::Client;
-use storyos_application::{CreateAgentRunError, ProjectScope, SubrunEntry, SubrunRecord};
+use storyos_application::{
+    CallPlace, CreateAgentRunError, PlacedSubrun, ProjectScope, SubrunEntry, SubrunRecord,
+};
 use storyos_core::{
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC,
     SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC, StoredManuscriptCall,
@@ -30,7 +32,7 @@ pub(crate) async fn load_entries(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
-) -> Result<Vec<(u64, u64, SubrunEntry)>, CreateAgentRunError> {
+) -> Result<Vec<PlacedSubrun>, CreateAgentRunError> {
     let rows = client
         .query(
             concat!(
@@ -63,11 +65,13 @@ pub(crate) async fn load_entries(
             title: row.get(/*idx*/ 1),
             state: storyos_core::subrun_state(subrun_end(row, 2).ok_or_else(damaged)?),
         };
-        entries.push((
-            position(row.get(/*idx*/ 5))?,
-            position(row.get(/*idx*/ 6))?,
+        entries.push(PlacedSubrun {
+            place: CallPlace {
+                decision_position: position(row.get(/*idx*/ 5))?,
+                call_position: position(row.get(/*idx*/ 6))?,
+            },
             entry,
-        ));
+        });
     }
     Ok(entries)
 }

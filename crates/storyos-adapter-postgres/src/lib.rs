@@ -162,7 +162,6 @@ mod agent_run_steering;
 mod agent_run_submit_research;
 mod agent_run_successor;
 mod agent_run_successor_dispatch;
-mod agent_run_timeline;
 mod agent_run_tool_authority;
 mod agent_run_tool_call;
 mod agent_run_tool_context;
