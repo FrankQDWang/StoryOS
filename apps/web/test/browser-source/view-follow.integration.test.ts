@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { followView } from "../../src/view-follow.ts";
-import { frameEnd } from "./frames.ts";
+import { frameEnd, frames } from "./frames.ts";
 
 // ADR 0145: the follow of the end of a view. Each test has a view of 100 px with content of `height` px.
 let view: HTMLElement;
@@ -44,6 +45,53 @@ it("keeps the follow after a wheel up in a view that cannot move", async () => {
   view.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
 
   expect(following.current).toBe(true);
+});
+
+/** An element of 50 px at the end of the content, with `style`, that holds `inner`. */
+function inner(style: string, inner: string) {
+  const box = Object.assign(document.createElement("div"), { style });
+  box.append(Object.assign(document.createElement("div"), { style: inner }));
+  view.append(box);
+  return box;
+}
+
+it("turns the follow on again after a wheel up at the end that an inner element takes", async () => {
+  mount(1000);
+  const scroller = inner("height: 50px; overflow: auto", "height: 200px");
+  scroller.scrollTop = 150;
+  view.scrollTop = end();
+  await frameEnd();
+  const top = view.scrollTop;
+  await userEvent.wheel(scroller, { delta: { y: -60 } });
+  await expect.poll(() => scroller.scrollTop).toBeLessThan(150);
+  await frames(3);
+
+  expect({ top: view.scrollTop, following: following.current }).toEqual({ top, following: true });
+});
+
+it("keeps the follow off after a wheel up that moves no view above the end", async () => {
+  mount(1000);
+  view.scrollTop = end();
+  await frameEnd();
+  await move(end() - 100);
+  view.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+  await frames(3);
+
+  expect(following.current).toBe(false);
+});
+
+// A wide table scrolls only to the side, so a wheel up over it moves the view.
+it("stops the follow at a wheel up over a wide table", async () => {
+  mount(1000);
+  inner("overflow-x: auto", "width: 1000px; height: 30px");
+  view.scrollTop = end();
+  await frameEnd();
+  const top = view.scrollTop;
+  await userEvent.wheel(view.lastElementChild!, { delta: { y: -60 } });
+  await expect.poll(() => view.scrollTop).toBeLessThan(top);
+  await frames(3);
+
+  expect(following.current).toBe(false);
 });
 
 it("starts the follow again at 24 px from the end", async () => {

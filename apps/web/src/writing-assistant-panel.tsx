@@ -271,18 +271,28 @@ export function WritingAssistantPanel({
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
       placed();
     };
-    // The copy of the question at the top is not a part of the conversation, so its text moves no view. A change of
-    // `hidden` in the conversation is a fold of the author (the steps of a group, the sources of a step).
+    // A change of `hidden` in the frame of a click on the control of a fold is a fold of the author (the steps of a
+    // group, the sources of a step, the memory). With no click, it is a change of the content: the groups of a Run
+    // join at its end, and the joined group shows open when the author opened one of them.
+    let clicked = false;
+    const click = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest("[aria-expanded]") === null) return;
+      clicked = true;
+      requestAnimationFrame(() => { clicked = false; });
+    };
+    // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
-      const folds = records.filter((record) => record.type === "attributes" && !pin?.contains(record.target));
+      const parts = records.filter((record) => !pin?.contains(record.target));
+      const folds = clicked ? parts.filter((record) => record.type === "attributes") : [];
       if (folds.length > 0) {
         follow.folded(folds.some((record) => record.oldValue !== null
           && !(record.target as Element).hasAttribute("hidden")));
         placed();
       }
-      if (records.some((record) => record.type !== "attributes" && !pin?.contains(record.target))) changedContent();
+      if (parts.length > folds.length) changedContent();
     });
+    view.addEventListener("click", click, true);
     view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true, attributeFilter: ["hidden"],
       attributeOldValue: true });
@@ -291,6 +301,7 @@ export function WritingAssistantPanel({
     return () => {
       changed.disconnect();
       resized.disconnect();
+      view.removeEventListener("click", click, true);
       view.removeEventListener("scroll", placed);
       follow.dispose();
       follower.current = undefined;

@@ -320,6 +320,29 @@ it("moves the view to the end when the answer and its actions show at the end of
   expect({ moved: view().scrollTop > top, shown: shown(), loopErrors }).toEqual({ moved: true, shown: false, loopErrors: [] });
 });
 
+// #2523: the groups that a Work Note split join at the end of a Run, and the joined group shows open when the author
+// opened its second part. That change of `hidden` comes with no click: it is a change of the content, not a fold.
+it("moves the view to the end at the end of a Run whose groups join, after the author opened the second group",
+  async () => {
+    const { give } = await sendMessage();
+    const [first, second] = [0x10c30, 0x10c31].map((key, at) => ({ kind: "work_note", tool_call_id: id(key),
+      text: at === 0 ? "我先找一处。" : "再找一处。" }));
+    const timeline = [first, WORK.timeline[0], second, WORK.timeline[1]];
+    await showParagraphs(give, 24, { timeline });
+    const lines = () => document.querySelectorAll<HTMLButtonElement>("[data-assistant-current-run] .assistant-steps > button");
+    lines()[1]!.click();
+    await expect.poll(shown).toBe(true);
+    button()!.click();
+    await expect.poll(() => !shown() && toEnd() < 1).toBe(true);
+    give({ ...settled, timeline, decision: { ...settled.decision, text: paragraphs(24) },
+      results: [{ ...answer, text: paragraphs(24) }] });
+    await expect.poll(() => copy() !== null && lines().length === 1 && toEnd() < 1).toBe(true);
+    await frames(3);
+
+    expect({ open: lines()[0]!.getAttribute("aria-expanded"), shown: shown(), end: toEnd() < 2, loopErrors })
+      .toEqual({ open: "true", shown: false, end: true, loopErrors: [] });
+  });
+
 // A copy that the browser refuses shows a sentence below the answer: a change of the content.
 it.each([
   ["the follow on", false],

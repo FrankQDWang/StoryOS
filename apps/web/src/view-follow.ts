@@ -84,8 +84,21 @@ export function followView(view: HTMLElement, following: { current: boolean }, c
       api.toEnd(true);
     }
   };
+  // A wheel up stops the follow before its scroll, so the spring does not take the place back. A wheel that moves no
+  // view (an inner element takes it, or it moves less than a pixel) gives no scroll: two frames later, with the place
+  // unchanged, the follow is on only at the end.
+  let wheelCheck: number | undefined;
   const wheel = (event: WheelEvent) => {
-    if (event.deltaY < 0 && view.scrollTop > 0) follow(false);
+    if (event.deltaY >= 0 || view.scrollTop === 0) return;
+    follow(false);
+    const top = view.scrollTop;
+    if (wheelCheck !== undefined) cancelAnimationFrame(wheelCheck);
+    wheelCheck = requestAnimationFrame(() => {
+      wheelCheck = requestAnimationFrame(() => {
+        wheelCheck = undefined;
+        if (view.scrollTop === top && !following.current) follow(distance() < 2);
+      });
+    });
   };
   view.addEventListener("scroll", scrolled, { passive: true });
   view.addEventListener("wheel", wheel, { passive: true });
@@ -144,6 +157,7 @@ export function followView(view: HTMLElement, following: { current: boolean }, c
     },
     dispose() {
       stop();
+      if (wheelCheck !== undefined) cancelAnimationFrame(wheelCheck);
       view.removeEventListener("scroll", scrolled);
       view.removeEventListener("wheel", wheel);
     },

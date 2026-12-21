@@ -11,5 +11,6 @@ After the author moves the conversation up, the newest text grows below the view
 ## Consequences
 
 - The button is in the composer dock, as in the sample, and floats over the text of the conversation, so the scroll rule of the UI standards has this one exception.
-- A fold is a change of `hidden` in the conversation: the steps of a group and the sources of a step. A late font and a scroll bar change a size with no fold, so with the follow on the view stays at the end.
+- A fold is a change of `hidden` in the conversation in the frame of a click of the author on its control: the steps of a group, the sources of a step, the memory. A change of `hidden` with no click is a change of the content: the groups of a Run join at its end, and the joined group shows open when the author opened one of them. A late font and a scroll bar change a size with no fold, so with the follow on the view stays at the end.
+- A wheel up stops the follow before its scroll, so that a move to the end does not take the place back. A wheel that moves no view (an inner element takes it, or it moves less than a pixel) gives no scroll, so two frames later the follow is on only at the end.
 - A steering input that goes to the place of the question at the top leaves the end below the view, so the button shows after it.
