@@ -1,15 +1,35 @@
 import { useCallback, useEffect, useId, useState } from "react";
 
+import type { ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import {
   groupLabel, liveWords, stepLine, workGroups, workingStep, workTime, type WorkGroup, type WorkStep,
 } from "./run-work.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
-import { FoldSymbol, StepSymbol } from "./ui-symbols.tsx";
+import {
+  ChapterSymbol, FoldSymbol, GlobeSymbol, MemorySymbol, SearchSymbol, SkillSymbol, WindowSymbol,
+} from "./ui-symbols.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The words of the live line when no step works and no text grows. */
 export const PROCESSING_WORDS = "正在处理…";
+
+/**
+ * The symbol of the kind of a step of a Run, 14 px: a page for a Chapter read, the magnifier for a search of the
+ * manuscript or of the Memory, the bookmark for a Memory read, the spark for a Skill, a globe for a web search, and a
+ * window for a web page.
+ */
+function StepSymbol({ kind }: { kind: ToolUseInspect["kind"] }) {
+  switch (kind) {
+    case "chapter_read": return <ChapterSymbol size={14} />;
+    case "keyword_search": case "hybrid_search": case "memory_search": return <SearchSymbol size={14} />;
+    case "memory_read": return <MemorySymbol size={14} />;
+    case "skill_load": return <SkillSymbol size={14} />;
+    case "web_search": return <GlobeSymbol size={14} />;
+    case "web_fetch": return <WindowSymbol size={14} />;
+  }
+}
 
 /** The symbol of a step: the symbol of the kind of a Tool Use, or the mark of a Subrun with its state. */
 function StepMark({ step }: { step: WorkStep }) {
