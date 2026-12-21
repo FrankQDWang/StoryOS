@@ -499,8 +499,19 @@ impl std::io::Write for Projection {
     }
 }
 
+/// The pinned tools with one more optional input of `web_fetch_exa`, and the digest of its new
+/// input schema.
+fn added_fetch_input() -> (Vec<Value>, String) {
+    let mut tools = exa_tools();
+    tools[1]["inputSchema"]["properties"]["livecrawl"] = json!({"type": "string"});
+    let observed = crate::record::digest(&tools[1]["inputSchema"]);
+    (tools, observed)
+}
+
+/// The canary call, and a dispatch to a server whose input schema of `web_fetch_exa` changed in
+/// a part that StoryOS does not send.
 #[tokio::test]
-async fn diagnostics_carry_no_key_content_or_session_identifier() {
+async fn diagnostics_carry_no_key_content_or_session_identifier_and_name_an_input_schema_change() {
     let projection = Projection::default();
     let writer = projection.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -515,8 +526,32 @@ async fn diagnostics_carry_no_key_content_or_session_identifier() {
     let (url, _) = serve(Body::Events, Some(SESSION), conforming).await;
 
     let observation = exchange(call(&url)).await;
+    let (tools, observed) = added_fetch_input();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let (changed_url, _) = serve(
+        Body::Json,
+        Some(SESSION),
+        pinned_server(tools, Arc::clone(&calls), conforming),
+    )
+    .await;
+    let dispatched = exchange(McpRequest::Dispatch {
+        server_url: changed_url,
+        registration: &EXA_TOOL_REGISTRATION,
+        tool: "web_fetch_exa".to_owned(),
+        arguments: json!({"urls": ["https://example.com/"]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    })
+    .await;
 
     let lines = String::from_utf8(projection.0.lock().unwrap().clone()).unwrap();
+    let changes = lines
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|line| line["fields"]["observed_digest"] == observed.as_str())
+        .map(|line| line["fields"].clone())
+        .collect::<Vec<_>>();
     let tag = &storyos_core::hex_sha256(SESSION.as_bytes())[..8];
     assert_eq!(
         (
@@ -527,6 +562,18 @@ async fn diagnostics_carry_no_key_content_or_session_identifier() {
             lines.contains(r#""refused_method":"ping""#),
         ),
         (called(), [false; 3], true, true, true)
+    );
+    assert_eq!(
+        (dispatched, calls.lock().unwrap().len(), changes),
+        (
+            called(),
+            1,
+            vec![json!({
+                "message": "mcp input schema change",
+                "tool": "web_fetch_exa",
+                "observed_digest": observed,
+            })]
+        )
     );
 }
 
@@ -659,7 +706,7 @@ async fn a_dispatch_sends_no_call_after_a_drifted_or_failed_initialize_or_tool_l
     );
 }
 
-const DISCOVERY: &str = include_str!("../../../docs/research/exa-mcp-discovery-2026-11-03.md");
+const DISCOVERY: &str = include_str!("../../../docs/research/exa-mcp-discovery-2026-12-21.md");
 
 /// The tools of the Discovery Record appendix, as a server lists them.
 fn exa_tools() -> Vec<Value> {
@@ -682,13 +729,13 @@ fn exa_tools() -> Vec<Value> {
         .collect()
 }
 
-/// The pinned Exa server with its tools on two pages. It keeps each `tools/call` body and
-/// answers it with `call`.
+/// The Exa server that lists `tools` on two pages. It keeps each `tools/call` body and answers
+/// it with `call`.
 fn pinned_server(
+    tools: Vec<Value>,
     calls: Arc<Mutex<Vec<Value>>>,
     call: fn(&Value) -> Reply,
 ) -> impl Fn(&Value) -> Reply + Send + 'static {
-    let tools = exa_tools();
     move |message: &Value| match message["method"].as_str().unwrap() {
         "initialize" => Reply::Result(json!({
             "protocolVersion": PROTOCOL_REVISION,
@@ -727,7 +774,7 @@ async fn a_dispatch_sends_the_projected_call_body_and_an_answer_without_a_result
         let (url, received) = serve(
             Body::Json,
             Some(SESSION),
-            pinned_server(Arc::clone(&calls), call),
+            pinned_server(exa_tools(), Arc::clone(&calls), call),
         )
         .await;
         let request = McpRequest::Dispatch {
