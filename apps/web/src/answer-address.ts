@@ -1,8 +1,9 @@
 import type { Code, Construct, Effects, Extension, State, TokenizeContext } from "micromark-util-types";
 
 /**
- * An address in the text of an answer: `http://` or `https://`, then each character up to white space, `<`, or a
- * Chinese or full-width punctuation mark of `ENDS`. ASCII punctuation at its end is text, as in GFM. The address is
+ * An address in the text of an answer: `http://` or `https://`, then each character up to white space, `<`, `*`, a `)`
+ * that closes no `(` of the address, or a Chinese or full-width punctuation mark of `ENDS`. ASCII punctuation at its
+ * end is text, as in GFM. The address is
  * one token, so the parser reads the text after it as Markdown, and an emphasis mark in it stays in it. An address that
  * starts with `www.` is text. The tokens are those of a CommonMark autolink, so the tree has a link with the address as
  * its text.
@@ -16,15 +17,15 @@ const codes = (marks: string) => new Set([...marks].map(codeOf));
 // The set has no `·` and no dash, because the name of a page can have them.
 const ENDS = codes("，。、；：？！（）［］【】《》〈〉「」『』〔〕“”‘’…");
 // The ASCII punctuation that is text at the end of an address (GFM).
-const TRAIL = codes("!\"')*,.:;?]_~");
+const TRAIL = codes("!\"',.:;?]_~");
 const PREFIX = "http";
 
-// A negative code is a line ending, a tab, or a virtual space.
-const ends = (code: Code) => code === null || code < 0 || code === codeOf("<") || ENDS.has(code)
-  || /\s/u.test(String.fromCharCode(code));
+// A negative code is a line ending, a tab, or a virtual space. A `*` is an emphasis mark, and a `)` that closes no
+// `(` of the address is the end of a bracket around it.
+const ends = (code: Code, opened: number) => code === null || code < 0 || code === codeOf("<") || ENDS.has(code)
+  || code === codeOf("*") || code === codeOf(")") && opened === 0 || /\s/u.test(String.fromCharCode(code));
 const asciiAlphanumeric = (code: Code) => code !== null && /[A-Za-z0-9]/.test(String.fromCharCode(code));
 
-const trail: Construct = { partial: true, tokenize: tokenizeTrail };
 const address: Construct = { name: "webAddress", tokenize: tokenizeAddress };
 
 function tokenizeAddress(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
@@ -64,11 +65,10 @@ function tokenizeAddress(this: TokenizeContext, effects: Effects, ok: State, nok
   }
 
   function path(code: Code): State | undefined {
-    if (ends(code)) return done(code);
+    if (ends(code, opened)) return done(code);
     if (code === codeOf("(")) opened++;
-    // A `)` that closes a `(` of the address is in it.
-    if (code === codeOf(")") && opened > 0) opened--;
-    else if (TRAIL.has(code!)) return effects.check(trail, done, inside)(code);
+    if (code === codeOf(")")) opened--;
+    if (TRAIL.has(code!)) return effects.check({ partial: true, tokenize: trailOf(opened) }, done, inside)(code);
     return inside(code);
   }
 
@@ -85,20 +85,22 @@ function tokenizeAddress(this: TokenizeContext, effects: Effects, ok: State, nok
 }
 
 /**
- * Succeeds when only ASCII punctuation of `TRAIL` comes before the end of the address. A `]` before `(` or `[` is the
- * end of the label of a link.
+ * The construct that succeeds when only ASCII punctuation of `TRAIL` comes before the end of an address with `opened`
+ * open brackets. A `]` before `(` or `[` is the end of the label of a link.
  */
-function tokenizeTrail(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
-  return more;
+function trailOf(opened: number) {
+  return function tokenizeTrail(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
+    return more;
 
-  function more(code: Code): State | undefined {
-    if (ends(code)) return ok(code);
-    if (!TRAIL.has(code!)) return nok(code);
-    effects.consume(code);
-    return code === codeOf("]") ? afterBracket : more;
-  }
+    function more(code: Code): State | undefined {
+      if (ends(code, opened)) return ok(code);
+      if (!TRAIL.has(code!)) return nok(code);
+      effects.consume(code);
+      return code === codeOf("]") ? afterBracket : more;
+    }
 
-  function afterBracket(code: Code): State | undefined {
-    return code === codeOf("(") || code === codeOf("[") ? ok(code) : more(code);
-  }
+    function afterBracket(code: Code): State | undefined {
+      return code === codeOf("(") || code === codeOf("[") ? ok(code) : more(code);
+    }
+  };
 }
