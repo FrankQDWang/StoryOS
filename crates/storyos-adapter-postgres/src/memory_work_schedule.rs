@@ -1,6 +1,7 @@
-//! The schedule of background Memory work in the store (ADR 0094): the due writes in the
-//! transactions of the settlements, and the Worker claim of a due row. The claim, the decision,
-//! the start of the capture or the pass, and the empty due time are one transaction. Thus a
+//! The schedule of background Memory work in the store (ADR 0094): the due writes of the rows of a
+//! Project in the transactions of the settlements (`memory_work_due` writes the rows of a
+//! Conversation), and the Worker claim of a due row. The claim, the decision, the start of the
+//! capture or the pass, and the empty due time are one transaction. Thus a
 //! Worker that stops before the commit leaves the row due, and a second delivery starts no second
 //! capture for the same messages and no second pass. No record of this work has message text
 //! outside the input of the capture (ADR 0047).
@@ -9,139 +10,24 @@ use std::time::SystemTime;
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    ClaimedAgentRun, ClaimedMemoryWork, CompleteAgentRunError, MemoryCaptureSource,
-    MemoryWorkOutcome, MemoryWorkScheduleStore, MemoryWorkSource, ProjectId, ProjectReadError,
-    ProjectScope, UserId,
+    ClaimedMemoryWork, MemoryCaptureSource, MemoryWorkOutcome, MemoryWorkScheduleStore,
+    MemoryWorkSource, ProjectId, ProjectReadError, ProjectScope, UserId,
 };
 use storyos_core::{
     ConsolidationFacts, ConsolidationSkip, ConversationCaptureFacts, ConversationCaptureSkip,
     ConversationRole, ConversationRunMessages, IntentPassFacts, IntentPassSkip,
 };
 
-use crate::agent_run_work::complete_unavailable;
 use crate::connection_pool::PooledClient;
 use crate::export_work::set_worker_scope;
 use crate::{PostgresProjectReader, read_error};
 
 /// The kind of the schedule row of a Project Conversation.
-const CONVERSATION_CAPTURE: &str = "conversation_capture";
+pub(crate) const CONVERSATION_CAPTURE: &str = "conversation_capture";
 /// The kind of the schedule row of the consolidation pass of a Project.
 const CONSOLIDATION: &str = "consolidation";
 /// The kind of the schedule row of the intent pass of a Project (ADR 0101).
 const INTENT_PASS: &str = "intent_pass";
-
-/// Sets the due time of the schedule row of the Conversation of the completed Run of the author
-/// `claim`, in the transaction of its settlement. A background Run has no Conversation, so it
-/// writes no row.
-pub(crate) async fn mark_conversation_due(
-    client: &Client,
-    claim: &ClaimedAgentRun,
-) -> Result<(), CompleteAgentRunError> {
-    let settled_at: SystemTime = client
-        .query_one("SELECT clock_timestamp()", &[])
-        .await
-        .map_err(complete_unavailable)?
-        .get(/*idx*/ 0);
-    client
-        .execute(
-            "INSERT INTO storyos.memory_work_schedules
-               (owner_user_id, project_id, work_kind, source_id, conversation_id, due_at)
-             SELECT run.owner_user_id, run.project_id, $4, run.conversation_id,
-                    run.conversation_id, $5
-               FROM storyos.agent_runs AS run
-              WHERE (run.owner_user_id, run.project_id, run.run_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                AND run.run_kind = 'author'
-             ON CONFLICT (owner_user_id, project_id, work_kind, source_id)
-             DO UPDATE SET due_at = EXCLUDED.due_at",
-            &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
-                &claim.run_id,
-                &CONVERSATION_CAPTURE,
-                &storyos_core::conversation_capture_due(settled_at),
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    Ok(())
-}
-
-/// Sets the due time of the schedule row of the Conversation of the capture `capture_id` that
-/// settles with `outcome`, in the transaction of its settlement. A Chapter capture has no row of a
-/// Conversation.
-pub(crate) async fn mark_due_after_capture(
-    client: &Client,
-    claim: &ClaimedAgentRun,
-    capture_id: &str,
-    outcome: storyos_core::CaptureOutcome,
-) -> Result<(), CompleteAgentRunError> {
-    let keys: [&(dyn tokio_postgres::types::ToSql + Sync); 3] = [
-        &claim.project_scope.owner_user_id.as_ref(),
-        &claim.project_scope.project_id.as_ref(),
-        &capture_id,
-    ];
-    let Some(row) = client
-        .query_opt(
-            concat!(
-                "SELECT capture.conversation_id::text,
-                    EXISTS (SELECT 1 FROM ",
-                crate::agent_run_path::run_path_rows!(
-                    "$1::text::uuid",
-                    "$2::text::uuid",
-                    crate::agent_run_path::newest_conversation_run!(
-                        "$1::text::uuid",
-                        "$2::text::uuid",
-                        "(SELECT source.conversation_id FROM storyos.memory_captures AS source
-                           WHERE (source.owner_user_id, source.project_id, source.capture_id) =
-                                 ($1::text::uuid, $2::text::uuid, $3::text::uuid))"
-                    )
-                ),
-                " AS path
-                              JOIN storyos.agent_runs AS run
-                                ON (run.owner_user_id, run.project_id, run.run_id) =
-                                   (capture.owner_user_id, capture.project_id, path.run_id)
-                             WHERE run.conversation_id = capture.conversation_id
-                               AND run.status = 'completed'
-                               AND run.run_id > capture.last_run_id),
-                    clock_timestamp()
-               FROM storyos.memory_captures AS capture
-              WHERE (capture.owner_user_id, capture.project_id, capture.capture_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                AND capture.source_kind = 'conversation'"
-            ),
-            &keys,
-        )
-        .await
-        .map_err(complete_unavailable)?
-    else {
-        return Ok(());
-    };
-    let conversation_id: String = row.get(/*idx*/ 0);
-    let Some(due_at) =
-        storyos_core::capture_settlement_due(outcome, row.get(/*idx*/ 1), row.get(/*idx*/ 2))
-    else {
-        return Ok(());
-    };
-    client
-        .execute(
-            "INSERT INTO storyos.memory_work_schedules
-               (owner_user_id, project_id, work_kind, source_id, conversation_id, due_at)
-             VALUES ($1::text::uuid, $2::text::uuid, $3, $4::text::uuid, $4::text::uuid, $5)
-             ON CONFLICT (owner_user_id, project_id, work_kind, source_id)
-             DO UPDATE SET due_at = EXCLUDED.due_at",
-            &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
-                &CONVERSATION_CAPTURE,
-                &conversation_id,
-                &due_at,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?;
-    Ok(())
-}
 
 /// Sets the due time of the consolidation row of the Project of `scope` by the rule of Core, in the
 /// transaction of the settlement of a capture that stored observations or of a pass with each
@@ -149,7 +35,7 @@ pub(crate) async fn mark_due_after_capture(
 pub(crate) async fn mark_consolidation_due(
     client: &Client,
     scope: &ProjectScope,
-) -> Result<(), CompleteAgentRunError> {
+) -> Result<(), tokio_postgres::Error> {
     let keys = [scope.owner_user_id.as_ref(), scope.project_id.as_ref()];
     let row = client
         .query_one(
@@ -161,8 +47,7 @@ pub(crate) async fn mark_consolidation_due(
                       WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid))",
             &[&keys[0], &keys[1]],
         )
-        .await
-        .map_err(complete_unavailable)?;
+        .await?;
     let Some(due_at) =
         storyos_core::consolidation_due(row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2))
     else {
@@ -177,8 +62,7 @@ pub(crate) async fn mark_consolidation_due(
              DO UPDATE SET due_at = EXCLUDED.due_at",
             &[&keys[0], &keys[1], &CONSOLIDATION, &due_at],
         )
-        .await
-        .map_err(complete_unavailable)?;
+        .await?;
     Ok(())
 }
 

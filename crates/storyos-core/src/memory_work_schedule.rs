@@ -35,6 +35,24 @@ pub fn capture_settlement_due(
     (moves_last_run && later_run).then_some(settled_at)
 }
 
+/// Whether the row of a Conversation with an empty due time can become due by an event that is not
+/// the completion of a Run of the author: the Run of the author that binds a new route (issue
+/// 2522), and the settlement of a Run of the author that did not complete. `newest` is the
+/// outcome of the newest capture of the Conversation, and `later_run` is the fact of
+/// `capture_settlement_due` for it. After `failed` or `step_limit`, the Host starts no capture for
+/// the same messages by itself, so the row stays empty until a completed Run comes after the last
+/// Run that the capture read.
+pub fn empty_conversation_row_may_be_due(
+    newest: Option<crate::CaptureOutcome>,
+    later_run: bool,
+) -> bool {
+    let stopped = matches!(
+        newest,
+        Some(crate::CaptureOutcome::Failed | crate::CaptureOutcome::StepLimit)
+    );
+    !stopped || later_run
+}
+
 /// The facts of one claimed schedule row of a Conversation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConversationCaptureFacts {
