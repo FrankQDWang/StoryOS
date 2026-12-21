@@ -36,10 +36,15 @@ pub(super) async fn load_agent_run(
                           THEN attempt.payload - 'evidence' #- '{wire,serialized_payload}'
                           ELSE attempt.payload END)::text,
                     settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
-                    registration.model_kind
+                    registration.model_kind,
+                    to_char(receipt.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
                FROM storyos.agent_runs AS run
                JOIN storyos.model_registration_revisions AS registration
                  ON registration.model_registration_revision = run.model_registration_revision
+               JOIN storyos.domain_receipts AS receipt
+                 ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
+                    (run.owner_user_id, run.project_id, run.receipt_id)
                LEFT JOIN storyos.conversation_memory_settings AS settings
                  ON (settings.owner_user_id, settings.project_id, settings.conversation_id,
                      settings.memory_settings_revision) =
@@ -165,6 +170,8 @@ pub(super) async fn load_agent_run(
             }),
         run_id: row.get(3),
         status,
+        started_at: row.get(/*idx*/ 18),
+        ended_at: row.get(/*idx*/ 19),
         steering_inputs: reads.steering_inputs,
         context: storyos_application::AgentRunContext {
             joinable_block_ids: payload
@@ -187,6 +194,7 @@ pub(super) async fn load_agent_run(
         tool_uses: None,
         plan: None,
         subruns: None,
+        timeline: None,
         run_preview: None,
         model,
         compactions: reads.compactions,
@@ -228,6 +236,10 @@ pub(super) async fn load_agent_run(
         record.tool_uses = Some(shown.tool_uses);
         record.plan = shown.plan;
         record.subruns = shown.subruns;
+        record.timeline = Some(crate::agent_run_timeline::timeline(
+            shown.timeline_calls,
+            &record.steering_inputs,
+        )?);
         record.run_preview = current.run_preview;
     }
     Box::pin(super::read_groups::answer_reads(

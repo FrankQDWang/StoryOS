@@ -24,13 +24,7 @@ pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<ToolUse> {
     let calls: Vec<StoredManuscriptCall<'_>> = stored
         .iter()
         .filter(|call| TOOL_USE_REVISIONS.contains(&call.tool_spec_revision.as_str()))
-        .map(|call| StoredManuscriptCall {
-            tool_spec_revision: &call.tool_spec_revision,
-            state: call.state,
-            arguments: &call.arguments,
-            result_text: call.result_text.as_deref(),
-            memory_entry_id: call.memory_entry_id.as_deref(),
-        })
+        .map(StoredCall::manuscript_call)
         .collect();
     storyos_core::tool_uses(&calls)
 }
@@ -48,6 +42,7 @@ pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>>
 }
 
 pub(crate) struct StoredCall {
+    pub(crate) tool_call_id: String,
     /// The RunStep of the call and its position in the RunStep.
     pub(crate) decision_position: u64,
     pub(crate) call_position: u64,
@@ -58,6 +53,18 @@ pub(crate) struct StoredCall {
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
+}
+
+impl StoredCall {
+    pub(crate) fn manuscript_call(&self) -> StoredManuscriptCall<'_> {
+        StoredManuscriptCall {
+            tool_spec_revision: &self.tool_spec_revision,
+            state: self.state,
+            arguments: &self.arguments,
+            result_text: self.result_text.as_deref(),
+            memory_entry_id: self.memory_entry_id.as_deref(),
+        }
+    }
 }
 
 /// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, in the
@@ -80,7 +87,7 @@ pub(crate) async fn stored_calls(
                          WHEN call.tool_spec_revision = ANY($6::text[])
                          THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     call.decision_position::text AS run_step, call.call_position::text AS place,
-                    read.memory_entry_id::text
+                    read.memory_entry_id::text, call.tool_call_id::text
                FROM storyos.tool_calls AS call
                LEFT JOIN storyos.memory_entry_reads AS read
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =
@@ -107,6 +114,7 @@ pub(crate) async fn stored_calls(
             )))
         })?;
         stored.push(StoredCall {
+            tool_call_id: row.get(/*idx*/ 7),
             decision_position: (row.get::<_, &str>(/*idx*/ 4).parse())
                 .map_err(agent_run_parse_error)?,
             call_position: (row.get::<_, &str>(/*idx*/ 5).parse())

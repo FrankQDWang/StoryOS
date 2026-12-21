@@ -24,19 +24,19 @@ macro_rules! text_entry {
 }
 pub(crate) use text_entry;
 
-/// The Subrun Requests of the Run `run_id` in the order of their calls, or `None` when the Run
-/// has none. A refused `start_subrun` call has no Subrun Request.
+/// The Subrun Requests of the Run `run_id` in the order of their calls, each with the RunStep
+/// and the call position of its call. A refused `start_subrun` call has no Subrun Request.
 pub(crate) async fn load_entries(
     client: &Client,
     scope: &ProjectScope,
     run_id: &str,
-) -> Result<Option<Vec<SubrunEntry>>, CreateAgentRunError> {
+) -> Result<Vec<(u64, u64, SubrunEntry)>, CreateAgentRunError> {
     let rows = client
         .query(
             concat!(
                 "SELECT request.subrun_run_id::text, request.title, ",
                 subrun_end_columns!(),
-                " FROM storyos.subrun_requests AS request
+                ", call.decision_position::text, call.call_position::text FROM storyos.subrun_requests AS request
                   JOIN storyos.tool_calls AS call
                     ON (call.owner_user_id, call.project_id, call.tool_call_id) =
                        (request.owner_user_id, request.project_id, request.parent_tool_call_id)
@@ -58,13 +58,18 @@ pub(crate) async fn load_entries(
         .map_err(agent_run_database_error)?;
     let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
-        entries.push(SubrunEntry {
+        let entry = SubrunEntry {
             subrun_id: row.get(/*idx*/ 0),
             title: row.get(/*idx*/ 1),
             state: storyos_core::subrun_state(subrun_end(row, 2).ok_or_else(damaged)?),
-        });
+        };
+        entries.push((
+            position(row.get(/*idx*/ 5))?,
+            position(row.get(/*idx*/ 6))?,
+            entry,
+        ));
     }
-    Ok((!entries.is_empty()).then_some(entries))
+    Ok(entries)
 }
 
 /// The record of the Subrun `subrun_id`, or `None` when the Project has no Subrun Request with
@@ -159,14 +164,11 @@ pub(crate) async fn read(
         crate::agent_run_tool_uses::stored_calls(client, scope, subrun_id, &revisions).await?;
     let calls: Vec<(u64, u64, StoredManuscriptCall<'_>)> = (stored.iter())
         .map(|call| {
-            let stored = StoredManuscriptCall {
-                tool_spec_revision: &call.tool_spec_revision,
-                state: call.state,
-                arguments: &call.arguments,
-                result_text: call.result_text.as_deref(),
-                memory_entry_id: call.memory_entry_id.as_deref(),
-            };
-            (call.decision_position, call.call_position, stored)
+            (
+                call.decision_position,
+                call.call_position,
+                call.manuscript_call(),
+            )
         })
         .collect();
     let state = storyos_core::subrun_state(end);

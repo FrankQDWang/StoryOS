@@ -2259,6 +2259,70 @@
       },
       "type": "object"
     },
+    "RunTimelineItemInspect": {
+      "description": "One item of the Run Timeline. The `kind` tag names the item, so a later kind, for example a\nWork Note before the Tool Use of its call, is one more variant.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One Tool Use. `tool_call_id` is the ToolCall that the research source read of the Run also\ngives for each source of that call.",
+          "properties": {
+            "kind": {
+              "const": "tool_use",
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "tool_use": {
+              "$ref": "#/$defs/ToolUseInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id",
+            "tool_use"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Steering Input of the Run.",
+          "properties": {
+            "kind": {
+              "const": "steering_input",
+              "type": "string"
+            },
+            "steering_input": {
+              "$ref": "#/$defs/AgentRunSteeringInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "steering_input"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Subrun Request of the Run.",
+          "properties": {
+            "kind": {
+              "const": "subrun",
+              "type": "string"
+            },
+            "subrun": {
+              "$ref": "#/$defs/SubrunEntryInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "subrun"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "SelectionCoordinateProfile": {
       "enum": [
         "storyos.editor.utf16-code-unit.v1"
@@ -2916,6 +2980,13 @@
     "decision": {
       "$ref": "#/$defs/OptionalDecisionInspect"
     },
+    "ended_at": {
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "evidence": {
       "items": {
         "$ref": "#/$defs/AttemptEvidence"
@@ -2998,6 +3069,10 @@
         "null"
       ]
     },
+    "started_at": {
+      "format": "date-time",
+      "type": "string"
+    },
     "status": {
       "$ref": "#/$defs/AgentRunStatus"
     },
@@ -3012,6 +3087,16 @@
         "$ref": "#/$defs/SubrunEntryInspect"
       },
       "maxItems": 4,
+      "minItems": 1,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "timeline": {
+      "items": {
+        "$ref": "#/$defs/RunTimelineItemInspect"
+      },
       "minItems": 1,
       "type": [
         "array",
@@ -3045,6 +3130,7 @@
     "steering_inputs",
     "run_id",
     "status",
+    "started_at",
     "context",
     "decision",
     "model_attempt",

@@ -16,6 +16,7 @@ use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
 
 use crate::agent_run_results::CallResult;
 use crate::agent_run_successor::SuccessorSelection;
+use crate::agent_run_timeline::PlacedCall;
 use crate::create_agent_run::own_failure;
 use crate::statement_cache::Client;
 
@@ -48,6 +49,7 @@ pub(super) struct ShownReads {
     pub(super) tool_uses: Vec<ToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Option<Vec<SubrunEntry>>,
+    pub(super) timeline_calls: Vec<PlacedCall>,
     pub(super) last_proposed_edit: Option<tokio_postgres::Row>,
     pub(super) research_artifacts: Vec<tokio_postgres::Row>,
 }
@@ -62,6 +64,7 @@ pub(super) struct Shown {
     pub(super) tool_uses: Vec<ToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Option<Vec<SubrunEntry>>,
+    pub(super) timeline_calls: Vec<PlacedCall>,
 }
 
 /// The first group: each read of the Run `run_id` that needs only the Run ID or the
@@ -187,13 +190,16 @@ pub(super) async fn shown_reads(
     let call_results = call_results?;
     let selection = selection?;
     let calls = calls?;
+    let subruns = subruns?;
     Ok(ShownReads {
         counted_answer,
         call_results,
         skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
         plan: crate::agent_run_tool_uses::plan(&calls),
-        subruns: subruns?,
+        timeline_calls: crate::agent_run_timeline::call_items(&calls, &subruns),
+        subruns: (!subruns.is_empty())
+            .then(|| subruns.into_iter().map(|(_, _, entry)| entry).collect()),
         last_proposed_edit: last_proposed_edit?,
         research_artifacts: research_artifacts?,
     })
@@ -239,6 +245,7 @@ pub(super) fn shown(
         tool_uses: reads.tool_uses,
         plan: reads.plan,
         subruns: reads.subruns,
+        timeline_calls: reads.timeline_calls,
     })
 }
 

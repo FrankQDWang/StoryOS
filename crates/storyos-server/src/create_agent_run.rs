@@ -181,15 +181,12 @@ pub(super) async fn read_agent_run(
         steering_inputs: record
             .steering_inputs
             .into_iter()
-            .map(|input| contracts::AgentRunSteeringInspect {
-                steering_input_id: input.steering_input_id,
-                input_position: input.input_position,
-                author_message: input.author_message,
-                input_snapshot_id: input.input_snapshot_id,
-                model_attempt_id: input.model_attempt_id,
-            })
+            .map(steering_input)
             .collect(),
         status: storyos_application::wire_agent_run_status(record.status),
+        started_at: record.started_at,
+        ended_at: record.ended_at,
+        timeline: super::agent_run_shown::timeline(record.timeline),
         context: inspect_context(&record.context, record.adapter),
         decision: inspect_decision(&record.decision),
         results: record.results,
@@ -987,4 +984,16 @@ pub(super) fn agent_run_read_error(error: CreateAgentRunError) -> ApiError {
         CreateAgentRunError::BindingConflict => ProjectCommandError::BindingConflict,
         CreateAgentRunError::Unavailable(source) => ProjectCommandError::Unavailable(source),
     })
+}
+
+pub(super) fn steering_input(
+    input: storyos_application::AgentRunSteeringInspect,
+) -> contracts::AgentRunSteeringInspect {
+    contracts::AgentRunSteeringInspect {
+        steering_input_id: input.steering_input_id,
+        input_position: input.input_position,
+        author_message: input.author_message,
+        input_snapshot_id: input.input_snapshot_id,
+        model_attempt_id: input.model_attempt_id,
+    }
 }
