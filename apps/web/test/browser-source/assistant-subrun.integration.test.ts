@@ -6,7 +6,8 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
-import { runAnswers, SubrunList } from "../../src/subrun-list.tsx";
+import { RunWorkList } from "../../src/run-work-list.tsx";
+import { runAnswers } from "../../src/subrun-list.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -32,7 +33,7 @@ type State = "working" | "completed" | "no_result" | "stopped";
 const entry = (suffix: number, state: State, title = "通读前五章") => ({ subrun_id: id(suffix), title, state });
 const FOUR = [entry(0x20, "working", LONG_TITLE), entry(0x21, "completed"), entry(0x22, "no_result", "查名字"),
   entry(0x23, "stopped", "查时间")];
-const LINES = { working: "正在通读前文", completed: "已通读前文", no_result: "通读前文没有得出结论", stopped: "已停止" };
+const STATES = { working: "进行中", completed: "已完成", no_result: "没有结论", stopped: "已停止" };
 
 /** One read of a Run with `status`, with the plan and the Subruns of `extra`. */
 function read(status: "claimed" | "completed", extra: { plan?: object[]; subruns?: object[] } = {}) {
@@ -255,11 +256,15 @@ afterEach(() => {
   expect(used.map((watch) => watch.open)).toEqual(used.map(() => 0));
 });
 
-/** Line 1, line 2, and the state attribute of each card. */
+/** The state words, the text, and the state attribute of each Subrun line. */
 function shownCards(cards: Element[]) {
-  return cards.map(card => [card.querySelector(".assistant-subrun-state")?.textContent,
-    card.querySelector(".assistant-subrun-title")?.textContent, card.getAttribute("data-subrun-state")]);
+  return cards.map(card => [card.querySelector(".work-state")?.textContent,
+    card.querySelector(".work-text")?.textContent, card.getAttribute("data-subrun-state")]);
 }
+
+/** The state words, the text, and the state of each Subrun line of `entries`. */
+const lines = (entries: readonly { state: State; title: string }[]) =>
+  entries.map(({ state, title }) => [STATES[state], `子任务：${title}`, state]);
 
 /** The heading, the state text, and the text of each section of the drawer. */
 function shownDrawer(drawer: Element | null) {
@@ -268,70 +273,62 @@ function shownDrawer(drawer: Element | null) {
       [...section.children].map(child => child.textContent))];
 }
 
-// ADR 0103: while the Run works, the cards are below the status line and the plan list; after the end,
-// they are above the first result. The marks of the four states differ in shape, not in colour alone.
-it("shows one card for each state below the status line and the plan, and above the first result after the end",
+// ADR 0143: a Subrun entry is one line of its group, with its state. While the Run works, the live line names the
+// Subrun that works, above the plan; after the end, the folded line of the group is below the plan and above the first
+// result. The marks of the four states differ in shape, not in colour alone.
+it("shows each Subrun as one line with its state in its group, above the plan while the Run works and below it after",
   async () => {
     const withPlan = await renderPanel(RUNS[0]!, [read("claimed", { plan: PLAN, subruns: FOUR }),
       read("completed", { plan: PLAN, subruns: FOUR })]);
     try {
-      const working = withPlan.current();
       // The width of the assistant panel, so that the long title does not fit on one line.
       withPlan.panel.host.style.width = "360px";
+      const work = () => withPlan.current()?.querySelector("[data-assistant-work]");
+      const live = work()?.querySelector("[data-assistant-run-status]");
+      await withPlan.click(live);
       const marks = withPlan.cards().map(card => {
         const style = getComputedStyle(card.querySelector(".assistant-subrun-mark")!);
         return [style.borderRadius, style.transform, style.borderStyle, style.backgroundColor !== "rgba(0, 0, 0, 0)"]
           .join(" ");
       });
-      const title = withPlan.cards()[0]!.querySelector<HTMLElement>(".assistant-subrun-title")!;
-      const during = [shownCards(withPlan.cards()), new Set(marks).size,
-        working?.querySelector("[data-assistant-run-status]")?.nextElementSibling?.hasAttribute("data-assistant-plan"),
-        working?.querySelector("[data-assistant-plan]")?.nextElementSibling?.className,
+      const title = withPlan.cards()[0]!.querySelector<HTMLElement>(".work-text")!;
+      const during = [live?.textContent, live?.getAttribute("aria-expanded"), shownCards(withPlan.cards()),
+        new Set(marks).size, work()?.nextElementSibling?.hasAttribute("data-assistant-plan"),
         title.scrollWidth > title.clientWidth, getComputedStyle(title).textOverflow];
       await withPlan.tick();
-      const list = withPlan.current()?.querySelector(".assistant-subruns");
-      const after = [shownCards(withPlan.cards()), list?.previousElementSibling?.hasAttribute("data-assistant-plan"),
-        list?.nextElementSibling?.textContent, withPlan.current()?.querySelector("[data-assistant-run-status]") ?? null];
+      const after = [work()?.querySelector("[data-assistant-steps]")?.textContent, shownCards(withPlan.cards()),
+        work()?.previousElementSibling?.hasAttribute("data-assistant-plan"), work()?.nextElementSibling?.textContent,
+        withPlan.current()?.querySelector("[data-assistant-run-status]") ?? null];
 
       expect([during, after, withPlan.unexpected]).toEqual([
-        [FOUR.map(({ state, title: text }) => [LINES[state], text, state]), 4, true, "assistant-subruns", true,
-          "ellipsis"],
-        [FOUR.map(({ state, title: text }) => [LINES[state], text, state]), true, ANSWER, null], []]);
+        [`正在做子任务「${LONG_TITLE}」…`, "true", lines(FOUR), 4, true, true, "ellipsis"],
+        ["做了 4 步", lines(FOUR), true, ANSWER, null], []]);
     } finally {
       await withPlan.panel.close();
     }
-    const noPlan = await renderPanel(RUNS[1]!, [read("claimed", { subruns: FOUR })]);
-    try {
-      const status = noPlan.current()?.querySelector("[data-assistant-run-status]");
+  });
 
-      expect([status?.nextElementSibling?.className, shownCards(noPlan.cards()), noPlan.unexpected])
-        .toEqual(["assistant-subruns", FOUR.map(({ state, title: text }) => [LINES[state], text, state]), []]);
+// The lines keep the order of the read, and an earlier turn shows its folded line above its results.
+it("shows two Subrun lines in the order of the read, and the folded line of an earlier turn above its results",
+  async () => {
+    const two = [entry(0x24, "completed", "查名字"), entry(0x25, "working", "查时间")];
+    const earlier = { ...read("completed", { subruns: [entry(0x26, "completed", "通读前五章")] }), run_id: EARLIER };
+    const shown = await renderPanel(RUNS[2]!, [read("claimed", { subruns: two })], { earlier });
+    try {
+      const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
+      const work = turn?.querySelector("[data-assistant-work]");
+
+      expect([shownCards(shown.cards()), shownCards(shown.cards(turn)), work?.textContent,
+        work?.nextElementSibling?.textContent, shown.unexpected]).toEqual([
+        lines(two), lines([entry(0x26, "completed", "通读前五章")]), "做了 1 步子任务：通读前五章已完成", ANSWER, []]);
     } finally {
-      await noPlan.panel.close();
+      await shown.panel.close();
     }
   });
 
-// The cards keep the order of the read, and an earlier turn shows its cards above its results.
-it("shows two cards in the order of the read, and the cards of an earlier turn above its results", async () => {
-  const two = [entry(0x24, "completed", "查名字"), entry(0x25, "working", "查时间")];
-  const earlier = { ...read("completed", { subruns: [entry(0x26, "completed", "通读前五章")] }), run_id: EARLIER };
-  const shown = await renderPanel(RUNS[2]!, [read("claimed", { subruns: two })], { earlier });
-  try {
-    const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
-    const list = turn?.querySelector(".assistant-subruns");
-
-    expect([shownCards(shown.cards()), shownCards(shown.cards(turn)), list?.nextElementSibling?.textContent,
-      shown.unexpected]).toEqual([
-      [[LINES.completed, "查名字", "completed"], [LINES.working, "查时间", "working"]],
-      [[LINES.completed, "通读前五章", "completed"]], ANSWER, []]);
-  } finally {
-    await shown.panel.close();
-  }
-});
-
 // The drawer has the heading, the state text, the brief, one line for each entry form (two `chapter_read` entries that
 // follow one another are one line), and the answer of a completed Subrun. It closes in three ways, and the focus goes
-// into the drawer and back to the card.
+// into the drawer and back to the Subrun line.
 it("opens the drawer with the record, and closes it with the button, the dim layer, and Escape", async () => {
   const subrun = id(0x27);
   const steps = [{ kind: "text", text: "先找名字。" },
@@ -345,6 +342,8 @@ it("opens the drawer with the record, and closes it with the button, the dim lay
   const shown = await renderPanel(RUNS[3]!, [read("completed", { subruns: [entry(0x27, "completed")] })],
     { records: { [subrun]: [record(subrun, "completed", 7, steps, "林舟只有一种写法。")] } });
   try {
+    // The Subrun line is in the folded group of the settled Run, so the author opens the group first.
+    await shown.click(shown.current()?.querySelector("[data-assistant-steps]"));
     const card = shown.cards()[0]!;
     const closed: unknown[] = [];
     let opened: unknown[] = [];
@@ -858,7 +857,7 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
   const answers = runAnswers();
   const show = async (subruns: object[]) => {
     await act(async () => {
-      panel.root.render(createElement(SubrunList, { run: { ...read("claimed"), subruns } as never, context, answers }));
+      panel.root.render(createElement(RunWorkList, { run: { ...read("claimed"), subruns } as never, context, answers }));
       answers.give();
     });
     await settle();
@@ -893,14 +892,14 @@ it("closes the drawer when the Run no longer has the opened Subrun", () => withC
   }
 }));
 
-// A Run with no Subrun shows no card and no empty element.
-it("shows no card for a Run with no Subrun", async () => {
+// A Run with no step shows no Subrun line, no group, and no empty element.
+it("shows no Subrun line for a Run with no Subrun", async () => {
   const shown = await renderPanel(RUNS[5]!, [read("claimed", { plan: PLAN }), read("completed", { plan: PLAN })]);
   try {
-    const working = [shown.cards().length, shown.current()?.querySelector(".assistant-subruns") ?? null];
+    const working = [shown.cards().length, shown.current()?.querySelector("[data-assistant-steps]") ?? null];
     await shown.tick();
 
-    expect([working, shown.cards().length, shown.current()?.querySelector(".assistant-subruns") ?? null,
+    expect([working, shown.cards().length, shown.current()?.querySelector("[data-assistant-work]") ?? null,
       shown.unexpected]).toEqual([[0, null], 0, null, []]);
   } finally {
     await shown.panel.close();

@@ -701,7 +701,7 @@ it("copies inline code and a link of an answer as their text, and each row of a 
   });
 });
 
-it("folds the steps of a settled Run into one line above its result, which a click and the keyboard open", async () => {
+it("folds the steps of a settled Run into one line with their counts above its result, which a click and the keyboard open", async () => {
   // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",
     decision: { kind: "execution_refused", capability: "destination_refused" },
@@ -730,14 +730,14 @@ it("folds the steps of a settled Run into one line above its result, which a cli
       await userEvent.keyboard(" ");
       expect({ closed, opened, closedAgain: shown(1).open }).toEqual({
         closed: [
-          { line: "做了 1 步", open: "false", hidden: true, copy: 0,
+          { line: "读了 1 章", open: "false", hidden: true, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "做了 8 步", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 4 次", open: "false", hidden: true, parts: ["steps", ANSWER], copy: 1 },
         ],
         opened: [
-          { line: "做了 1 步", open: "true", hidden: false, copy: 0,
+          { line: "读了 1 章", open: "true", hidden: false, copy: 0,
             parts: ["steps", REFUSED_SENTENCE] },
-          { line: "做了 8 步", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
+          { line: "读了 1 章 · 搜索了 4 次", open: "true", hidden: false, parts: ["steps", ANSWER], copy: 1 },
         ],
         closedAgain: "false",
       });

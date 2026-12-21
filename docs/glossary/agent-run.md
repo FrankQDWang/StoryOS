@@ -113,7 +113,7 @@ The provisional answer text of the Model Attempt that runs now, and the provisio
 _Avoid_: Proposal, streamed Proposal generation, partial result
 
 **Run Timeline**:
-The work of one Run of the author as one list in time order, which the Run read gives: each Tool Use, Subrun Request, and Steering Input of the Run. The stored places of the RunSteps and of their calls give the order. A Steering Input comes before the items of the RunStep that read it, and a Steering Input that no RunStep read is the last item. It is a read only and has no table.
+The work of one Run of the author as one list in time order, which the Run read gives: each Tool Use, Subrun Request, and Steering Input of the Run. The stored places of the RunSteps and of their calls give the order. A Steering Input comes before the items of the RunStep that read it, and a Steering Input that no RunStep read is the last item. It is a read only and has no table. The Conversation read gives the same list for each of its Runs, and the assistant panel shows the Tool Uses and the Subrun Requests between two Steering Inputs as one group ([ADR 0143](../adr/0143-show-the-work-of-a-run-as-groups-with-a-live-line-and-the-time-of-the-work.md)).
 _Avoid_: Run event stream, transcript, step list, Agent Trace
 
 **Run Watch**:

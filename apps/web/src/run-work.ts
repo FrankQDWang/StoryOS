@@ -1,0 +1,141 @@
+import type {
+  RunTimelineItemInspect, SubrunEntryInspect, SubrunStateInspect, ToolUseInspect,
+} from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { usedEntries } from "./memory-writes.ts";
+
+/** One step of the work of a Run: a Tool Use or a Subrun entry. `key` stays the same for the step at each read. */
+export type WorkStep =
+  | { kind: "tool_use"; key: string; use: ToolUseInspect }
+  | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
+
+/** The steps between two items of another kind of the Run Timeline. `key` is the key of its first step. */
+export type WorkGroup = { key: string; steps: WorkStep[] };
+
+/** The state words of a Subrun entry. */
+const SUBRUN_STATE_WORDS: Record<SubrunStateInspect, string> = {
+  working: "进行中",
+  completed: "已完成",
+  no_result: "没有结论",
+  stopped: "已停止",
+};
+
+/** The host of each URL of a `web_fetch` call, or the URL when it is not valid. */
+function hosts(urls: readonly string[]): string {
+  return urls.map((url) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }).join("、");
+}
+
+/** The words of a Tool Use: the present words while it works, and the past words when it is done. */
+function toolUseWords(use: ToolUseInspect): string {
+  const working = use.state === "working";
+  switch (use.kind) {
+    case "chapter_read":
+      return working ? `正在读第 ${use.number} 章` : `读了「${use.title ?? ""}」`;
+    case "keyword_search":
+      return working ? `正在全书搜索「${use.query}」` : `在全书中搜索了「${use.query}」（${use.matches ?? 0} 处）`;
+    case "hybrid_search":
+      return working ? `正在按意思搜索「${use.question}」` : `按意思搜索了「${use.question}」（${use.passages ?? 0} 处）`;
+    case "memory_read":
+      return working ? "正在查看记忆" : `查看了记忆「${use.title ?? ""}」`;
+    case "memory_search":
+      return working ? `正在检索记忆「${use.query}」` : `检索了记忆「${use.query}」（${use.entries ?? 0} 条）`;
+    case "skill_load":
+      return working ? `正在使用技能「${use.skill}」` : `用了技能「${use.skill}」`;
+    case "web_search":
+      return working ? `正在网上搜索「${use.query}」` : `网上搜索了「${use.query}」`;
+    case "web_fetch":
+      return working ? `正在打开网页「${hosts(use.urls)}」` : `打开了网页「${hosts(use.urls)}」`;
+  }
+}
+
+/** The line of a step in an open group, and the state words of a Subrun entry. */
+export function stepLine(step: WorkStep): { text: string; state?: string } {
+  return step.kind === "tool_use" ? { text: toolUseWords(step.use) }
+    : { text: `子任务：${step.subrun.title}`, state: SUBRUN_STATE_WORDS[step.subrun.state] };
+}
+
+/** The words of the live line for a step that works. */
+export function liveWords(step: WorkStep): string {
+  return step.kind === "tool_use" ? `${toolUseWords(step.use)}…` : `正在做子任务「${step.subrun.title}」…`;
+}
+
+function works(step: WorkStep): boolean {
+  return step.kind === "tool_use" ? step.use.state === "working" : step.subrun.state === "working";
+}
+
+/** The newest step of `group` that works, or `undefined`. */
+export function workingStep(group: WorkGroup): WorkStep | undefined {
+  return [...group.steps].reverse().find(works);
+}
+
+/** The Run Timeline of `run`. A record with no list (a read before the list) gives its Tool Uses, then its Subruns. */
+function timeline(run: ShownRun): readonly (RunTimelineItemInspect | WorkStep)[] {
+  if (run.timeline !== undefined) return run.timeline;
+  return [
+    ...(run.tool_uses ?? []).map((use, index): WorkStep => ({ kind: "tool_use", key: `tool-use:${index}`, use })),
+    ...(run.subruns ?? []).map((subrun): WorkStep => ({ kind: "subrun", key: subrun.subrun_id, subrun })),
+  ];
+}
+
+/**
+ * The groups of the steps of `run`: the Tool Uses and the Subrun entries between two items of another kind of its Run
+ * Timeline. After the Run settles, a group has only its done Tool Uses, and the read of an entry that the answer used
+ * is in the memory line and not in a group (ADR 0131).
+ */
+export function workGroups(run: ShownRun): WorkGroup[] {
+  const settled = settledRun(run);
+  const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.memoryEntryId) : []);
+  const shown = (step: WorkStep) => !settled || step.kind === "subrun" || (step.use.state === "done"
+    && !(step.use.kind === "memory_read" && step.use.memory_entry_id !== undefined && used.has(step.use.memory_entry_id)));
+  const groups: WorkGroup[] = [];
+  let steps: WorkStep[] = [];
+  const close = () => {
+    if (steps.length > 0) groups.push({ key: steps[0]!.key, steps });
+    steps = [];
+  };
+  for (const item of timeline(run)) {
+    const step: WorkStep | undefined = "key" in item ? item
+      : item.kind === "tool_use" ? { kind: "tool_use", key: item.tool_call_id, use: item.tool_use }
+        : item.kind === "subrun" ? { kind: "subrun", key: item.subrun.subrun_id, subrun: item.subrun }
+          : undefined;
+    if (step === undefined) close();
+    else if (shown(step)) steps.push(step);
+  }
+  close();
+  return groups;
+}
+
+/**
+ * The folded line of a group: the counts of its Chapter reads and of its searches of the manuscript, of the Memory, and
+ * of the web, else the count of its steps.
+ */
+export function groupLabel(group: WorkGroup): string {
+  let chapters = 0;
+  let searches = 0;
+  for (const step of group.steps) {
+    if (step.kind !== "tool_use") continue;
+    if (step.use.kind === "chapter_read") chapters += 1;
+    if (["keyword_search", "hybrid_search", "memory_search", "web_search"].includes(step.use.kind)) searches += 1;
+  }
+  const parts = [...chapters > 0 ? [`读了 ${chapters} 章`] : [], ...searches > 0 ? [`搜索了 ${searches} 次`] : []];
+  return parts.length > 0 ? parts.join(" · ") : `做了 ${group.steps.length} 步`;
+}
+
+/**
+ * The time of the work: from the stored start of the Run to its stored end, for example `用时 1 分 12 秒`. A Run with
+ * no stored end has none.
+ */
+export function workTime(run: ShownRun): string | undefined {
+  if (run.started_at === undefined || run.ended_at === undefined) return undefined;
+  const milliseconds = Date.parse(run.ended_at) - Date.parse(run.started_at);
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return undefined;
+  const seconds = Math.round(milliseconds / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `用时 ${seconds} 秒` : `用时 ${minutes} 分 ${seconds % 60} 秒`;
+}

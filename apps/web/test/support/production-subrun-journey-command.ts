@@ -47,13 +47,14 @@ export async function verifyProductionSubrunJourney(context: BrowserContext): Pr
       subrunId: run.subruns[0]!.subrun_id });
     assert.ok(subrun.state === "completed" && subrun.answer !== undefined && subrun.answer.length > 0);
 
-    // An event of the Run Watch brings the card of the ended Run.
+    // An event of the Run Watch brings the folded line of the ended Run, which opens to the Subrun line (ADR 0143).
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
+    await page.locator("[data-assistant-current-run] [data-assistant-steps]").click();
     const card = page.locator("[data-assistant-current-run] [data-assistant-subrun]");
     await expect(card).toHaveCount(1);
     await expect(card).toHaveAttribute("data-subrun-state", "completed");
-    await expect(card.locator(".assistant-subrun-state")).toHaveText("已通读前文");
-    await expect(card.locator(".assistant-subrun-title")).toHaveText(subrun.title);
+    await expect(card.locator(".work-state")).toHaveText("已完成");
+    await expect(card.locator(".work-text")).toHaveText(`子任务：${subrun.title}`);
     await card.click();
     const drawer = page.getByRole("dialog", { name: "子任务记录" });
     await expect(drawer.locator("section")).toHaveText([

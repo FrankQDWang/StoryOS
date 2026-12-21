@@ -1,5 +1,6 @@
 /** The symbols of the Web Client (docs/design/ui-standards.md), in the text colour of their control. */
 
+import type { ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { CHECK, CROSS, line } from "./ui-symbols-dom.ts";
 
 const symbol = { viewBox: "0 0 16 16", "aria-hidden": true, focusable: false } as const;
@@ -217,3 +218,38 @@ export const BoxCheckSymbol = () => <svg {...symbol} width="10" height="10">
 export const BoxPartSymbol = () => <svg {...symbol} width="10" height="10">
   <path d="M4 8h8" {...line} />
 </svg>;
+
+/**
+ * The symbol of the kind of a step of a Run, 14 px: a page for a Chapter read, the magnifier for a search of the
+ * manuscript or of the Memory, the bookmark for a Memory read, the spark for a Skill, a globe for a web search, and a
+ * window for a web page.
+ */
+export const StepSymbol = ({ kind }: { kind: ToolUseKind }) => {
+  switch (kind) {
+    case "chapter_read":
+      return <svg {...symbol} width="14" height="14"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" {...line} /></svg>;
+    case "keyword_search":
+    case "hybrid_search":
+    case "memory_search":
+      return <svg {...symbol} viewBox="0 0 20 20" width="14" height="14">
+        <circle cx="8" cy="8" r="5.5" {...line} /><path d="m12 12 5 5" {...line} />
+      </svg>;
+    case "memory_read":
+      return <MemorySymbol size={14} />;
+    case "skill_load":
+      return <SkillSymbol />;
+    case "web_search":
+      return <svg {...symbol} width="14" height="14">
+        <circle cx="8" cy="8" r="5.7" {...line} />
+        <path d="M2.3 8h11.4M8 2.3c-1.7 1.5-2.5 3.4-2.5 5.7s.8 4.2 2.5 5.7c1.7-1.5 2.5-3.4 2.5-5.7S9.7 3.8 8 2.3z"
+          {...line} />
+      </svg>;
+    case "web_fetch":
+      return <svg {...symbol} width="14" height="14">
+        <rect x="2.5" y="3.5" width="11" height="9" rx="1.8" {...line} /><path d="M2.5 6.5h11" {...line} />
+      </svg>;
+  }
+};
+
+/** The kind of a Tool Use. */
+type ToolUseKind = ToolUseInspect["kind"];

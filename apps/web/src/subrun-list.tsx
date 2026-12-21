@@ -1,25 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   getSubrun,
-  type GetSubrunResponse, type SubrunStateInspect,
+  type GetSubrunResponse,
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "./answer-text.tsx";
-import type { ShownRun } from "./assistant-run-outcome.ts";
 import { FIRST_WAIT_MS, LAST_WAIT_MS, failureOf } from "./run-watch.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The limit of RunSteps of a Subrun: `SUBRUN_MAX_RUN_STEPS` of `storyos-core`. */
 const SUBRUN_MAX_RUN_STEPS = 12;
-
-/** Line 1 of the card of each state (ADR 0103). */
-const CARD_LINES: Record<SubrunStateInspect, string> = {
-  working: "正在通读前文",
-  completed: "已通读前文",
-  no_result: "通读前文没有得出结论",
-  stopped: "已停止",
-};
 
 /**
  * The state text of the drawer. A working Subrun names its RunStep in work: `step_count` has only the RunSteps with a
@@ -80,7 +71,7 @@ export function runAnswers(): RunAnswers & { give: () => void } {
  * status 5xx is sent again, because the last read of a Subrun can come after the end of the Run Watch, and no Run
  * answer comes after that.
  */
-function SubrunDrawer({ context, subrunId, answers, onClose }: {
+export function SubrunDrawer({ context, subrunId, answers, onClose }: {
   context: AssistantContext;
   subrunId: string;
   /** The Run answers of the panel, or `undefined` for an exchange of the history. */
@@ -197,39 +188,4 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
       </>}
     </div>
   </>, document.body);
-}
-
-/**
- * One card for each Subrun of the Run, in the order of the read (ADR 0103). A click on a card opens the
- * drawer with its record. The focus goes back to the card when the drawer closes. A Run with no Subrun shows nothing.
- */
-export function SubrunList({ run, context, answers }: {
-  run: ShownRun;
-  context: AssistantContext | undefined;
-  /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
-  answers?: RunAnswers | undefined;
-}) {
-  const [opened, setOpened] = useState<{ subrunId: string; card: HTMLButtonElement }>();
-  const subruns = run.subruns ?? [];
-  const openedEntry = subruns.find((subrun) => subrun.subrun_id === opened?.subrunId);
-  // A Run that no longer has the opened Subrun, for example after a change of the Conversation, closes the drawer.
-  useEffect(() => {
-    if (opened !== undefined && openedEntry === undefined) setOpened(undefined);
-  }, [opened, openedEntry]);
-  const closeDrawer = useCallback(() => {
-    opened?.card.focus();
-    setOpened(undefined);
-  }, [opened]);
-  if (subruns.length === 0) return null;
-  return <div className="assistant-subruns">
-    {subruns.map((subrun) => <button type="button" key={subrun.subrun_id} data-assistant-subrun=""
-      data-subrun-state={subrun.state}
-      onClick={(event) => setOpened({ subrunId: subrun.subrun_id, card: event.currentTarget })}>
-      <span className="assistant-subrun-mark" aria-hidden="true" />
-      <span className="assistant-subrun-state">{CARD_LINES[subrun.state]}</span>
-      <span className="assistant-subrun-title">{subrun.title}</span>
-    </button>)}
-    {opened === undefined || openedEntry === undefined || context === undefined ? null
-      : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
-  </div>;
 }

@@ -111,11 +111,13 @@ async function renderPanel(run: string, reads: readonly object[], { earlier }: {
 
 // ADR 0103: while the Run works, the complete list is directly below the status line, and each step has
 // its text, its state, and the accessible name of its mark. After the end, the list is directly above the first result.
-it("shows the plan below the status line while the Run works and above the first result after the end", async () => {
+it("shows the plan below the work and its live line while the Run works and above the first result after the end",
+  async () => {
   const shown = await renderPanel(RUNS[0]!, [read("claimed", MIXED), read("completed", MIXED)]);
   try {
     const status = shown.current()?.querySelector("[data-assistant-run-status]");
-    const working = [shownPlan(shown.current()), status?.nextElementSibling?.hasAttribute("data-assistant-plan")];
+    const working = [shownPlan(shown.current()),
+      status?.closest("[data-assistant-work]")?.nextElementSibling?.hasAttribute("data-assistant-plan")];
     await shown.next();
     const list = shown.current()?.querySelector("[data-assistant-plan]");
     const ended = [shownPlan(shown.current()), shown.current()?.querySelector("[data-assistant-run-status]") ?? null,

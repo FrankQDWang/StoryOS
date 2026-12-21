@@ -401,7 +401,7 @@ it.each(["queued", "claimed", "paused"] as const)(
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
 const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
-  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] li",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
 it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
@@ -463,6 +463,29 @@ it("shows the time of each Run row of an opened Conversation below its answer, a
     expect({ before, opened: times(), unexpected: panel.unexpected }).toEqual({ before: [null],
       opened: [shown, shown, shown], unexpected: [] });
   });
+
+// ADR 0143: the row of a Run gives its Run Timeline, its start time, and its end time, so an earlier turn of an opened
+// Conversation has the groups and the time of the work of its Run read. A row from before the Run Timeline has its
+// steps as one folded group and no time.
+it("shows the groups and the time of the work of each row of an opened Conversation", async () => {
+  const [first, second] = RUNS.slice(0, 2).map((stored) => stored.runId) as [string, string];
+  const read = { kind: "chapter_read", state: "done", number: 1, chapter_id: CHAPTER, title: "渡口" };
+  const search = { kind: "web_search", state: "done", query: "明代渡船" };
+  const panel = await openPanel({ conversations: [A], shown: {
+    [first]: { tool_uses: [read] },
+    [second]: { tool_uses: [read, search], ended_at: "2026-11-27T09:31:12.000Z", timeline: [
+      { kind: "tool_use", tool_call_id: id("ec1"), tool_use: read },
+      { kind: "steering_input", steering_input: { steering_input_id: id("ec2"), input_position: "1",
+        author_message: "Shorter, please.", input_snapshot_id: null, model_attempt_id: null } },
+      { kind: "tool_use", tool_call_id: id("ec3"), tool_use: search }] } } });
+  await panel.select(A);
+  await expect.poll(() => panel.exchanges()).toEqual(A_SHOWN);
+  const lines = (runId: string) => [...panel.host.querySelectorAll(`[data-assistant-history-run="${runId}"] `
+    + "[data-assistant-steps]")].map((line) => line.textContent);
+
+  expect({ first: lines(first), second: lines(second), unexpected: panel.unexpected }).toEqual({
+    first: ["读了 1 章"], second: ["读了 1 章", "用时 1 分 12 秒 · 搜索了 1 次"], unexpected: [] });
+});
 
 it.each([
   ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],

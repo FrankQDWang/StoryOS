@@ -426,6 +426,10 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
     ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),
     ...(row.plan === undefined ? {} : { plan: row.plan }),
     ...(row.subruns === undefined ? {} : { subruns: row.subruns }),
+    // The Receipt time of the Run is its start time.
+    started_at: row.created_at,
+    ...(row.ended_at === undefined ? {} : { ended_at: row.ended_at }),
+    ...(row.timeline === undefined ? {} : { timeline: row.timeline }),
   };
   const result = resultText(run);
   return { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,
