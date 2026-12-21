@@ -113,4 +113,22 @@ describe("the text that shows of a growing answer", () => {
       .toEqual({ before: "前文\n列 a", complete: "前文列 a列 b一二" });
     expect(shown.filter((part) => !complete.startsWith(part.replace("前文\n", "前文")))).toEqual([]);
   });
+
+  // #2523: an item or a row shows when the released text reached it. One with no character shows at its place.
+  it.each([
+    ["a table row", "| a | b |\n| --- | --- |\n| 一 | 二 |\n|  |  |\n| 三 | 四 |", "<tr>"],
+    ["a list item", "- 一\n-\n- 二", "<li>"],
+  ])("shows %s when the text reached it, and an empty one at its place", (_, text, tag) => {
+    const shape = answerShape(text, true);
+    const count = (limit: number) => renderToStaticMarkup(createElement(Fragment, null, ...renderShape(shape, limit)))
+      .split(tag).length - 1;
+    const at = shape.text.indexOf("一") + 1;
+    const end = answerShape(text.slice(0, text.lastIndexOf("\n")), true);
+    const endCount = renderToStaticMarkup(createElement(Fragment, null, ...renderShape(end, end.bound))).split(tag).length - 1;
+    const head = tag === "<tr>" ? 1 : 0;
+
+    // Before the first character: none. At the end of the first one, also the empty one after it. The complete text,
+    // and a complete text that ends with the empty one: each one.
+    expect([count(at - 1), count(at), count(shape.bound), endCount]).toEqual([head, head + 2, head + 3, head + 2]);
+  });
 });

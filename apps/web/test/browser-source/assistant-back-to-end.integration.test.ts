@@ -2,10 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { page, userEvent } from "vitest/browser";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { frameEnd, frames, messageField as field, send, sendMessage, view } from "./assistant-workspace.ts";
+import { messageField as field, send, sendMessage, view } from "./assistant-workspace.ts";
+import { frameEnd, frames } from "./frames.ts";
 
-// ADR 0148: the button 回到底部 shows while the end of the conversation is 2 px or more below the view and no move of
-// the follow to the end runs. A click moves the view to the end and starts the follow again.
+// ADR 0148: the follow is on only while the view is at the end of the conversation or a move to the end runs. The
+// button 回到底部 shows while the follow is off and the end is 2 px or more below the view.
 useArrivalWorkspace();
 const WIDTH = 1440;
 const HEIGHT = 860;
@@ -47,12 +48,17 @@ const answer = { kind: "answer", decision_id: id(0x10c02), text: TEXT };
 const settled = { status: "completed", run_preview: undefined, results: [answer], decision: { kind: "advisory",
   decision_id: answer.decision_id, selected: true, text: TEXT, continuation: { kind: "absent" } } };
 // Six done searches of one RunStep: one group with six lines when it is open.
+// One done web search with four search results: a step with sources.
+const SEARCH = { timeline: [{ kind: "tool_use", tool_call_id: id(0x10c20), tool_use: { kind: "web_search", state: "done",
+  query: "宋代渡船", sources: [1, 2, 3, 4].map((at) => ({ url: `https://example.com/${at}`, title: `渡船 ${at}` })) } }] };
 const WORK = { timeline: [1, 2, 3, 4, 5, 6].map((key) => ({ kind: "tool_use", tool_call_id: id(0x10c10 + key),
   tool_use: { kind: "keyword_search", state: "done", query: "林舟", matches: key } })) };
 
 const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');
 const shown = () => button() !== null;
 const toEnd = () => view().scrollHeight - view().clientHeight - view().scrollTop;
+/** The 复制 button of the answer of the current turn. */
+const copy = () => document.querySelector<HTMLButtonElement>("[data-assistant-current-run] [data-copy-answer]");
 /** The group line of the work of the current turn. */
 const groupLine = () => document.querySelector<HTMLButtonElement>("[data-assistant-current-run] .assistant-steps > button")!;
 
@@ -159,14 +165,15 @@ it("moves the view to the end at once with reduced motion", async () => {
   }
 });
 
-it("has a name, comes before the composer for the keyboard, and gives the focus to the message field", async () => {
+it.each(["{Enter}", " "])("has a name, comes before the composer for the keyboard, and gives the focus to the message field"
+  + " after the key %s", async (key) => {
   const { give } = await sendMessage();
   await showParagraphs(give, 24);
   await moveUp();
   field().focus();
   await userEvent.tab({ shift: true });
   const reached = document.activeElement === page.getByRole("button", { name: "回到底部" }).query();
-  await userEvent.keyboard("{Enter}");
+  await userEvent.keyboard(key);
   await expect.poll(() => toEnd()).toBeLessThan(2);
   await expect.poll(shown).toBe(false);
 
@@ -205,11 +212,12 @@ it.each([
     field().dispatchEvent(new Event("input", { bubbles: true }));
   }
   await expect.poll(() => view().offsetHeight).not.toBe(before);
-  await frames(3);
-
   // With the follow on, the view goes to the end at once. With the follow off, the view does not move, and the button
   // shows while the end is below.
   const below = up && change !== "taller";
+  await expect.poll(() => ({ shown: shown(), end: toEnd() < 2 })).toEqual({ shown: below, end: !below });
+  await frames(3);
+
   expect({ shown: shown(), end: toEnd() < 2, top: up ? view().scrollTop : 0, loopErrors })
     .toEqual({ shown: below, end: !below, top: 0, loopErrors: [] });
 });
@@ -236,34 +244,106 @@ it.each([
   }
   const before = { shown: shown(), top: view().scrollTop };
   groupLine().click();
-  await expect.poll(() => groupLine().getAttribute("aria-expanded")).toBe(String(change === "opens"));
-  await frames(3);
-
   // The fold moves no view. The follow goes off when the end goes below, and on when the end comes into the view.
   const below = !(change === "closes" && count === 2);
+  await expect.poll(() => groupLine().getAttribute("aria-expanded") === String(change === "opens") && shown() === below)
+    .toBe(true);
+  await frames(3);
+
   expect({ before, shown: shown(), top: view().scrollTop, loopErrors })
     .toEqual({ before: { shown: up, top: before.top }, shown: below, top: before.top, loopErrors: [] });
 });
 
-// #2523: a fold that the author opens turned the follow off, so a later change of the answer actions moves no view.
-it("moves the view to the end at the end of a Run, and not at the copy after a fold opens", async () => {
+it("closes a group with the follow on, and the view stays at the end with no button", async () => {
   const { give } = await sendMessage();
-  await showParagraphs(give, 2, WORK);
-  give({ ...settled, ...WORK, decision: { ...settled.decision, text: paragraphs(2) },
-    results: [{ ...answer, text: paragraphs(2) }] });
-  const copy = () => document.querySelector<HTMLButtonElement>("[data-assistant-current-run] [data-copy-answer]");
-  await expect.poll(() => copy() !== null && toEnd() < 1).toBe(true);
-  await fitView(4);
+  await showParagraphs(give, 24, WORK);
   groupLine().click();
   await expect.poll(shown).toBe(true);
-  const top = view().scrollTop;
-  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-  copy()!.click();
-  await expect.poll(() => copy()?.getAttribute("aria-label")).toBe("已复制");
+  button()!.click();
+  await expect.poll(() => !shown() && toEnd() < 1).toBe(true);
+  groupLine().click();
+  await expect.poll(() => groupLine().getAttribute("aria-expanded")).toBe("false");
   await frames(3);
-  write.mockRestore();
+
+  expect({ shown: shown(), end: toEnd() < 2, loopErrors }).toEqual({ shown: false, end: true, loopErrors: [] });
+});
+
+it("turns the follow off at a step with sources that opens, with the follow on", async () => {
+  const { give } = await sendMessage();
+  await showParagraphs(give, 24, SEARCH);
+  groupLine().click();
+  await expect.poll(shown).toBe(true);
+  button()!.click();
+  await expect.poll(() => !shown() && toEnd() < 1).toBe(true);
+  const step = document.querySelector<HTMLButtonElement>("[data-assistant-current-run] .work-step-opens > button")!;
+  const top = view().scrollTop;
+  step.click();
+  await expect.poll(shown).toBe(true);
+  await frames(3);
 
   expect({ top: view().scrollTop, shown: shown(), loopErrors }).toEqual({ top, shown: true, loopErrors: [] });
+});
+
+// #2523: a group that opens while a move to the end runs stops the move: the view stays, and the next text grows below.
+it("turns the follow off at a group that opens while the text grows, and the view stays", async () => {
+  const { give } = await sendMessage();
+  await showParagraphs(give, 8, WORK);
+  const places: number[] = [];
+  let top = -1;
+  for (let count = 9; count <= 24; count++) {
+    give({ ...WORK, ...preview(paragraphs(count)) });
+    for (let frame = 0; frame < 8; frame++) {
+      await frameEnd();
+      places.push(view().scrollTop);
+    }
+    if (count === 14) {
+      groupLine().click();
+      top = view().scrollTop;
+    }
+  }
+  await expect.poll(() => showsAll(24), { timeout: 15_000 }).toBe(true);
+  await quiet();
+  const before = places.slice(0, 6 * 8);
+
+  // The view moved with the text before the click, and stayed at the place of the click after it.
+  expect({ moved: before.at(-1)! > before[0]!, top: view().scrollTop, shown: shown(), loopErrors })
+    .toEqual({ moved: true, top, shown: true, loopErrors: [] });
+});
+
+it("moves the view to the end when the answer and its actions show at the end of a Run", async () => {
+  const { give } = await sendMessage();
+  await showParagraphs(give, 24);
+  const top = view().scrollTop;
+  give({ ...settled, decision: { ...settled.decision, text: paragraphs(24) }, results: [{ ...answer, text: paragraphs(24) }] });
+  await expect.poll(() => copy() !== null && toEnd() < 1).toBe(true);
+
+  expect({ moved: view().scrollTop > top, shown: shown(), loopErrors }).toEqual({ moved: true, shown: false, loopErrors: [] });
+});
+
+// A copy that the browser refuses shows a sentence below the answer: a change of the content.
+it.each([
+  ["the follow on", false],
+  ["the view at the top", true],
+] as const)("reads the rule at the sentence of a refused copy, with %s", async (_, up) => {
+  const { give } = await sendMessage();
+  await showParagraphs(give, 24);
+  give({ ...settled, decision: { ...settled.decision, text: paragraphs(24) }, results: [{ ...answer, text: paragraphs(24) }] });
+  await expect.poll(() => copy() !== null && toEnd() < 1).toBe(true);
+  if (up) await moveUp();
+  const top = view().scrollTop;
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("refused"));
+  try {
+    copy()!.click();
+    await expect.poll(() => document.querySelector("[data-copy-refused]") !== null).toBe(true);
+  } finally {
+    write.mockRestore();
+  }
+  // With the follow on, the view goes to the end of the sentence. With the follow off, the view stays.
+  await expect.poll(() => up ? shown() : toEnd() < 1).toBe(true);
+  await frames(3);
+
+  expect({ shown: shown(), top: up ? view().scrollTop : top, end: toEnd() < 2, loopErrors })
+    .toEqual({ shown: up, top, end: !up, loopErrors: [] });
 });
 
 it("shows no button in a collapsed panel, and shows it again when the panel opens", async () => {

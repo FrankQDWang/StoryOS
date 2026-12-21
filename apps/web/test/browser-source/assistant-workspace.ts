@@ -6,10 +6,6 @@ import { openWorkspace } from "./chapter-arrival-harness.ts";
 export const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
 /** The message field of the composer. */
 export const messageField = () => document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
-export const frameEnd = () => new Promise((resolve) => requestAnimationFrame(resolve));
-export async function frames(count: number) {
-  for (let at = 0; at < count; at++) await frameEnd();
-}
 
 /** Writes `text` in the message field and sends it with Enter. */
 export async function send(text: string) {

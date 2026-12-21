@@ -200,14 +200,20 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
 const webAddress = /^https?:\/\//i;
 
 /**
- * The items of `nodes` that the walk reaches, one at a time, so the walk of an item ends before the next item: an item
- * or a row shows only when the shown text reached it.
+ * The items of `nodes` that the walk reaches, one at a time, so the walk of an item ends before the next item. An item
+ * or a row with text shows when its first character shows, and one with no character when the text reached its place.
  */
-function* reached<T>(nodes: readonly T[], walk: Walk): Generator<T> {
+function* reached<T extends Nodes>(nodes: readonly T[], walk: Walk): Generator<T> {
   for (const item of nodes) {
-    if (walk.at >= walk.limit) return;
+    if (walk.at > walk.limit || (walk.at === walk.limit && hasText(item))) return;
     yield item;
   }
+}
+
+/** True when `node` gives a character to the text that the author sees. */
+function hasText(node: Nodes): boolean {
+  if ("children" in node) return node.children.some((child) => hasText(child as Nodes));
+  return !("value" in node) || node.value !== "";
 }
 
 /** The part of `value` before the limit of the walk, with each release that fades in its own element. */

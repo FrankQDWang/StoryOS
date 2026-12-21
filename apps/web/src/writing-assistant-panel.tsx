@@ -8,7 +8,7 @@ import type {
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { AnswerText } from "./answer-text.tsx";
-import { expectPacedText, pacedTextMoves } from "./paced-text.ts";
+import { expectPacedText, pacedTextMoves, useTextReleases } from "./paced-text.ts";
 import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
@@ -206,13 +206,14 @@ export function WritingAssistantPanel({
     onMessageBack: (message) => keepCardText(context.scope, message, { edit: false }),
     onNewExchange: (cause) => {
       if (cause === "open") setListOpen(false);
-      followNewest.current = true;
+      if (follower.current === undefined) followNewest.current = true;
+      else follower.current.start();
     },
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, textGrows, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+  const { reference, shownSend, run, textGrew, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -255,8 +256,8 @@ export function WritingAssistantPanel({
       placeQuestionPin(view);
       placeEnd.current();
     };
-    // One observer of the view and of each part of its content. A change of a height that adds or removes no node, as
-    // an open fold does, is a size change for the follow and places the copy of the question again.
+    // One observer of the view and of each part of its content. A change of a height that adds or removes no node is a
+    // size change for the follow, and places the copy of the question again.
     const resized = new ResizeObserver(() => {
       follow.resized();
       placed();
@@ -270,14 +271,21 @@ export function WritingAssistantPanel({
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
       placed();
     };
-    // The copy of the question at the top, and the time, the symbols, and the names in the answer actions, are no change
-    // of the conversation. The mount of the answer actions is one: its record is of the parent.
+    // The copy of the question at the top is not a part of the conversation, so its text moves no view. A change of
+    // `hidden` in the conversation is a fold of the author (the steps of a group, the sources of a step).
     const changed = new MutationObserver((records) => {
-      if (!records.every((record) => (record.target instanceof Element ? record.target : record.target.parentElement)
-        ?.closest("[data-question-pin], [data-answer-actions]"))) changedContent();
+      const pin = view.querySelector("[data-question-pin]");
+      const folds = records.filter((record) => record.type === "attributes" && !pin?.contains(record.target));
+      if (folds.length > 0) {
+        follow.folded(folds.some((record) => record.oldValue !== null
+          && !(record.target as Element).hasAttribute("hidden")));
+        placed();
+      }
+      if (records.some((record) => record.type !== "attributes" && !pin?.contains(record.target))) changedContent();
     });
     view.addEventListener("scroll", placed);
-    changed.observe(view, { childList: true, subtree: true, characterData: true });
+    changed.observe(view, { childList: true, subtree: true, characterData: true, attributeFilter: ["hidden"],
+      attributeOldValue: true });
     resized.observe(view);
     watch();
     return () => {
@@ -302,7 +310,7 @@ export function WritingAssistantPanel({
   // the newest message, or a steering input that came in, when it opens again.
   useLayoutEffect(() => {
     const view = conversationView.current;
-    if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+    if (!collapsed && view !== null && !reveal(view) && followNewest.current) follower.current?.toEnd(false);
   }, [collapsed]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
@@ -493,6 +501,9 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
   // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
+  // A text of the Run grows while a text of its newest read is new or a text still releases: then `正在处理…` does not
+  // show, also between two reads of a text that grows.
+  const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
   const busy = sending || opening !== undefined;
   // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -633,7 +644,7 @@ export function WritingAssistantPanel({
               {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
                 above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} answers={answers}
-                processing={waiting && !(textGrows && currentRun === run)} input={steeringBubble(current.guidance)} />}
+                processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
@@ -690,9 +701,8 @@ export function WritingAssistantPanel({
           starting={sending || started} current={reference} run={run} regenerable={regenerable}
           focusRequest={fieldFocus}
           toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
-            followNewest.current = true;
+            follower.current?.start();
             follower.current?.toEnd(true);
-            placeEnd.current();
           }}><MoveDownSymbol /></SymbolButton> : null}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {

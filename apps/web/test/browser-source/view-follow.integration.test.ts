@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { followView } from "../../src/view-follow.ts";
-import { frameEnd } from "./assistant-workspace.ts";
+import { frameEnd } from "./frames.ts";
 
 // ADR 0145: the follow of the end of a view. Each test has a view of 100 px with content of `height` px.
 let view: HTMLElement;
@@ -55,6 +55,7 @@ it("starts the follow again at 24 px from the end", async () => {
   await move(end() - 24);
 
   expect([stopped, following.current]).toEqual([false, true]);
+  await expect.poll(() => end() - view.scrollTop).toBeLessThan(1);
 });
 
 it("keeps the follow off after a move of the author down that ends more than 24 px from the end", async () => {
@@ -65,6 +66,40 @@ it("keeps the follow off after a move of the author down that ends more than 24 
   await move(end() - 25);
 
   expect({ following: following.current, place: end() - view.scrollTop }).toEqual({ following: false, place: 25 });
+});
+
+// The browser of the test keeps whole pixels, as a screen with one device pixel for each CSS pixel does. This view of
+// 100 px with content of 1000 px keeps the parts of a pixel, as a screen with more device pixels does.
+function fractionalView() {
+  const fake = new EventTarget();
+  let top = 900;
+  Object.defineProperties(fake, {
+    scrollTop: { get: () => top, set: (value: number) => { top = Math.max(0, Math.min(900, value)); } },
+    scrollHeight: { get: () => 1000 },
+    clientHeight: { get: () => 100 },
+    offsetWidth: { get: () => 300 },
+    offsetHeight: { get: () => 100 },
+  });
+  const scroll = (to: number) => {
+    top = to;
+    fake.dispatchEvent(new Event("scroll"));
+  };
+  return { fake: fake as HTMLElement, scroll };
+}
+
+it("reads a move of the author of less than 1 px by the place of the end", () => {
+  const state = { current: true };
+  const { fake, scroll } = fractionalView();
+  const fractional = followView(fake, state);
+  scroll(897.5);
+  const off = state.current;
+  scroll(898.25);
+  const on = state.current;
+  scroll(897.75);
+  fractional.dispose();
+
+  // 2.5 px from the end, then 1.75 px, then 2.25 px.
+  expect([off, on, state.current]).toEqual([false, true, false]);
 });
 
 it("lets a spring that moves come to the end by itself when the view goes to the end at once", async () => {

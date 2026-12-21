@@ -169,13 +169,16 @@ export function rowRunWorks(status: AgentRunStatus): boolean {
 }
 
 /**
- * True when the read `result` of a Run that works has text of its own that grows: answer text, a change text, or a
- * Work Note. A text that `keptRun` keeps from an earlier read does not grow.
+ * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
+ * answer text, a change text, or its Work Note. A text that `keptRun` keeps from an earlier read is not new.
  */
-export function readTextGrows(result: GetAgentRunResponse): boolean {
-  const text = result.run_preview;
-  return !settledRun(result) && ((text?.answer_text ?? "") !== "" || (text?.work_note ?? "") !== ""
-    || (text?.change_texts ?? []).some((change) => change.length > 0));
+export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
+  if (settledRun(result)) return false;
+  const now = result.run_preview;
+  const was = before?.run_id === result.run_id ? before.run_preview : undefined;
+  const changed = (text: string | undefined, earlier: string | undefined) => (text ?? "") !== "" && text !== earlier;
+  return changed(now?.answer_text, was?.answer_text) || changed(now?.work_note, was?.work_note)
+    || (now?.change_texts ?? []).some((text, at) => changed(text, was?.change_texts?.[at]));
 }
 
 /**

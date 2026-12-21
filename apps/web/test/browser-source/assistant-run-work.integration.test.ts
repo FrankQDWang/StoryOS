@@ -539,6 +539,33 @@ it("keeps the focus on a step with sources of the second group when the groups j
     .toEqual({ removed: true, focus: true });
 });
 
+it("keeps the focus on a link of a source of the second group when the groups join at the end", async () => {
+  const { end } = await secondGroupOpen(searched(0x53, SOURCES), "搜索了 1 次");
+  const step = () => turn()!.querySelector<HTMLButtonElement>(".work-step-opens > button")!;
+  step().click();
+  await expect.poll(() => step().getAttribute("aria-expanded")).toBe("true");
+  const link = () => turn()!.querySelectorAll<HTMLAnchorElement>(".work-sources a")[1]!;
+  const before = link();
+  before.focus();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章 · 搜索了 1 次");
+
+  expect({ removed: !before.isConnected, focus: document.activeElement === link(), href: link().href })
+    .toEqual({ removed: true, focus: true, href: before.href });
+});
+
+it("keeps the focus on the Subrun line of the second group when the groups join at the end", async () => {
+  const { end } = await secondGroupOpen(subrun(0x53, "completed"), "做了 1 步");
+  const line = () => turn()!.querySelector<HTMLButtonElement>("[data-assistant-subrun]")!;
+  const before = line();
+  before.focus();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章");
+
+  expect({ removed: !before.isConnected, focus: document.activeElement === line() })
+    .toEqual({ removed: true, focus: true });
+});
+
 it("gives the focus to the Subrun line of the joined group when the drawer closes after the end", async () => {
   const { workspace, end } = await secondGroupOpen(subrun(0x53, "completed"), "做了 1 步");
   workspace.server.routes.set(`GET ${P}/subruns/${id(0x53)}`, () => new Response(JSON.stringify(

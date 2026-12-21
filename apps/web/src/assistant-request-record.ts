@@ -10,7 +10,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
-  keptRun, readTextGrows, stoppedWithoutResult, toolCallLines, type ShownRun,
+  keptRun, readTextGrew, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -135,8 +135,8 @@ export type RequestSnapshot = {
   readonly shownSend: ShownSend | undefined;
   /** The Run of the current turn of the record (`recordRun`). */
   readonly run: RecordRun | undefined;
-  /** True when the last Run read has text of its own: the text grows. A text that `keptRun` kept does not grow. */
-  readonly textGrows: boolean;
+  /** True when a text of the last Run read is new (`readTextGrew`). */
+  readonly textGrew: boolean;
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
@@ -154,7 +154,7 @@ export type RequestSnapshot = {
 };
 
 /** The snapshot of a panel with no Project. */
-export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrows: false,
+export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrew: false,
   status: "",
   sending: false, opening: undefined, openFailed: false, unresolved: false, exitsLocked: false, regenerable: false,
   branchOpen: false };
@@ -465,8 +465,8 @@ type State = {
   /** The exchange of a send or of a held message before the record of the send exists. */
   shownSend: ShownSend | undefined;
   run: GetAgentRunResponse | undefined;
-  /** True when the last Run read of `run` has text of its own (`RequestSnapshot.textGrows`). */
-  textGrows: boolean;
+  /** True when a text of the last Run read of `run` is new (`RequestSnapshot.textGrew`). */
+  textGrew: boolean;
   status: string;
   /**
    * The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
@@ -522,7 +522,7 @@ const exitsLocked = (state: State) => unresolved(state) && !state.notFound;
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
 const snapshotOf = (state: State): RequestSnapshot => {
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
-  return { reference, shownSend, run: recordRun(state), textGrows: state.run !== undefined && state.textGrows, sending, opening, openFailed, unresolved: unresolved(state),
+  return { reference, shownSend, run: recordRun(state), textGrew: state.run !== undefined && state.textGrew, sending, opening, openFailed, unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state),
     status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
@@ -562,7 +562,7 @@ export function createAssistantRequestRecord({
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
-  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrows: false,
+  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrew: false,
     status: "",
     failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false, controlHeld: false };
   // True after the first change of the memory. Before it, `start` takes a stored record that a late answer changed.
@@ -919,7 +919,7 @@ export function createAssistantRequestRecord({
       ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
     const last = newOutcome(from);
     answeredRecord = current.correlationId;
-    record(current, { failure: undefined, run, textGrows: readTextGrows(result),
+    record(current, { failure: undefined, run, textGrew: readTextGrew(result, state.run),
       status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
@@ -1029,7 +1029,7 @@ export function createAssistantRequestRecord({
         opened, ...selectedSkillNames(run), sentAt: row.created_at, ...shownVersions(row.versions),
         ...(read.branchedFrom === undefined ? {} : { branchedFrom: read.branchedFrom }),
       };
-      record(next, { opening: undefined, run, textGrows: readTextGrows(run),
+      record(next, { opening: undefined, run, textGrew: readTextGrew(run, undefined),
         ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");

@@ -56,7 +56,7 @@ function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: str
     <button type="button" aria-expanded={open} aria-controls={list} data-step-key={step.key} onClick={onToggle}>
       <StepMark step={step} /><span className="work-text">{text}</span><FoldSymbol />
     </button>
-    <ul id={list} className="work-sources" aria-label="来源" hidden={!open}>
+    <ul id={list} className="work-sources" aria-label="来源" data-sources-of={step.key} hidden={!open}>
       {stepSources(step).map((source, index) => {
         const chip = sourceChip(source);
         const words = <><span>{chip.site}</span>{chip.title === undefined ? null : <span>{chip.title}</span>}</>;
@@ -70,10 +70,16 @@ function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: str
 }
 
 /**
- * The selector of the control `element` of the work in the next render: the line of its group, a step with sources, or
- * a Subrun line. When the groups of a Run join at its end, a group after the first is a new element.
+ * The selector of the control `element` of the work in the next render: the line of its group, a step with sources, a
+ * link of a source by its step and its place, or a Subrun line. When the groups of a Run join at its end, a group after
+ * the first is a new element.
  */
 function controlOf(element: HTMLElement): string | undefined {
+  const sources = element.closest<HTMLElement>("[data-sources-of]");
+  if (sources !== null && element.parentElement !== null) {
+    const place = [...sources.children].indexOf(element.parentElement) + 1;
+    return `[data-sources-of="${CSS.escape(sources.dataset.sourcesOf!)}"] > :nth-child(${place}) > a`;
+  }
   const { groupKeys, stepKey, assistantSubrun } = element.dataset;
   if (groupKeys !== undefined) return `[data-group-keys~="${CSS.escape(groupKeys.split(" ")[0]!)}"]`;
   if (stepKey !== undefined) return `[data-step-key="${CSS.escape(stepKey)}"]`;

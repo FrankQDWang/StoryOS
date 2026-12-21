@@ -3,10 +3,9 @@ const FOLLOW_MS = 220;
 const RESUME_PX = 24;
 
 /**
- * The follow of the end of `view` (ADR 0145, ADR 0148): `following` is true only while the view is at its end or a move
- * of the spring to the end runs. A move of the author up stops it, and a move down to 24 px from the end or less starts
- * it again with a move to the end. `toEnd` moves the view to the end with a critically damped spring, or at once.
- * `changed` runs at each change of `following` and at the start and the end of a move.
+ * The follow of the end of `view` (ADR 0148): `following` is true only while the view is at its end or a move of the
+ * spring to the end runs. `toEnd` moves the view to the end with a critically damped spring, or at once. `changed` runs
+ * at each change of `following` and at the start and the end of a move.
  */
 export function followView(view: HTMLElement, following: { current: boolean }, changed: () => void = () => {}) {
   let pos = view.scrollTop;
@@ -33,6 +32,7 @@ export function followView(view: HTMLElement, following: { current: boolean }, c
     changed();
   };
   const distance = () => view.scrollHeight - view.clientHeight - view.scrollTop;
+  // The place that the follow set last: the scroll event of exactly this place is not a move of the author.
   const place = (top: number) => {
     view.scrollTop = top;
     lastSet = view.scrollTop;
@@ -74,12 +74,12 @@ export function followView(view: HTMLElement, following: { current: boolean }, c
   // A place that the follow did not set is a move of the author or of the page.
   const scrolled = () => {
     const top = view.scrollTop;
-    if (Math.abs(top - lastSet) < 1) return;
+    if (top === lastSet) return;
     const before = lastSet;
     pos = top;
     lastSet = top;
     if (top < before) follow(distance() < 2);
-    else if (distance() <= RESUME_PX && !following.current) {
+    else if (!following.current && distance() <= RESUME_PX) {
       follow(true);
       api.toEnd(true);
     }
@@ -107,20 +107,33 @@ export function followView(view: HTMLElement, following: { current: boolean }, c
         changed();
       }
     },
+    /** Turns the follow on, with no move: the next change of the content moves the view to the end. */
+    start() {
+      follow(true);
+    },
     /**
-     * A change of the size of the view or of its content that no change of the content gave (a fold). With the follow
-     * on, a view of a new size goes to the end at once, and a content that puts the end below with no move turns the
-     * follow off. A view at its end follows.
+     * A change of a size that no change of the content gave: of the view (the window, the composer), or of the content
+     * (a late font, a scroll bar). With the follow on, the view goes to the end at once, unless a move runs and the view
+     * keeps its size. With the follow off, the view does not move, and the follow goes on when the end shows.
      */
     resized() {
       const before = box;
       box = `${view.offsetWidth} ${view.offsetHeight}`;
       if (view.clientHeight === 0) return;
-      if (following.current && box !== before) {
+      if (!following.current) follow(distance() < 2);
+      else if (loop === undefined || box !== before) {
         stop();
         place(view.scrollHeight);
         pos = view.scrollTop;
-      } else if (loop === undefined) follow(distance() < 2);
+      }
+    },
+    /**
+     * A fold of the author that `opened` or closed. It moves no view. An open fold stops a move, and the follow stays on
+     * only when the end still shows. A closed fold turns the follow on when the end shows.
+     */
+    folded(opened: boolean) {
+      if (opened) stop();
+      if (opened || loop === undefined) follow(distance() < 2);
     },
     /** Moves the view to `top` for the page: the follow goes on only when the view is then at the end. */
     moveTo(top: number) {
