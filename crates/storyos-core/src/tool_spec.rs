@@ -442,7 +442,7 @@ impl ToolSpec {
 
 /// The argument names that one server tool takes for the fields of a typed intake. This is a
 /// trusted adapter rule of the Tool Registration.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ServerArguments {
     Search {
         query: &'static str,

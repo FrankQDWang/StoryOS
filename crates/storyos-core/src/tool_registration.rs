@@ -4,8 +4,8 @@
 //! canonicalization of the Wire Payload Projections. The input schema digest covers the complete
 //! schema, as the Discovery Record gives it. The input contract digest covers only the part of
 //! the schema that a request of StoryOS depends on (ADR 0141): the schema of each argument that
-//! the Registration sends, without its `description` keywords, and each required property that a
-//! request does not always send. The provenance digest covers the tool description and the
+//! the Registration sends, without its `description` keywords, each required property that a
+//! request does not always send, and each other top-level keyword that can constrain a request. The provenance digest covers the tool description and the
 //! annotations. Descriptions and annotations are untrusted descriptive provenance, so a change
 //! of only them is not drift.
 

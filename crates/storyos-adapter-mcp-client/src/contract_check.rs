@@ -96,10 +96,23 @@ impl ToolDiscoveryRecord {
     }
 }
 
+/// The top-level keywords that `input_contract_digest` reads in another form, or that cannot make a
+/// request of StoryOS fail: StoryOS sends only the properties of the schema.
+const NOT_CONSTRAINING: [&str; 6] = [
+    "properties",
+    "required",
+    "description",
+    "title",
+    "$schema",
+    "additionalProperties",
+];
+
 /// The digest of the part of an input schema that a request of StoryOS depends on: the schema of
 /// each argument that the Registration can send, without its descriptions (`null` when the
-/// schema has no such property), and each required property that a request does not always
-/// send. A request still fits each other change of the schema.
+/// schema has no such property), each required property that a request does not always send,
+/// and each other top-level keyword without its descriptions, because it can constrain a request
+/// in a form that this function does not read. A request still fits each other change of the
+/// schema.
 pub(crate) fn input_contract_digest(schema: &Value, arguments: &ServerArguments) -> String {
     let properties: Map<String, Value> = arguments
         .sent()
@@ -121,7 +134,18 @@ pub(crate) fn input_contract_digest(schema: &Value, arguments: &ServerArguments)
         .filter_map(Value::as_str)
         .filter(|name| !always_sent.contains(name))
         .collect();
-    digest(&json!({"properties": properties, "unsent_required": unsent_required}))
+    let keywords: Map<String, Value> = schema
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(keyword, _)| !NOT_CONSTRAINING.contains(&keyword.as_str()))
+        .map(|(keyword, value)| (keyword.clone(), value.clone()))
+        .collect();
+    digest(&json!({
+        "keywords": without_descriptions(&Value::Object(keywords)),
+        "properties": properties,
+        "unsent_required": unsent_required,
+    }))
 }
 
 /// A schema without its `description` keywords. The keys of a property map are names, and an

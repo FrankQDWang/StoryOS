@@ -4,8 +4,9 @@ use storyos_core::EXA_TOOL_REGISTRATION;
 
 use crate::shared_tests::agent_run_retrieval::{adapter, destination};
 use crate::shared_tests::agent_run_tool_dispatch::{
-    Hooked, POST, RESULT, SEARCH, attempt, exa_tools, interrupted_attempt, mcp_replies, reply,
-    settled_event, settled_event_after_quarantine, tool_facts, tool_run,
+    Hooked, POST, RESULT, SEARCH, attempt, checked_destination, exa_tools, interrupted_attempt,
+    mcp_replies, reply, settled_event, settled_event_after_quarantine, tool_facts, tool_run,
+    web_search_requests,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -525,7 +526,8 @@ async fn an_added_optional_input_keeps_the_revision_active_and_the_call_settles(
     let added = exa_tools(|tools| {
         tools[0]["inputSchema"]["properties"]["category"] = json!({"type": "string"});
     });
-    let (mcp_base, mcp) = destination(mcp_replies(added, Some(call))).await;
+    let (mcp_base, (received, mcp)) =
+        checked_destination(web_search_requests(), mcp_replies(added, Some(call))).await;
     let (scope, run_id) = tool_run(&store, &admin, "dcd", &mcp_base).await;
     let claim = claim_run(&admin, scope, run_id.clone()).await;
     let tools = Hooked {
@@ -533,7 +535,7 @@ async fn an_added_optional_input_keeps_the_revision_active_and_the_call_settles(
         after_prepare: String::new(),
         after_exchange: String::new(),
     };
-    complete_agent_run_with_tools(
+    let completed = complete_agent_run_with_tools(
         &store,
         &adapter(),
         &tools,
@@ -541,8 +543,9 @@ async fn an_added_optional_input_keeps_the_revision_active_and_the_call_settles(
         &RuntimeClock,
         &claim,
     )
-    .await
-    .unwrap();
+    .await;
+    mcp.abort();
+    completed.unwrap();
     let lifecycle: String = admin
         .query_one(
             "SELECT lifecycle FROM storyos.tool_registration_revisions
@@ -558,12 +561,8 @@ async fn an_added_optional_input_keeps_the_revision_active_and_the_call_settles(
         (
             lifecycle,
             facts["tool_call"]["state"].clone(),
-            mcp.await.unwrap(),
+            received.lock().unwrap().clone(),
         ),
-        (
-            "active".to_owned(),
-            json!("settled"),
-            vec![POST.to_owned(); 4]
-        )
+        ("active".to_owned(), json!("settled"), web_search_requests())
     );
 }

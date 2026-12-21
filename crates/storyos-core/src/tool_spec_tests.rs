@@ -142,3 +142,48 @@ fn the_registration_derives_the_required_search_goal_from_the_query_only() {
     );
     assert_eq!(search.arguments.map(&urls), None);
 }
+
+/// The drift check reads the names that `sent` and `always_sent` give, so they must agree with
+/// the arguments that `map` sends for each form of an intake.
+#[test]
+fn the_sent_names_of_the_registration_agree_with_each_mapped_intake() {
+    let search = |result_count| ToolIntake::WebSearch {
+        query: "harbor towns of 1820".to_owned(),
+        result_count,
+    };
+    let intakes = [
+        ("web_search_exa", search(Some(3)), true),
+        ("web_search_exa", search(None), false),
+        (
+            "web_fetch_exa",
+            ToolIntake::WebFetch {
+                urls: vec!["https://a.example/1".to_owned()],
+            },
+            true,
+        ),
+    ];
+    for (name, intake, sends_each_name) in intakes {
+        let arguments = &EXA_TOOL_REGISTRATION.tool(name).unwrap().arguments;
+        let mut mapped: Vec<String> = arguments.map(&intake).unwrap().keys().cloned().collect();
+        mapped.sort();
+        let mut sent: Vec<&str> = arguments.sent();
+        sent.sort();
+        let mut always: Vec<&str> = arguments.always_sent();
+        always.sort();
+        assert!(
+            always
+                .iter()
+                .all(|name| mapped.iter().any(|key| key == name)),
+            "{name}: {mapped:?} lacks a name of {always:?}"
+        );
+        assert!(
+            mapped.iter().all(|key| sent.contains(&key.as_str())),
+            "{name}: {mapped:?} has a name outside {sent:?}"
+        );
+        assert_eq!(
+            mapped == sent,
+            sends_each_name,
+            "{name}: {mapped:?} against {sent:?}"
+        );
+    }
+}

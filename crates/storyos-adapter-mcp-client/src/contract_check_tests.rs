@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use storyos_core::{
     ContractCheck, ContractDifference, EXA_TOOL_REGISTRATION, InputSchemaChange, RegisteredTool,
-    ServerArguments, ToolRegistration,
+    ToolRegistration,
 };
 
 use super::input_contract_digest;
@@ -91,18 +91,7 @@ fn pinned_by(report: &str) -> ToolRegistration {
                 .iter()
                 .find(|tool| tool.name == registered.name)
                 .unwrap();
-            let arguments = match &registered.arguments {
-                ServerArguments::Search {
-                    query,
-                    goal,
-                    result_count,
-                } => ServerArguments::Search {
-                    query,
-                    goal: *goal,
-                    result_count,
-                },
-                ServerArguments::Fetch { urls } => ServerArguments::Fetch { urls },
-            };
+            let arguments = registered.arguments.clone();
             let provenance = json!({
                 "annotations": observed.annotations,
                 "description": observed.description,
@@ -198,6 +187,12 @@ fn require_result_count(recorded: &mut Value) {
         json!(["query", "objective", "numResults"]);
 }
 
+fn require_category_in_all_of(recorded: &mut Value) {
+    let schema = &mut tool(recorded, "web_search_exa")["input_schema"];
+    schema["properties"]["category"] = json!({"type": "string"});
+    schema["allOf"] = json!([{"required": ["category"]}]);
+}
+
 fn add_fetch_output_schema(recorded: &mut Value) {
     tool(recorded, "web_fetch_exa")["output_schema"] = json!({"type": "object"});
 }
@@ -223,7 +218,7 @@ fn input_schema_drift(edit: Edit, name: &str) -> ContractDifference {
 
 #[test]
 fn a_changed_identity_output_schema_removed_tool_or_input_that_storyos_cannot_send_is_drift() {
-    let cases: [(Edit, ContractDifference); 8] = [
+    let cases: [(Edit, ContractDifference); 9] = [
         (
             remove_fetch,
             ContractDifference::ToolRemoved {
@@ -244,6 +239,11 @@ fn a_changed_identity_output_schema_removed_tool_or_input_that_storyos_cannot_se
         (
             require_category,
             input_schema_drift(require_category, "web_search_exa"),
+        ),
+        // Another top-level keyword that requires a property that StoryOS does not send.
+        (
+            require_category_in_all_of,
+            input_schema_drift(require_category_in_all_of, "web_search_exa"),
         ),
         // A required property that StoryOS sends only with a result count.
         (
@@ -299,7 +299,8 @@ fn a_changed_tool_description_annotation_or_server_version_is_provenance_only() 
     }
 }
 
-/// The observed input schema digest of the tool `name` after `edit`.
+/// The recorded change of the tool `name` of the record `report` after `edit`, with the observed
+/// digest of its input schema.
 fn changed_input(report: &str, edit: Edit, name: &'static str) -> ContractCheck {
     let record = edited_from(report, edit);
     let observed = record.tools.iter().find(|tool| tool.name == name).unwrap();
