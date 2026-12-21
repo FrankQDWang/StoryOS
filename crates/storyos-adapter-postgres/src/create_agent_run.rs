@@ -355,7 +355,16 @@ impl ProjectCommand for CreateAgentRunInput {
             AssistancePlan::Bind {
                 revision,
                 destination,
-            } => bind_deployment_destination(client, envelope, &destination, revision).await?,
+            } => {
+                let record =
+                    bind_deployment_destination(client, envelope, &destination, revision).await?;
+                // A background start refused the old route and wrote no Run, so the rows that it
+                // left with no due time become due on the new route (ADR 0097).
+                crate::memory_work_schedule::mark_due_after_rebind(client, &envelope.project_scope)
+                    .await
+                    .map_err(unavailable)?;
+                record
+            }
         };
         // Each `join!` sends its statements with no wait between them, and each `?` comes in
         // their order.

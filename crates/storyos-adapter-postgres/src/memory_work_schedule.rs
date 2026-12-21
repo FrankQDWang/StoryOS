@@ -149,7 +149,7 @@ pub(crate) async fn mark_due_after_capture(
 pub(crate) async fn mark_consolidation_due(
     client: &Client,
     scope: &ProjectScope,
-) -> Result<(), CompleteAgentRunError> {
+) -> Result<(), tokio_postgres::Error> {
     let keys = [scope.owner_user_id.as_ref(), scope.project_id.as_ref()];
     let row = client
         .query_one(
@@ -161,8 +161,7 @@ pub(crate) async fn mark_consolidation_due(
                       WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid))",
             &[&keys[0], &keys[1]],
         )
-        .await
-        .map_err(complete_unavailable)?;
+        .await?;
     let Some(due_at) =
         storyos_core::consolidation_due(row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2))
     else {
@@ -177,9 +176,36 @@ pub(crate) async fn mark_consolidation_due(
              DO UPDATE SET due_at = EXCLUDED.due_at",
             &[&keys[0], &keys[1], &CONSOLIDATION, &due_at],
         )
-        .await
-        .map_err(complete_unavailable)?;
+        .await?;
     Ok(())
+}
+
+/// Makes due the background rows of the Project that a start refusal for the route left with no
+/// due time, in the transaction of a Run of the author that binds a new route (ADR 0097): each
+/// Conversation row with an empty due time, the intent pass row, the consolidation row, and each
+/// `held` Chapter row, by the rules of each kind. A claim empties a due time only at or after it,
+/// so the quiet time of an empty Conversation row has passed, and the row is due at once.
+pub(crate) async fn mark_due_after_rebind(
+    client: &Client,
+    scope: &ProjectScope,
+) -> Result<(), tokio_postgres::Error> {
+    client
+        .execute(
+            "UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
+              WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
+                AND work_kind = $3 AND due_at IS NULL",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &CONVERSATION_CAPTURE,
+            ],
+        )
+        .await?;
+    // The intent pass row is due first: an intent pass does not start while a consolidation pass
+    // is in progress, and a consolidation pass starts while an intent pass is in progress.
+    crate::intent_pass::mark_due_when_needed(client, scope).await?;
+    mark_consolidation_due(client, scope).await?;
+    crate::chapter_capture_schedule::release_held_rows(client, scope, None).await
 }
 
 /// Makes the intent pass row of the Project of `scope` due at `due_at`.
@@ -615,3 +641,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "memory_work_outcome_tests.rs"]
 pub(crate) mod outcome_tests;
+
+#[cfg(test)]
+#[path = "memory_work_rebind_tests.rs"]
+mod rebind_tests;

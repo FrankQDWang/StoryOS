@@ -26,39 +26,64 @@ pub(crate) struct BackgroundAdmission<'a> {
     pub(crate) grant_scope: Option<&'a str>,
 }
 
-/// The current Project Assistance record when `admit` admits a background Run over it, else the
-/// refusal.
+/// The current Project Assistance record when `admit` admits a background Run over it and its
+/// route admits a Create submission, else the refusal. A refused start makes no Run row, so no
+/// background Run is refused for its Registration after an upgrade (ADR 0097).
 pub(crate) async fn admitted_assistance(
     client: &Client,
     scope: &ProjectScope,
     admit: impl FnOnce(BackgroundAdmission<'_>) -> Result<(), CaptureRefusal>,
 ) -> Result<Result<ProjectAssistanceRecord, CaptureRefusal>, ProjectReadError> {
     let assistance = read_assistance_record(client, scope).await?;
-    let grant_scope: Option<String> = match &assistance {
+    let route = match &assistance {
         Some(record) => client
             .query_opt(
-                "SELECT grant_scope FROM storyos.project_destination_grants
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND grant_id = $3::text::uuid",
+                "SELECT destination_grant.grant_scope, binding.budget_bounds,
+                        EXISTS (SELECT 1 FROM storyos.model_registration_heads AS head
+                                 WHERE head.model_registration_revision =
+                                       binding.model_registration_revision)
+                   FROM storyos.project_external_use_binding_revisions AS binding
+                   LEFT JOIN storyos.project_destination_grants AS destination_grant
+                     ON (destination_grant.owner_user_id, destination_grant.project_id,
+                         destination_grant.grant_id) =
+                        (binding.owner_user_id, binding.project_id, binding.grant_id)
+                  WHERE (binding.owner_user_id, binding.project_id,
+                         binding.project_model_use_binding_revision) =
+                        ($1::text::uuid, $2::text::uuid, $3::text::uuid)",
                 &[
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),
-                    &record.grant_id,
+                    &record.project_model_use_binding_revision,
                 ],
             )
             .await
-            .map_err(read_error)?
-            .and_then(|row| row.get(/*idx*/ 0)),
+            .map_err(read_error)?,
         None => None,
     };
+    let grant_scope: Option<&str> = route.as_ref().and_then(|row| row.get(/*idx*/ 0));
     let facts = BackgroundAdmission {
         binding: assistance.is_some(),
         assistance_available: assistance
             .as_ref()
             .is_some_and(|record| record.availability == AssistanceAvailability::Available),
-        grant_scope: grant_scope.as_deref(),
+        grant_scope,
     };
-    Ok(match (admit(facts), assistance) {
+    let admitted = admit(facts).and_then(|()| {
+        let (Some(record), Some(row)) = (&assistance, &route) else {
+            return Err(CaptureRefusal::NoModelUseBinding);
+        };
+        storyos_core::admit_registration(&storyos_core::RegistrationRoute {
+            model_registration_revision: &record.model_registration_revision,
+            // The Run pins the current binding of the Project.
+            binding_current: true,
+            registration_current: row.get(/*idx*/ 2),
+            qualification: record.runtime_qualification,
+            budget_bounds: storyos_core::BudgetBounds::parse(row.get(/*idx*/ 1))
+                .unwrap_or(storyos_core::BudgetBounds::Unqualified),
+        })
+        .map_err(CaptureRefusal::RouteRefused)
+    });
+    Ok(match (admitted, assistance) {
         (Ok(()), Some(assistance)) => Ok(assistance),
         (Err(refusal), _) => Err(refusal),
         (Ok(()), None) => Err(CaptureRefusal::NoModelUseBinding),
@@ -75,8 +100,8 @@ pub(crate) async fn insert_background_run(
     assistance: &ProjectAssistanceRecord,
     kind: AgentRunKind,
 ) -> Result<(), ProjectReadError> {
-    // A background Run has the default Reasoning Effort of its Registration (ADR 0110).
-    // A Registration that the build does not know gets no value, and the request route refuses it.
+    // A background Run has the default Reasoning Effort of its Registration (ADR 0110). The start
+    // admitted the route, so the build knows the Registration.
     let reasoning_effort = storyos_core::model_registration(
         &assistance.model_registration_revision,
     )
@@ -397,7 +422,9 @@ pub(crate) async fn record_observations(
         .await
         .map_err(complete_unavailable)?;
     if !observations.is_empty() {
-        crate::memory_work_schedule::mark_consolidation_due(client, scope).await?;
+        crate::memory_work_schedule::mark_consolidation_due(client, scope)
+            .await
+            .map_err(complete_unavailable)?;
     }
     Ok(())
 }

@@ -95,7 +95,18 @@ pub(crate) async fn release_held(
     client: &Client,
     claim: &ClaimedAgentRun,
 ) -> Result<(), CompleteAgentRunError> {
-    let scope = &claim.project_scope;
+    release_held_rows(client, &claim.project_scope, Some(&claim.run_id))
+        .await
+        .map_err(complete_unavailable)
+}
+
+/// Makes each `held` row of a Chapter of the Project due by the rule of Core. With `author_run`,
+/// only when that Run is a Run of the author.
+pub(crate) async fn release_held_rows(
+    client: &Client,
+    scope: &ProjectScope,
+    author_run: Option<&str>,
+) -> Result<(), tokio_postgres::Error> {
     let held = client
         .query(
             "SELECT work.source_id::text,
@@ -107,21 +118,22 @@ pub(crate) async fn release_held(
                       WHERE (capture.owner_user_id, capture.project_id, capture.chapter_id) =
                             (work.owner_user_id, work.project_id, work.source_id))
                FROM storyos.memory_work_schedules AS work
-               JOIN storyos.agent_runs AS run
-                 ON (run.owner_user_id, run.project_id) = (work.owner_user_id, work.project_id)
-              WHERE (run.owner_user_id, run.project_id, run.run_id) =
-                    ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-                AND run.run_kind = 'author' AND work.work_kind = $4 AND work.held
+              WHERE (work.owner_user_id, work.project_id) = ($1::text::uuid, $2::text::uuid)
+                AND work.work_kind = $4 AND work.held
+                AND ($3::text IS NULL OR EXISTS (
+                  SELECT 1 FROM storyos.agent_runs AS run
+                   WHERE (run.owner_user_id, run.project_id, run.run_id) =
+                         ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                     AND run.run_kind = 'author'))
                 FOR UPDATE OF work",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
-                &claim.run_id,
+                &author_run,
                 &CHAPTER_CAPTURE,
             ],
         )
-        .await
-        .map_err(complete_unavailable)?;
+        .await?;
     for row in held {
         let chapter_id: String = row.get(/*idx*/ 0);
         // A row has a commit of its Chapter, because a commit writes the row.
@@ -129,9 +141,7 @@ pub(crate) async fn release_held(
             continue;
         };
         let due_at = storyos_core::chapter_capture_due(committed_at, row.get(/*idx*/ 2));
-        set_row(client, scope, &chapter_id, (false, Some(due_at)))
-            .await
-            .map_err(complete_unavailable)?;
+        set_row(client, scope, &chapter_id, (false, Some(due_at))).await?;
     }
     Ok(())
 }

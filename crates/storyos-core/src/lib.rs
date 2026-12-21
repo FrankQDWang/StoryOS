@@ -181,7 +181,8 @@ pub use continuation_input::{
     prior_response_attempt,
 };
 pub use create_admission::{
-    CreateAdmission, CreateAdmissionFacts, RouteFacts, admit_create, admit_route,
+    CreateAdmission, CreateAdmissionFacts, RegistrationRoute, RouteFacts, admit_create,
+    admit_registration, admit_route,
 };
 pub use create_agent_run::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
