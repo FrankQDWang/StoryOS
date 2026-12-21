@@ -182,9 +182,24 @@ it.each([
     [["p", "见 ", ["a", "甲 [乙] ", ["code", "丙"]], "。"]]],
   ["a link with a label of two lines", "见 [甲\n  **乙**](https://example.org/)。",
     [["p", "见 ", ["a", "甲\n", ["strong", "乙"]], "。"]]],
-  ["an address", "见 https://example.org/a/_b_/c 。", [["p", "见 ", ["a", "https://example.org/a/_b_/c"], " 。"]]],
-  ["an address that ends before full-width punctuation", "看（https://zh.wikipedia.org/wiki/渡口）。见 www.example.com。",
-    [["p", "看（", ["a", "https://zh.wikipedia.org/wiki/渡口"], "）。见 ", ["a", "www.example.com"], "。"]]],
+  ["an address with emphasis marks in it, and ASCII punctuation at its end",
+    "见 https://example.org/a/_b_/c 和 https://docs.python.org/3/x.html#object.__init__().",
+    [["p", "见 ", ["a", "https://example.org/a/_b_/c"], " 和 ", ["a", "https://docs.python.org/3/x.html#object.__init__()"],
+      "."]]],
+  ["an address that ends before Chinese punctuation, with Markdown after it",
+    "详见（https://zh.wikipedia.org/wiki/渡口）中的**渡口**条目，用`青枫渡`。",
+    [["p", "详见（", ["a", "https://zh.wikipedia.org/wiki/渡口"], "）中的", ["strong", "渡口"], "条目，用", ["code", "青枫渡"],
+      "。"]]],
+  ["bold around an address, and an address in brackets", "**见 https://a.example/x**，或 (https://b.example/y_(z))。",
+    [["p", ["strong", "见 ", ["a", "https://a.example/x"]], "，或 (", ["a", "https://b.example/y_(z)"], ")。"]]],
+  ["two addresses with a Chinese comma between them", "https://a.example/甲、https://b.example/乙",
+    [["p", ["a", "https://a.example/甲"], "、", ["a", "https://b.example/乙"]]]],
+  ["an address with a middle dot and an address with a dash",
+    "见 https://zh.wikipedia.org/wiki/列夫·托尔斯泰 和 https://en.wikipedia.org/wiki/Mexican–American_War。",
+    [["p", "见 ", ["a", "https://zh.wikipedia.org/wiki/列夫·托尔斯泰"], " 和 ",
+      ["a", "https://en.wikipedia.org/wiki/Mexican–American_War"], "。"]]],
+  ["an address in the label of a link as the text of the label", "见 [来源 https://a.example/x](https://b.example/)。",
+    [["p", "见 ", ["a", "来源 https://a.example/x"], "。"]]],
   ["an email address with a character reference, and an address with an escape",
     "写信到 author&#64;example.org，见 www\\.example.com 。", [["p", "写信到 author@example.org，见 www.example.com 。"]]],
 ])("shows %s", async (_, text, blocks) => {
@@ -192,7 +207,7 @@ it.each([
 });
 
 it("opens each link to an http or https address in a new browser tab with no access to the opener", async () => {
-  const shown = await shownAnswer("见 [甲](https://example.org/a?b=1)、<http://example.org/c> 和 www.example.com/d。");
+  const shown = await shownAnswer("见 [甲](https://example.org/a?b=1)、<http://example.org/c> 和 https://example.org/d。");
   const links = [...shown.querySelectorAll("a")].map((link) => ({ text: link.textContent, href: link.getAttribute("href"),
     target: link.target, rel: link.rel }));
   const tab = { target: "_blank", rel: "noopener noreferrer" };
@@ -200,7 +215,7 @@ it("opens each link to an http or https address in a new browser tab with no acc
   expect(links).toEqual([
     { text: "甲", href: "https://example.org/a?b=1", ...tab },
     { text: "http://example.org/c", href: "http://example.org/c", ...tab },
-    { text: "www.example.com/d", href: "http://www.example.com/d", ...tab },
+    { text: "https://example.org/d", href: "https://example.org/d", ...tab },
   ]);
 });
 
@@ -209,6 +224,9 @@ it.each([
   ["HTML with a greater-than sign in an attribute", "<span title=\"a>b **甲**\">乙</span>"],
   ["an HTML comment with a blank line", "<!-- 甲\n\n**乙** -->"],
   ["an image", "见 ![_图_](https://example.org/_b_.png)。"],
+  ["an address that starts with www. after a space, after a Chinese colon, and in brackets",
+    "见 www.example.com/a，或：www.example.org（www.example.net）"],
+  ["an address in the text that is not http or https", "见 ftp://example.org/a 和 x@example.org。"],
   ["a link to an address that is not http or https", "见 [**甲**](javascript:alert(1))、[乙](/a)、[丙](mailto:x@example.org)。"],
   ["indented code", "    **不是粗体**"],
   ["a thematic break", "- - -"],

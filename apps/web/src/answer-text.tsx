@@ -1,12 +1,11 @@
 /// <reference types="vite/client" />
 import type { ListItem, Nodes, Parent, TableRow } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly";
-import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { Fragment, useMemo, type ReactNode } from "react";
+import { webAddressSyntax } from "./answer-address.ts";
 // The style sheet of the answer. Vite puts its rules in the style sheet of the build.
 import "./assistant-answer.css";
 
@@ -23,8 +22,8 @@ export function AnswerText({ text, className, current = false }: { text: string;
     // A CR line end is a line feed, so that no CR shows as a space in the text.
     const source = text.replace(/\r\n?/g, "\n");
     const tree = fromMarkdown(source, {
-      extensions: [gfmTable(), gfmAutolinkLiteral(), cjkFriendlyExtension()],
-      mdastExtensions: [gfmTableFromMarkdown(), gfmAutolinkLiteralFromMarkdown()],
+      extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension()],
+      mdastExtensions: [gfmTableFromMarkdown()],
     });
     return children(tree, { source, lines: source.split("\n"), around: [] }, true);
   }, [text]);
@@ -33,10 +32,12 @@ export function AnswerText({ text, className, current = false }: { text: string;
 }
 
 /**
- * The source text and its lines, and the steps that remove the marks of each quote and list around a node from a line.
+ * The source text and its lines, the steps that remove the marks of each quote and list around a node from a line, and
+ * `inLink` inside the label of a link.
  * A step removes the marks of one container, from the outer container to the inner container.
  */
-type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string> };
+type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string>;
+  inLink?: true };
 
 // The marks of one quote: up to three spaces, `>`, and one optional space. A lazy line has no marks.
 const quoteMarks = (line: string) => line.replace(/^ {0,3}> ?/, "");
@@ -70,17 +71,12 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       return <strong key={key}>{children(shown, context, false)}</strong>;
     case "emphasis":
       return <em key={key}>{children(shown, context, false)}</em>;
-    case "link": {
-      // A link that a transform of the parser made has no position: the source did not mark it as an address.
-      if (shown.position === undefined || !webAddress.test(shown.url)) break;
-      const source = context.source.slice(shown.position.start.offset, shown.position.end.offset);
-      // GFM ends an address in the text only at a space, so the address ends before its first full-width punctuation.
-      const cut = /^[[<]/.test(source) ? -1 : source.search(fullWidthPunctuation);
-      const after = cut < 0 ? "" : source.slice(cut);
-      return <Fragment key={key}><a href={shown.url.slice(0, shown.url.length - after.length)} target="_blank"
-        rel="noopener noreferrer">{after === "" ? children(shown, context, false) : source.slice(0, -after.length)}</a>
-        {after}</Fragment>;
-    }
+    case "link":
+      // Only a web address is a link, and an address in the label of a link is text.
+      if (context.inLink === true || !webAddress.test(shown.url)) break;
+      // The page opens a link in a new tab with no access to this page.
+      return <a key={key} href={shown.url} target="_blank" rel="noopener noreferrer">
+        {children(shown, { ...context, inLink: true }, false)}</a>;
     case "table": {
       // Each row has the cells of the head row (GFM): a missing cell is empty, and an excess cell does not show.
       const [head, ...body] = shown.children;
@@ -103,8 +99,7 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
 }
 
 const webAddress = /^https?:\/\//i;
-// A punctuation character that is not ASCII, for example `。` and `）`.
-const fullWidthPunctuation = /(?![\u0000-\u007f])\p{P}/u;
+
 
 /** `line` with the marks of the containers of `context` removed. */
 const inside = (line: string, context: Context) => context.around.reduce((rest, step) => step(rest), line);
