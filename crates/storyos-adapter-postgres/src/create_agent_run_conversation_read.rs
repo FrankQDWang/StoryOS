@@ -229,9 +229,9 @@ pub(super) async fn read(
                     results: storyos_core::run_results(shown.call_results, shown.answer),
                     decision: shown.decision,
                     skill_uses: shown.skill_uses,
-                    tool_uses: shown.tool_uses,
+                    tool_uses: super::read_groups::tool_use_list(shown.tool_uses),
                     plan: shown.plan,
-                    subruns: shown.subruns,
+                    subruns: super::read_groups::subrun_list(shown.subruns),
                     unknown_create_successor,
                 },
             }

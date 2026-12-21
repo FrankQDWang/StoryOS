@@ -1,0 +1,72 @@
+// Verification: {"phase":"http-main","after":[]}
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "vitest";
+
+import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+
+import { message, run as admit } from "../support/agent-run-http.ts";
+import { createStory, drainLeftoverWork, inspectRun, serverForFile, settleHeld, settleRun, waitFor } from "../support/http-harness.ts";
+import { queryStoryOSPostgres } from "../support/node-integration.ts";
+
+const server = serverForFile();
+
+// The Run read gives the work of a Run as one list in time order, and the stored start and end times of the Run.
+test("the Run read gives the Run Timeline in the order of the RunSteps and the calls, with the times of the Run",
+  async () => {
+    await drainLeftoverWork();
+    const story = await createStory(server, { title: "Run Timeline Novel", assistance: true, chapters: ["Chapter A", "Fog"] });
+    // RunStep 0 starts a Subrun and then reads Chapter 1, and RunStep 1 reads Chapter 2. The Subrun call comes first,
+    // so only the call positions put it before the read. The Worker holds at the first request of the Subrun, and the
+    // input comes then. The hold file is in a folder of this test only.
+    const { runId, conversationId } = await admit(story, message(story, "SCRIPT:read_chapter subrun,1;2"), false);
+    const holds = mkdtempSync(join(tmpdir(), "storyos-2497-"));
+    const hold = join(holds, "dispatch.hold");
+    let working: GetAgentRunResponse;
+    try {
+      writeFileSync(hold, "hold");
+      const worker = settleHeld({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold, STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" });
+      await waitFor(() => inspectRun(story.baseUrl, story, runId), (run) => run.subruns?.[0]?.state === "working");
+      const sent = await story.send("steerAgentRun", { request: {
+        command_schema: "storyos.command.steer-agent-run.request.v1", steer_agent_run_input: {
+          conversation_id: conversationId, author_message: { text: "Keep the fog." }, ...story.binding() } },
+        path: { runId } });
+      assert.equal(sent.response.effect.kind, "retained");
+      working = await inspectRun(story.baseUrl, story, runId);
+      unlinkSync(hold);
+      await worker;
+    } finally {
+      rmSync(holds, { recursive: true, force: true });
+    }
+    const settled = await settleRun(story.baseUrl, story, runId);
+    const reads = (await queryStoryOSPostgres(`
+      SELECT string_agg(tool_call_id::text || ':' || decision_position::text, ' ' ORDER BY decision_position, call_position)
+        FROM storyos.tool_calls WHERE run_id = '${runId}'::uuid AND function_name = 'read_chapter'`)).split(" ");
+    const calls = reads.map((read) => read.split(":")[0]);
+    const times = await queryStoryOSPostgres(`
+      SELECT to_char(receipt.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' '
+             || to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        FROM storyos.agent_runs AS run JOIN storyos.domain_receipts AS receipt USING (owner_user_id, project_id, receipt_id)
+       WHERE run.run_id = '${runId}'::uuid`);
+
+    const read = (index: number, number: number) => ({ kind: "tool_use", tool_call_id: calls[index], tool_use: {
+      kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
+      title: number === 1 ? "Chapter A" : "Fog" } });
+    const subrun = (state: string) => ({ kind: "subrun", subrun: { ...settled.subruns?.[0], state } });
+    const steering = (input: (typeof settled.steering_inputs)[number] | undefined) => ({ kind: "steering_input",
+      steering_input: input });
+    assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1]),
+      settled.steering_inputs.map((input) => [input.input_position, input.input_snapshot_id !== null])],
+      ["completed", ["0", "1"], [["1", true]]]);
+    // While the Subrun works, the read after it has not started, and the input that no RunStep read is the last item.
+    assert.deepEqual([working.status, working.steering_inputs.map((input) => input.input_snapshot_id), working.timeline],
+      ["claimed", [null], [subrun("working"), steering(working.steering_inputs[0])]]);
+    assert.equal(working.ended_at, undefined);
+    // The input comes before the read of RunStep 1, which read it.
+    assert.deepEqual(settled.timeline,
+      [subrun("completed"), read(0, 1), steering(settled.steering_inputs[0]), read(1, 2)]);
+    assert.equal([settled.started_at, settled.ended_at].join(" "), times);
+    assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
+  });

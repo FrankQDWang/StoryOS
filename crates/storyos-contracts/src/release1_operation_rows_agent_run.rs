@@ -3,7 +3,7 @@
 use ts_rs::TS;
 
 use super::{
-    Edit, Fixture, Headers, OperationRow, Patch, QueryValue, SCHEMA_ID, SchemaSource,
+    DATE_TIME, Edit, Fixture, Headers, OperationRow, Patch, QueryValue, SCHEMA_ID, SchemaSource,
     SchemaSources, U64, UUID, raw_schema,
 };
 use crate::release1_agent_run::{
@@ -34,6 +34,7 @@ use crate::release1_route_catalog::{
     Owner, Settlement,
 };
 use crate::release1_run_plan::{PlanStepInspect, PlanStepStatusInspect};
+use crate::release1_run_timeline::RunTimelineItemInspect;
 use crate::release1_selection_reference::{
     SelectionCoordinateProfile, SelectionPoint, SelectionReference, SelectionReferenceInspect,
 };
@@ -187,6 +188,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         PlanStepStatusInspect::decl,
         SubrunEntryInspect::decl,
         SubrunStateInspect::decl,
+        RunTimelineItemInspect::decl,
         ContinuationInputMappingInspect::decl,
         ContinuationAdmissionInspect::decl,
         OptionalModelAttemptInspect::decl,
@@ -308,6 +310,7 @@ pub(super) const AGENT_RUN_FIXTURE: &str = r#"{
       "results": [],
       "run_id": "018f0000-0000-7001-8000-000000000a34",
       "schema_id": "storyos.query.agent-run.response.v3",
+      "started_at": "2026-11-10T03:00:00.000Z",
       "status": "queued",
       "steering_inputs": [],
       "unknown_create_successor": {"kind": "absent"},
@@ -547,6 +550,15 @@ const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
     Patch(Edit::MinItems(1), &["/properties/subruns"]),
     Patch(Edit::MaxItems(4), &["/properties/subruns"]),
     Patch(UUID, &["/$defs/SubrunEntryInspect/properties/subrun_id"]),
+    Patch(Edit::MinItems(1), &["/properties/timeline"]),
+    Patch(
+        UUID,
+        &["/$defs/RunTimelineItemInspect/oneOf/0/properties/tool_call_id"],
+    ),
+    Patch(
+        DATE_TIME,
+        &["/properties/ended_at", "/properties/started_at"],
+    ),
     Patch(
         Edit::MinLength(1),
         &["/$defs/SubrunEntryInspect/properties/title"],
