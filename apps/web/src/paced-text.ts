@@ -1,43 +1,41 @@
 import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
-import { silentLength } from "./growing-markdown.ts";
 import { arrive, expectText, frame, type InkBatch, type Pacing, pacingDone, shownAtOnce } from "./text-pacing.ts";
 
-/**
- * The part of a growing text that the page shows: the released characters, the releases that still fade, and whether
- * more characters can come (`growing`), so that a tail that can still become a mark waits.
- */
-export type ShownText = { readonly text: string; readonly batches: readonly InkBatch[]; readonly growing: boolean };
+/** The released length of a text that grows, the releases that fade, and `busy` while more text shows later. */
+export type ShownText = { readonly released: number; readonly batches: readonly InkBatch[]; readonly busy: boolean };
 
-// A shown text with the pacing that gave it.
-type Paced = ShownText & { readonly pacing: Pacing };
+// A shown text with the arrival that gave it.
+type Paced = ShownText & { readonly text: string; readonly bound: number; readonly ended: boolean };
 
-// The pacing of each text that grows, by its key (the Run), while an element or a panel that waits for the text holds
-// the key. One animation frame loop moves all of them. The state is outside the elements, so the answer of a Run that
-// ends continues its pacing in the element of the settled answer.
+// The pacing of each text by its key (ADR 0145), while an element or a panel that waits for the text holds the key.
+// The state is outside the elements, so the settled answer of a Run continues the pacing of its preview.
 const pacings = new Map<string, Pacing>();
-// The shown text of each key, which changes only when the page changes.
 const shownTexts = new Map<string, Paced>();
 const holders = new Map<string, number>();
+// The keys whose texts are paced from their first character.
+const waiting = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
 let loop: number | undefined;
 let lastFrame = 0;
 
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
-function shownOf(pacing: Pacing, before?: Paced): Paced {
-  const text = pacing.text.slice(0, pacing.released);
-  const growing = !pacing.ended || pacing.released < pacing.text.length;
-  return before !== undefined && before.text === text && before.growing === growing && before.batches === pacing.batches
-    && before.pacing.text === pacing.text && before.pacing.ended === pacing.ended
-    ? before : { text, batches: pacing.batches, growing, pacing };
+function shownOf(pacing: Pacing): Paced {
+  return { released: pacing.released, batches: pacing.batches, busy: !pacing.ended || pacing.released < pacing.text.length,
+    text: pacing.text, bound: pacing.bound, ended: pacing.ended };
 }
+
+const same = (a: Paced, b: Paced) => a.released === b.released && a.batches === b.batches && a.busy === b.busy
+  && a.text === b.text && a.bound === b.bound && a.ended === b.ended;
 
 function put(key: string, pacing: Pacing) {
   const before = shownTexts.get(key);
-  const shown = shownOf(pacing, before);
+  const shown = shownOf(pacing);
   pacings.set(key, pacing);
-  shownTexts.set(key, shown);
-  if (shown !== before) for (const listener of listeners.get(key) ?? []) listener();
+  if (before === undefined || !same(before, shown)) {
+    shownTexts.set(key, shown);
+    for (const listener of listeners.get(key) ?? []) listener();
+  }
   if (!pacingDone(pacing) && loop === undefined) loop = requestAnimationFrame(step);
 }
 
@@ -46,7 +44,7 @@ function step(now: number) {
   lastFrame = now;
   loop = undefined;
   for (const [key, pacing] of pacings) {
-    const next = frame(pacing, now, dt, silentLength);
+    const next = frame(pacing, now, dt);
     if (next !== pacing) put(key, next);
     // A release that fades needs the next frame also when this frame changed nothing.
     else if (!pacingDone(next) && loop === undefined) loop = requestAnimationFrame(step);
@@ -54,10 +52,14 @@ function step(now: number) {
   if (loop === undefined) lastFrame = 0;
 }
 
-/**
- * Holds the pacing of `key` until the returned release. After the last release, the pacing goes at the end of the
- * commit of React, so an element that takes the place of another element in the same commit continues it.
- */
+/** The pacing after an arrival. A first text of a key shows at once, unless the page waits for its group. */
+function arrival(known: Pacing | undefined, group: string | undefined, text: string, bound: number, ended: boolean) {
+  const start = known ?? (group !== undefined && waiting.has(group) ? expectText() : undefined);
+  return start === undefined ? shownAtOnce(text, bound, ended)
+    : arrive(start, text, bound, ended, reducedMotion(), performance.now());
+}
+
+/** Holds the pacing of `key`. After the last release it goes at the end of the commit, for an element in its place. */
 function hold(key: string): () => void {
   holders.set(key, (holders.get(key) ?? 0) + 1);
   return () => {
@@ -72,27 +74,43 @@ function hold(key: string): () => void {
 }
 
 /**
- * The page waits for the text of `key` while it shows its work: the first characters of the text are paced. Without
- * this, the first text of a key is a text that was there at the load of the page, and it shows at once. Returns the
- * release of the wait.
+ * The page waits for the text of `key` and for each text of the group `key`, so their first characters are paced and
+ * not shown as texts of the page load.
  */
 export function expectPacedText(key: string): () => void {
   const known = pacings.get(key);
-  if (known === undefined || pacingDone(known)) put(key, expectText());
-  return hold(key);
+  if (known === undefined || (known.ended && pacingDone(known))) {
+    put(key, expectText());
+    waiting.add(key);
+  }
+  const release = hold(key);
+  return () => {
+    release();
+    queueMicrotask(() => {
+      if (!holders.has(key)) waiting.delete(key);
+    });
+  };
 }
 
-/** True while a text grows on the page: characters wait or fade. */
+/** True while characters of a text wait or fade. */
 export function pacedTextMoves(): boolean {
   for (const pacing of pacings.values()) if (!pacingDone(pacing)) return true;
   return false;
 }
 
+/** Shows each text that ended at once, so that a copy gets the complete text. */
+export function finishEndedTexts() {
+  for (const [key, pacing] of pacings) {
+    if (pacing.ended && !pacingDone(pacing)) put(key, shownAtOnce(pacing.text, pacing.bound, true));
+  }
+}
+
 /**
- * The shown part of `text`, the complete text of `key` so far. `ended` is true when no more text comes. With no key,
- * the text shows at once.
+ * The shown part of `text` of `key`, of which `bound` characters can show now. `ended` is true when no more text comes.
+ * With no key, the text shows at once. A new key of the group of an expected key is paced from its first character.
  */
-export function usePacedText(key: string | undefined, text: string, ended: boolean): ShownText {
+export function usePacedText(key: string | undefined, text: string, bound: number, ended: boolean,
+  group?: string): ShownText {
   const subscribe = useMemo(() => (listener: () => void) => {
     if (key === undefined) return () => {};
     const set = listeners.get(key) ?? new Set();
@@ -102,16 +120,19 @@ export function usePacedText(key: string | undefined, text: string, ended: boole
       if (set.size === 0) listeners.delete(key);
     };
   }, [key]);
-  const stored = useSyncExternalStore(subscribe, () => key === undefined ? undefined : shownTexts.get(key));
+  const snapshot = () => key === undefined ? undefined : shownTexts.get(key);
+  const stored = useSyncExternalStore(subscribe, snapshot, snapshot);
   useLayoutEffect(() => key === undefined ? undefined : hold(key), [key]);
   useLayoutEffect(() => {
     if (key === undefined) return;
     const known = pacings.get(key);
-    put(key, known === undefined ? shownAtOnce(text, ended) : arrive(known, text, ended, reducedMotion()));
-  }, [key, text, ended]);
-  // The render shows the text of an arrival as the effect above stores it.
-  return useMemo(() => key === undefined ? { text, batches: [], growing: false }
-    : stored === undefined ? { text, batches: [], growing: !ended }
-      : stored.pacing.text === text && stored.pacing.ended === ended ? stored
-        : shownOf(arrive(stored.pacing, text, ended, reducedMotion())), [stored, text, key, ended]);
+    put(key, arrival(known, group, text, bound, ended));
+  }, [key, text, bound, ended, group]);
+  // The subscription starts after the first commit, so the render takes the arrival as the effect above stores it.
+  return useMemo(() => {
+    if (key === undefined) return { released: text.length, batches: [], busy: false };
+    const pacing = stored === undefined ? undefined : pacings.get(key);
+    return stored !== undefined && stored.text === text && stored.bound === bound && stored.ended === ended ? stored
+      : shownOf(arrival(pacing, group, text, bound, ended));
+  }, [stored, key, text, bound, ended, group]);
 }

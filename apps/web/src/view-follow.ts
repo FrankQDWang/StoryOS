@@ -1,13 +1,10 @@
-// The smooth time of the follow of a text that grows, and the distance from the end inside which a move of the author
-// down to the end starts the follow again (ADR 0145).
+// ADR 0145.
 const FOLLOW_MS = 220;
 const RESUME_PX = 24;
 
 /**
- * The follow of the end of `view`. `following` is true while the view shows the end: a move of the author up from the
- * end stops it, and a move down to 24 px from the end or less starts it again. `toEnd` moves the view to the end, at
- * once or with a critically damped spring (no jump at the start, no move past the end). With reduced motion, the view
- * always goes to the end at once.
+ * The follow of the end of `view`, which sets `following`: a move of the author up stops it, and a move down to 24 px
+ * from the end or less starts it again. `toEnd` moves the view to the end with a critically damped spring, or at once.
  */
 export function followView(view: HTMLElement, following: { current: boolean }) {
   let pos = view.scrollTop;
@@ -57,13 +54,14 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
     const top = view.scrollTop;
     if (Math.abs(top - lastSet) < 1) return;
     const toEnd = view.scrollHeight - view.clientHeight - top;
-    following.current = toEnd < (top < lastSet ? 2 : RESUME_PX);
-    stop();
+    if (top < lastSet) following.current = toEnd < 2;
+    else if (toEnd <= RESUME_PX) following.current = true;
+    if (!following.current) stop();
     pos = top;
     lastSet = top;
   };
   const wheel = (event: WheelEvent) => {
-    if (event.deltaY < 0) {
+    if (event.deltaY < 0 && view.scrollTop > 0) {
       following.current = false;
       stop();
     }
@@ -73,7 +71,10 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
   return {
     /** Moves the view to the end: with the spring when `smooth`, else at once. */
     toEnd(smooth: boolean) {
-      if (!smooth || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true) {
+      const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+      // A spring that moves comes to its end by itself.
+      if (!smooth && loop !== undefined && !reduced) return;
+      if (!smooth || reduced) {
         stop();
         place(view.scrollHeight);
         pos = view.scrollTop;

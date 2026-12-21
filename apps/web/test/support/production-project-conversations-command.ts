@@ -59,22 +59,25 @@ export async function verifyProductionProjectConversations(context: BrowserConte
     await page.locator(`button[data-chapter-id="${setup.chapterId}"]`).click();
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
     await page.locator('[data-assistant-availability="available"]').waitFor();
+    // The answer of the settled Run, when the panel shows all of its text.
     const settled = async (runId: string) => {
-      assert.equal((await settleRun(server.baseUrl, setup, runId)).status, "completed");
+      const run = await settleRun(server.baseUrl, setup, runId);
+      assert.equal(run.status, "completed");
+      const answer = run.results?.find((result) => result.kind === "answer");
+      assert.ok(answer?.kind === "answer", JSON.stringify(run.results));
       await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
+      await expect(page.locator("[data-assistant-current-run] .assistant-result")).toHaveText(answer.text);
+      return answer.text;
     };
 
     // 1. The author sends a message in Conversation A, then selects `新对话` and sends a message in Conversation B.
     const a = await send(page, MESSAGE_A);
-    await settled(a.runId);
-    const resultA = await page.locator("[data-assistant-current-run] .assistant-result").textContent();
-    assert.ok(resultA !== null && resultA.length > 0);
+    const resultA = await settled(a.runId);
     await page.locator("[data-assistant-new-conversation]").click();
     const b = await send(page, MESSAGE_B);
     assert.deepEqual(b.request.create_agent_run_input.conversation, { kind: "new" });
     assert.notEqual(b.conversationId, a.conversationId);
-    await settled(b.runId);
-    const resultB = await page.locator("[data-assistant-current-run] .assistant-result").textContent();
+    const resultB = await settled(b.runId);
 
     // 2. The menu of 历史对话 has two entries, B is the first, and B has the check.
     await page.locator("[data-assistant-conversation-history]").click();

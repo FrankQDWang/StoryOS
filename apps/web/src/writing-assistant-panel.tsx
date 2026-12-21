@@ -469,9 +469,11 @@ export function WritingAssistantPanel({
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
   const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
-  // The answer text that comes while the panel shows its Run is paced from its first character (ADR 0145).
-  const expectsText = run !== undefined && currentRun === run && !currentTerminal && preview?.answer === undefined;
-  useLayoutEffect(() => expectsText ? expectPacedText(run.run_id) : undefined, [expectsText, run?.run_id]);
+  // The texts of a Run that works while the panel shows it, or that a send of the panel started, are paced from their
+  // first character, and not shown as texts of the page load (ADR 0145).
+  const expected = currentTerminal ? undefined
+    : run !== undefined && currentRun === run ? run.run_id : started ? current?.runId : undefined;
+  useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
   // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
   const busy = sending || opening !== undefined;
@@ -637,7 +639,7 @@ export function WritingAssistantPanel({
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
                       pace={{ key: currentRun.run_id, ended: false }} />}
-                  <RunPreviewChanges texts={preview?.changes ?? []} />
+                  <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} />
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}

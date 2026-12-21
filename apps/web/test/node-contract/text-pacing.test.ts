@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { arrive, expectText, frame, type Pacing, shownAtOnce } from "../../src/text-pacing.ts";
+import { arrive as arriveAt, expectText, frame, type Pacing, shownAtOnce } from "../../src/text-pacing.ts";
+
+// An arrival with no character that waits for a later character.
+const arrive = (pacing: Pacing, text: string, ended: boolean, reduced: boolean, now = 0) =>
+  arriveAt(pacing, text, text.length, ended, reduced, now);
 
 // A controlled clock: one frame each 1/60 s.
 const FRAME = 1000 / 60;
@@ -55,7 +59,7 @@ describe("the pacing of a text that grows", () => {
 
   it("releases the rest of the text in 400 ms or less when the work ends", () => {
     const waiting = play(arrive(expectText(), "字".repeat(390), false, false), 0, 6).pacing;
-    const ended = arrive(waiting, waiting.text, true, false);
+    const ended = arrive(waiting, waiting.text, true, false, 6 * FRAME);
     const { lengths } = play(ended, 6 * FRAME, 25);
 
     expect(waiting.released).toBeLessThan(40);
@@ -64,24 +68,41 @@ describe("the pacing of a text that grows", () => {
 
   it("releases a short rest when the work ends in 400 ms or less", () => {
     const shown = play(arrive(expectText(), "一二三四", false, false), 0, 6).pacing;
-    const ended = arrive(shown, shown.text, true, false);
+    const ended = arrive(shown, shown.text, true, false, 6 * FRAME);
 
     expect(shown.released).toBe(1);
     expect(play(ended, 6 * FRAME, 24).lengths[23]).toBe(4);
   });
 
-  it("spends the rate only on characters that show", () => {
-    // Each star is a character with no form of its own on the page.
-    const silent = (text: string, at: number) => /^\**/.exec(text.slice(at))![0].length;
-    const start = arrive(expectText(), "**一**二", false, false);
-    const once = frame(start, 100, 100, silent);
+  it("releases the rest by the real time from the end, also with a long frame", () => {
+    const waiting = arrive(expectText(), "字".repeat(40), false, false);
+    let pacing = frame(arrive(waiting, waiting.text, true, false), 0, FRAME);
+    for (const [at, dt] of [[200, 200], [250, 50], [300, 50], [350, 50], [400, 50]] as const) pacing = frame(pacing, at, dt);
 
-    expect(once.released).toBe(5);
-    expect(once.batches).toEqual([{ start: 2, at: 100 }]);
+    expect(pacing.released).toBe(40);
+  });
+
+  it("releases whole code points and counts each one as one character", () => {
+    const start = arriveAt(expectText(), "𠮷𠮷𠮷", 6, false, false, 0);
+    const once = frame(start, 100, 100);
+
+    expect([once.released, once.text.slice(0, once.released)]).toEqual([2, "𠮷"]);
+  });
+
+  it("releases no character after the place that can show now", () => {
+    const held = play(arriveAt(expectText(), "一二三**四", 3, false, false, 0), 0, 60).pacing;
+
+    expect(held.released).toBe(3);
+  });
+
+  it("gives the same pacing when a frame changes nothing", () => {
+    const shown = play(arrive(expectText(), "一二", false, false), 0, 30).pacing;
+
+    expect(frame(shown, 30 * FRAME + 300, FRAME)).toBe(shown);
   });
 
   it("shows a text at once when the page loads with it", () => {
-    expect(shownAtOnce("已经写好的回答。", false)).toMatchObject({ released: 8, batches: [] });
+    expect(shownAtOnce("已经写好的回答。", 8, false)).toMatchObject({ released: 8, batches: [] });
   });
 
   it("shows a text at once when it does not continue the shown text", () => {

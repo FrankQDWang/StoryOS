@@ -1,13 +1,13 @@
 /// <reference types="vite/client" />
-import type { ListItem, Nodes, Parent, TableRow } from "mdast";
+import type { ListItem, Nodes, Parent, Root, TableRow } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { webAddressSyntax } from "./answer-address.ts";
-import { growingSource } from "./growing-markdown.ts";
-import { usePacedText } from "./paced-text.ts";
+import { firstOpenMark, withoutOpenLine } from "./growing-markdown.ts";
+import { type ShownText, usePacedText } from "./paced-text.ts";
 import type { InkBatch } from "./text-pacing.ts";
 // The style sheet of the answer. Vite puts its rules in the style sheet of the build.
 import "./assistant-answer.css";
@@ -18,36 +18,110 @@ import "./assistant-answer.css";
  * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
  * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
  * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
- * With `pace`, the text grows while a Run works: its characters show at the pace of `usePacedText` and fade in, and
- * the incomplete marks at its end do not show (ADR 0145). `pace.key` is the Run, and `pace.ended` is true when the
- * text does not grow more.
+ * With `pace`, the text of the Run `pace.key` grows until `pace.ended` (ADR 0145).
  */
 export function AnswerText({ text, className, current = false, pace }: { text: string; className: string;
   current?: boolean; pace?: { key: string; ended: boolean } | undefined }) {
   // A CR line end is a line feed, so that no CR shows as a space in the text.
-  const shown = usePacedText(pace?.key, text.replace(/\r\n?/g, "\n"), pace?.ended ?? true);
-  const parsed = useMemo(() => {
-    const source = shown.growing ? growingSource(shown.text) : shown.text;
-    const tree = fromMarkdown(source, {
-      extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension()],
-      mdastExtensions: [gfmTableFromMarkdown()],
-    });
-    return { tree, source };
-  }, [shown.text, shown.growing]);
+  const source = text.replace(/\r\n?/g, "\n");
+  const ended = pace?.ended ?? true;
+  const shape = useMemo(() => answerShape(source, ended), [source, ended]);
+  const shown = usePacedText(pace?.key, shape.text, shape.bound, ended);
   const paced = pace !== undefined;
-  const blocks = useMemo(() => children(parsed.tree, { source: parsed.source, lines: parsed.source.split("\n"),
-    around: [], ...paced ? { ink: shown.batches } : {} }, true), [parsed, shown.batches, paced]);
+  const blocks = useMemo(() => renderShape(shape, shown.released, paced ? shown.batches : undefined),
+    [shape, shown.released, shown.batches, paced]);
   return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}
-    data-answer-part="">{blocks}</div>;
+    data-answer-part="" aria-busy={shown.busy ? true : undefined}>{blocks}</div>;
+}
+
+/** The shown part of the plain `text`, with each release that fades in its own element. */
+export function InkedText({ text, shown }: { text: string; shown: ShownText }) {
+  return leaf(text, { type: "text", value: text }, { source: text, lines: [], around: [],
+    walk: { at: 0, limit: shown.released, ink: shown.batches } }, 0);
+}
+
+/** The parsed text, the text that the author sees of it, and the length of that text that can show now. */
+export type AnswerShape = { readonly tree: Root; readonly source: string; readonly lines: readonly string[];
+  readonly text: string; readonly bound: number };
+
+/**
+ * The shape of `text`. Before the end, the parser reads the text with no last line start that can still change. The
+ * text that can show stops before an inline part that ends in the marks at the end of the text, and before the first
+ * character of the last block that a later character can make a mark. So each part that shows is a start of the text
+ * that the author sees of the complete answer.
+ */
+export function answerShape(text: string, ended: boolean): AnswerShape {
+  const source = ended ? text : withoutOpenLine(text);
+  const tree = fromMarkdown(source, {
+    extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension()],
+    mdastExtensions: [gfmTableFromMarkdown()],
+  });
+  const walk: Walk = { at: 0, limit: Infinity, leaves: [], spans: [] };
+  const lines = source.split("\n");
+  children(tree, { source, lines, around: [], walk }, true);
+  const shown = walk.leaves!.map((leaf) => leaf.value).join("");
+  let bound = shown.length;
+  if (!ended) {
+    // A mark run at the end can still change the parts that end in it.
+    const tail = source.length - /[*_`]*$/.exec(source)![0].length;
+    for (const span of walk.spans!) {
+      if ((span.node.position?.end.offset ?? -1) >= tail) bound = Math.min(bound, span.start);
+    }
+    const block = openBlock(tree, source);
+    for (const leaf of block === undefined ? [] : walk.leaves!) {
+      const start = leaf.node.position?.start.offset;
+      const end = leaf.node.position?.end.offset;
+      if (leaf.node.type !== "text" || start === undefined || end === undefined || start < block!) continue;
+      const at = firstOpenMark(source, start, end, leaf.value);
+      if (at >= 0) {
+        bound = Math.min(bound, leaf.start + at);
+        break;
+      }
+    }
+  }
+  return { tree, source, lines, text: shown, bound };
+}
+
+/** The start of the last block of `tree` when more text can still go into it. */
+function openBlock(tree: Root, source: string): number | undefined {
+  let last: Nodes = tree;
+  while ((last.type === "root" || last.type === "blockquote" || last.type === "list" || last.type === "listItem")
+    && last.children.length > 0) last = last.children.at(-1)!;
+  if (last.type === "root" || last.position === undefined) return undefined;
+  const after = source.slice(last.position.end.offset);
+  return /\n[ \t]*\n/.test(after) || (last.type === "heading" && after.includes("\n")) ? undefined
+    : last.position.start.offset;
+}
+
+/** The elements of the first `limit` characters that the author sees of `shape`. */
+export function renderShape(shape: AnswerShape, limit: number, ink?: readonly InkBatch[]): ReactNode[] {
+  return children(shape.tree, { source: shape.source, lines: shape.lines, around: [],
+    walk: { at: 0, limit, ...ink === undefined ? {} : { ink } } }, true);
 }
 
 /**
- * The source text and its lines, the steps that remove the marks of each quote and list around a node from a line, and
- * `inLink` inside the label of a link, and `ink`, the releases that fade, in a text that grows.
+ * The fade of a release continues from its release time, also in an element that takes the place of another one, as
+ * the settled answer of a Run does.
+ */
+const fadeFrom = (batch: InkBatch) => (element: HTMLElement | null) => {
+  for (const fade of element?.getAnimations?.() ?? []) fade.currentTime = Math.max(0, performance.now() - batch.at);
+};
+
+/**
+ * The walk of the tree in the order of the text that the author sees: `at` is the length of that text before the
+ * next leaf, and only the text before `limit` shows. The measure of a shape keeps each leaf and each inline part.
+ */
+type Walk = { at: number; readonly limit: number; readonly ink?: readonly InkBatch[];
+  readonly leaves?: Array<{ start: number; node: Nodes; value: string }>;
+  readonly spans?: Array<{ start: number; node: Nodes }> };
+
+/**
+ * The source text and its lines, the steps that remove the marks of each quote and list around a node from a line,
+ * `inLink` inside the label of a link, and the walk.
  * A step removes the marks of one container, from the outer container to the inner container.
  */
 type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string>;
-  inLink?: true; ink?: readonly InkBatch[] };
+  inLink?: true; walk: Walk };
 
 // The marks of one quote: up to three spaces, `>`, and one optional space. A lazy line has no marks.
 const quoteMarks = (line: string) => line.replace(/^ {0,3}> ?/, "");
@@ -58,6 +132,9 @@ function children(parent: Parent, context: Context, blocks: boolean, tight = fal
 }
 
 function node(shown: Nodes, context: Context, key: number, block: boolean, tight: boolean): ReactNode {
+  const { walk } = context;
+  if (walk.at >= walk.limit) return null;
+  if (!block && shown.type !== "text" && shown.type !== "break") walk.spans?.push({ start: walk.at, node: shown });
   switch (shown.type) {
     case "paragraph":
       // The paragraph of an item of a tight list has no element of its own.
@@ -99,52 +176,41 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       </table></div>;
     }
     case "inlineCode":
-      return <code key={key}>{inked(shown.value, shown, context)}</code>;
+      return <code key={key}>{leaf(shown.value, shown, context, key)}</code>;
     case "text":
-      return context.ink === undefined ? shown.value : <Fragment key={key}>{inked(shown.value, shown, context)}</Fragment>;
+      return leaf(shown.value, shown, context, key);
     case "break":
-      return "\n";
+      return leaf("\n", shown, context, key);
   }
-  return block ? <p key={key}>{literal(shown, context)}</p> : literal(shown, context);
+  const text = leaf(literal(shown, context), shown, context, key);
+  return block ? <p key={key}>{text}</p> : text;
 }
 
 const webAddress = /^https?:\/\//i;
 
-/**
- * `value`, the text of `shown`, with each part of a release that fades in its own element. The text of a node can skip
- * characters of the source (an escape, the indent of a line), so each character of the text goes with the next same
- * character of the source of the node.
- */
-function inked(value: string, shown: Nodes, context: Context): ReactNode[] {
-  const ink = context.ink;
-  const start = shown.position?.start.offset;
-  const end = shown.position?.end.offset;
-  if (ink === undefined || ink.length === 0 || start === undefined || end === undefined || end <= ink[0]!.start) {
-    return [value];
-  }
+/** The part of `value` before the limit of the walk, with each release that fades in its own element. */
+function leaf(value: string, shown: Nodes, context: Context, key: number): ReactNode {
+  const { walk } = context;
+  const start = walk.at;
+  walk.at += value.length;
+  walk.leaves?.push({ start, node: shown, value });
+  const end = Math.min(walk.at, walk.limit);
+  const batches = walk.ink ?? [];
+  if (batches.length === 0 || end <= batches[0]!.start) return value.slice(0, end - start);
   const parts: ReactNode[] = [];
-  let from = 0;
-  let batch = -1;
-  let at = start;
-  for (let index = 0; index <= value.length; index++) {
-    let next = batch;
-    if (index < value.length) {
-      while (at < end && context.source[at] !== value[index]) at += 1;
-      while (next + 1 < ink.length && ink[next + 1]!.start <= at) next += 1;
-      at += 1;
-    }
-    if (index === value.length || next !== batch) {
-      const part = value.slice(from, index);
-      if (part !== "") {
-        parts.push(batch === -1 ? part : <span key={ink[batch]!.start} className="answer-ink">{part}</span>);
-      }
-      from = index;
-      batch = next;
-    }
-  }
-  return parts;
+  let from = start;
+  batches.forEach((batch, index) => {
+    const first = Math.max(batch.start, from);
+    const last = Math.min(batches[index + 1]?.start ?? end, end);
+    if (first >= last) return;
+    if (first > from) parts.push(value.slice(from - start, first - start));
+    parts.push(<span key={batch.start} className="answer-ink" ref={fadeFrom(batch)}>
+      {value.slice(first - start, last - start)}</span>);
+    from = last;
+  });
+  if (from < end) parts.push(value.slice(from - start, end - start));
+  return <Fragment key={key}>{parts}</Fragment>;
 }
-
 
 /** `line` with the marks of the containers of `context` removed. */
 const inside = (line: string, context: Context) => context.around.reduce((rest, step) => step(rest), line);

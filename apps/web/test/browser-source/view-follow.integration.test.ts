@@ -1,0 +1,73 @@
+import { afterEach, expect, it } from "vitest";
+
+import { followView } from "../../src/view-follow.ts";
+
+// ADR 0145: the follow of the end of a view. Each test has a view of 100 px with content of `height` px.
+let view: HTMLElement;
+let follower: ReturnType<typeof followView>;
+const following = { current: true };
+
+function mount(height: number) {
+  view = Object.assign(document.createElement("div"), { style: "height: 100px; overflow: auto; overflow-anchor: none" });
+  view.append(Object.assign(document.createElement("div"), { style: `height: ${height}px` }));
+  document.body.append(view);
+  following.current = true;
+  follower = followView(view, following);
+}
+afterEach(() => {
+  follower.dispose();
+  view.remove();
+});
+
+const frameEnd = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const end = () => view.scrollHeight - view.clientHeight;
+/** A move of the author to `top`, and the scroll event of it. */
+async function move(top: number) {
+  view.scrollTop = top;
+  await frameEnd();
+  await frameEnd();
+}
+
+it("keeps the follow after a small move of the author down that ends far from the end", async () => {
+  mount(1000);
+  view.scrollTop = end() - 200;
+  follower.toEnd(true);
+  await frameEnd();
+  await move(view.scrollTop + 10);
+
+  expect(following.current).toBe(true);
+  await expect.poll(() => end() - view.scrollTop).toBeLessThan(1);
+});
+
+it("keeps the follow after a wheel up in a view that cannot move", async () => {
+  mount(50);
+  view.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+
+  expect(following.current).toBe(true);
+});
+
+it("starts the follow again at 24 px from the end", async () => {
+  mount(1000);
+  view.scrollTop = end();
+  await frameEnd();
+  await move(end() - 300);
+  const stopped = following.current;
+  await move(end() - 24);
+
+  expect([stopped, following.current]).toEqual([false, true]);
+});
+
+it("lets a spring that moves come to the end by itself when the view goes to the end at once", async () => {
+  mount(1000);
+  view.scrollTop = end() - 120;
+  follower.toEnd(true);
+  await frameEnd();
+  await frameEnd();
+  const before = view.scrollTop;
+  follower.toEnd(false);
+  const after = view.scrollTop;
+
+  expect(after).toBe(before);
+  expect(end() - after).toBeGreaterThan(10);
+  await expect.poll(() => end() - view.scrollTop).toBeLessThan(1);
+});

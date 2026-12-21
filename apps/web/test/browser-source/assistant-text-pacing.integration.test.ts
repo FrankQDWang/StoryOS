@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
@@ -34,11 +34,20 @@ const TEXT = [
   "这样改以后，中段的张力会更早到来，结尾也更干净。如果你想看例子，可以参考[这篇笔记](https://example.org/pace)。",
   "另外，第五节里林舟的独白有两处重复了“他不怕水”，可以只留第一处，第二处换成一个动作：他把铜铃攥紧。",
 ].join("\n\n");
+// The blocks of TEXT as the author sees them, written by hand.
+const BLOCKS = ["这一章的节奏问题主要在中段：冲突来得太晚，读者在第三节之前没有理由担心林舟。", "我建议改三处：",
+  "把渡口的争执提前到第二节，让 青枫渡 第一次出现时就带着危险。", "第四节的回忆可以压缩到两句，保留铜铃，删掉天气。",
+  "结尾不要解释，让船夫的沉默留给读者。", "这样改以后，中段的张力会更早到来，结尾也更干净。如果你想看例子，可以参考这篇笔记。",
+  "另外，第五节里林舟的独白有两处重复了“他不怕水”，可以只留第一处，第二处换成一个动作：他把铜铃攥紧。"];
+const VISIBLE = BLOCKS.join("");
 const advisory = (text: string) => ({ kind: "advisory", decision_id: id(0x10b02), selected: true, text,
   continuation: { kind: "absent" } });
 
-/** Opens the workspace and sends one message. Gives `give`, which sends the next Run read as an event. */
-async function sendMessage() {
+/**
+ * Opens the workspace and sends one message. Gives `give`, which sends the next Run read as an event. With `firstText`,
+ * the first Run read has that answer text.
+ */
+async function sendMessage(firstText?: string) {
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.acceptEdits = true;
@@ -47,6 +56,12 @@ async function sendMessage() {
     server.admitRuns = true;
     server.runIds = [RUN];
   });
+  if (firstText !== undefined) {
+    let run = workspace.server.run;
+    Object.defineProperty(workspace.server, "run", { configurable: true, get: () => run, set: (value: typeof run) => {
+      run = run === undefined && value !== undefined ? { ...value, run_preview: { answer_text: firstText } } : value;
+    } });
+  }
   const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "这一章的节奏对吗？");
   message.dispatchEvent(new Event("input", { bubbles: true }));
@@ -93,21 +108,35 @@ const answer = () => document.querySelector("[data-assistant-current-run] .assis
 const until = (at: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, at - performance.now())));
 const frameEnd = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
-/** One sample in each animation frame: the length of the answer text, the place of the view, and its distance. */
+/** One sample in each animation frame: the answer text, the place of the view, and its distance to the end. */
 function sampleFrames() {
-  const frames: Array<{ at: number; length: number; top: number; lag: number; raw: boolean; settled: boolean }> = [];
+  const frames: Array<{ at: number; text: string; top: number; lag: number; busy: boolean; settled: boolean }> = [];
   let sampling = true;
   const sample = (at: number) => {
     if (!sampling) return;
-    const text = answer()?.textContent ?? "";
     const panel = view();
-    frames.push({ at, length: text.length, top: panel.scrollTop, raw: /\*\*|`/.test(text),
-      lag: panel.scrollHeight - panel.clientHeight - panel.scrollTop,
+    frames.push({ at, text: answer()?.textContent ?? "", top: panel.scrollTop,
+      lag: panel.scrollHeight - panel.clientHeight - panel.scrollTop, busy: answer()?.getAttribute("aria-busy") === "true",
       settled: answer()?.hasAttribute("data-assistant-result") === true });
     if (sampling) requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
   return { frames, stop: () => { sampling = false; } };
+}
+
+/** The Run read of a Run that ended with `text`. */
+const settled = (text: string) => ({ status: "completed", decision: advisory(text), run_preview: undefined,
+  results: [{ kind: "answer", decision_id: id(0x10b02), text }] });
+
+/** The opacity of the character at `offset` of the answer text: 1 when no release that fades has it. */
+function inkAt(offset: number): number {
+  const walker = document.createTreeWalker(answer()!, NodeFilter.SHOW_TEXT);
+  for (let at = 0, node = walker.nextNode(); node !== null; at += node.textContent!.length, node = walker.nextNode()) {
+    if (offset >= at + node.textContent!.length) continue;
+    const ink = node.parentElement?.closest(".answer-ink");
+    return ink === null || ink === undefined ? 1 : Number(getComputedStyle(ink).opacity);
+  }
+  return 1;
 }
 
 const quantile = (list: readonly number[], q: number) =>
@@ -121,47 +150,121 @@ it("releases the text at a constant rate, follows it smoothly, shows no source m
     await until(start + read.at);
     give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
   }
-  // The Run ends at its last text, as the Server ends it.
-  give({ status: "completed", decision: advisory(TEXT), results: [{ kind: "answer", decision_id: id(0x10b02),
-    text: TEXT }] });
-  await expect.poll(() => answer()?.hasAttribute("data-assistant-result")).toBe(true);
-  const final = answer()!.textContent!.length;
-  await expect.poll(() => answer()!.querySelector(".answer-ink") === null && view().scrollTop >= view().scrollHeight
+  // The Run ends at its last text, as the Server ends it: the settled Run has no preview.
+  const endAt = performance.now();
+  give(settled(TEXT));
+  await expect.poll(() => answer()?.hasAttribute("data-assistant-result") === true
+    && answer()!.querySelector(".answer-ink") === null && view().scrollTop >= view().scrollHeight
     - view().clientHeight - 1).toBe(true);
   for (let frame = 0; frame < 10; frame++) await frameEnd();
   sampled.stop();
 
   const { frames } = sampled;
-  const first = frames.findIndex((frame) => frame.length > 0);
-  const last = frames.findIndex((frame) => frame.length === final);
+  const first = frames.findIndex((frame) => frame.text.length > 0);
+  const last = frames.findIndex((frame) => frame.text === VISIBLE);
   const stream = frames.slice(first, last + 1);
-  const changes = stream.filter((frame, at) => at > 0 && frame.length !== stream[at - 1]!.length).map((frame) => frame.at);
+  const changes = stream.filter((frame, at) => at > 0 && frame.text !== stream[at - 1]!.text).map((frame) => frame.at);
   const gaps = changes.slice(1).map((at, index) => at - changes[index]!);
-  // A frame of a busy machine is longer and has more characters, so the limits are for frames of 25 ms or less.
-  const normal = frames.slice(1).map((frame, at) => ({ frame, before: frames[at]! }))
-    .filter(({ frame, before }) => frame.at - before.at <= 25);
-  const steps = normal.map(({ frame, before }) => frame.length - before.length);
-  const moves = normal.map(({ frame, before }) => Math.abs(frame.top - before.top));
+  // Each frame is in the limits: 3 characters and 40 px for each 25 ms of the frame.
+  const pairs = frames.slice(1).map((frame, at) => ({ frame, before: frames[at]!,
+    units: Math.max(1, (frame.at - frames[at]!.at) / 25) }));
+  const steps = pairs.map(({ frame, before, units }) => (frame.text.length - before.text.length) / units);
+  const moves = pairs.map(({ frame, before, units }) => Math.abs(frame.top - before.top) / units);
   const working = frames.filter((frame) => !frame.settled);
   const measure = {
     framesWithNewTextPct: Math.round(100 * changes.length / stream.length),
     gapP90Ms: Math.round(quantile(gaps, 0.9)),
     gapMaxMs: Math.round(Math.max(...gaps)),
-    maxCharsInOneFrame: Math.max(...steps),
-    maxViewMovePx: Math.round(Math.max(...moves) * 10) / 10,
-    viewMovesOver40Px: moves.filter((move) => move > 40).length,
-    framesWithSourceMark: frames.filter((frame) => frame.raw).length,
+    maxCharsFor25Ms: Math.round(Math.max(...steps) * 10) / 10,
+    maxViewMoveFor25Ms: Math.round(Math.max(...moves) * 10) / 10,
+    framesNotAStartOfTheText: frames.filter((frame) => !VISIBLE.startsWith(frame.text)).length,
     maxLagPx: Math.round(Math.max(...working.map((frame) => frame.lag))),
-    // The time from the first frame with the settled answer to the frame with its whole text.
-    endMs: Math.round(frames[last]!.at - frames.find((frame) => frame.settled)!.at),
-    longFrames: frames.length - 1 - normal.length,
-    frameMedianMs: Math.round(quantile(frames.slice(1).map((frame, at) => frame.at - frames[at]!.at), 0.5) * 10) / 10,
+    // The sampler starts first, so the sample of a frame reads the page that the frame before painted.
+    endMs: Math.round(Math.max(0, frames[frames.findIndex((frame) => frame.at >= endAt && frame.text === VISIBLE) - 1]!.at
+      - endAt)),
+    busy: [working.every((frame) => frame.text === "" || frame.busy), frames.at(-1)!.busy],
+    frameMedianMs: Math.round(quantile(pairs.map(({ frame, before }) => frame.at - before.at), 0.5) * 10) / 10,
   };
 
-  expect({ maxChars: measure.maxCharsInOneFrame <= 3, jumps: measure.viewMovesOver40Px, marks: measure.framesWithSourceMark,
+  expect({ chars: measure.maxCharsFor25Ms <= 3, moves: measure.maxViewMoveFor25Ms <= 40,
+    marks: measure.framesNotAStartOfTheText,
     // The free space below the newest line is 56 px, so the newest line is not cut.
-    cut: measure.maxLagPx <= 56, end: measure.endMs <= 400, unexpected: workspace.server.unexpected, measure })
-    .toEqual({ maxChars: true, jumps: 0, marks: 0, cut: true, end: true, unexpected: [], measure });
+    cut: measure.maxLagPx <= 56, end: measure.endMs <= 400, busy: measure.busy, unexpected: workspace.server.unexpected,
+    measure }).toEqual({ chars: true, moves: true, marks: 0, cut: true, end: true, busy: [true, false], unexpected: [],
+    measure });
+});
+
+it("continues the fade of the newest characters in the settled answer", async () => {
+  const { give } = await sendMessage();
+  const part = TEXT.split("\n\n").slice(0, 2).join("\n\n");
+  give({ run_preview: { answer_text: part } });
+  let newest = 0;
+  let before = 1;
+  await expect.poll(() => {
+    newest = (answer()?.textContent?.length ?? 0) - 1;
+    before = newest < 20 ? 1 : inkAt(newest);
+    return before < 0.8;
+  }, { interval: 1 }).toBe(true);
+  give(settled(part));
+  await expect.poll(() => answer()?.hasAttribute("data-assistant-result"), { interval: 1 }).toBe(true);
+
+  expect(inkAt(newest)).toBeGreaterThanOrEqual(before);
+});
+
+/** The length of the first text of `read` that shows in a frame, after `start`. */
+async function firstShown(read: () => string, start: () => Promise<unknown>): Promise<number> {
+  const lengths: number[] = [];
+  let sampling = true;
+  const sample = () => {
+    if (!sampling) return;
+    lengths.push(read().length);
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
+  await start();
+  // With no end of the Run, the last characters show at the least rate.
+  await expect.poll(read, { timeout: 5000 }).toHaveLength(60);
+  sampling = false;
+  return lengths.find((length) => length > 0)!;
+}
+
+it("copies the complete answer while its last characters still show", async () => {
+  const { give } = await sendMessage();
+  give({ run_preview: { answer_text: TEXT.slice(0, 40) } });
+  await expect.poll(() => answer()?.textContent?.length ?? 0).toBeGreaterThan(5);
+  const copies: string[] = [];
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => { copies.push(text); });
+  try {
+    give(settled(TEXT));
+    const copy = await vi.waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>("[data-copy-answer]");
+      if (button === null) throw new Error("No copy button yet.");
+      return button;
+    }, { interval: 1 });
+    const shown = answer()!.textContent!;
+    copy.click();
+
+    // The copy also has the marker of each item of the list.
+    const blocks = BLOCKS.every((block) => copies[0]?.includes(block));
+    expect({ shownAll: shown === VISIBLE, copies: copies.length, blocks }).toEqual({ shownAll: false, copies: 1, blocks: true });
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it("paces the text of the first Run read after a send", async () => {
+  const first = await firstShown(() => answer()?.textContent ?? "", () => sendMessage("这".repeat(60)));
+
+  expect(first).toBeLessThanOrEqual(3);
+});
+
+it("paces the change texts of a Run as its answer text", async () => {
+  const { give } = await sendMessage();
+  const change = () => document.querySelector("[data-run-preview-change]")?.textContent ?? "";
+  const first = await firstShown(change, async () => give({ run_preview: { change_texts: ["改".repeat(60)] } }));
+
+  expect([first <= 3, document.querySelector("[data-run-preview-change]")!.getAttribute("aria-busy")])
+    .toEqual([true, "true"]);
 });
 
 it("stops the follow when the author moves the view up, and follows again at the end", async () => {
