@@ -4,8 +4,9 @@ use storyos_core::EXA_TOOL_REGISTRATION;
 
 use crate::shared_tests::agent_run_retrieval::{adapter, destination};
 use crate::shared_tests::agent_run_tool_dispatch::{
-    Hooked, POST, RESULT, SEARCH, attempt, exa_tools, interrupted_attempt, mcp_replies, reply,
-    settled_event, settled_event_after_quarantine, tool_facts, tool_run,
+    Hooked, POST, RESULT, SEARCH, attempt, checked_destination, exa_tools, interrupted_attempt,
+    mcp_replies, reply, settled_event, settled_event_after_quarantine, tool_facts, tool_run,
+    web_search_requests,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -509,5 +510,59 @@ async fn a_protocol_revision_with_a_null_character_quarantines_and_settles() {
             json!("tool_call_settled"),
             vec![POST.to_owned()],
         )
+    );
+}
+
+/// An optional input that StoryOS does not send is a recorded change, not drift (ADR 0141).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_added_optional_input_keeps_the_revision_active_and_the_call_settles() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = reply(
+        0,
+        json!({"content": [{"type": "text", "text": RESULT}], "isError": false}),
+    );
+    let added = exa_tools(|tools| {
+        tools[0]["inputSchema"]["properties"]["category"] = json!({"type": "string"});
+    });
+    let (mcp_base, (received, mcp)) =
+        checked_destination(web_search_requests(), mcp_replies(added, Some(call))).await;
+    let (scope, run_id) = tool_run(&store, &admin, "dcd", &mcp_base).await;
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    let tools = Hooked {
+        admin: &admin,
+        after_prepare: String::new(),
+        after_exchange: String::new(),
+    };
+    let completed = complete_agent_run_with_tools(
+        &store,
+        &adapter(),
+        &tools,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await;
+    mcp.abort();
+    completed.unwrap();
+    let lifecycle: String = admin
+        .query_one(
+            "SELECT lifecycle FROM storyos.tool_registration_revisions
+              WHERE tool_registration_revision = $1::text::uuid",
+            &[&EXA_TOOL_REGISTRATION.revision],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let facts = tool_facts(&admin, &run_id).await;
+
+    assert_eq!(
+        (
+            lifecycle,
+            facts["tool_call"]["state"].clone(),
+            received.lock().unwrap().clone(),
+        ),
+        ("active".to_owned(), json!("settled"), web_search_requests())
     );
 }
