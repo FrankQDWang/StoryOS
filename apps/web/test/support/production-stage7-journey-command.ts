@@ -251,7 +251,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     // The steps of a settled Run are in a folded group above its result (ADR 0143).
     const stepsOf = async (lines: readonly (string | RegExp)[]) => {
       await current.locator("[data-assistant-steps]").click();
-      await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(lines);
+      await expect(current.locator("[data-assistant-tool-uses] > li")).toHaveText(lines);
     };
     const read = await message("回到第一段对话。\nSCRIPT:read_memory_entry 2");
     assert.equal(read.request.create_agent_run_input.conversation.kind, "existing");

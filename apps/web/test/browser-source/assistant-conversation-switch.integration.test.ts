@@ -397,7 +397,7 @@ it.each(["queued", "claimed", "paused"] as const)(
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
 const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
-  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] li[data-tool-use-state]",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] > li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
 it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
@@ -405,7 +405,8 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
   async (status, line) => {
     const decision = { ...PROSE.decision, locations: [revised(PROPOSAL_1, "3")] };
     const subrun = { subrun_id: id("eb2"), title: "通读前五章", state: "completed" };
-    const search = { kind: "keyword_search", state: "done", query: "Lin", matches: 1 };
+    const search = { kind: "web_search", state: "done", query: "Lin",
+      sources: [{ url: "https://example.org/lin", title: "Lin" }] };
     const shown = { decision, results: [
       { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],

@@ -1357,7 +1357,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A `web_search` call.",
+          "description": "A `web_search` call and each search result of its result, in result order.",
           "properties": {
             "kind": {
               "const": "web_search",
@@ -1365,6 +1365,15 @@
             },
             "query": {
               "type": "string"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/WebSourceInspect"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "state": {
               "$ref": "#/$defs/ToolUseStateInspect"
@@ -1420,6 +1429,25 @@
         "prohibited"
       ],
       "type": "string"
+    },
+    "WebSourceInspect": {
+      "additionalProperties": false,
+      "description": "One search result of a `web_search` call: the URL that the search server reported, and its\ntitle when the result gives one. The URL is not checked: a client links only a safe scheme.",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
     }
   },
   "$id": "storyos.query.project-conversation.response.v3",

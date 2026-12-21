@@ -63,6 +63,11 @@ test("the Run read gives each result in the order in which the model made them",
     assert.ok(sources.snapshots.length > 0);
     assert.deepEqual(new Set(sources.snapshots.map((source) => source.tool_call_id)),
       new Set([searches[0]?.tool_call_id]));
+    // The web search gives each search result of its Source Snapshots, in their order, for its chips (#2502).
+    const search = searches[0]?.tool_use;
+    assert.deepEqual(search?.kind === "web_search" ? search.sources : undefined, sources.snapshots
+      .filter((source) => source.kind === "search_result")
+      .map((source) => ({ url: source.locator, ...(source.title === null ? {} : { title: source.title }) })));
 
     // A read of one Model Attempt gives the Decision of its RunStep and no results of the Run. The last RunStep made
     // the Proposal and the `finish` call, so its Decision is the tool request.
