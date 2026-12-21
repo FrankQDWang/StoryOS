@@ -34,6 +34,13 @@ impl RunPreview {
     /// Work Note of its newest function call (ADR 0144). No reasoning summary, no refusal, no
     /// JSON syntax, and no other Tool arguments. `None` when no text is there.
     pub fn of_items(items: &[NativeStreamItem]) -> Option<Self> {
+        Self::of_attempt(items, &[])
+    }
+
+    /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
+    /// `call_id`) are stored. The Run Timeline gives the Work Note of a stored call, so the Run
+    /// Preview gives no Work Note when the newest function call is stored.
+    pub fn of_attempt(items: &[NativeStreamItem], stored_calls: &[String]) -> Option<Self> {
         let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
             item.role == StreamItemRole::Tool
                 && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
@@ -63,6 +70,7 @@ impl RunPreview {
                 item.role == StreamItemRole::Tool
                     && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
             })
+            .filter(|item| !(item.call_id.as_ref()).is_some_and(|id| stored_calls.contains(id)))
             .and_then(|item| item.arguments.as_deref())
             .and_then(crate::propose_edit_preview::started_note)
             .filter(|note| !note.trim().is_empty());

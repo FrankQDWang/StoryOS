@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { AgentRunSteeringInspect, ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import {
-  groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
+  groupLabel, liveWords, previewNote, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
   type WorkStep,
 } from "./run-work.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
@@ -48,11 +48,10 @@ function LiveText({ step }: { step: WorkStep | undefined }) {
   </>;
 }
 
-function SourcesLine({ step, text }: { step: WorkStep; text: string }) {
-  const [open, setOpen] = useState(false);
+function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: string; open: boolean; onToggle: () => void }) {
   const list = useId();
   return <li className="work-step-opens" data-tool-use-state="done">
-    <button type="button" aria-expanded={open} aria-controls={list} onClick={() => setOpen((shown) => !shown)}>
+    <button type="button" aria-expanded={open} aria-controls={list} onClick={onToggle}>
       <StepMark step={step} /><span className="work-text">{text}</span><FoldSymbol />
     </button>
     <ul id={list} className="work-sources" aria-label="来源" hidden={!open}>
@@ -68,25 +67,31 @@ function SourcesLine({ step, text }: { step: WorkStep; text: string }) {
   </li>;
 }
 
-/** One line for each step of an open group. A Subrun line opens the drawer with its steps. */
-function StepLines({ group, id, line: label, open, onSubrun }: {
+/** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
+function StepLines({ group, id, line: label, open, steps, onSubrun }: {
   group: WorkGroup;
   id: string;
   /** The identity of the line of the group, which names the list. */
   line: string;
   open: boolean;
+  steps: OpenSteps;
   onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
 }) {
   return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
-    {group.steps.map((step) => {
+    {group.items.map((step) => {
+      if (step.kind === "note") return <li key={step.key} className="work-say" data-work-note="">{step.text}</li>;
       const line = stepLine(step);
-      if (stepSources(step).length > 0) return <SourcesLine key={step.key} step={step} text={line.text} />;
+      if (stepSources(step).length > 0) {
+        return <SourcesLine key={step.key} step={step} text={line.text} open={steps.open.has(step.key)}
+          onToggle={() => steps.toggle(step.key)} />;
+      }
       return step.kind === "tool_use"
         ? <li key={step.key} data-tool-use-state={step.use.state}>
           <StepMark step={step} /><span className="work-text">{line.text}</span>
         </li>
         : <li key={step.key}>
-          <button type="button" className="work-subtask" data-assistant-subrun="" data-subrun-state={step.subrun.state}
+          <button type="button" className="work-subtask" data-assistant-subrun={step.subrun.subrun_id}
+            data-subrun-state={step.subrun.state}
             aria-label={`${line.text}，${line.state ?? ""}`} onClick={(event) => onSubrun(step.subrun.subrun_id, event.currentTarget)}>
             <StepMark step={step} /><span className="work-text">{line.text}</span>
             <span className="work-state">{line.state}</span>
@@ -96,12 +101,16 @@ function StepLines({ group, id, line: label, open, onSubrun }: {
   </ul>;
 }
 
+/** The steps that the author opened, by their key. */
+type OpenSteps = { open: ReadonlySet<string>; toggle: (key: string) => void };
+
 /** One group: the live line while a step of it works, else one folded line. A click opens and closes its steps. */
-function Group({ group, label, live, open, onToggle, onSubrun }: {
+function Group({ group, label, live, open, steps, onToggle, onSubrun }: {
   group: WorkGroup;
   label: string;
   live: WorkStep | undefined;
   open: boolean;
+  steps: OpenSteps;
   onToggle: () => void;
   onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
 }) {
@@ -113,16 +122,14 @@ function Group({ group, label, live, open, onToggle, onSubrun }: {
         onClick={onToggle}>{label}<FoldSymbol /></button>
       : <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
         data-assistant-run-status="" onClick={onToggle}><LiveText step={live} /></button>}
-    <StepLines group={group} id={list} line={line} open={open} onSubrun={onSubrun} />
+    <StepLines group={group} id={list} line={line} open={open} steps={steps} onSubrun={onSubrun} />
   </div>;
 }
 
 /**
- * The work of a Run (ADR 0143): the groups of its Run Timeline and each Steering Input at its place, in their order. A
- * group with a step that works is the live line. With `processing`, the line `正在处理…` follows the parts when no step
- * works. Each other group is one folded line with its counts, and after the end the last group starts with the time of
- * the work. Each group is closed when it shows, and a click opens and closes it at each time. The fold changes only the
- * `hidden` attribute of its list, so the panel does not take it as new content.
+ * The work of a Run (ADR 0143, ADR 0144; the UI standards give the form). With `processing`, the line `正在处理…`
+ * follows the parts when no step works. The fold changes only the `hidden` attribute of its list, so the panel does not
+ * take it as new content.
  */
 export function RunWorkList({ run, processing = false, context, answers, input }: {
   run: ShownRun;
@@ -134,7 +141,9 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   answers?: RunAnswers | undefined;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<{ subrunId: string; line: HTMLButtonElement }>();
+  const work = useRef<HTMLDivElement>(null);
   const parts = workParts(run);
   const groups = parts.flatMap((part) => part.kind === "group" ? [part.group] : []);
   const settled = settledRun(run);
@@ -146,25 +155,38 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   useEffect(() => {
     if (opened !== undefined && !subrunShown) setOpened(undefined);
   }, [opened, subrunShown]);
+  // The line of the Subrun can be a new element when the groups of the Run join at its end.
   const closeDrawer = useCallback(() => {
-    opened?.line.focus();
+    const line = opened?.line.isConnected ? opened.line : work.current?.querySelector<HTMLElement>(
+      `[data-assistant-subrun="${CSS.escape(opened?.subrunId ?? "")}"]`);
+    line?.focus();
     setOpened(undefined);
   }, [opened]);
-  const toggle = (key: string) => setOpen((keys) => {
+  const shown = (group: WorkGroup) => group.keys.some((key) => open.has(key));
+  const toggle = (group: WorkGroup) => setOpen((keys) => {
+    const next = new Set(keys);
+    if (group.keys.some((key) => next.has(key))) group.keys.forEach((key) => next.delete(key));
+    else next.add(group.key);
+    return next;
+  });
+  const steps: OpenSteps = { open: openSteps, toggle: (key) => setOpenSteps((keys) => {
     const next = new Set(keys);
     if (!next.delete(key)) next.add(key);
     return next;
-  });
+  }) };
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
   const processingLine = processing && !groups.some((group) => live(group) !== undefined);
-  if (parts.length === 0 && !processingLine) return null;
+  const note = previewNote(run);
+  if (parts.length === 0 && !processingLine && note === undefined) return null;
   const last = groups.at(-1);
-  return <div className="assistant-work" data-assistant-work="">
+  return <div className="assistant-work" data-assistant-work="" ref={work}>
     {parts.map((part) => part.kind === "input"
       ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
-      : <Group key={part.group.key} group={part.group} live={live(part.group)} open={open.has(part.group.key)}
+      : part.kind === "note" ? <p key={part.note.key} className="work-say" data-work-note="">{part.note.text}</p>
+      : <Group key={part.group.key} group={part.group} live={live(part.group)} open={shown(part.group)} steps={steps}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
-        onToggle={() => toggle(part.group.key)} onSubrun={onSubrun} />)}
+        onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
+    {note === undefined ? null : <p className="work-say" data-work-note="">{note}</p>}
     {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}

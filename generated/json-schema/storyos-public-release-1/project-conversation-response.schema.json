@@ -946,7 +946,7 @@
       ]
     },
     "RunTimelineItemInspect": {
-      "description": "One item of the Run Timeline. The `kind` tag names the item, so a later kind, for example a\nWork Note before the Tool Use of its call, is one more variant.",
+      "description": "One item of the Run Timeline. The `kind` tag names the item, so a later kind is one more variant.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -1004,6 +1004,29 @@
           "required": [
             "kind",
             "subrun"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Work Note of one call (ADR 0144). It comes before the item of its call, and a call with\nno Tool Use, for example a failed call, can have one.",
+          "properties": {
+            "kind": {
+              "const": "work_note",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id",
+            "text"
           ],
           "type": "object"
         }

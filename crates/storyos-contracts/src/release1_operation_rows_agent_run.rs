@@ -553,7 +553,10 @@ const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
     Patch(Edit::MinItems(1), &["/properties/timeline"]),
     Patch(
         UUID,
-        &["/$defs/RunTimelineItemInspect/oneOf/0/properties/tool_call_id"],
+        &[
+            "/$defs/RunTimelineItemInspect/oneOf/0/properties/tool_call_id",
+            "/$defs/RunTimelineItemInspect/oneOf/3/properties/tool_call_id",
+        ],
     ),
     Patch(
         DATE_TIME,

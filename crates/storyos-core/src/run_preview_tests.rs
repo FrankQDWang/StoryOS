@@ -195,6 +195,41 @@ fn the_started_note_of_the_newest_call_gives_the_work_note() {
     );
 }
 
+/// When the newest function call is stored, the Run Timeline gives its Work Note, and the Run
+/// Preview gives none, also when an earlier call has the same note. The other texts stay.
+#[test]
+fn a_stored_newest_call_gives_no_work_note() {
+    let read = call("read_chapter", r#"{"note":"先读第三章。","chapter":3}"#);
+    let search = call("web_search", r#"{"note":"先读第三章。","query":"灯塔"}"#);
+    let stored = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    let note = |items: &[NativeStreamItem], ids: &[&str]| {
+        RunPreview::of_attempt(items, &stored(ids)).and_then(|preview| preview.work_note)
+    };
+
+    assert_eq!(
+        [
+            note(&[read.clone(), search.clone()], &["call_read_chapter"]),
+            note(
+                &[read.clone(), search.clone()],
+                &["call_read_chapter", "call_web_search"]
+            ),
+            note(std::slice::from_ref(&read), &["call_web_search"]),
+        ],
+        [
+            Some("先读第三章。".to_owned()),
+            None,
+            Some("先读第三章。".to_owned())
+        ]
+    );
+    assert_eq!(
+        [
+            RunPreview::of_attempt(std::slice::from_ref(&read), &stored(&["call_read_chapter"])),
+            RunPreview::of_attempt(&[message("Rain"), read], &stored(&["call_read_chapter"])),
+        ],
+        [None, preview(Some("Rain"), None)]
+    );
+}
+
 /// A Run Preview needs one text that is not empty.
 #[test]
 fn items_with_no_text_give_no_preview() {

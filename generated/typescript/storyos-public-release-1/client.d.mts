@@ -475,7 +475,7 @@ export type SubrunEntryInspect = { subrun_id: string, title: string, state: Subr
 
 export type SubrunStateInspect = "working" | "completed" | "no_result" | "stopped";
 
-export type RunTimelineItemInspect = { "kind": "tool_use", tool_call_id: string, tool_use: ToolUseInspect, } | { "kind": "steering_input", steering_input: AgentRunSteeringInspect, } | { "kind": "subrun", subrun: SubrunEntryInspect, };
+export type RunTimelineItemInspect = { "kind": "tool_use", tool_call_id: string, tool_use: ToolUseInspect, } | { "kind": "steering_input", steering_input: AgentRunSteeringInspect, } | { "kind": "subrun", subrun: SubrunEntryInspect, } | { "kind": "work_note", tool_call_id: string, text: string, };
 
 export type ContinuationInputMappingInspect = "none" | "incremental" | "full" | "new_transport";
 

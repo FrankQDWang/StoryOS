@@ -84,7 +84,6 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             }]),
             unknown_create_successor: None,
             ended_at: Some("2026-12-07T09:31:12.000Z".to_owned()),
-            // The contract gives no Work Note before part 2 of #2505.
             timeline: vec![
                 RunTimelineItem::WorkNote {
                     tool_call_id: TOOL_CALL.to_owned(),
@@ -141,6 +140,7 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             "plan": [{"text": "Read the chapter.", "status": "completed"}],
             "subruns": [{"subrun_id": SUBRUN, "title": "Read Chapter A", "state": "completed"}],
             "timeline": [
+                {"kind": "work_note", "tool_call_id": TOOL_CALL, "text": "先读第一章。"},
                 {"kind": "tool_use", "tool_call_id": TOOL_CALL,
                  "tool_use": {"kind": "chapter_read", "state": "done", "number": 1, "chapter_id": CHAPTER,
                               "title": "Chapter A"}},
