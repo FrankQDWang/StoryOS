@@ -73,7 +73,7 @@ fn preview(answer_text: &str, change_text: &str) -> Option<RunPreview> {
     Some(RunPreview {
         answer_text: Some(answer_text.to_owned()),
         change_texts: Some(vec![change_text.to_owned()]),
-        work_note: None,
+        work_notes: None,
     })
 }
 
@@ -135,7 +135,7 @@ fn the_partial_call_stops_in_the_first_half_of_the_decoded_candidate_text() {
             Some(RunPreview {
                 answer_text: None,
                 change_texts: Some(vec!["First text.".to_owned(), "\"Run,\" s".to_owned()]),
-                work_note: None,
+                work_notes: None,
             })
         )
     );

@@ -28,7 +28,7 @@ fn preview(text: &str) -> contracts::GetAgentRunResponse {
     run.run_preview = Some(contracts::RunPreviewInspect {
         answer_text: Some(text.to_owned()),
         change_texts: None,
-        work_note: None,
+        work_notes: None,
     });
     run
 }

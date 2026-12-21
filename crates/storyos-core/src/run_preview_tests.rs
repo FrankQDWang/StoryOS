@@ -58,7 +58,7 @@ fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<R
     Some(RunPreview {
         answer_text: answer_text.map(str::to_owned),
         change_texts: change_texts.map(|texts| texts.iter().map(|&text| text.to_owned()).collect()),
-        work_note: None,
+        work_notes: None,
     })
 }
 
@@ -145,11 +145,13 @@ fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
     );
 }
 
-/// ADR 0144: the started `note` of the newest function call is the Work Note, also before the
-/// other arguments and beside an answer text. A note of white space or null gives no Work Note.
+/// ADR 0144 and issue 2524 (finding 10): the started `note` of each function call is a Work Note,
+/// in the order of the calls, also before the other arguments and beside an answer text. A note of
+/// white space or null gives no Work Note.
 #[test]
-fn the_started_note_of_the_newest_call_gives_the_work_note() {
-    let note = |items: &[NativeStreamItem]| of_items(items).and_then(|preview| preview.work_note);
+fn the_started_note_of_each_call_gives_a_work_note_in_call_order() {
+    let note = |items: &[NativeStreamItem]| of_items(items).and_then(|preview| preview.work_notes);
+    let notes = |texts: &[&str]| Some(texts.iter().map(|&text| text.to_owned()).collect());
     let read = |arguments| call("read_chapter", arguments);
 
     assert_eq!(
@@ -168,32 +170,34 @@ fn the_started_note_of_the_newest_call_gives_the_work_note() {
             note(&[message("Rain"), read(r#"{"note":"先读"#)]),
         ],
         [
-            Some("先读第三".to_owned()),
-            Some("先读第三章。".to_owned()),
-            Some("再查灯塔".to_owned()),
+            notes(&["先读第三"]),
+            notes(&["先读第三章。"]),
+            notes(&["先读第三章。", "再查灯塔"]),
+            notes(&["先读第三章。"]),
             None,
-            None,
-            Some("先读".to_owned()),
+            notes(&["先读"]),
         ]
     );
     assert_eq!(
         of_items(&[message("Rain"), read(r#"{"note":"先读"#)]),
         Some(RunPreview {
-            work_note: Some("先读".to_owned()),
+            work_notes: Some(vec!["先读".to_owned()]),
             ..preview(None, None).expect("a preview")
         })
     );
 }
 
-/// When the newest function call is stored, the Run Timeline gives its Work Note, and the Run
-/// Preview gives none, also when an earlier call has the same note. The other texts stay.
+/// The Run Timeline gives the Work Note of a stored call, so the Run Preview gives none of it, also
+/// when a call that is not stored has the same note. The other texts stay.
 #[test]
-fn a_stored_newest_call_gives_no_work_note() {
+fn a_stored_call_gives_no_work_note() {
     let read = call("read_chapter", r#"{"note":"先读第三章。","chapter":3}"#);
     let search = call("web_search", r#"{"note":"先读第三章。","query":"灯塔"}"#);
     let stored = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
     let note = |items: &[NativeStreamItem], ids: &[&str]| {
-        RunPreview::of_attempt(items, &stored(ids), false).and_then(|preview| preview.work_note)
+        RunPreview::of_attempt(items, &stored(ids), false)
+            .and_then(|preview| preview.work_notes)
+            .map(|notes| notes.join("|"))
     };
 
     assert_eq!(
@@ -295,13 +299,49 @@ fn a_stored_decision_gives_no_answer_text_and_no_change_texts() {
             None,
             None,
             Some(RunPreview {
-                work_note: Some("先改第一段。".to_owned()),
+                work_notes: Some(vec!["先改第一段。".to_owned()]),
                 ..preview(None, None).expect("a preview")
             }),
             Some(RunPreview {
-                work_note: Some("先改第一段。".to_owned()),
+                work_notes: Some(vec!["先改第一段。".to_owned()]),
                 ..preview(Some("Done."), Some(&["Rain."])).expect("a preview")
             }),
+        ]
+    );
+}
+
+/// Issue 2524, finding 10: two calls of one response give two notes in call order while neither is
+/// stored, and the note of the first stays when the second starts. A stored call gives none.
+#[test]
+fn two_calls_of_one_response_give_two_notes_and_a_stored_call_gives_none() {
+    let first = call("read_chapter", r#"{"note":"先读第三章。","chapter":3}"#);
+    let second = |arguments| NativeStreamItem {
+        call_id: Some("call_second".to_owned()),
+        ..call("web_search", arguments)
+    };
+    let notes = |items: &[NativeStreamItem], stored: &[&str]| {
+        let stored: Vec<String> = stored.iter().map(|id| (*id).to_owned()).collect();
+        RunPreview::of_attempt(items, &stored, false).and_then(|preview| preview.work_notes)
+    };
+
+    assert_eq!(
+        [
+            notes(std::slice::from_ref(&first), &[]),
+            notes(&[first.clone(), second(r#"{"note":"再查"#)], &[]),
+            notes(
+                &[first.clone(), second(r#"{"note":"再查灯塔。"}"#)],
+                &["call_read_chapter"]
+            ),
+            notes(
+                &[first, second(r#"{"note":"再查灯塔。"}"#)],
+                &["call_read_chapter", "call_second"]
+            ),
+        ],
+        [
+            Some(vec!["先读第三章。".to_owned()]),
+            Some(vec!["先读第三章。".to_owned(), "再查".to_owned()]),
+            Some(vec!["再查灯塔。".to_owned()]),
+            None,
         ]
     );
 }

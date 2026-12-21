@@ -477,14 +477,14 @@ it("shows the Work Note of the Run Preview until its call arrives, also when the
   async () => {
     const { workspace, give } = await sendMessage();
     const first = note(0x41, "我先读第 3 章。");
-    give({ run_preview: { work_note: "我先读" } });
+    give({ run_preview: { work_notes: ["我先读"] } });
     await expect.poll(work).toEqual(["我先读", "正在处理…"]);
-    give({ run_preview: { work_note: first.text } });
+    give({ run_preview: { work_notes: [first.text] } });
     await expect.poll(work).toEqual([first.text, "正在处理…"]);
     give({ run_preview: undefined, timeline: [first, chapter(0x41, "working")] });
     await expect.poll(work).toEqual([first.text, "正在读第 1 章…"]);
     // The model writes the same sentence for the next call.
-    give({ run_preview: { work_note: first.text }, timeline: [first, chapter(0x41)] });
+    give({ run_preview: { work_notes: [first.text] }, timeline: [first, chapter(0x41)] });
     await expect.poll(work).toEqual([first.text, "读了 1 章", first.text, "正在处理…"]);
     // A read with no Run Preview, whose Run Timeline does not have the call yet, shows no note of an earlier read.
     give({ run_preview: undefined, timeline: [first, chapter(0x41)] });
@@ -591,7 +591,7 @@ it("shows the Work Note of the Run Preview above its paced answer text", async (
   const { give } = await sendMessage();
   const said = "我先读第 3 章。";
   const text = "林舟停在渡口，等船。";
-  give({ run_preview: { answer_text: text, work_note: said } });
+  give({ run_preview: { answer_text: text, work_notes: [said] } });
   const shown = () => turn()!.querySelector<HTMLElement>(".assistant-run-preview-answer");
   await expect.poll(() => shown()?.textContent).toBe(text);
   const note = turn()!.querySelector("[data-assistant-work] > p.work-say")!;

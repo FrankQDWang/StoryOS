@@ -178,11 +178,11 @@ export function workParts(run: ShownRun): WorkPart[] {
 }
 
 /**
- * The Work Note of the Run Preview while `run` works (ADR 0144). The Server gives it only for a call that is not stored,
- * so it is not in the Run Timeline.
+ * The newest Work Note of the Run Preview while `run` works (ADR 0144). The Server gives the notes only of the calls that
+ * are not stored, so they are not in the Run Timeline.
  */
 export function previewNote(run: ShownRun): string | undefined {
-  return settledRun(run) ? undefined : run.run_preview?.work_note;
+  return settledRun(run) ? undefined : run.run_preview?.work_notes?.at(-1);
 }
 
 /**

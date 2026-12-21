@@ -939,10 +939,11 @@ pub struct RunPreviewInspect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub change_texts: Option<Vec<String>>,
-    // The started Work Note of the newest function call (ADR 0144).
+    // The started Work Note of each function call that is not stored, in the order of the calls
+    // (ADR 0144, issue 2524).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub work_note: Option<String>,
+    pub work_notes: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

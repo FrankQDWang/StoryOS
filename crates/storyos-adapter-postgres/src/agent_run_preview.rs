@@ -60,7 +60,7 @@ pub(crate) async fn load(
             RunPreviewInspect {
                 answer_text: preview.answer_text,
                 change_texts: preview.change_texts,
-                work_note: preview.work_note,
+                work_notes: preview.work_notes,
             }
         }),
     )

@@ -10,8 +10,9 @@ pub struct RunPreview {
     pub answer_text: Option<String>,
     /// The text of each started `candidate_text` of the newest `propose_edit` call, in item order.
     pub change_texts: Option<Vec<String>>,
-    /// The started Work Note of the newest function call (ADR 0144).
-    pub work_note: Option<String>,
+    /// The started Work Note of each function call that is not stored, in the order of the calls
+    /// (ADR 0144, issue 2524). A call with no note gives none.
+    pub work_notes: Option<Vec<String>>,
 }
 
 impl RunPreview {
@@ -33,10 +34,10 @@ impl RunPreview {
     /// It gives the text of the message items while the attempt has no function call item, else
     /// the started `answer` of its first `finish` call, the only one that can count (ADR 0111): a
     /// text beside a function call reaches the author in no place (issue 2524). It also gives the
-    /// change texts of the newest `propose_edit` call, and the Work Note of the newest function
-    /// call (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
+    /// change texts of the newest `propose_edit` call, and the Work Note of each function call in
+    /// call order (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
     /// arguments. The Run Timeline gives the Work Note of a stored call, so the Run Preview gives
-    /// no Work Note when the newest function call is stored. When the Decision is stored, the
+    /// no Work Note of a stored call (issue 2524, finding 10). When the Decision is stored, the
     /// result of the Decision shows its answer and its Proposals, so the Run Preview gives no
     /// answer text and no change texts. `None` when no text is there.
     pub fn of_attempt(
@@ -75,19 +76,20 @@ impl RunPreview {
             .filter(|_| !decision_stored)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();
-        let work_note = (items.iter().rev())
-            .find(is_function_call)
+        let work_notes: Vec<String> = (items.iter())
+            .filter(is_function_call)
             .filter(|item| !(item.call_id.as_ref()).is_some_and(|id| stored_calls.contains(id)))
-            .and_then(|item| item.arguments.as_deref())
-            .and_then(crate::propose_edit_preview::started_note)
-            .filter(|note| !note.trim().is_empty());
+            .filter_map(|item| item.arguments.as_deref())
+            .filter_map(crate::propose_edit_preview::started_note)
+            .filter(|note| !note.trim().is_empty())
+            .collect();
         let has_text = !answer_text.is_empty()
             || change_texts.iter().any(|text| !text.is_empty())
-            || work_note.is_some();
+            || !work_notes.is_empty();
         has_text.then(|| Self {
             answer_text: (!answer_text.is_empty()).then_some(answer_text),
             change_texts: (!change_texts.is_empty()).then_some(change_texts),
-            work_note,
+            work_notes: (!work_notes.is_empty()).then_some(work_notes),
         })
     }
 }

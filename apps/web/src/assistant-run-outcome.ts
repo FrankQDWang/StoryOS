@@ -171,7 +171,7 @@ export function rowRunWorks(status: AgentRunStatus): boolean {
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
  * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109). The
- * Work Note of the Run Preview is only that of `result`, because it is the note of the call that the model writes now.
+ * Work Notes of the Run Preview are only those of `result`, because they are the notes of the calls that are not stored.
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;
@@ -180,13 +180,13 @@ export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgent
   const answer = result.run_preview?.answer_text || shown.run_preview?.answer_text;
   const fresh = result.run_preview?.change_texts;
   const changes = fresh?.some((text) => text.length > 0) ? fresh : shown.run_preview?.change_texts;
-  const note = result.run_preview?.work_note;
-  if (answer === undefined && changes === undefined && note === undefined) {
+  const notes = result.run_preview?.work_notes;
+  if (answer === undefined && changes === undefined && notes === undefined) {
     delete kept.run_preview;
     return kept;
   }
   return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
-    ...changes === undefined ? {} : { change_texts: changes }, ...note === undefined ? {} : { work_note: note } } };
+    ...changes === undefined ? {} : { change_texts: changes }, ...notes === undefined ? {} : { work_notes: notes } } };
 }
 
 /**

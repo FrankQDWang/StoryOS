@@ -24,7 +24,8 @@ pub const TOOL_USE_REVISIONS: [&str; 8] = [
 /// Whether the call of a Tool Use works or is done.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolUseState {
-    /// The call is `dispatched`.
+    /// The call is `pending` or `dispatched`: StoryOS stored it, and it has no result yet. The Run
+    /// Timeline gives it from the store of the call, so one line shows its progress (issue 2524).
     Working,
     /// The call is `settled`.
     Done,
@@ -130,15 +131,14 @@ pub fn result_part(revision: &str) -> ResultPart {
     }
 }
 
-/// The Tool Use of one stored call: only of a dispatched or settled call of a Tool of
+/// The Tool Use of one stored call: only of a pending, dispatched, or settled call of a Tool of
 /// `TOOL_USE_REVISIONS`. A settled call whose result does not give the facts of its Tool Use gives
 /// none.
 pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
     let state = match call.state {
-        ToolCallState::Dispatched => ToolUseState::Working,
+        ToolCallState::Pending | ToolCallState::Dispatched => ToolUseState::Working,
         ToolCallState::Settled => ToolUseState::Done,
-        ToolCallState::Pending
-        | ToolCallState::Failed
+        ToolCallState::Failed
         | ToolCallState::Unknown
         | ToolCallState::Refused
         | ToolCallState::AwaitingApproval => return None,
