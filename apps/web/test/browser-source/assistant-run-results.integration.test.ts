@@ -682,6 +682,19 @@ it("keeps the start of each line of an answer, and leaves out an empty list and 
   }
 });
 
+it("copies inline code and a link as their text, and each row of a table as one line with a tab between its cells", () => {
+  const part = document.createElement("div");
+  part.innerHTML = '<p>用 <code>青枫渡</code>，见<a href="https://example.org/">来源</a>。</p><div><table><thead>'
+    + "<tr><th>位置</th><th>建议</th></tr></thead><tbody><tr><td>第 3 章</td><td><strong>改</strong>成三文</td></tr>"
+    + "<tr><td></td><td>不改</td></tr></tbody></table></div>";
+  document.body.append(part);
+  try {
+    expect(answerCopyText([part])).toBe("用 青枫渡，见来源。\n\n位置\t建议\n第 3 章\t改成三文\n\t不改");
+  } finally {
+    part.remove();
+  }
+});
+
 it("folds the steps of a settled Run into one line above its result, which a click and the keyboard open", async () => {
   // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",

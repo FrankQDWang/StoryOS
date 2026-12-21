@@ -20,8 +20,8 @@ function marker(item: Element, index: number): string {
 }
 
 /**
- * The blocks of `parent` as the page shows them: the text of each paragraph, and each list as its items on their own
- * lines, each with its marker. A control and a hidden part are not text of the answer.
+ * The blocks of `parent` as the page shows them: the text of each paragraph, each list as its items on their own
+ * lines, each with its marker, and each table as its rows. A control and a hidden part are not text of the answer.
  */
 function blocks(parent: Element): string[] {
   const shown: string[] = [];
@@ -50,6 +50,10 @@ function blocks(parent: Element): string[] {
       });
       // A list with no text is not a block.
       if (items.length > 0) shown.push(items.join("\n"));
+    } else if (node instanceof HTMLTableElement) {
+      end();
+      // Each row is one line, with a tab between its cells.
+      shown.push([...node.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join("\t")).join("\n"));
     } else if (display.startsWith("inline")) line += node.innerText;
     else {
       end();

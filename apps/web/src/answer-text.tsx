@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { ListItem, Nodes, Parent } from "mdast";
+import type { ListItem, Nodes, Parent, TableRow } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
@@ -11,12 +11,11 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import "./assistant-answer.css";
 
 /**
- * The answer text of the model with a small set of Markdown: paragraphs, line breaks, a
- * heading as a bold line, block quotes, unordered and ordered lists, bold, and italic. A CommonMark parser reads the
- * text. The parser also knows tables and addresses, so that they show as their text. The CJK extension lets bold and
- * italic end at Chinese punctuation, as in `**注意：**内容`. This makes React elements only, so HTML in an answer
- * shows as text. Each other node (code, links, images, tables, HTML) shows as its text. `current` marks the result of
- * the current turn.
+ * The answer text of the model with a small set of Markdown: paragraphs, line breaks, a heading as a bold line, block
+ * quotes, unordered and ordered lists, bold, italic, inline code, links to `http` and `https` addresses, and tables
+ * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
+ * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
+ * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
  */
 export function AnswerText({ text, className, current = false }: { text: string; className: string;
   current?: boolean }) {
@@ -71,14 +70,41 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       return <strong key={key}>{children(shown, context, false)}</strong>;
     case "emphasis":
       return <em key={key}>{children(shown, context, false)}</em>;
+    case "link": {
+      // A link that a transform of the parser made has no position: the source did not mark it as an address.
+      if (shown.position === undefined || !webAddress.test(shown.url)) break;
+      const source = context.source.slice(shown.position.start.offset, shown.position.end.offset);
+      // GFM ends an address in the text only at a space, so the address ends before its first full-width punctuation.
+      const cut = /^[[<]/.test(source) ? -1 : source.search(fullWidthPunctuation);
+      const after = cut < 0 ? "" : source.slice(cut);
+      return <Fragment key={key}><a href={shown.url.slice(0, shown.url.length - after.length)} target="_blank"
+        rel="noopener noreferrer">{after === "" ? children(shown, context, false) : source.slice(0, -after.length)}</a>
+        {after}</Fragment>;
+    }
+    case "table": {
+      // Each row has the cells of the head row (GFM): a missing cell is empty, and an excess cell does not show.
+      const [head, ...body] = shown.children;
+      const cells = (row: TableRow, Cell: "th" | "td") => Array.from({ length: head!.children.length }, (_, at) =>
+        <Cell key={at}>{row.children[at] === undefined ? null : children(row.children[at], context, false)}</Cell>);
+      // A table that is wider than the panel moves inside its own box.
+      return <div key={key} className="assistant-answer-table"><table>
+        <thead><tr>{cells(head!, "th")}</tr></thead>
+        {body.length === 0 ? null : <tbody>{body.map((row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody>}
+      </table></div>;
+    }
+    case "inlineCode":
+      return <code key={key}>{shown.value}</code>;
     case "text":
       return shown.value;
     case "break":
       return "\n";
-    default:
-      return block ? <p key={key}>{literal(shown, context)}</p> : literal(shown, context);
   }
+  return block ? <p key={key}>{literal(shown, context)}</p> : literal(shown, context);
 }
+
+const webAddress = /^https?:\/\//i;
+// A punctuation character that is not ASCII, for example `。` and `）`.
+const fullWidthPunctuation = /(?![\u0000-\u007f])\p{P}/u;
 
 /** `line` with the marks of the containers of `context` removed. */
 const inside = (line: string, context: Context) => context.around.reduce((rest, step) => step(rest), line);
