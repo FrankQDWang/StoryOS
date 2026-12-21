@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::shared_tests::agent_run_compaction_summary::streamed;
+use crate::shared_tests::agent_run_compaction_summary::{BLANK_TEXT, streamed};
 use crate::shared_tests::agent_run_retrieval::{complete_plan, plan_run};
 use crate::shared_tests::agent_run_tool_exposure::sse;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -24,7 +24,7 @@ async fn the_retrieved_response_replaces_a_stream_call_that_the_finish_rule_keep
     let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
         "status": "completed", "content": [{"type": "output_text", "text": "Mara waits."}]});
     let mut replies: Vec<String> = (0..23)
-        .map(|step| sse(&streamed(&format!("resp_026_{step}"), "Mara waits.")))
+        .map(|step| sse(&streamed(&format!("resp_026_{step}"), BLANK_TEXT)))
         .collect();
     replies.push(sse(&[
         json!({"type": "response.created",

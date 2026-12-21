@@ -208,7 +208,7 @@ async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_f
 }
 
 /// The fake destination, sent each Create with `tool_choice: "none"`. Before the last RunStep the
-/// fake rejects such a request of `SCRIPT:always_text` with no condition.
+/// fake rejects such a request of `SCRIPT:always_blank` with no condition.
 struct NoToolChoice;
 
 impl ModelProviderAdapter for NoToolChoice {
@@ -290,7 +290,7 @@ async fn each_rejection_condition_of_the_fake_stores_its_rejection_text() {
     let (store, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&store, "4dd").await;
     let refused = Admission {
-        message: "SCRIPT:always_text",
+        message: "SCRIPT:always_blank",
         ..Default::default()
     }
     .admit(&store, &scope, &chapter_id, "4dd")

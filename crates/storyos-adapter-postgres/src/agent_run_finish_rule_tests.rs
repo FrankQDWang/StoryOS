@@ -48,8 +48,9 @@ async fn result_kinds(
 }
 
 /// ADR 0111: a Run ends at the response with its `finish` call that counted, and the argument
-/// `answer` of that call is its final answer. The Host sends no closing request. A text with no
-/// function call does not end the Run, and an empty answer gives no result.
+/// `answer` of that call is its final answer. The Host sends no closing request. A response with
+/// no text and no function call does not end the Run (ADR 0142), and an empty answer gives no
+/// result.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_argument() {
@@ -90,10 +91,10 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             json!([]),
             Some(("unknown", "missing")),
         ),
-        // Criterion 7: a text with no function call, then the `finish` response.
+        // Criterion 7: a response with no text and no function call, then the `finish` response.
         (
             ["1fc", "1fd"],
-            "SCRIPT:text_first",
+            "SCRIPT:blank_first",
             json!([[null, required], ["tool_request", required]]),
             json!([answer]),
             None,
@@ -122,7 +123,8 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             (expected_steps, AgentRunStatus::Completed, expected_results),
             "{message}"
         );
-        // Each RunStep continues from the response of the RunStep before it, also from a text.
+        // Each RunStep continues from the response of the RunStep before it, also from a response
+        // with no text.
         for pair in steps.windows(2) {
             assert_eq!((&pair[1][3], pair[0][2].is_string()), (&pair[0][2], true));
         }
@@ -147,6 +149,70 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             .task;
         assert_eq!((task.outcome, task.evidence), expected);
     }
+}
+
+/// ADR 0142, the create path: a complete response with a text and no function call ends the Run
+/// in its first RunStep. The text is the final answer, as the text of a last RunStep: the Run read
+/// gives the text that the fake streamed, which is the text of the Run Preview, and the answer
+/// advances the continuation. The Run has one model request and no ToolCall, and the next Run of
+/// the Conversation continues from that response.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_text_with_no_function_call_ends_the_run_and_is_its_final_answer() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, _, run_id) = tool_loop_run(
+        &store,
+        &admin,
+        ["308", "328"],
+        "SCRIPT:text_answer",
+        None,
+        true,
+    )
+    .await;
+    let record = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    let decision = match &record.decision {
+        AgentRunDecisionInspect::Advisory {
+            text,
+            continuation_binding_id,
+            ..
+        } => json!([text, continuation_binding_id.is_some()]),
+        other => json!(format!("{other:?}")),
+    };
+    let ended = steps(&admin, &run_id).await;
+    assert_eq!(
+        (
+            json!(
+                (ended.iter())
+                    .map(|step| json!([step[0], step[1]]))
+                    .collect::<Vec<_>>()
+            ),
+            record.status,
+            decision,
+            result_kinds(&store, &scope, &run_id).await,
+            calls(&admin, &run_id).await,
+        ),
+        (
+            json!([["advisory", "required"]]),
+            AgentRunStatus::Completed,
+            json!([ADVISORY_TEXT, true]),
+            json!([["answer", ADVISORY_TEXT]]),
+            Vec::<Value>::new(),
+        )
+    );
+    let next = Admission {
+        message: "Help again.",
+        conversation: conversation_of("308"),
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "348")
+    .await;
+    complete(&store, &admin, &scope, &next).await;
+    assert_eq!(steps(&admin, &next).await[0][3], ended[0][2]);
 }
 
 /// ADR 0111: the next Run of the Conversation continues from the response with the
@@ -202,7 +268,7 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
         let (scope, chapter_id, first, second) =
             tool_loop_run(&store, &admin, [a, b], message, None, true).await;
         let third = Admission {
-            message: "SCRIPT:text_first",
+            message: "SCRIPT:blank_first",
             conversation: conversation_of(a),
             ..Default::default()
         }

@@ -1,7 +1,9 @@
-//! The finish rule (ADR 0091, ADR 0111): a Run ends at the response with
-//! a `finish` call that counted, and the argument `answer` of that call is the final answer. Each
-//! request before the last RunStep has `tool_choice: "required"`. The RunStep limit
-//! ends a Run at its last RunStep, whose request has `tool_choice: "none"`.
+//! The finish rule (ADR 0091, ADR 0111, ADR 0142): a Run of the author or a Subrun ends at the
+//! response with a `finish` call that counted, and the argument `answer` of that call is the final
+//! answer. It also ends at a complete response with a text that is not blank and with no function
+//! call, and that text is the final answer. Each request before the last RunStep has
+//! `tool_choice: "required"`, which the route does not enforce. The RunStep limit ends a Run at
+//! its last RunStep, whose request has `tool_choice: "none"`.
 
 use crate::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,
@@ -11,7 +13,8 @@ use crate::{
 /// The `tool_choice` of one decision request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolChoice {
-    /// A request before the last RunStep: the response holds a function call.
+    /// A request before the last RunStep. The route does not enforce it, so a response can have
+    /// a text and no function call (ADR 0110, ADR 0142).
     Required,
     /// The request of the last RunStep and a compaction summary request. The route does not
     /// enforce it.
@@ -27,23 +30,44 @@ impl ToolChoice {
     }
 }
 
-/// The two facts of the Host sentence after a response of the Run with no function call.
-macro_rules! no_function_call_facts {
+/// The two facts of the Host sentence after a response of a Run of the author or of a Subrun
+/// with no function call and no final answer. They say nothing about what the author sees (ADR
+/// 0142).
+macro_rules! no_answer_facts {
+    () => {
+        "Your last response had no function call and no answer"
+    };
+}
+
+/// The one input of a request of a Run of the author or of a Subrun after a response of its Run
+/// with no function call and no final answer, after the current input when that input replaced the
+/// earlier input (ADR 0110, ADR 0142).
+pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
+    no_answer_facts!(),
+    ": call a Tool, or give the complete final answer as text or in the argument answer of finish."
+);
+
+/// The Host sentence of the last RunStep: only the two facts, because the instructions of that
+/// request give the one action that is left (ADR 0110).
+pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_answer_facts!(), ".");
+
+/// The two facts of the Host sentence after a response of a background Run with no function call.
+macro_rules! background_no_function_call_facts {
     () => {
         "Your last response had no function call, and the author does not see its text"
     };
 }
 
-/// The one input of a request after a response of its Run with no function call, after the
-/// current input when that input replaced the earlier input (ADR 0110).
-pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
-    no_function_call_facts!(),
+/// The one input of a request of a background Run after a response of its Run with no function
+/// call (ADR 0110).
+pub const BACKGROUND_NO_FUNCTION_CALL_INPUT: &str = concat!(
+    background_no_function_call_facts!(),
     ": call a Tool, or call finish with the complete final answer."
 );
 
-/// The Host sentence of the last RunStep: only the two facts, because the instructions of that
-/// request give the one action that is left (ADR 0110).
-pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_function_call_facts!(), ".");
+/// The Host sentence of the last RunStep of a background Run: only the two facts (ADR 0110).
+pub const BACKGROUND_NO_FUNCTION_CALL_FACTS: &str =
+    concat!(background_no_function_call_facts!(), ".");
 
 /// The output of a call other than `finish` in the response with the `finish` call that ended
 /// an earlier Run, in the first request of the next Run that names that response (ADR 0111).
@@ -180,6 +204,18 @@ pub struct StepCall {
     pub state: ToolCallState,
 }
 
+/// The text of the messages of a response: each text of its message items that is not empty, in
+/// item order, with a blank line between two texts. The Run Preview shows this text, so a final
+/// answer from it is the text that the author saw while it grew (ADR 0142).
+pub fn message_text(items: &[NativeStreamItem]) -> String {
+    (items.iter())
+        .filter(|item| item.role == StreamItemRole::Assistant)
+        .filter_map(|item| item.text.as_deref())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// Whether the resolved calls of one response end the Run: a `finish` call counts when it settled
 /// and no other call of that response was refused (ADR 0091, ADR 0111).
 pub fn finish_counts(calls: &[StepCall]) -> bool {
@@ -198,8 +234,9 @@ pub enum FinishRuleOutcome {
     /// The response settles with this outcome: the Agent Decision of a function request, a
     /// response with function calls that makes no Agent Decision, or the final answer.
     Settle(AgentDecisionOutcome),
-    /// A response with no function call before the last RunStep: it makes no Agent Decision, and
-    /// the Host opens the next RunStep.
+    /// A response with no function call and no final answer before the last RunStep, or a
+    /// response of a background Run with no function call: it makes no Agent Decision, and the
+    /// Host opens the next RunStep.
     NextRunStep,
     /// A complete response of the last RunStep with no text: the Run completes with no result,
     /// and the next Run of the Conversation continues from this response.
@@ -209,7 +246,9 @@ pub enum FinishRuleOutcome {
 /// Applies the finish rule to the outcome of one terminal response in `response_state` of a
 /// RunStep with `limit`. A function request continues to its ToolCalls in each state before the
 /// last RunStep. In the last RunStep, the text of a complete response is the final answer as an
-/// Advisory, and a final answer with no text gives no result. A response with a Tool item that no
+/// Advisory, and a final answer with no text gives no result. Before the last RunStep, a complete
+/// response of a Run of the author or of a Subrun with a text that is not blank and with no Tool
+/// item settles in the same way, and ends the Run (ADR 0142). A response with a Tool item that no
 /// function output can answer is never a prior response (ADR 0091).
 pub fn apply_finish_rule(
     limit: FinishRuleLimit,
@@ -277,11 +316,17 @@ pub fn apply_finish_rule(
         {
             FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision)
         }
-        FinishRuleLimit::Open | FinishRuleLimit::Background => FinishRuleOutcome::NextRunStep,
+        // A text that is not blank is the final answer. A response with no text, a refusal, or a
+        // text that the store cannot hold gets the Host sentence and the next RunStep (ADR 0142).
+        FinishRuleLimit::Open => match closing_answer(response_state, items) {
+            answer @ FinishRuleOutcome::Settle(AgentDecisionOutcome::Decision { .. }) => answer,
+            _ => FinishRuleOutcome::NextRunStep,
+        },
+        FinishRuleLimit::Background => FinishRuleOutcome::NextRunStep,
     }
 }
 
-/// The final answer of a response of the last RunStep: the text of its messages. A
+/// The final answer of a complete response with no Tool item: the text of its messages. A
 /// response that is not complete, or that has an incomplete item, a refusal, or a Tool item,
 /// makes no Agent Decision.
 fn closing_answer(
@@ -297,11 +342,7 @@ fn closing_answer(
     {
         return FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision);
     }
-    let text = items
-        .iter()
-        .filter_map(|item| item.text.as_deref())
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let text = message_text(items);
     // PostgreSQL refuses U+0000 in `text` and `jsonb`.
     if is_blank_answer(&text) || text.contains('\0') {
         return FinishRuleOutcome::NoResult;

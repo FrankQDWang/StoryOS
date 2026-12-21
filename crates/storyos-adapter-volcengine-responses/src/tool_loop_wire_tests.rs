@@ -257,8 +257,9 @@ async fn the_first_request_after_a_run_that_ended_at_finish_sends_the_new_input_
 
 /// ADR 0111, ADR 0131: the mapping declares the `finish` call of a Run of the author with the
 /// required arguments `answer` and `used_memory`, and its instructions say that the complete
-/// final answer goes in that argument, that the author sees no text outside it, that the answer
-/// after a settled `propose_edit` call is short and does not repeat the candidate text, and how
+/// final answer goes in that argument or in a text with no function call, that a text for the
+/// author has no internal name (ADR 0142), that the answer after a settled `propose_edit` call
+/// is short and does not repeat the candidate text, and how
 /// to list the used Memory Entries with the sentence of round 2 of the probe.
 #[tokio::test]
 async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_suggestion() {
@@ -281,10 +282,14 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
         .unwrap()
         .split("\n\n")
         .collect();
-    let answer = "When your work on the author request is complete, call finish, and put the \
-         complete final answer to the author in its argument answer. A question that you must ask \
-         the author is also a final answer. The author sees only this answer: the author does not \
-         see the text that you write outside it. When StoryOS accepted a propose_edit call for \
+    let answer = "Your work on the author request ends in one of two ways. Call finish, and put \
+         the complete final answer to the author in its argument answer. Or write the complete \
+         final answer as text in a response with no function call: such a response always ends \
+         the work, so write it only when it is the complete final answer. A question that you \
+         must ask the author is also a final answer. In each text for the author, use plain \
+         words: do not use the name of a function, the identifier of a Skill, a block_id, an id \
+         of a Memory entry, or another internal name. When you cannot do a thing that the author \
+         asked, say so in plain words. When StoryOS accepted a propose_edit call for \
          this author request, the answer is short: say in one or two sentences what you changed \
          and why. Do not repeat the candidate text, because the author sees that text in the \
          suggestion. In the argument used_memory, list each Memory entry whose text you used for \
@@ -301,7 +306,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v21",
+            "storyos.volcengine-agent-plan.responses.create.v22",
             &json!(
                 "Ends your work on the request and gives your complete final answer. Only this \
                  answer is given: the text that you write outside it is not."
@@ -386,7 +391,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v21",
+            "storyos.volcengine-agent-plan.responses.create.v22",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \

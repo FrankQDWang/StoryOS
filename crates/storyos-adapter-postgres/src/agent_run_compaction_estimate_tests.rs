@@ -249,7 +249,7 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         let (scope, chapter_id) = assisted_chapter(&store, "9a2").await;
         let run_id = Admission {
             message: "Revise these passages in the narrator voice. \
-                      SCRIPT:propose_text_before_finish",
+                      SCRIPT:propose_blank_before_finish",
             ..Default::default()
         }
         .admit(&store, &scope, &chapter_id, "9a2")
@@ -268,7 +268,7 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
     {
         let (scope, chapter_id) = assisted_chapter(&store, "d01").await;
         let run_id = Admission {
-            message: "SCRIPT:text_first",
+            message: "SCRIPT:blank_first",
             ..Default::default()
         }
         .admit(&store, &scope, &chapter_id, "d01")
@@ -295,8 +295,9 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         actual.push(("steering during the finish response", pairs));
     }
     // The next Run of a Conversation after a Run that stopped at its limit with two calls, after
-    // a Run that stopped at its limit with no function call, after a Run that ended with its
-    // `finish` call, and after such a Run whose responses have no response reference.
+    // a Run that stopped at its limit with no function call, after a Run that ended at a text with
+    // no function call (ADR 0142), after a Run that ended with its `finish` call, and after such a
+    // Run whose responses have no response reference.
     for (name, [first, limited, next], script, reference) in [
         (
             "after the limit",
@@ -307,7 +308,13 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         (
             "after no function call",
             ["9aa", "9ab", "9ac"],
-            "SCRIPT:always_text",
+            "SCRIPT:always_blank",
+            true,
+        ),
+        (
+            "after a text answer",
+            ["2b5", "2b6", "2b7"],
+            "SCRIPT:text_answer",
             true,
         ),
         (
@@ -415,6 +422,7 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
                 ])]
             ),
             ("after no function call", vec![agree(vec![CURRENT])]),
+            ("after a text answer", vec![agree(vec![CURRENT])]),
             (
                 "after the finish call",
                 vec![agree(vec![CURRENT, Item::CallOutput(0)])]

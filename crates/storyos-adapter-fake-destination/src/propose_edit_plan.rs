@@ -15,8 +15,8 @@
 //! - `SCRIPT:propose_twice`: two correct calls in one response.
 //! - `SCRIPT:propose_again`: a correct call alone, then a second correct call alone.
 //! - `SCRIPT:propose_alone`: a correct call alone, then only `finish`.
-//! - `SCRIPT:propose_text_before_finish`: a correct call alone, then a text with no function
-//!   call (`tool_loop_plan`), then only `finish`.
+//! - `SCRIPT:propose_blank_before_finish`: a correct call alone, then a response with no text and
+//!   no function call (`tool_loop_plan`), then only `finish`.
 //! - `SCRIPT:propose_finish_first`: a `finish` call before a correct call in one response.
 //! - `SCRIPT:propose_research_finish_first`: as `propose_finish_first`, and a `submit_research`
 //!   call that cites no captured source after the correct call.
@@ -167,7 +167,7 @@ pub(crate) fn calls(
         (Some("propose_twice"), 0) => (vec![correct(0), correct(1)], true),
         (Some("propose_again"), 0 | 1) => (vec![correct(0)], false),
         (Some("propose_alone"), 0) => (vec![correct(0)], false),
-        (Some("propose_text_before_finish"), 0) => (vec![correct(0)], false),
+        (Some("propose_blank_before_finish"), 0) => (vec![correct(0)], false),
         (Some("propose_finish_first"), 0) => {
             let finish = call(
                 "finish",
@@ -211,7 +211,7 @@ pub(crate) fn calls(
                 | "propose_twice"
                 | "propose_again"
                 | "propose_alone"
-                | "propose_text_before_finish"
+                | "propose_blank_before_finish"
                 | "propose_mixed"
                 | "propose_finish_first"
                 | "propose_research_finish_first",

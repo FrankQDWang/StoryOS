@@ -2,14 +2,16 @@
 //! answer in its argument `answer` in each request with `tool_choice: "required"`. Other author
 //! messages script the other cases of the finish rule and the RunStep limit:
 //!
-//! - A message that ends with `SCRIPT:text_before_finish` gets a text with no function call when
-//!   each function output of the request answers the prior response.
-//! - `SCRIPT:propose_text_before_finish` gets a `propose_edit` call alone in the first request
-//!   (`propose_edit_plan`), and then the text of `SCRIPT:text_before_finish`.
-//! - `SCRIPT:text_first` gets a text with no function call in the first request.
-//! - `SCRIPT:always_text` gets a text with no function call in each request. The fake rejects
-//!   a request with `tool_choice: "none"` before the last RunStep, and a request of the last
-//!   RunStep with another `tool_choice`.
+//! - `SCRIPT:text_answer` gets the final answer as a text with no function call, which ends the
+//!   Run (ADR 0142).
+//! - A message that ends with `SCRIPT:blank_before_finish` gets a response with no text and no
+//!   function call when each function output of the request answers the prior response.
+//! - `SCRIPT:propose_blank_before_finish` gets a `propose_edit` call alone in the first request
+//!   (`propose_edit_plan`), and then the response of `SCRIPT:blank_before_finish`.
+//! - `SCRIPT:blank_first` gets a response with no text and no function call in the first request.
+//! - `SCRIPT:always_blank` gets a response with no text and no function call in each request. The
+//!   fake rejects a request with `tool_choice: "none"` before the last RunStep, and a request of
+//!   the last RunStep with another `tool_choice`.
 //! - `SCRIPT:empty_final_answer` gets a `finish` call with an empty `answer`.
 //! - `SCRIPT:refuse <name> <arguments>` gets a call of `<name>` with the `<arguments>` text
 //!   before the `finish` call of the first request. The later requests are as usual, so the
@@ -43,23 +45,24 @@ use storyos_core::{
 
 use crate::create_plan::{FakeCreate, Intent, assistant_item, complete, evidence_item};
 
-/// The text of a response with no function call before a `finish` call that counted.
-const TEXT_BEFORE_FINISH: &str = "I have read the results.";
+/// The empty text of a response with no text and no function call before a `finish` call that
+/// counted. Such a response gets the Host sentence and the next RunStep (ADR 0142).
+const BLANK_TEXT: &str = "";
 
 /// The final answer of the last RunStep of a Run that never finishes.
 pub const LIMIT_ANSWER: &str = "I stop here at the step limit.";
 
-/// The reason of the rejection of a request that `SCRIPT:always_text` does not script.
+/// The reason of the rejection of a request that `SCRIPT:always_blank` does not script.
 pub(crate) const UNSCRIPTED_REQUEST_REASON: &str = "unscripted_request";
 
-/// Whether `request` is outside `SCRIPT:always_text`. That script calls no function, so each
+/// Whether `request` is outside `SCRIPT:always_blank`. That script calls no function, so each
 /// RunStep before the last has `tool_choice: "required"`, and only the last has `"none"`.
 pub(crate) fn outside_script(request: &CreateRequest) -> bool {
     let last = storyos_core::RunStepLimit::within(
         request.run_step.max_run_steps,
         request.run_step.decision_position,
     ) == storyos_core::RunStepLimit::Last;
-    request.author_message.lines().next() == Some("SCRIPT:always_text")
+    request.author_message.lines().next() == Some("SCRIPT:always_blank")
         && (request.tool_choice == ToolChoice::None) != last
 }
 
@@ -129,9 +132,10 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
             planned
         }
         ToolChoice::None => complete(&answer(request)),
-        ToolChoice::Required if run_script == "SCRIPT:always_text" => complete(TEXT_BEFORE_FINISH),
+        ToolChoice::Required if run_script == "SCRIPT:text_answer" => complete(&answer(request)),
+        ToolChoice::Required if run_script == "SCRIPT:always_blank" => complete(BLANK_TEXT),
         ToolChoice::Required
-            if run_script == "SCRIPT:text_first"
+            if run_script == "SCRIPT:blank_first"
                 && request.tool_outputs.is_empty()
                 // The first request of the Run, also when it continues the response with the
                 // `finish` call of an earlier Run.
@@ -140,18 +144,18 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
                     PriorResponseCalls::Other | PriorResponseCalls::EarlierRun
                 ) =>
         {
-            complete(TEXT_BEFORE_FINISH)
+            complete(BLANK_TEXT)
         }
         ToolChoice::Required
-            if (message.ends_with("SCRIPT:text_before_finish")
-                || run_script.ends_with("SCRIPT:propose_text_before_finish"))
+            if (message.ends_with("SCRIPT:blank_before_finish")
+                || run_script.ends_with("SCRIPT:propose_blank_before_finish"))
                 && !request.tool_outputs.is_empty()
                 && request
                     .tool_outputs
                     .iter()
                     .all(|output| output.origin == ToolOutputOrigin::PriorResponse) =>
         {
-            complete(TEXT_BEFORE_FINISH)
+            complete(BLANK_TEXT)
         }
         ToolChoice::Required => calls(request, finished),
     }

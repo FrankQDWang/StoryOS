@@ -1,0 +1,17 @@
+# End a Run at a Text With No Function Call and Keep Internal Names Out of the Answer
+
+Before its last RunStep, a Run of the author or a Subrun ended only at a `finish` call that counted (ADR 0091). The route does not enforce `tool_choice: "required"` (ADR 0110), and in 5 of 87 model requests of Author Runs from 2026-12-05, the response had the answer as a text and no function call: the Run Preview showed that text, the Host asked for a function call, and the model wrote the answer again in `finish`, so the author waited for a second copy of the answer. Thus a complete response of a Run of the author or of a Subrun with a text that is not only white space and with no function call now ends the Run, and that text is the final answer. It settles as the text of the last RunStep: an `advisory` Decision that advances the continuation, so the next Run of the Conversation continues from that response. This replaces the rule of ADR 0091 that a Run before its last RunStep does not end at a text with no `finish` call. A `finish` call that counts still ends a Run, and the rules for a cut response and for a background Run do not change. A complete response with no text and no function call gets one Host sentence and one more request, and that sentence says only that the response had no function call and no answer. The instructions give the model the two ends of a Run. They tell it to use no name of a Tool, no Skill identifier, and no other internal name in a text for the author, and to say in plain words when it cannot do a thing.
+
+## Considered options
+
+- Send `tool_choice: "auto"` before the last RunStep. Not selected: under `"auto"`, the model can write more texts with no call, and each such text ends the Run. The route returns a text with no call also under `"required"`, so the end at a text covers the measured cases, and only the instructions and the Host sentence of the request change.
+- Keep the end at `finish`, and ask for the answer in `finish` with a better Host sentence. Rejected: the author still waits for one more model request, and the second copy can be different from the text that the panel showed.
+- Find internal names in the text and remove them in the Host. Rejected: the Host does not change the text of the model (ADR 0111).
+
+## Consequences
+
+- The final answer is the message text of the response: each text of its message items that is not empty, in item order, with a blank line between two texts. The Run Preview gives the same text from the same function, so the answer does not change at the end. The text of the last RunStep uses the same rule.
+- A response with a text and no function call ends the Run, also when the text is not an answer. The live run of #2506 counts such responses.
+- There is no new AgentRun state or position: the Run completes with an `advisory` Decision, as after its last RunStep. Thus the rules for an edit of the Chapter or of a candidate, a steering input, a cancel, and a pause do not change.
+- A response of a background Run with no function call keeps its Host sentence of ADR 0110, because its text is never an answer.
+- The new head Registration `fa37` with the mapping `v22` replaces `fa36` and `v21` in the same change. This is an exception to ADR 0097, as ADR 0110, ADR 0111, and ADR 0131 were, because a kept `v21` needs a second end of a Run in the code. Thus the installation does the check of ADR 0097 before the upgrade: a read shows that no Run that can continue (queued, paused, or working) exists on the instance.

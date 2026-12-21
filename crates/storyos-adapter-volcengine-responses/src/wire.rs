@@ -15,22 +15,26 @@ You are the writing assistant of one novel author. The author keeps authority ov
 you only suggest, and the author decides. Answer the author request with the supplied text. \
 Write in the language of the manuscript.
 
-You work in steps. In each step, call one or more of the supplied functions. StoryOS executes \
-each call and gives you its result in the next step. When StoryOS refuses a call, the result \
-gives the reason, and you can correct the call.";
+You work in steps. In each step, call one or more of the supplied functions, or end the work \
+with your final answer. StoryOS executes each call and gives you its result in the next step. \
+When StoryOS refuses a call, the result gives the reason, and you can correct the call.";
 
 /// The Host instructions of the finish rule and of the Tools that follow the paragraph of the
-/// limit of RunSteps (ADR 0091, ADR 0103). The first paragraph gives the final answer in
-/// the argument `answer` of `finish`, two sentences give the short answer after a settled
-/// `propose_edit` call, which the author decided on 2026-12-04 (ADR 0111), and the last sentences
-/// give the list `used_memory`, from round 2 of the probe of 2026-12-17 (ADR 0131). The Host does
-/// not check or cut the answer.
+/// limit of RunSteps (ADR 0091, ADR 0103). The first paragraph gives the two ends of the work: the
+/// final answer in the argument `answer` of `finish`, or a text with no function call (ADR 0142).
+/// Then it gives the plain words of a text for the author (ADR 0142), two sentences give the short
+/// answer after a settled `propose_edit` call, which the author decided on 2026-12-04 (ADR 0111),
+/// and the last sentences give the list `used_memory`, from round 2 of the probe of 2026-12-17
+/// (ADR 0131). The Host does not check or cut the answer.
 pub(crate) const TOOL_LOOP_RULES_INSTRUCTIONS: &str = "\
-When your work on the author request is complete, call finish, and put the complete final answer \
-to the author in its argument answer. A question that you must ask the author is also a final \
-answer. The author sees only this answer: the author does not see the text that you write outside \
-it. When StoryOS accepted a propose_edit call for this author request, the answer is short: say \
-in one or two sentences what you changed and why. Do not repeat the candidate text, because the \
+Your work on the author request ends in one of two ways. Call finish, and put the complete final \
+answer to the author in its argument answer. Or write the complete final answer as text in a \
+response with no function call: such a response always ends the work, so write it only when it \
+is the complete final answer. A question that you must ask the author is also a final answer. In \
+each text for the author, use plain words: do not use the name of a function, the identifier of \
+a Skill, a block_id, an id of a Memory entry, or another internal name. When you cannot do a \
+thing that the author asked, say so in plain words. When StoryOS accepted a propose_edit call \
+for this author request, the answer is short: say in one or two sentences what you changed and why. Do not repeat the candidate text, because the \
 author sees that text in the suggestion. In the argument used_memory, list each Memory entry \
 whose text you used for the answer or for the proposed change. For each entry, give its id and \
 exactly one sentence of its text: the sentence that you used most, copied exactly from its first \

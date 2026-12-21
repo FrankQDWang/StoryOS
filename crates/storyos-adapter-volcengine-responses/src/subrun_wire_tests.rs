@@ -82,12 +82,13 @@ async fn the_first_request_of_a_subrun_has_its_instructions_its_items_and_only_t
 You are a reading helper of the writing assistant of one novel author. The assistant gave you one \
 task. Do only this task with the supplied functions. You can only read: you can change nothing.
 
-You work in steps. In each step, call one or more of the supplied functions. StoryOS executes each \
-call and gives you its result in the next step. When StoryOS refuses a call, the result gives the \
-reason, and you can correct the call.
+You work in steps. In each step, call one or more of the supplied functions, or end the task with \
+your final answer. StoryOS executes each call and gives you its result in the next step. When \
+StoryOS refuses a call, the result gives the reason, and you can correct the call.
 
-When the task is complete, call finish, and put your complete final answer in its argument answer. \
-The assistant gets only this answer: it does not see your steps or the text that you write outside \
+Your task ends in one of two ways. Call finish, and put your complete final answer in its argument \
+answer. Or write your complete final answer as text in a response with no function call: such a \
+response always ends the task. The assistant gets only this answer: it does not see your steps or the text that you write outside \
 the answer. Thus the answer must be complete by itself. Give each fact with the Chapter that it comes from. When you \
 did not find something, say so. Write in the language of the manuscript.
 

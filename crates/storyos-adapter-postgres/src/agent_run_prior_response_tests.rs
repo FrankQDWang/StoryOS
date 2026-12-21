@@ -19,7 +19,9 @@ use storyos_core::{
 };
 
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
-use crate::shared_tests::agent_run_retrieval::{broken_stream, complete_plan, plan_run, stored};
+use crate::shared_tests::agent_run_retrieval::{
+    broken_stream, complete_plan, plan_run, stored, stored_text,
+};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Creates, Moment, queued, settle, steering,
 };
@@ -470,15 +472,15 @@ async fn no_call_run(
     }
 }
 
-/// ADR 0110: the request after a response with text and no function call has the Host
-/// sentence. It is never empty, and it does not send the author request again.
+/// ADR 0110, ADR 0142: the request after a response with no text and no function call has the
+/// Host sentence. It is never empty, and it does not send the author request again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_request_after_a_response_with_no_function_call_sends_the_host_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
         "150",
-        "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
+        "Revise these passages in the narrator voice. SCRIPT:propose_blank_before_finish",
         None,
     )
     .await;
@@ -505,7 +507,7 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
         })
         .collect();
 
-    // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with a text. The Proposal
+    // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with no text. The Proposal
     // changes the target blocks, so the request of RunStep 1 sends the current input again. The
     // request of RunStep 2 sends the Host sentence and no Tool output, and the fake destination
     // records the same. The `finish` call of RunStep 2 ends the Run.
@@ -533,8 +535,8 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
                 [true, null, true],
                 [
                     false,
-                    "Your last response had no function call, and the author does not see its \
-                     text: call a Tool, or call finish with the complete final answer.",
+                    "Your last response had no function call and no answer: call a Tool, or \
+                     give the complete final answer as text or in the argument answer of finish.",
                     false
                 ]
             ]),
@@ -550,7 +552,7 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let run = no_call_run("151", "SCRIPT:text_first", None).await;
+    let run = no_call_run("151", "SCRIPT:blank_first", None).await;
 
     // The fake destination records the same input as the real wire: the request of RunStep 1 has
     // the Host sentence and not the author request.
@@ -577,7 +579,7 @@ async fn a_steering_input_goes_before_the_host_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
         "152",
-        "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
+        "Revise these passages in the narrator voice. SCRIPT:propose_blank_before_finish",
         Some((Moment::BeforeRequest(3), "Keep the voice.")),
     )
     .await;
@@ -586,7 +588,8 @@ async fn a_steering_input_goes_before_the_host_sentence() {
         .as_str()
         .unwrap_or_default();
 
-    // The input arrives after the text of RunStep 1 and stops the prepared request of RunStep 2.
+    // The input arrives after the response of RunStep 1 with no text, and it stops the prepared
+    // request of RunStep 2.
     // The request of the RunStep that reads the input sends the current input with the steering
     // input, and then the Host sentence.
     assert_eq!(
@@ -625,7 +628,7 @@ async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_go
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
         "154",
-        "SCRIPT:text_first",
+        "SCRIPT:blank_first",
         Some((Moment::BeforeRequest(2), "Keep the voice.")),
     )
     .await;
@@ -665,7 +668,7 @@ async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_go
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let run = no_call_run("153", "SCRIPT:always_text", None).await;
+    let run = no_call_run("153", "SCRIPT:always_blank", None).await;
     let mut expected = vec![json!(["decision", false, ["message"]])];
     expected.extend(vec![json!(["decision", true, ["no_function_call"]]); 22]);
     expected.push(json!(["decision", true, ["no_function_call_facts"]]));
@@ -787,7 +790,7 @@ async fn answered_calls(admin: &crate::statement_cache::Client, run_id: &str) ->
 }
 
 /// Issue 2176: a function call item is only in the stream, and the response that settles the
-/// Attempt has only text. The settlement moves the item to `unconfirmed_stream_items`, and the next
+/// Attempt has only a blank text. The settlement moves the item to `unconfirmed_stream_items`, and the next
 /// request answers no call of it. The settling response is the terminal response, the response of
 /// the original-result retrieval after the stream broke, or the response of a successor.
 #[tokio::test]
@@ -797,7 +800,7 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
     let (store, admin) = stores().await;
     let terminal = |reference: &str| {
         let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
-            "status": "completed", "content": [{"type": "output_text", "text": "Mara waits."}]});
+            "status": "completed", "content": [{"type": "output_text", "text": " "}]});
         [
             json!({"type": "response.output_item.done", "output_index": 1, "item": message}),
             json!({"type": "response.completed", "response": {
@@ -826,7 +829,7 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
             "022",
             vec![
                 stream_only_call("resp_022", &[]),
-                stored("resp_022", "completed"),
+                stored_text("resp_022", "completed", " "),
                 finish_stream("resp_0221"),
             ],
             json!(["decision", "retrieval", "decision"]),
