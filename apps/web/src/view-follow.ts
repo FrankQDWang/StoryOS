@@ -5,8 +5,9 @@ const RESUME_PX = 24;
 /**
  * The follow of the end of `view`, which sets `following`: a move of the author up stops it, and a move down to 24 px
  * from the end or less starts it again. `toEnd` moves the view to the end with a critically damped spring, or at once.
+ * `moved` runs when a move of the spring starts and when it ends.
  */
-export function followView(view: HTMLElement, following: { current: boolean }) {
+export function followView(view: HTMLElement, following: { current: boolean }, moved: () => void = () => {}) {
   let pos = view.scrollTop;
   let vel = 0;
   let lastSet = view.scrollTop;
@@ -14,9 +15,13 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
   let lastFrame = 0;
 
   const stop = () => {
-    if (loop !== undefined) cancelAnimationFrame(loop);
-    loop = undefined;
     vel = 0;
+    // The next move starts with the time of its first frame, not with the time since this move.
+    lastFrame = 0;
+    if (loop === undefined) return;
+    cancelAnimationFrame(loop);
+    loop = undefined;
+    moved();
   };
   const place = (top: number) => {
     view.scrollTop = top;
@@ -26,7 +31,11 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
     loop = undefined;
     const dt = lastFrame === 0 ? 1 / 60 : Math.min(now - lastFrame, 100) / 1000;
     lastFrame = now;
-    if (!following.current) return stop();
+    if (!following.current) {
+      vel = 0;
+      lastFrame = 0;
+      return moved();
+    }
     const target = Math.max(0, view.scrollHeight - view.clientHeight);
     if (target <= pos) {
       pos = target;
@@ -47,7 +56,10 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
     }
     if (Math.abs(view.scrollTop - pos) >= 0.05) place(pos);
     if (pos !== target) loop = requestAnimationFrame(step);
-    else lastFrame = 0;
+    else {
+      lastFrame = 0;
+      moved();
+    }
   };
   // A place that the follow did not set is a move of the author or of the page.
   const scrolled = () => {
@@ -83,8 +95,11 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
       if (loop === undefined) {
         pos = view.scrollTop;
         loop = requestAnimationFrame(step);
+        moved();
       }
     },
+    /** True while a move of the spring to the end runs. */
+    moving: () => loop !== undefined,
     /** Moves the view to `top` for the page: the follow goes on only when the view is then at the end. */
     moveTo(top: number) {
       stop();

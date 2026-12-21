@@ -84,3 +84,22 @@ it("follows after a move of the page only when the view is then at the end", asy
 
   expect([stopped, following.current]).toEqual([false, true]);
 });
+
+it("starts a move after a stop as a new move, with no time of the stop in its first frame", async () => {
+  mount(3000);
+  const firstFrame = async () => {
+    await move(end() - 2000);
+    following.current = true;
+    const from = view.scrollTop;
+    follower.toEnd(true);
+    await frameEnd();
+    return view.scrollTop - from;
+  };
+  const fresh = await firstFrame();
+  await frameEnd();
+  view.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const afterStop = await firstFrame();
+
+  expect(Math.round(afterStop)).toBe(Math.round(fresh));
+});

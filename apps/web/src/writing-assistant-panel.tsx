@@ -44,7 +44,7 @@ import { shownSkillName } from "./skill-selection.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
+import { ClockSymbol, MoveDownSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
 
 const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
@@ -186,8 +186,9 @@ export function WritingAssistantPanel({
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
   const [started, setStarted] = useState(false);
-  // The number of the clicks of 从这里分出新对话, after each of which the message field takes the focus.
-  const [branchFocus, setBranchFocus] = useState(0);
+  // The count of the requests for the focus of the message field: after 从这里分出新对话, and when the button 回到底部
+  // goes while it has the focus.
+  const [fieldFocus, setFieldFocus] = useState(0);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
@@ -223,6 +224,9 @@ export function WritingAssistantPanel({
   // bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
   const follower = useRef<ReturnType<typeof followView>>(undefined);
+  const [endBelow, setEndBelow] = useState(false);
+  const toEndButton = useRef<HTMLButtonElement>(null);
+  const placeEnd = useRef(() => {});
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
@@ -237,34 +241,46 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const placePin = () => placeQuestionPin(view);
     // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
-    const follow = followView(view, followNewest);
+    const follow = followView(view, followNewest, () => placeEnd.current());
     follower.current = follow;
+    // The rule of ADR 0148, read at each event that can change it.
+    placeEnd.current = () => {
+      const below = !follow.moving() && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
+      if (!below && toEndButton.current !== null && document.activeElement === toEndButton.current) {
+        setFieldFocus((requests) => requests + 1);
+      }
+      setEndBelow(below);
+    };
+    const placed = () => {
+      placeQuestionPin(view);
+      placeEnd.current();
+    };
     // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
-    // as an open fold or a late read does, places the copy of the question again. It does not move the view.
-    const resized = new ResizeObserver(placePin);
+    // as an open fold or a late read does, places the copy of the question and the button again. It moves no view.
+    const resized = new ResizeObserver(placed);
     const watch = () => {
-      for (const part of view.children) resized.observe(part);
+      // The callback changes the size of the copy of the question, so an observer of it gives a ResizeObserver loop.
+      for (const part of view.children) if (!part.hasAttribute("data-question-pin")) resized.observe(part);
     };
     const changedContent = () => {
       watch();
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
-      placePin();
+      placed();
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
       if (!records.every((record) => pin?.contains(record.target))) changedContent();
     });
-    view.addEventListener("scroll", placePin);
+    view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
     resized.observe(view);
     watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
-      view.removeEventListener("scroll", placePin);
+      view.removeEventListener("scroll", placed);
       follow.dispose();
       follower.current = undefined;
     };
@@ -520,7 +536,7 @@ export function WritingAssistantPanel({
   const branchAt = (runId: string | undefined, turnRun: ShownRun | undefined) =>
     !branchOpen || runId === undefined || turnRun === undefined || !branchable(turnRun) ? undefined : () => {
       requests?.branch(runId);
-      setBranchFocus((clicks) => clicks + 1);
+      setFieldFocus((requests) => requests + 1);
     };
   // The line below the turns that a branch has from its original. 原对话 opens the original as 历史对话 does.
   const branchLine = branchPoint === undefined ? null : <p className="assistant-branch-line" data-assistant-branch-line="">
@@ -669,7 +685,12 @@ export function WritingAssistantPanel({
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
           starting={sending || started} current={reference} run={run} regenerable={regenerable}
-          focusRequest={branchFocus}
+          focusRequest={fieldFocus}
+          toEnd={endBelow ? <SymbolButton ref={toEndButton} className="assistant-to-end" name="回到底部" onClick={() => {
+            followNewest.current = true;
+            follower.current?.toEnd(true);
+            placeEnd.current();
+          }}><MoveDownSymbol /></SymbolButton> : null}
           skills={skills} model={availability === "available" ? model : undefined}
           chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;

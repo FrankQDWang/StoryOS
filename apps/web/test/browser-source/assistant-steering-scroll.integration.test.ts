@@ -179,7 +179,8 @@ it.each([
   if (collapsed) await panel.expand();
 
   // With no result, the input is at the bottom, as a sent request is. Else it is at the place of the question at the
-  // top, so its text does not move when the copy takes it.
+  // top, so its text does not move when the copy takes it, and the button 回到底部 shows (ADR 0148).
+  await expect.poll(() => document.querySelector('button[aria-label="回到底部"]') !== null).toBe(kept !== undefined);
   expect({ visible: panel.visible(), bottom: panel.atBottom(), top: kept === undefined ? "bottom" : panel.top() })
     .toEqual({ visible: true, bottom: kept === undefined, top: kept === undefined ? "bottom" : PIN_TOP });
 });
