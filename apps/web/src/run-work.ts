@@ -10,11 +10,18 @@ export type WorkStep =
   | { kind: "tool_use"; key: string; use: ToolUseInspect }
   | { kind: "subrun"; key: string; subrun: SubrunEntryInspect };
 
-/** The steps between two Steering Inputs of the Run Timeline. `key` is the key of its first step. */
-export type WorkGroup = { key: string; steps: WorkStep[] };
+/** A Work Note of the model before the step of its call (ADR 0144). */
+export type WorkNote = { kind: "note"; key: string; text: string };
 
-/** A part of the work of a Run: a group of steps, or a Steering Input at its place. */
-export type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect };
+/**
+ * The steps between two Steering Inputs of the Run Timeline. `key` is the key of its first step. `items` are its steps
+ * with the Work Notes among them, in their order, for its open list after the end.
+ */
+export type WorkGroup = { key: string; steps: WorkStep[]; items: (WorkStep | WorkNote)[] };
+
+/** A part of the work of a Run: a group of steps, a Steering Input at its place, or a Work Note while the Run works. */
+export type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
+  | { kind: "note"; note: WorkNote };
 
 /** The state words of a Subrun entry. */
 const SUBRUN_STATE_WORDS: Record<SubrunStateInspect, string> = {
@@ -99,8 +106,8 @@ export function workingStep(group: WorkGroup): WorkStep | undefined {
   return [...group.steps].reverse().find(works);
 }
 
-/** A step of the Run Timeline, or a Steering Input. */
-type TimelinePart = WorkStep | { kind: "input"; input: AgentRunSteeringInspect };
+/** A step of the Run Timeline, a Work Note, or a Steering Input. */
+type TimelinePart = WorkStep | WorkNote | { kind: "input"; input: AgentRunSteeringInspect };
 
 /**
  * The steps and the Steering Inputs of the Run Timeline of `run`. A stored record with no list (a read before the list)
@@ -118,35 +125,40 @@ function timelineParts(run: ShownRun): TimelinePart[] {
       case "tool_use": return { kind: "tool_use", key: item.tool_call_id, use: item.tool_use };
       case "subrun": return { kind: "subrun", key: item.subrun.subrun_id, subrun: item.subrun };
       case "steering_input": return { kind: "input", input: item.steering_input };
+      case "work_note": return { kind: "note", key: `note:${item.tool_call_id}`, text: item.text };
     }
   });
 }
 
 /**
  * The parts of the work of `run` in the order of its Run Timeline: each group of the Tool Uses and the Subrun entries
- * between two Steering Inputs, and each Steering Input. After the Run settles, a group has only its done Tool Uses, and
- * the read of an entry that the answer used is in the memory line and not in a group (ADR 0131). The key of a group is the key of its first step before that
- * filter, so a group keeps its key, and an open group stays open, when the Run settles.
+ * between two Steering Inputs, and each Steering Input. While the Run works, each Work Note is a part between the
+ * groups; after the Run settles, it is in the list of its group (sample 13). After the Run settles, a group has only its
+ * done Tool Uses, and the read of an entry that the answer used is in the memory line and not in a group (ADR 0131). A
+ * group with no step after that filter does not show, also with its Work Notes. The key of a group is the key of its
+ * first step before that filter, so a group keeps its key, and an open group stays open, when the Run settles.
  */
 export function workParts(run: ShownRun): WorkPart[] {
   const settled = settledRun(run);
   const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.memoryEntryId) : []);
-  const shown = (step: WorkStep) => !settled || step.kind === "subrun" || (step.use.state === "done"
-    && !(step.use.kind === "memory_read" && step.use.memory_entry_id !== undefined && used.has(step.use.memory_entry_id)));
+  const shown = (item: WorkStep | WorkNote) => !settled || item.kind !== "tool_use" || (item.use.state === "done"
+    && !(item.use.kind === "memory_read" && item.use.memory_entry_id !== undefined && used.has(item.use.memory_entry_id)));
   const parts: WorkPart[] = [];
-  let steps: WorkStep[] = [];
+  let items: (WorkStep | WorkNote)[] = [];
   const close = () => {
-    const kept = steps.filter(shown);
-    if (kept.length > 0) parts.push({ kind: "group", group: { key: steps[0]!.key, steps: kept } });
-    steps = [];
+    const kept = items.filter(shown);
+    const steps = kept.filter((item): item is WorkStep => item.kind !== "note");
+    const first = items.find((item) => item.kind !== "note");
+    if (first !== undefined && steps.length > 0) parts.push({ kind: "group", group: { key: first.key, steps, items: kept } });
+    items = [];
   };
   for (const part of timelineParts(run)) {
-    if (part.kind !== "input") {
-      steps.push(part);
+    if (part.kind === "input" || (part.kind === "note" && !settled)) {
+      close();
+      parts.push(part.kind === "input" ? part : { kind: "note", note: part });
       continue;
     }
-    close();
-    parts.push(part);
+    items.push(part);
   }
   close();
   return parts;

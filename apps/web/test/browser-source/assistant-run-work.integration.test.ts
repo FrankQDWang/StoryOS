@@ -44,6 +44,8 @@ const searched = (key: number, sources?: readonly object[]) =>
 const INPUT = { steering_input_id: id(0x10a03), input_position: "1", author_message: "短一点。",
   input_snapshot_id: id(0x10a04), model_attempt_id: id(0x10a05) };
 const steering = { kind: "steering_input", steering_input: INPUT };
+/** The Work Note `text` of the call `key` (ADR 0144). */
+const note = (key: number, text: string) => ({ kind: "work_note", tool_call_id: id(key), text });
 
 /** Opens the workspace, sends one message, and gives the workspace when the panel shows the admitted Run `RUN`. */
 async function sendMessage(runIds: string[] = []) {
@@ -86,7 +88,8 @@ const groups = (section: Element | null = turn()) =>
     const list = group.querySelector<HTMLElement>("[data-assistant-tool-uses]")!;
     return { line: line.textContent, live: line.hasAttribute("data-assistant-run-status"),
       open: line.getAttribute("aria-expanded"), lines: list.hidden ? null
-        : [...list.querySelectorAll(":scope > li")].map((item) => item.querySelector(".work-text")?.textContent) };
+        : [...list.querySelectorAll(":scope > li")].map((item) => item.matches(".work-say")
+          ? `说：${item.textContent}` : item.querySelector(".work-text")?.textContent) };
   });
 const lines = (section: Element | null = turn()) => groups(section).map((group) => group.line);
 /** The text of the line `正在处理…` at the end of the work, or `null`. */
@@ -440,3 +443,47 @@ it("turns the arrow of a web search line with no transition with reduced motion"
     await updateReducedMotion({ reducedMotion: "no-preference" });
   }
 });
+
+// #2505: while the Run works, each Work Note is a line between the groups at its place: before the first step of a
+// group, between two steps (it ends the group before it), before a Steering Input, for a call with no Tool Use, and as
+// the last item. After the end, each Work Note is in the list of its group: a closed group hides it, and an open group
+// shows it at its place. A group with no step after the end does not show, also with its Work Note.
+it("shows each Work Note between the groups while the Run works, and in the list of its group after the end",
+  async () => {
+    const { workspace, give } = await sendMessage([RUN, NEXT_RUN]);
+    const first = note(0x31, "我先读第 3 章，再核对渡口和船资两处设定。");
+    const second = note(0x33, "设定里没有写渡口的名字，我上网查一下。");
+    const failed = note(0x34, "再查一次记忆。");
+    const last = note(0x35, "我把改法写进建议。");
+    const said = (shown: { text: string }) => `说：${shown.text}`;
+    give({ timeline: [first, chapter(0x31, "working")] });
+    await expect.poll(work).toEqual([first.text, "正在读第 1 章…"]);
+    give({ timeline: [first, chapter(0x31), keyword(0x32), second, web(0x33, "working")] });
+    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", second.text, "正在网上搜索「明代渡船」…"]);
+    click(0);
+    await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
+    // The call of `failed` has no Tool Use, for example a call that failed.
+    const before = [first, chapter(0x31), keyword(0x32), second, web(0x33, "done"), failed, steering];
+    give({ timeline: before });
+    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", second.text, "搜索了 1 次", failed.text,
+      "「短一点。」", "正在处理…"]);
+    give({ timeline: [...before, last] });
+    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", second.text, "搜索了 1 次", failed.text,
+      "「短一点。」", last.text, "正在处理…"]);
+    give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),
+      timeline: [...before, last] });
+    const listed = [said(first), "读了「渡口」", "在全书中搜索了「林舟」（3 处）", said(second), "网上搜索了「明代渡船」",
+      said(failed)];
+    // The group that was open keeps its key, and so it stays open.
+    await expect.poll(work).toEqual(["用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", "「短一点。」"]);
+    const settledGroups = groups();
+    await workspace.reload();
+    await expect.poll(work).toEqual(["用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", "「短一点。」"]);
+    const reloaded = groups()[0]?.lines;
+    click(0);
+
+    await expect.poll(() => groups()[0]?.lines).toEqual(listed);
+    expect({ settledGroups, reloaded, unexpected: workspace.server.unexpected }).toEqual({
+      settledGroups: [{ line: "用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", live: false, open: "true", lines: listed }],
+      reloaded: null, unexpected: [] });
+  });

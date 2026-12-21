@@ -68,7 +68,7 @@ function SourcesLine({ step, text }: { step: WorkStep; text: string }) {
   </li>;
 }
 
-/** One line for each step of an open group. A Subrun line opens the drawer with its steps. */
+/** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
 function StepLines({ group, id, line: label, open, onSubrun }: {
   group: WorkGroup;
   id: string;
@@ -78,7 +78,8 @@ function StepLines({ group, id, line: label, open, onSubrun }: {
   onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
 }) {
   return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
-    {group.steps.map((step) => {
+    {group.items.map((step) => {
+      if (step.kind === "note") return <li key={step.key} className="work-say" data-work-note="">{step.text}</li>;
       const line = stepLine(step);
       if (stepSources(step).length > 0) return <SourcesLine key={step.key} step={step} text={line.text} />;
       return step.kind === "tool_use"
@@ -118,7 +119,8 @@ function Group({ group, label, live, open, onToggle, onSubrun }: {
 }
 
 /**
- * The work of a Run (ADR 0143): the groups of its Run Timeline and each Steering Input at its place, in their order. A
+ * The work of a Run (ADR 0143): the groups of its Run Timeline, each Steering Input at its place, and while the Run
+ * works each Work Note between the groups (ADR 0144), in their order. A
  * group with a step that works is the live line. With `processing`, the line `正在处理…` follows the parts when no step
  * works. Each other group is one folded line with its counts, and after the end the last group starts with the time of
  * the work. Each group is closed when it shows, and a click opens and closes it at each time. The fold changes only the
@@ -162,6 +164,7 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   return <div className="assistant-work" data-assistant-work="">
     {parts.map((part) => part.kind === "input"
       ? <Fragment key={part.input.steering_input_id}>{input(part.input)}</Fragment>
+      : part.kind === "note" ? <p key={part.note.key} className="work-say" data-work-note="">{part.note.text}</p>
       : <Group key={part.group.key} group={part.group} live={live(part.group)} open={open.has(part.group.key)}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
         onToggle={() => toggle(part.group.key)} onSubrun={onSubrun} />)}

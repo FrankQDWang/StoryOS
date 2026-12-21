@@ -6,8 +6,7 @@ use ts_rs::TS;
 
 use crate::{AgentRunSteeringInspect, SubrunEntryInspect, ToolUseInspect};
 
-/// One item of the Run Timeline. The `kind` tag names the item, so a later kind, for example a
-/// Work Note before the Tool Use of its call, is one more variant.
+/// One item of the Run Timeline. The `kind` tag names the item, so a later kind is one more variant.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RunTimelineItemInspect {
@@ -23,4 +22,7 @@ pub enum RunTimelineItemInspect {
     },
     /// One Subrun Request of the Run.
     Subrun { subrun: SubrunEntryInspect },
+    /// The Work Note of one call (ADR 0144). It comes before the item of its call, and a call with
+    /// no Tool Use, for example a failed call, can have one.
+    WorkNote { tool_call_id: String, text: String },
 }
