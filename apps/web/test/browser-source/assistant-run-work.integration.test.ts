@@ -37,6 +37,9 @@ const keyword = (key: number) => use(key, { kind: "keyword_search", state: "done
 const web = (key: number, state: "working" | "done") => use(key, { kind: "web_search", state, query: "明代渡船" });
 const subrun = (key: number, state: "working" | "completed") =>
   ({ kind: "subrun", subrun: { subrun_id: id(key), title: "通读前五章", state } });
+/** A done web search with the search results `sources`, or with no `sources` (a read of an earlier Server). */
+const searched = (key: number, sources?: readonly object[]) =>
+  use(key, { kind: "web_search", state: "done", query: "宋代渡船", ...(sources === undefined ? {} : { sources }) });
 // A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
 const INPUT = { steering_input_id: id(0x10a03), input_position: "1", author_message: "短一点。",
   input_snapshot_id: id(0x10a04), model_attempt_id: id(0x10a05) };
@@ -306,4 +309,64 @@ it("keeps the view at a Steering Input with a label whose bubble showed before t
     - view().getBoundingClientRect().top;
 
   expect({ place: Math.round(place), bottom: atBottom() }).toEqual({ place: PIN_TOP, bottom: false });
+});
+
+// #2502: a done web search step of an open group opens to one chip for each search result: the site (the host with no
+// `www.`) and the title. A
+// chip with an `http` or `https` address opens its page in a new browser tab with no access to this page. The address
+// comes from a search result, so a chip of another address has no link.
+const SOURCES = [
+  { url: "https://zh.wikipedia.org/wiki/渡口", title: "渡口" },
+  { url: "http://www.example.org/boat", title: "宋代渡船的船资" },
+  { url: "https://example.com/" },
+  { url: "javascript:alert(1)", title: "不安全" },
+];
+/** The web search line of the turn, and the chips of its search results while they show. */
+const searchLine = () => turn()?.querySelector<HTMLButtonElement>(".work-step-opens > button") ?? null;
+const chips = () => [...turn()?.querySelectorAll<HTMLElement>(".work-sources .work-source") ?? []]
+  .filter((chip) => chip.checkVisibility())
+  .map((chip) => ({ site: chip.firstChild?.textContent, title: chip.querySelector("span")?.textContent ?? null,
+    link: chip instanceof HTMLAnchorElement ? [chip.href, chip.target, chip.rel] : null }));
+
+it("opens a done web search step to the chips of its search results, and closes it", async () => {
+  const { give } = await sendMessage();
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42),
+    timeline: [chapter(0x81), searched(0x82, SOURCES)] });
+  await expect.poll(lines).toEqual(["用时 42 秒 · 读了 1 章 · 搜索了 1 次"]);
+  click(0);
+  await expect.poll(() => searchLine()?.textContent).toBe("网上搜索了「宋代渡船」");
+  const closed = { open: searchLine()!.getAttribute("aria-expanded"), chips: chips() };
+  searchLine()!.click();
+  await expect.poll(chips).toEqual([
+    { site: "zh.wikipedia.org", title: "渡口",
+      link: ["https://zh.wikipedia.org/wiki/%E6%B8%A1%E5%8F%A3", "_blank", "noopener noreferrer"] },
+    { site: "example.org", title: "宋代渡船的船资", link: ["http://www.example.org/boat", "_blank", "noopener noreferrer"] },
+    { site: "example.com", title: null, link: ["https://example.com/", "_blank", "noopener noreferrer"] },
+    { site: "javascript:alert(1)", title: "不安全", link: null },
+  ]);
+  const open = searchLine()!.getAttribute("aria-expanded");
+  // A closed group hides the chips, and the step stays open in it.
+  click(0);
+  await expect.poll(() => [groups()[0]?.open, chips().length]).toEqual(["false", 0]);
+  click(0);
+  await expect.poll(() => chips().length).toBe(4);
+  searchLine()!.click();
+
+  await expect.poll(chips).toEqual([]);
+  expect({ closed, open, controls: turn()!.querySelector(`#${CSS.escape(
+    searchLine()!.getAttribute("aria-controls")!)}`)?.getAttribute("aria-label") })
+    .toEqual({ closed: { open: "false", chips: [] }, open: "true", controls: "来源" });
+});
+
+// A web search with no result, of an earlier Server read with no list, or that works has no chips, and its line does
+// not open. A failed search has no Tool Use (ADR 0119), so it has no line.
+it("shows no chip row for a web search with no result or that works", async () => {
+  const { give } = await sendMessage();
+  give({ timeline: [searched(0x91, []), searched(0x92), web(0x93, "working")] });
+  await expect.poll(() => groups().map((group) => group.line)).toEqual(["正在网上搜索「明代渡船」…"]);
+  click(0);
+  await expect.poll(() => groups()[0]?.lines)
+    .toEqual(["网上搜索了「宋代渡船」", "网上搜索了「宋代渡船」", "正在网上搜索「明代渡船」"]);
+
+  expect([searchLine(), turn()?.querySelector(".work-sources") ?? null]).toEqual([null, null]);
 });

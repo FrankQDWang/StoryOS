@@ -113,9 +113,21 @@ fn tool_use(tool_use: ToolUse) -> contracts::ToolUseInspect {
             state: state(of),
             skill,
         },
-        ToolUse::WebSearch { state: of, query } => contracts::ToolUseInspect::WebSearch {
+        ToolUse::WebSearch {
+            state: of,
+            query,
+            sources,
+        } => contracts::ToolUseInspect::WebSearch {
             state: state(of),
             query,
+            sources: sources.map(|sources| {
+                (sources.into_iter())
+                    .map(|source| contracts::WebSourceInspect {
+                        url: source.url,
+                        title: source.title,
+                    })
+                    .collect()
+            }),
         },
         ToolUse::WebFetch { state: of, urls } => contracts::ToolUseInspect::WebFetch {
             state: state(of),

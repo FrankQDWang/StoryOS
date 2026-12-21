@@ -1,5 +1,6 @@
 import type {
   AgentRunSteeringInspect, RunTimelineItemInspect, SubrunEntryInspect, SubrunStateInspect, ToolUseInspect,
+  WebSourceInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { usedEntries } from "./memory-writes.ts";
@@ -55,6 +56,29 @@ function toolUseWords(use: ToolUseInspect): string {
     case "web_fetch":
       return working ? `正在打开网页「${hosts(use.urls)}」` : `打开了网页「${hosts(use.urls)}」`;
   }
+}
+
+/**
+ * The chip of a search result of a web search step: the host of its address with no `www.` as the site name, and its
+ * title. The address comes from a search result, so only an `http` or `https` address is the link of the chip
+ * (`href`). A chip of another address has no link, and an address that is not valid is its own site name.
+ */
+export function sourceChip(source: WebSourceInspect): { site: string; title: string | undefined; href?: string } {
+  let address: URL | undefined;
+  try {
+    address = new URL(source.url);
+  } catch {
+    address = undefined;
+  }
+  const linked = address !== undefined && ["http:", "https:"].includes(address.protocol);
+  return { site: address?.host.replace(/^www\./, "") || source.url, title: source.title,
+    ...(linked ? { href: address!.href } : {}) };
+}
+
+/** The search results of a done web search step, when it has one or more. The step then opens to its chips. */
+export function stepSources(step: WorkStep): readonly WebSourceInspect[] {
+  return step.kind === "tool_use" && step.use.kind === "web_search" && step.use.state === "done"
+    ? step.use.sources ?? [] : [];
 }
 
 /** The line of a step in an open group, and the state words of a Subrun entry. */

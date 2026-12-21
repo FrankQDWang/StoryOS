@@ -4,7 +4,8 @@ import type { AgentRunSteeringInspect, ToolUseInspect } from "../../../generated
 
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import {
-  groupLabel, liveWords, stepLine, workParts, workingStep, workTime, type WorkGroup, type WorkStep,
+  groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
+  type WorkStep,
 } from "./run-work.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
 import {
@@ -47,6 +48,30 @@ function LiveText({ step }: { step: WorkStep | undefined }) {
   </>;
 }
 
+/**
+ * The line of a done web search step with one or more search results. A click opens and closes the chips of its
+ * results below it. A chip with a link opens its page in a new browser tab with no access to this page.
+ */
+function SourcesLine({ step, text }: { step: WorkStep; text: string }) {
+  const [open, setOpen] = useState(false);
+  const list = useId();
+  return <li className="work-step-opens">
+    <button type="button" aria-expanded={open} aria-controls={list} onClick={() => setOpen((shown) => !shown)}>
+      <StepMark step={step} /><span className="work-text">{text}</span><FoldSymbol />
+    </button>
+    <ul id={list} className="work-sources" aria-label="来源" hidden={!open}>
+      {stepSources(step).map((source, index) => {
+        const chip = sourceChip(source);
+        const words = <>{chip.site}{chip.title === undefined ? null : <span>{chip.title}</span>}</>;
+        return <li key={index}>
+          {chip.href === undefined ? <span className="work-source">{words}</span>
+            : <a className="work-source" href={chip.href} target="_blank" rel="noopener noreferrer">{words}</a>}
+        </li>;
+      })}
+    </ul>
+  </li>;
+}
+
 /** One line for each step of an open group. A Subrun line opens the drawer with its steps. */
 function StepLines({ group, id, line: label, open, onSubrun }: {
   group: WorkGroup;
@@ -59,6 +84,7 @@ function StepLines({ group, id, line: label, open, onSubrun }: {
   return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
     {group.steps.map((step) => {
       const line = stepLine(step);
+      if (stepSources(step).length > 0) return <SourcesLine key={step.key} step={step} text={line.text} />;
       return step.kind === "tool_use"
         ? <li key={step.key} data-tool-use-state={step.use.state}>
           <StepMark step={step} /><span className="work-text">{line.text}</span>

@@ -61,6 +61,8 @@ pub(crate) struct StoredCall {
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
+    /// The search results of a settled `web_search` call, from its Source Snapshots.
+    pub(crate) web_sources: Vec<storyos_core::WebSource>,
 }
 
 impl StoredCall {
@@ -71,6 +73,7 @@ impl StoredCall {
             arguments: &self.arguments,
             result_text: self.result_text.as_deref(),
             memory_entry_id: self.memory_entry_id.as_deref(),
+            web_sources: &self.web_sources,
         }
     }
 }
@@ -95,7 +98,14 @@ pub(crate) async fn stored_calls(
                          WHEN call.tool_spec_revision = ANY($6::text[])
                          THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     call.decision_position::text AS run_step, call.call_position::text AS place,
-                    read.memory_entry_id::text, call.tool_call_id::text
+                    read.memory_entry_id::text, call.tool_call_id::text,
+                    CASE WHEN call.tool_spec_revision = $7 AND call.state = 'settled' THEN
+                      (SELECT jsonb_agg(jsonb_build_array(source.locator, source.title)
+                                        ORDER BY source.entry_position)
+                         FROM storyos.source_snapshots AS source
+                        WHERE (source.owner_user_id, source.project_id, source.tool_call_id) =
+                              (call.owner_user_id, call.project_id, call.tool_call_id)
+                          AND source.kind = 'search_result')::text END
                FROM storyos.tool_calls AS call
                LEFT JOIN storyos.memory_entry_reads AS read
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =
@@ -110,6 +120,7 @@ pub(crate) async fn stored_calls(
                 &revisions,
                 &part(ResultPart::Whole),
                 &part(ResultPart::Head),
+                &storyos_core::WEB_SEARCH_TOOL_SPEC.revision,
             ],
         )
         .await
@@ -132,9 +143,22 @@ pub(crate) async fn stored_calls(
             arguments: serde_json::from_str(row.get(/*idx*/ 2)).map_err(agent_run_parse_error)?,
             result_text: row.get(/*idx*/ 3),
             memory_entry_id: row.get(/*idx*/ 6),
+            web_sources: web_sources(row.get(/*idx*/ 8))?,
         });
     }
     Ok(stored)
+}
+
+/// The search results of the JSON list of `[locator, title]` pairs of a statement, or none.
+fn web_sources(list: Option<&str>) -> Result<Vec<storyos_core::WebSource>, CreateAgentRunError> {
+    let pairs: Vec<(String, Option<String>)> = match list {
+        Some(list) => serde_json::from_str(list).map_err(agent_run_parse_error)?,
+        None => Vec::new(),
+    };
+    Ok(pairs
+        .into_iter()
+        .map(|(url, title)| storyos_core::WebSource { url, title })
+        .collect())
 }
 
 #[cfg(test)]
