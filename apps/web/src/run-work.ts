@@ -165,6 +165,15 @@ export function workParts(run: ShownRun): WorkPart[] {
 }
 
 /**
+ * The Work Note of the Run Preview while `run` works (ADR 0144): the note of the call that the model writes now. When
+ * the Run Timeline has the call, it has a Work Note with the same text, and the note shows only at its place there.
+ */
+export function previewNote(run: ShownRun): string | undefined {
+  const note = settledRun(run) ? undefined : run.run_preview?.work_note;
+  return run.timeline?.some((item) => item.kind === "work_note" && item.text === note) ? undefined : note;
+}
+
+/**
  * The folded line of a group: the counts of its Chapter reads and of its searches of the manuscript, of the Memory, and
  * of the web, else the count of its steps.
  */

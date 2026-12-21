@@ -4,7 +4,7 @@ import type { AgentRunSteeringInspect, ToolUseInspect } from "../../../generated
 
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import {
-  groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
+  groupLabel, liveWords, previewNote, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
   type WorkStep,
 } from "./run-work.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
@@ -120,7 +120,7 @@ function Group({ group, label, live, open, onToggle, onSubrun }: {
 
 /**
  * The work of a Run (ADR 0143): the groups of its Run Timeline, each Steering Input at its place, and while the Run
- * works each Work Note between the groups (ADR 0144), in their order. A
+ * works each Work Note between the groups (ADR 0144), in their order, then the Work Note of the Run Preview. A
  * group with a step that works is the live line. With `processing`, the line `正在处理…` follows the parts when no step
  * works. Each other group is one folded line with its counts, and after the end the last group starts with the time of
  * the work. Each group is closed when it shows, and a click opens and closes it at each time. The fold changes only the
@@ -159,7 +159,8 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   });
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
   const processingLine = processing && !groups.some((group) => live(group) !== undefined);
-  if (parts.length === 0 && !processingLine) return null;
+  const note = previewNote(run);
+  if (parts.length === 0 && !processingLine && note === undefined) return null;
   const last = groups.at(-1);
   return <div className="assistant-work" data-assistant-work="">
     {parts.map((part) => part.kind === "input"
@@ -168,6 +169,7 @@ export function RunWorkList({ run, processing = false, context, answers, input }
       : <Group key={part.group.key} group={part.group} live={live(part.group)} open={open.has(part.group.key)}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
         onToggle={() => toggle(part.group.key)} onSubrun={onSubrun} />)}
+    {note === undefined ? null : <p className="work-say" data-work-note="" data-run-preview-note="">{note}</p>}
     {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}

@@ -487,3 +487,28 @@ it("shows each Work Note between the groups while the Run works, and in the list
       settledGroups: [{ line: "用时 1 分 12 秒 · 读了 1 章 · 搜索了 2 次", live: false, open: "true", lines: listed }],
       reloaded: null, unexpected: [] });
   });
+
+// #2505: the Work Note that the model writes now comes from the Run Preview, at the end of the work and above the live
+// line. When its call arrives in the Run Timeline, the note shows one time, at its place there. A call that arrives
+// with no note, and a note that comes only with its call, show no other line.
+it("shows the Work Note of the Run Preview until its call arrives, also when the note is late or not there",
+  async () => {
+    const { workspace, give } = await sendMessage();
+    const first = note(0x41, "我先读第 3 章。");
+    give({ run_preview: { work_note: "我先读" } });
+    await expect.poll(work).toEqual(["我先读", "正在处理…"]);
+    give({ run_preview: { work_note: first.text } });
+    await expect.poll(work).toEqual([first.text, "正在处理…"]);
+    give({ run_preview: { work_note: first.text }, timeline: [first, chapter(0x41, "working")] });
+    await expect.poll(work).toEqual([first.text, "正在读第 1 章…"]);
+    const once = turn()!.querySelectorAll("[data-work-note]").length;
+    // The next call has no note, and the Run Preview has none.
+    give({ run_preview: undefined, timeline: [first, chapter(0x41), keyword(0x42)] });
+    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", "正在处理…"]);
+    // A late note comes only with its call.
+    const late = note(0x43, "再上网查一下。");
+    give({ timeline: [first, chapter(0x41), keyword(0x42), late, web(0x43, "working")] });
+
+    await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", late.text, "正在网上搜索「明代渡船」…"]);
+    expect({ once, unexpected: workspace.server.unexpected }).toEqual({ once: 1, unexpected: [] });
+  });

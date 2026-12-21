@@ -10,7 +10,8 @@ import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
  */
 export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "decision"
   | "skill_uses" | "tool_uses" | "plan" | "subruns" | "unknown_create_successor" | "ended_at" | "timeline">
-  & { results?: AgentRunResultInspect[] | undefined; started_at?: string | undefined };
+  & { results?: AgentRunResultInspect[] | undefined; started_at?: string | undefined }
+  & Partial<Pick<GetAgentRunResponse, "run_preview">>;
 
 /** The sentence for a request whose result did not arrive. The author approved it (#1132). */
 export const NO_RESULT_SENTENCE = "没有收到这次的结果，正文没有改动。请开始新对话重试。";
@@ -169,7 +170,8 @@ export function rowRunWorks(status: AgentRunStatus): boolean {
 
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
- * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109).
+ * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109). The
+ * Work Note of the Run Preview is only that of `result`, because it is the note of the call that the model writes now.
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;
@@ -178,12 +180,13 @@ export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgent
   const answer = result.run_preview?.answer_text || shown.run_preview?.answer_text;
   const fresh = result.run_preview?.change_texts;
   const changes = fresh?.some((text) => text.length > 0) ? fresh : shown.run_preview?.change_texts;
-  if (answer === undefined && changes === undefined) {
+  const note = result.run_preview?.work_note;
+  if (answer === undefined && changes === undefined && note === undefined) {
     delete kept.run_preview;
     return kept;
   }
   return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
-    ...changes === undefined ? {} : { change_texts: changes } } };
+    ...changes === undefined ? {} : { change_texts: changes }, ...note === undefined ? {} : { work_note: note } } };
 }
 
 /**
