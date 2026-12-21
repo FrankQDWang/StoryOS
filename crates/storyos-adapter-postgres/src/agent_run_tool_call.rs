@@ -46,7 +46,7 @@ pub(crate) async fn insert_tool_calls(
             .map_err(complete_unavailable)?;
     }
     for (position, call) in (0_i32..).zip(calls) {
-        let (name, pin, arguments, argument_digest, refusal) = match call {
+        let (name, pin, arguments, argument_digest, refusal, work_note) = match call {
             RequestedToolCall::Validated(call) => (
                 &call.name,
                 Some((
@@ -57,6 +57,7 @@ pub(crate) async fn insert_tool_calls(
                 call.arguments(),
                 call.argument_digest(),
                 None,
+                call.work_note.as_deref(),
             ),
             RequestedToolCall::Refused(call) => (
                 &call.name,
@@ -70,6 +71,7 @@ pub(crate) async fn insert_tool_calls(
                 call.arguments(),
                 call.argument_digest(),
                 Some(call.refusal),
+                None,
             ),
         };
         let tool_call_id = Uuid::now_v7().to_string();
@@ -93,11 +95,11 @@ pub(crate) async fn insert_tool_calls(
                     model_attempt_id, decision_id, call_id, call_position, caller_route,
                     function_name, registration_id, tool_registration_revision,
                     tool_spec_revision, arguments, argument_digest, state, refusal, result_text,
-                    result_digest, result_bytes)
+                    result_digest, result_bytes, work_note)
                  VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
                          $5::text::numeric, $6::text::uuid, $7::text::uuid, $8, $9, $10,
                          $11, $12, $13::text::uuid, $14, $15::text::jsonb, $16, $17, $18, $19,
-                         $20, $21)
+                         $20, $21, $22)
                  ON CONFLICT ON CONSTRAINT tool_calls_attempt_call_key DO NOTHING",
                 &[
                     &claim.project_scope.owner_user_id.as_ref(),
@@ -121,6 +123,7 @@ pub(crate) async fn insert_tool_calls(
                     &text,
                     &digest,
                     &bytes,
+                    &work_note,
                 ],
             )
             .await

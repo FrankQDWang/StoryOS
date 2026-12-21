@@ -2255,6 +2255,12 @@
             "array",
             "null"
           ]
+        },
+        "work_note": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"

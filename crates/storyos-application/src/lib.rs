@@ -263,7 +263,8 @@ pub use research_source::{
     ResearchArtifactReadStore, ResearchSourceReadStore, ResearchSourceText, ResearchSources,
 };
 pub use run_timeline::{
-    CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, RunTimelineItem, run_timeline,
+    CallPlace, PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, RunTimelineItem,
+    run_timeline,
 };
 pub use set_current_chapter::{
     CurrentChapterSelected, SetCurrentChapterInput, SetCurrentChapterSettlement,

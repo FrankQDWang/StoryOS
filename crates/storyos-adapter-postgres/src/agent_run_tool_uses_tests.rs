@@ -1,9 +1,9 @@
-//! The Tool Uses of a Run, in the Run read (ADR 0119). Test prefix leads `ac`, `188`, `1a8`, and
-//! `feb` to `fef`.
+//! The Tool Uses of a Run, in the Run read (ADR 0119), and the Work Notes of its calls (ADR 0144).
+//! Test prefix leads `ac`, `188`, `1a8`, `be8`, and `feb` to `fef`.
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope,
+    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope, RunTimelineItem,
 };
 use storyos_core::{
     AgentRunStatus, NO_SEARCH_BY_MEANING, READ_CHAPTER_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC,
@@ -288,5 +288,84 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
             ],
             vec![Some(true), Some(true)],
         )
+    );
+}
+
+/// ADR 0144: the fake model writes a Work Note in a `read_chapter` call. The validation takes it
+/// out of the arguments, the store keeps it in its column, and the Run Timeline gives it before
+/// the Tool Use of the call. A call with no note gives no Work Note.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let blocks = ["Lin ran.", "The bell."];
+    let (scope, chapter_a, _, _) = project(&store, &admin, "ac7", 0xbd50, &blocks).await;
+    let message = "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1|先读第一章。";
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &chapter_a, "be8", message, new).await;
+    complete(&store, &admin, &scope, &run_id).await;
+    let rows: Vec<(String, String, Option<String>, String, String)> = admin
+        .query(
+            "SELECT function_name, tool_call_id::text, work_note, arguments::text, argument_digest
+               FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND function_name <> 'finish'
+              ORDER BY decision_position, call_position",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row.get(/*idx*/ 0),
+                row.get(/*idx*/ 1),
+                row.get(/*idx*/ 2),
+                row.get(/*idx*/ 3),
+                row.get(/*idx*/ 4),
+            )
+        })
+        .collect();
+    let (read, search) = (&rows[1], &rows[0]);
+    let arguments: serde_json::Value = serde_json::from_str(&read.3).unwrap();
+    let digest = storyos_core::canonical_json(&arguments);
+    let run = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        (
+            [&search.0, &read.0],
+            [&search.2, &read.2],
+            arguments,
+            read.4.clone(),
+        ),
+        (
+            ["search_manuscript", "read_chapter"]
+                .map(str::to_owned)
+                .each_ref(),
+            [&None, &Some("先读第一章。".to_owned())],
+            serde_json::json!({"chapter": 1, "first_block": null, "last_block": null}),
+            format!("sha256:{}", storyos_core::hex_sha256(digest.as_bytes())),
+        )
+    );
+    assert_eq!(
+        run.timeline,
+        Some(vec![
+            RunTimelineItem::ToolUse {
+                tool_call_id: search.1.clone(),
+                tool_use: keyword_search("Lin", 1),
+            },
+            RunTimelineItem::WorkNote {
+                tool_call_id: read.1.clone(),
+                text: "先读第一章。".to_owned(),
+            },
+            RunTimelineItem::ToolUse {
+                tool_call_id: read.1.clone(),
+                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+            },
+        ])
     );
 }

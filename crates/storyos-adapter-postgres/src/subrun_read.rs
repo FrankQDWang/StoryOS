@@ -164,8 +164,14 @@ pub(crate) async fn read(
         READ_MEMORY_ENTRY_TOOL_SPEC.revision,
         SEARCH_MEMORY_TOOL_SPEC.revision,
     ];
-    let stored =
-        crate::agent_run_tool_uses::stored_calls(client, scope, subrun_id, &revisions).await?;
+    let stored = crate::agent_run_tool_uses::stored_calls(
+        client,
+        scope,
+        subrun_id,
+        &revisions,
+        crate::agent_run_tool_uses::WorkNotes::Skip,
+    )
+    .await?;
     let calls: Vec<(u64, u64, StoredManuscriptCall<'_>)> = (stored.iter())
         .map(|call| {
             (
