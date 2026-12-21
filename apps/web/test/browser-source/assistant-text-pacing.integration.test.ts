@@ -242,17 +242,29 @@ it("paces the Work Note of the Run Preview, and continues it when its call comes
   }, said.length);
   const busy = note()!.getAttribute("aria-busy");
   give({ run_preview: { work_note: said.repeat(2) } });
-  await expect.poll(() => note()?.textContent?.length ?? 0).toBeGreaterThan(said.length + 3);
-  const before = note()!.textContent!.length;
-  // The call of the note comes: the note is now the first item of the Run Timeline.
+  await expect.poll(() => note()?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(said.length + 3);
+  const preview = note()!;
+  const before = preview.textContent!.length;
+  // The call of the note comes: the note is now the first item of the Run Timeline, in a new element. Each frame
+  // records the length of that element.
+  const lengths: number[] = [];
+  let sampling = true;
+  const sample = () => {
+    if (!sampling) return;
+    if (note() !== preview) lengths.push(note()!.textContent!.length);
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
   give({ run_preview: undefined, timeline: [{ kind: "work_note", tool_call_id: CALL, text: said.repeat(2) },
     { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
-  await expect.poll(() => document.querySelector("[data-assistant-run-status]")?.textContent).toBe("正在读第 3 章…");
-  const after = note()!.textContent!.length;
   await expect.poll(() => note()?.getAttribute("aria-busy") ?? null).toBe(null);
+  sampling = false;
 
-  expect({ first: first <= 3, busy, continued: after >= before, end: note()!.textContent })
-    .toEqual({ first: true, busy: "true", continued: true, end: said.repeat(2) });
+  // The note continues from its place, and the rest shows in more than one frame, with no jump.
+  expect({ first: first <= 3, busy, continued: Math.min(...lengths) >= before,
+    paced: lengths.filter((length) => length < 2 * said.length).length > 2, end: note()!.textContent,
+    live: document.querySelector("[data-assistant-run-status]")?.textContent })
+    .toEqual({ first: true, busy: "true", continued: true, paced: true, end: said.repeat(2), live: "正在读第 3 章…" });
 });
 
 it("shows a list item and a table row only when the shown text reached them", async () => {
