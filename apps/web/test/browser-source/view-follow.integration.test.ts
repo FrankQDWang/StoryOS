@@ -71,3 +71,16 @@ it("lets a spring that moves come to the end by itself when the view goes to the
   expect(end() - after).toBeGreaterThan(10);
   await expect.poll(() => end() - view.scrollTop).toBeLessThan(1);
 });
+
+it("follows after a move of the page only when the view is then at the end", async () => {
+  mount(1000);
+  view.scrollTop = end();
+  await frameEnd();
+  follower.moveTo(end() - 10);
+  await frameEnd();
+  await frameEnd();
+  const stopped = following.current;
+  follower.moveTo(end());
+
+  expect([stopped, following.current]).toEqual([false, true]);
+});

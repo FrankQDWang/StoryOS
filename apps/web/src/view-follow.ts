@@ -85,6 +85,13 @@ export function followView(view: HTMLElement, following: { current: boolean }) {
         loop = requestAnimationFrame(step);
       }
     },
+    /** Moves the view to `top` for the page: the follow goes on only when the view is then at the end. */
+    moveTo(top: number) {
+      stop();
+      place(top);
+      pos = view.scrollTop;
+      following.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2;
+    },
     dispose() {
       stop();
       view.removeEventListener("scroll", scrolled);

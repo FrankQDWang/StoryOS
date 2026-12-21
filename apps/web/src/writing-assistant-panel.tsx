@@ -228,14 +228,16 @@ export function WritingAssistantPanel({
   // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
   // bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
+  const follower = useRef<ReturnType<typeof followView>>(undefined);
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
     // A collapsed panel has no layout, so the input waits until the panel opens.
     if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
-    // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
-    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - PIN_TOP;
+    // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom.
+    follower.current!.moveTo(view.scrollTop + line.getBoundingClientRect().top - view.getBoundingClientRect().top
+      - PIN_TOP);
     return true;
   };
   useLayoutEffect(() => {
@@ -243,22 +245,23 @@ export function WritingAssistantPanel({
     if (view === null) return;
     const placePin = () => placeQuestionPin(view);
     // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
-    const follower = followView(view, followNewest);
+    const follow = followView(view, followNewest);
+    follower.current = follow;
     // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
     // as an open fold or a late read does, places the copy of the question again. It does not move the view.
     const resized = new ResizeObserver(placePin);
     const watch = () => {
       for (const part of view.children) resized.observe(part);
     };
-    const follow = () => {
+    const changedContent = () => {
       watch();
-      if (!reveal(view) && followNewest.current) follower.toEnd(pacedTextMoves());
+      if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
       placePin();
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
-      if (!records.every((record) => pin?.contains(record.target))) follow();
+      if (!records.every((record) => pin?.contains(record.target))) changedContent();
     });
     view.addEventListener("scroll", placePin);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
@@ -268,7 +271,8 @@ export function WritingAssistantPanel({
       changed.disconnect();
       resized.disconnect();
       view.removeEventListener("scroll", placePin);
-      follower.dispose();
+      follow.dispose();
+      follower.current = undefined;
     };
   }, []);
   // Each render can change the exchange at the top, so the copy of its question is placed again.
