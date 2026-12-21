@@ -90,13 +90,14 @@ function fractionalView() {
 it("reads a move of the author of less than 1 px by the place of the end", () => {
   const state = { current: true };
   const { fake, scroll } = fractionalView();
-  const fractional = followView(fake, state);
+  // The hook after each test disposes this follow, and removes an element of no use.
+  follower = followView(fake, state);
+  view = document.createElement("div");
   scroll(897.5);
   const off = state.current;
   scroll(898.25);
   const on = state.current;
   scroll(897.75);
-  fractional.dispose();
 
   // 2.5 px from the end, then 1.75 px, then 2.25 px.
   expect([off, on, state.current]).toEqual([false, true, false]);
