@@ -19,7 +19,16 @@ pub(crate) async fn shown_calls(
         &[storyos_core::UPDATE_PLAN_TOOL_SPEC.revision],
     ]
     .concat();
-    stored_calls(client, scope, run_id, &revisions).await
+    stored_calls(client, scope, run_id, &revisions, WorkNotes::Read).await
+}
+
+/// Whether a read of the stored calls also gets each call with a Work Note (ADR 0144).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorkNotes {
+    /// The Run read: the Run Timeline gives the Work Note of each call.
+    Read,
+    /// Only the calls of the asked revisions.
+    Skip,
 }
 
 /// The Tool Use of each call of `stored` that gives one, with the place of the call.
@@ -49,7 +58,7 @@ pub(crate) fn work_notes(stored: &[StoredCall]) -> Vec<PlacedWorkNote> {
                     call_position: call.call_position,
                 },
                 tool_call_id: call.tool_call_id.clone(),
-                text: storyos_core::work_note(&call.arguments)?.to_owned(),
+                text: call.work_note.clone()?,
             })
         })
         .collect()
@@ -79,6 +88,8 @@ pub(crate) struct StoredCall {
     pub(crate) result_text: Option<String>,
     /// The entry that a settled `read_memory_entry` call gave (ADR 0131).
     pub(crate) memory_entry_id: Option<String>,
+    /// The Work Note of the call (ADR 0144).
+    pub(crate) work_note: Option<String>,
 }
 
 impl StoredCall {
@@ -93,14 +104,15 @@ impl StoredCall {
     }
 }
 
-/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions` or with a Work
-/// Note, in the order of their RunSteps and calls. Each result is only its part that the rules
-/// read.
+/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, and with
+/// `WorkNotes::Read` each call with a Work Note, in the order of their RunSteps and calls. Each
+/// result is only its part that the rules read.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
     revisions: &[&str],
+    notes: WorkNotes,
 ) -> Result<Vec<StoredCall>, CreateAgentRunError> {
     let part = |kind| -> Vec<&str> {
         (revisions.iter().copied())
@@ -114,7 +126,7 @@ pub(crate) async fn stored_calls(
                          WHEN call.tool_spec_revision = ANY($6::text[])
                          THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     call.decision_position::text AS run_step, call.call_position::text AS place,
-                    read.memory_entry_id::text, call.tool_call_id::text
+                    read.memory_entry_id::text, call.tool_call_id::text, call.work_note
                FROM storyos.tool_calls AS call
                LEFT JOIN storyos.memory_entry_reads AS read
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =
@@ -122,7 +134,7 @@ pub(crate) async fn stored_calls(
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
                 AND call.run_id = $3::text::uuid
                 AND (call.tool_spec_revision = ANY($4::text[])
-                     OR jsonb_typeof(call.arguments -> 'note') = 'string')
+                     OR ($7::boolean AND call.work_note IS NOT NULL))
               ORDER BY call.decision_position, call.call_position",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -131,6 +143,7 @@ pub(crate) async fn stored_calls(
                 &revisions,
                 &part(ResultPart::Whole),
                 &part(ResultPart::Head),
+                &(notes == WorkNotes::Read),
             ],
         )
         .await
@@ -153,6 +166,7 @@ pub(crate) async fn stored_calls(
             arguments: serde_json::from_str(row.get(/*idx*/ 2)).map_err(agent_run_parse_error)?,
             result_text: row.get(/*idx*/ 3),
             memory_entry_id: row.get(/*idx*/ 6),
+            work_note: row.get(/*idx*/ 8),
         });
     }
     Ok(stored)

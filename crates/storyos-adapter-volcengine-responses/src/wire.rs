@@ -332,8 +332,8 @@ fn earlier_turns_section(earlier: &storyos_core::EarlierTurns) -> String {
     }
 }
 
-/// The canonical JSON body of a streamed request, which is also the committed Wire Payload
-/// Projection. Instructions do not carry forward with a prior response reference, so each
+/// The JSON body text of a streamed request (`body_text`: the canonical form with the Work Note
+/// first in the properties of each Tool), which is also the committed Wire Payload Projection. Instructions do not carry forward with a prior response reference, so each
 /// request sends them. A non-empty Tool Exposure adds one strict function for each exposed Tool
 /// and the `tool_choice` of the request. The body never names a hosted tool type (ADR 0084). A continuation with a prior
 /// response reference sends the changed current input, if any, and then the outputs of the calls

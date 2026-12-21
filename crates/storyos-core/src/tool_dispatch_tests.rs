@@ -42,19 +42,18 @@ fn admitted_facts(effect: &ToolEffectRequest) -> ToolDispatchFacts<'_> {
     }
 }
 
-/// The research server and the disclosed values never get the Work Note (ADR 0144).
 #[test]
 fn the_plan_maps_the_stored_arguments_to_the_pinned_server_tool_and_its_effects() {
     let search = ToolCallPlan::derive(
         EXA_TOOL_REGISTRATION.revision,
         WEB_SEARCH_TOOL_SPEC.revision,
-        &json!({"note": "先查潮汐表。", "query": "tide tables of 1890", "result_count": null}),
+        &json!({"query": "tide tables of 1890", "result_count": null}),
     )
     .unwrap();
     let fetch = ToolCallPlan::derive(
         EXA_TOOL_REGISTRATION.revision,
         WEB_FETCH_TOOL_SPEC.revision,
-        &json!({"note": null, "urls": ["https://example.org/tides"]}),
+        &json!({"urls": ["https://example.org/tides"]}),
     )
     .unwrap();
 

@@ -8810,6 +8810,11 @@
           "default": null,
           "nullable": true,
           "type": "text"
+        },
+        "work_note": {
+          "default": null,
+          "nullable": true,
+          "type": "text"
         }
       },
       "constraints": {

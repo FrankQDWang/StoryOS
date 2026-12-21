@@ -291,8 +291,9 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
     );
 }
 
-/// ADR 0144: the Run Timeline gives the Work Note of a call before the Tool Use of the call. A
-/// note of white space gives no Work Note, and the Tool Use of a call with a note is the same.
+/// ADR 0144: the fake model writes a Work Note in a `read_chapter` call. The validation takes it
+/// out of the arguments, the store keeps it in its column, and the Run Timeline gives it before
+/// the Tool Use of the call. A call with no note gives no Work Note.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
@@ -300,30 +301,34 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
     let (store, admin) = stores().await;
     let blocks = ["Lin ran.", "The bell."];
     let (scope, chapter_a, _, _) = project(&store, &admin, "ac7", 0xbd50, &blocks).await;
-    let message = "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1";
+    let message = "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1|先读第一章。";
     let new = ConversationSelection::New;
     let run_id = admitted(&store, &scope, &chapter_a, "be8", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
-    let calls: Vec<(String, String)> = admin
+    let rows: Vec<(String, String, Option<String>, String, String)> = admin
         .query(
-            "UPDATE storyos.tool_calls
-                SET arguments = arguments || jsonb_build_object('note',
-                    CASE function_name WHEN 'read_chapter' THEN '先读第一章。' ELSE ' ' END)
+            "SELECT function_name, tool_call_id::text, work_note, arguments::text, argument_digest
+               FROM storyos.tool_calls
               WHERE run_id = $1::text::uuid AND function_name <> 'finish'
-          RETURNING function_name, tool_call_id::text",
+              ORDER BY decision_position, call_position",
             &[&run_id],
         )
         .await
         .unwrap()
         .iter()
-        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
+        .map(|row| {
+            (
+                row.get(/*idx*/ 0),
+                row.get(/*idx*/ 1),
+                row.get(/*idx*/ 2),
+                row.get(/*idx*/ 3),
+                row.get(/*idx*/ 4),
+            )
+        })
         .collect();
-    let id = |name: &str| {
-        (calls.iter().find(|(function, _)| function == name))
-            .unwrap()
-            .1
-            .clone()
-    };
+    let (read, search) = (&rows[1], &rows[0]);
+    let arguments: serde_json::Value = serde_json::from_str(&read.3).unwrap();
+    let digest = storyos_core::canonical_json(&arguments);
     let run = store
         .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
         .await
@@ -331,18 +336,34 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
         .unwrap();
 
     assert_eq!(
+        (
+            [&search.0, &read.0],
+            [&search.2, &read.2],
+            arguments,
+            read.4.clone(),
+        ),
+        (
+            ["search_manuscript", "read_chapter"]
+                .map(str::to_owned)
+                .each_ref(),
+            [&None, &Some("先读第一章。".to_owned())],
+            serde_json::json!({"chapter": 1, "first_block": null, "last_block": null}),
+            format!("sha256:{}", storyos_core::hex_sha256(digest.as_bytes())),
+        )
+    );
+    assert_eq!(
         run.timeline,
         Some(vec![
             RunTimelineItem::ToolUse {
-                tool_call_id: id("search_manuscript"),
+                tool_call_id: search.1.clone(),
                 tool_use: keyword_search("Lin", 1),
             },
             RunTimelineItem::WorkNote {
-                tool_call_id: id("read_chapter"),
+                tool_call_id: read.1.clone(),
                 text: "先读第一章。".to_owned(),
             },
             RunTimelineItem::ToolUse {
-                tool_call_id: id("read_chapter"),
+                tool_call_id: read.1.clone(),
                 tool_use: chapter_read(1, &chapter_a, "Chapter A"),
             },
         ])

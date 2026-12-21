@@ -473,12 +473,17 @@ impl ToolExposure {
             .tools
             .iter()
             .map(|tool| {
-                json!({
+                let mut pinned = json!({
                     "name": tool.name,
                     "registration_id": tool.registration_id,
                     "registration_revision": tool.registration_revision,
                     "spec_revision": tool.spec.revision,
-                })
+                });
+                // Only a Tool that declares the Work Note names it (ADR 0144).
+                if tool.work_note {
+                    pinned["work_note"] = Value::Bool(true);
+                }
+                pinned
             })
             .collect();
         json!({ "digest": self.digest(), "tools": tools })

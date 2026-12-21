@@ -331,13 +331,15 @@ fn the_digest_follows_the_projection_and_the_snapshot_pins_the_revisions() {
                     "name": "web_search",
                     "registration_id": "web_research",
                     "registration_revision": EXA_TOOL_REGISTRATION.revision,
-                    "spec_revision": "storyos.tool.web-search.v1"
+                    "spec_revision": "storyos.tool.web-search.v1",
+                    "work_note": true
                 },
                 {
                     "name": "web_fetch",
                     "registration_id": "web_research",
                     "registration_revision": EXA_TOOL_REGISTRATION.revision,
-                    "spec_revision": "storyos.tool.web-fetch.v1"
+                    "spec_revision": "storyos.tool.web-fetch.v1",
+                    "work_note": true
                 }
             ]
         })
@@ -531,9 +533,8 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
     );
 }
 
-/// A Run of the author declares the `finish` call with the required list `used_memory`, and a
-/// Subrun the `finish` call with only the answer (ADR 0131). The wire tests give the whole schema
-/// of the form of a Run of the author.
+/// ADR 0144: each Tool of a Run of the author other than `finish` declares `note` as the first
+/// name of its list `required`, and a Subrun and a background Run declare no note.
 #[test]
 fn only_a_run_of_the_author_declares_the_work_note_on_each_tool_other_than_finish() {
     // Each Tool with the place of `note` in its list `required`.
@@ -577,6 +578,9 @@ fn only_a_run_of_the_author_declares_the_work_note_on_each_tool_other_than_finis
     }
 }
 
+/// A Run of the author declares the `finish` call with the required list `used_memory`, and a
+/// Subrun the `finish` call with only the answer (ADR 0131). The wire tests give the whole schema
+/// of the form of a Run of the author.
 #[test]
 fn a_run_of_the_author_and_a_subrun_declare_their_own_form_of_finish() {
     let finish = |run_kind| -> Vec<(&str, serde_json::Value)> {

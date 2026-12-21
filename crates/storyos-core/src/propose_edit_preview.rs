@@ -1,6 +1,6 @@
-//! The change texts and the answer text of a Run Preview (ADR 0109, ADR 0111). The
-//! arguments text of a `propose_edit` call or of a `finish` call grows while the model writes it,
-//! so it can stop at any character.
+//! The change texts, the answer text, and the Work Note of a Run Preview (ADR 0109, ADR 0111, ADR
+//! 0144). The arguments text of a function call grows while the model writes it, so it can stop
+//! at any character.
 
 use std::iter::Peekable;
 use std::str::Chars;
