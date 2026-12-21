@@ -54,6 +54,7 @@ use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapt
 use crate::shared_tests::passage_vectors::{chapter, index, texts};
 use crate::shared_tests::project_embedding_binding::FAKE;
 use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::shared_tests::test_leads::block_suffix;
 use crate::shared_tests::update_structure::{Seeded, Sibling};
 use crate::shared_tests::wake_probe::{WakeProbe, park_work_of};
 use crate::statement_cache::Client;
@@ -670,7 +671,7 @@ async fn the_withdrawal_of_a_proposal_sends_a_run_wake_notification() {
 async fn a_chapter_deletion_and_its_undo_send_a_run_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let suffix = |offset: u16| format!("{:04x}", 0x2570 + offset);
+    let suffix = |offset: u16| format!("{:04x}", block_suffix(0x2570, offset));
     let scope = seed_project(&store, &suffix(0)).await;
     let Seeded { a, b, .. } = Sibling::Chapter.seed(&store, &scope, 0x2570).await;
     let editor_session_id = open_session(&store, &scope, &suffix(5)).await;

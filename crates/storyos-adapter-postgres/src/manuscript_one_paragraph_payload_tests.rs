@@ -12,6 +12,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_secondary_operation::chapter_blocks;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_volume_authority::{NamedEdit, adjusted_edit_command};
+use crate::shared_tests::test_leads::lead_prefix;
 use crate::statement_cache::Client;
 
 /// A Block ID that is not in the Chapter.
@@ -71,7 +72,7 @@ async fn edit_command(
         editor_session_id: editor_session_id.as_ref(),
         chapter_id: &fixture.chapter_id,
         expected_revision_id: head,
-        suffix: &format!("{:03x}{sequence}", lead + 7),
+        suffix: &format!("{}{sequence}", lead_prefix(lead, 7)),
         local_intent_sequence: sequence,
         text: "",
         proposal_target: None,

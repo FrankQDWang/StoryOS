@@ -8,6 +8,7 @@ use crate::shared_tests::command_sequence_support::{
     CommandCall, Route, SequenceError, issued, seed_project,
 };
 use crate::shared_tests::set_current_chapter_authority::seed_two_chapters;
+use crate::shared_tests::test_leads::block_suffix;
 use crate::statement_cache::Client;
 use storyos_application::{
     CancelAgentRunInput, CancelAgentRunSettlement, ConversationSelection, CreateAgentRunInput,
@@ -75,7 +76,7 @@ pub(crate) async fn create_agent_run_call(
     store: &PostgresProjectReader,
     base: u16,
 ) -> CommandCall<CreateAgentRunInput> {
-    let suffix = |offset: u16| format!("{:04x}", base + offset);
+    let suffix = |offset: u16| format!("{:04x}", block_suffix(base, offset));
     let (scope, _volume_id, chapter_id, _chapter_b) = seed_two_chapters(
         store,
         "018f0000-0000-7001-8000-000000000001",

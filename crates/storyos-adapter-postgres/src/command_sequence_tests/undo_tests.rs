@@ -71,7 +71,11 @@ async fn every_undo_outcome_replays_its_first_settlement_and_writes_only_its_rec
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let mut acceptance_children = Vec::new();
-    for (case, base) in all_cases().zip((0x3000..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; APPLIED.len() + ZERO_AUTHORITY.len()] = [
+        0x3000, 0x3010, 0x3020, 0x3030, 0x3040, 0x3050, 0x3060, 0x3070, 0x3080, 0x3090, 0x30a0,
+        0x30b0,
+    ];
+    for (case, base) in all_cases().zip(bases) {
         let call = plain(&undo_call(&store, &admin, case, base).await);
         observed.push(replayed_outcome(&store, &admin, &call, undo).await);
         acceptance_children.push(undo_acceptance_rows(&admin, &call.envelope.ids.receipt_id).await);
@@ -123,7 +127,11 @@ async fn every_failing_undo_step_rolls_back_every_row_and_keeps_the_challenge_un
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (case, base) in all_cases().zip((0x3200..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; APPLIED.len() + ZERO_AUTHORITY.len()] = [
+        0x3200, 0x3210, 0x3220, 0x3230, 0x3240, 0x3250, 0x3260, 0x3270, 0x3280, 0x3290, 0x32a0,
+        0x32b0,
+    ];
+    for (case, base) in all_cases().zip(bases) {
         let call = undo_call(&store, &admin, case, base).await;
         observed.push(failed_then_settled(&store, &admin, &call).await);
     }
@@ -168,7 +176,11 @@ async fn every_in_progress_undo_retry_conflicts_and_writes_no_row() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (case, base) in all_cases().zip((0x3400..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; APPLIED.len() + ZERO_AUTHORITY.len()] = [
+        0x3400, 0x3410, 0x3420, 0x3430, 0x3440, 0x3450, 0x3460, 0x3470, 0x3480, 0x3490, 0x34a0,
+        0x34b0,
+    ];
+    for (case, base) in all_cases().zip(bases) {
         let call = undo_call(&store, &admin, case, base).await;
         observed.push(in_progress_retry(&store, &admin, &call).await);
     }
@@ -184,7 +196,11 @@ async fn every_undo_replay_separates_pre_capture_from_damaged_evidence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
-    for (case, base) in all_cases().zip((0x3600..).step_by(/*step*/ 0x10)) {
+    let bases: [u16; APPLIED.len() + ZERO_AUTHORITY.len()] = [
+        0x3600, 0x3610, 0x3620, 0x3630, 0x3640, 0x3650, 0x3660, 0x3670, 0x3680, 0x3690, 0x36a0,
+        0x36b0,
+    ];
+    for (case, base) in all_cases().zip(bases) {
         let call = undo_call(&store, &admin, case, base).await;
         observed.push(evidence_replays(&store, &admin, &call).await);
     }

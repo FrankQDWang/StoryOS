@@ -412,7 +412,7 @@ async fn a_cancel_fences_the_research_call_of_a_later_run_step_and_no_later_run_
 async fn a_steering_input_opens_again_a_run_that_ended_at_a_text_with_no_host_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id, first) = queued(&store, "368").await;
+    let (scope, chapter_id, first) = queued(&store, "d18").await;
     settle(&store, &admin, &scope, &first, &FakeDestination)
         .await
         .unwrap();
@@ -422,9 +422,9 @@ async fn a_steering_input_opens_again_a_run_that_ended_at_a_text_with_no_host_se
         conversation: ConversationSelection::New,
         ..Default::default()
     }
-    .admit(&store, &scope, &chapter_id, "369")
+    .admit(&store, &scope, &chapter_id, "d19")
     .await;
-    let input = steering(&store, &scope, 0x36a0, &run_id, "Keep the voice.", None).await;
+    let input = steering(&store, &scope, 0xd1a0, &run_id, "Keep the voice.", None).await;
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),

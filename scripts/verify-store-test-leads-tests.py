@@ -38,6 +38,21 @@ def collisions(files: dict[str, str], fixture: str | None = None) -> list[str]:
         return leads.check(source)[0]
 
 
+def refusals(files: dict[str, str]) -> list[str]:
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "src"
+        for name, text in files.items():
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(text, encoding="utf-8")
+        return leads.check(source)[2]
+
+
+# The two functions of shared_tests/test_leads.rs, as the store crate has them.
+BOUNDED = (Path(__file__).resolve().parents[1] / "crates/storyos-adapter-postgres/src/shared_tests/test_leads.rs").read_text(
+    encoding="utf-8"
+)
+
+
 class CollisionTests(unittest.TestCase):
     def test_a_lead_and_a_prefix_inside_its_range_collide(self):
         # The collision of PR 2232: the lead 0x3f0 claims the prefixes 3f0 to 3f7.
@@ -214,28 +229,78 @@ fn outside_helper() { export_call::<E>(&store, 0x2400); }
                 })
                 self.assertEqual(bool(found), collide, found)
 
-    def test_a_name_step_claims_the_16_block(self):
-        # A loop index or a range of the test, or a name that a function adds to its parameter.
+    def test_a_bounded_form_claims_what_its_function_checks(self):
+        # `block_suffix` claims to the end of the 16-block of its base, and `lead_prefix` claims the 8
+        # prefixes of its lead. Each function stops a test that reaches outside its claim.
         cases = [
-            ("for index in 0..4 { volume(0x7061 + index).await; }", "0x7063", True),
-            ("for index in 0..4 { volume(0x7061 + u16::try_from(index).unwrap()).await; }", "0x706f", True),
-            ("for index in 0..4 { volume(0x7061 + index).await; }", "0x7070", False),
-            ("for (index, suffix) in (0..4).zip(0x3150..) { accept(suffix).await; }", "0x3158", True),
+            ('for index in 0..4 { volume(&format!("{:04x}", block_suffix(0x7061, index))).await; }', "0x706f", True),
+            ('for index in 0..4 { volume(&format!("{:04x}", block_suffix(0x7061, index))).await; }', "0x7070", False),
             ("two_chapter_writer(&store, 0x1240).await;", "0x124f", True),
             ("two_chapter_writer(&store, 0x1240).await;", "0x1250", False),
+            ("for index in 0..8 { admit(&lead_prefix(0xa48, index)).await; }", '"a4f"', True),
+            ("for index in 0..8 { admit(&lead_prefix(0xa48, index)).await; }", '"a50"', False),
+            ("for index in 0..0x80 { chapter(lead_suffix(0xf00, index)).await; }", "0xf07f", True),
+            ("for index in 0..0x80 { chapter(lead_suffix(0xf00, index)).await; }", "0xf080", False),
             # A name that a test adds to other data is not a step of its numbers.
             ("let suffix = 0x1240; call(suffix).await; let total = count + index;", "0x1241", False),
         ]
         writer = "pub(crate) async fn two_chapter_writer(store: &Store, base: u16) {\n"
-        writer += '    let suffix = |offset: u16| format!("{:04x}", base + offset);\n}\n'
+        writer += '    let suffix = |offset: u16| format!("{:04x}", block_suffix(base, offset));\n}\n'
         for body, other, collide in cases:
             with self.subTest(body=body, other=other):
-                found = collisions({
-                    "shared.rs": writer,
+                files = {
+                    "shared_tests/test_leads.rs": BOUNDED,
+                    "shared_tests/writer.rs": writer,
                     "a_tests.rs": test("one", f"    {body}"),
                     "b_tests.rs": test("two", f"    call({other}).await;"),
-                })
+                }
+                self.assertEqual(refusals(files), [])
+                found = collisions(files)
                 self.assertEqual(bool(found), collide, found)
+
+
+class RefusalTests(unittest.TestCase):
+    def test_each_computed_form_is_refused(self):
+        cases = [
+            ("a range", "for (index, suffix) in (0..4).zip(0x3150..) { accept(suffix).await; }", "`0x3150..`"),
+            ("a range", "for (case, base) in cases.zip((0x3800..).step_by(0x10)) { undo(base).await; }", "`0x3800..`"),
+            ("an added index on a number", "for index in 0..4 { volume(0x7061 + index).await; }", "`0x7061 + index`"),
+            ("an added index on a number", 'let prefix = |i: u16| format!("{:03x}", 0xa48 + i);', "`0xa48 + i`"),
+            ("a constant on a Fixture lead", "queued(&store, 0x630 + 1).await;", "`0x630 + 1`"),
+            ("an added index on a lead or base name", "for base in [0x3000, 0x3010] { undo(base + index).await; }", "`base + index`"),
+            ("an operator other than an addition", "for index in 0..12 { undo(0x3000 + 0x10 * index).await; }", "`0x3000 + 0x10 *`"),
+            ("a shifted base", 'let lead = format!("{:03x}", (base >> 4) + 1);', "`>> 4`"),
+            (
+                "a number that code parses from a string and adds to",
+                'let prefix = format!("{:03x}", u16::from_str_radix(lead, 16).unwrap() + 1);',
+                "`from_str_radix(lead, 16).unwrap() + 1`",
+            ),
+        ]
+        for form, body, text in cases:
+            with self.subTest(body=body):
+                self.assertEqual(refusals({"a_tests.rs": test("one", f"    {body}")}), [f"a_tests.rs:5: {form}: {text}"])
+
+    def test_an_addition_on_a_lead_or_a_base_parameter_or_field_is_refused(self):
+        helpers = """struct Runs { lead: u16 }
+impl Runs {
+    fn prefix(&self, index: u16) -> String { format!("{:03x}", self.lead + index) }
+}
+fn payload(lead: u16) -> String { format!("{:03x}0", lead + 7) }
+fn writer(store: &Store, base: u16) { let suffix = |offset: u16| format!("{:04x}", base + offset); }
+"""
+        self.assertEqual(refusals({"shared_tests/support.rs": helpers}), [
+            "shared_tests/support.rs:3: an added index on a lead or base name: `lead + index`",
+            "shared_tests/support.rs:5: a constant on a lead name: `lead + 7`",
+            "shared_tests/support.rs:6: an added index on a lead or base name: `base + offset`",
+        ])
+
+    def test_a_read_form_and_code_outside_the_tests_are_not_refused(self):
+        self.assertEqual(refusals({
+            "a_tests.rs": test("one", "    undo(0x3114 + 2).await;\n    let total = count + index;"),
+            "shared_tests/support.rs": "fn call(store: &Store, base: u16) { issued(store, base + 9); }\n",
+            "shared_tests/test_leads.rs": BOUNDED,
+            "listener.rs": "fn year(days: u16) -> u16 { (days >> 2) + 0x100 + days }\n",
+        }), [])
 
     def test_comments_and_one_test_and_braces_do_not_collide(self):
         self.assertEqual(collisions({
@@ -271,8 +336,14 @@ fn outside_helper() { export_call::<E>(&store, 0x2400); }
             (source / "a_tests.rs").write_text(test("one", "    call(0x100).await;"), encoding="utf-8")
             (source / "b_tests.rs").write_text(test("two", '    call("101").await;'), encoding="utf-8")
             failed = subprocess.run([sys.executable, SCRIPT, source], capture_output=True, text=True)
+            (source / "c_tests.rs").write_text(test("three", "    call(0x7061 + index).await;"), encoding="utf-8")
+            refused = subprocess.run([sys.executable, SCRIPT, source], capture_output=True, text=True)
+            (source / "c_tests.rs").unlink()
             (source / "b_tests.rs").write_text(test("two", '    call("108").await;'), encoding="utf-8")
             passed = subprocess.run([sys.executable, SCRIPT, source], capture_output=True, text=True)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("c_tests.rs:5: an added index on a number: `0x7061 + index`", refused.stderr)
+        self.assertIn("use lead_prefix, lead_suffix, or block_suffix", refused.stderr)
         self.assertEqual(failed.returncode, 1)
         self.assertIn("a_tests.rs::one and b_tests.rs::two claim the suffixes 1010 to 101f", failed.stderr)
         self.assertIn("Free Fixture leads: 0x108, 0x110, ", failed.stderr)

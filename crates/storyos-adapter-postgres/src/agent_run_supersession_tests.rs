@@ -28,6 +28,7 @@ use crate::shared_tests::memory_capture::park_queued_author_runs;
 use crate::shared_tests::memory_entries::archived_rows;
 use crate::shared_tests::model_gateway::{Admission, make_assistance_available, queued_run};
 use crate::shared_tests::runtime_qualification::{authorized, settle};
+use crate::shared_tests::test_leads::{lead_prefix, lead_suffix};
 use crate::statement_cache::Client;
 
 pub(super) const PENDING: (&str, &str) = ("pending", "unresolved");
@@ -119,7 +120,7 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0x8f8 + index);
+    let prefix = |index: u16| lead_prefix(0x8f8, index);
     let (scope, chapter_id, earlier) = queued_run(&store, &prefix(0), authorized()).await;
     let answer = super::place_tests::answer;
     settle(&store, &admin, &scope, &earlier, &answer("resp_e")).await;
@@ -301,14 +302,15 @@ async fn the_admission_of_a_version_closes_each_open_change_of_each_version_of_t
 /// The Proposal fixture with a settled Run R of the author as its source, in a Project whose
 /// assistance is available and whose current Chapter is the Chapter of the fixture. Only a model
 /// Run opens a Proposal with two Operations, so the
-/// fixture writes it by SQL and the test names R as its source. `base >> 4` leads the identities.
+/// fixture writes it by SQL and the test names R as its source. The Fixture lead `lead` leads the
+/// identities.
 async fn replaceable(
     store: &PostgresProjectReader,
     admin: &Client,
-    base: u16,
+    lead: u16,
 ) -> (TwoOperationProposal, String) {
     park_queued_author_runs(admin).await;
-    let proposal = two_operation_proposal(store, admin, base).await;
+    let proposal = two_operation_proposal(store, admin, lead_suffix(lead, 0)).await;
     let from = store.read_project(&proposal.scope).await.unwrap().unwrap();
     let from = from.project.current_chapter_id.unwrap();
     let session = EditorSessionId::new(proposal.editor_session_id.clone());
@@ -316,7 +318,7 @@ async fn replaceable(
         store,
         admin,
         &proposal.scope,
-        (&session, base + 8),
+        (&session, lead_suffix(lead, 8)),
         &proposal.chapter_id,
         from.as_ref(),
     )
@@ -325,14 +327,14 @@ async fn replaceable(
         .set_current_chapter(&call.envelope, &call.input)
         .await
         .unwrap();
-    let lead = format!("{:03x}", (base >> 4) + 1);
-    make_assistance_available(store, &proposal.scope, &lead).await;
+    let prefix = lead_prefix(lead, 1);
+    make_assistance_available(store, &proposal.scope, &prefix).await;
     open_window(admin, &proposal.scope).await;
     let run = Admission {
         destination: authorized(),
         ..Default::default()
     }
-    .admit(store, &proposal.scope, &proposal.chapter_id, &lead)
+    .admit(store, &proposal.scope, &proposal.chapter_id, &prefix)
     .await;
     let answer = super::place_tests::answer("resp_r");
     settle(store, admin, &proposal.scope, &run, &answer).await;
@@ -353,32 +355,32 @@ async fn name_source(admin: &Client, proposal: &TwoOperationProposal, run: &str)
     .await;
 }
 
-/// Admits a version of `run`, a Run of the turn of `replaceable` for `base`, and parks it.
+/// Admits a version of `run`, a Run of the turn of `replaceable` for `lead`, and parks it.
 async fn admit_version(
     store: &PostgresProjectReader,
     admin: &Client,
     proposal: &TwoOperationProposal,
     run: &str,
-    base: u16,
+    lead: u16,
 ) -> CreateAgentRunApplied {
-    let applied = version_at(store, admin, proposal, run, (base, 2)).await;
+    let applied = version_at(store, admin, proposal, run, (lead, 2)).await;
     park_queued_author_runs(admin).await;
     applied
 }
 
-/// Admits a version of `run` in the Conversation of `replaceable` for `base`, with the identities
-/// of the lead `(base >> 4) + offset`.
+/// Admits a version of `run` in the Conversation of `replaceable` for `lead`, with the identities
+/// of the prefix `offset` of the lead.
 async fn version_at(
     store: &PostgresProjectReader,
     admin: &Client,
     proposal: &TwoOperationProposal,
     run: &str,
-    (base, offset): (u16, u16),
+    (lead, offset): (u16, u16),
 ) -> CreateAgentRunApplied {
     open_window(admin, &proposal.scope).await;
     let call = Admission {
         destination: authorized(),
-        conversation: conversation_of(&format!("{:03x}", (base >> 4) + 1)),
+        conversation: conversation_of(&lead_prefix(lead, 1)),
         place: version_of(run),
         ..Default::default()
     }
@@ -386,7 +388,7 @@ async fn version_at(
         store,
         &proposal.scope,
         &proposal.chapter_id,
-        &format!("{:03x}", (base >> 4) + offset),
+        &lead_prefix(lead, offset),
     )
     .await;
     admitted(
@@ -486,12 +488,12 @@ pub(super) const RESOLVED: (&str, &str) = ("pending", "resolved");
 async fn undo_of_an_acceptance_after_the_closure_takes_the_text_back_and_places_no_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x4f80;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let lead = 0x4f8;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
     let chapter_before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
-    let accepted = accept(&store, &admin, &proposal, &[0], base + 0xa).await;
-    let version = admit_version(&store, &admin, &proposal, &run, base).await;
-    let undone = undo_at(&store, &admin, &proposal, &accepted, base + 0xb).await;
+    let accepted = accept(&store, &admin, &proposal, &[0], lead_suffix(lead, 0xa)).await;
+    let version = admit_version(&store, &admin, &proposal, &run, lead).await;
+    let undone = undo_at(&store, &admin, &proposal, &accepted, lead_suffix(lead, 0xb)).await;
 
     assert_eq!(
         (
@@ -518,12 +520,12 @@ async fn undo_of_an_acceptance_after_the_closure_takes_the_text_back_and_places_
 async fn undo_of_an_acceptance_of_each_operation_after_the_admission_places_no_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0xa780;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let lead = 0xa78;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
     let chapter_before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
-    let accepted = accept(&store, &admin, &proposal, &[0, 1], base + 0xa).await;
-    let version = admit_version(&store, &admin, &proposal, &run, base).await;
-    let undone = undo_at(&store, &admin, &proposal, &accepted, base + 0xb).await;
+    let accepted = accept(&store, &admin, &proposal, &[0, 1], lead_suffix(lead, 0xa)).await;
+    let version = admit_version(&store, &admin, &proposal, &run, lead).await;
+    let undone = undo_at(&store, &admin, &proposal, &accepted, lead_suffix(lead, 0xb)).await;
 
     assert_eq!(
         (
@@ -550,17 +552,17 @@ async fn undo_of_an_acceptance_of_each_operation_after_the_admission_places_no_p
 async fn undo_of_a_withdrawal_after_the_admission_opens_the_proposal_as_before() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x6980;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
-    withdraw(&store, &admin, &proposal, base + 0xa).await;
-    let version = admit_version(&store, &admin, &proposal, &run, base).await;
+    let lead = 0x698;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
+    withdraw(&store, &admin, &proposal, lead_suffix(lead, 0xa)).await;
+    let version = admit_version(&store, &admin, &proposal, &run, lead).await;
     let withdrawn = stored(&admin, &proposal.proposal_id).await;
     undo_at(
         &store,
         &admin,
         &proposal,
         &proposal.chapter_revision_id,
-        base + 0xb,
+        lead_suffix(lead, 0xb),
     )
     .await;
 
@@ -587,11 +589,11 @@ async fn undo_of_a_withdrawal_after_the_admission_opens_the_proposal_as_before()
 async fn undo_of_an_acceptance_that_needs_a_reversal_after_the_closure_places_it() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x6880;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let lead = 0x688;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
     let prior = proposal.chapter_revision_id.clone();
-    let accepted = accept(&store, &admin, &proposal, &[0], base + 0xa).await;
-    let version = admit_version(&store, &admin, &proposal, &run, base).await;
+    let accepted = accept(&store, &admin, &proposal, &[0], lead_suffix(lead, 0xa)).await;
+    let version = admit_version(&store, &admin, &proposal, &run, lead).await;
     run_without_foreign_keys(
         &admin,
         &format!(
@@ -600,7 +602,8 @@ async fn undo_of_an_acceptance_that_needs_a_reversal_after_the_closure_places_it
         ),
     )
     .await;
-    let (outcome, reversal) = placed(&undo_at(&store, &admin, &proposal, &prior, base + 0xb).await);
+    let (outcome, reversal) =
+        placed(&undo_at(&store, &admin, &proposal, &prior, lead_suffix(lead, 0xb)).await);
     let reversal = reversal.unwrap();
     let kind = json_of(
         &admin,
@@ -634,28 +637,28 @@ async fn undo_of_an_acceptance_that_needs_a_reversal_after_the_closure_places_it
 async fn undo_of_a_candidate_edit_after_the_closure_keeps_the_proposal_closed() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x5180;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let lead = 0x518;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
     edit_operation_candidate(
         &store,
         &admin,
         &proposal,
         CandidateEdit {
             operation: 0,
-            suffix: base + 0xa,
+            suffix: lead_suffix(lead, 0xa),
             local_intent_sequence: 3,
             text: "Edited ",
         },
     )
     .await;
     let (edited_revision, _) = proposal_head(&admin, &proposal.proposal_id).await;
-    let version = admit_version(&store, &admin, &proposal, &run, base).await;
+    let version = admit_version(&store, &admin, &proposal, &run, lead).await;
     undo_at(
         &store,
         &admin,
         &proposal,
         &proposal.chapter_revision_id,
-        base + 0xb,
+        lead_suffix(lead, 0xb),
     )
     .await;
     let head = json_of(
@@ -697,17 +700,17 @@ async fn undo_of_a_candidate_edit_after_the_closure_keeps_the_proposal_closed() 
 async fn undo_of_an_acceptance_of_a_later_version_after_a_version_at_it_places_no_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0xa380;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let lead = 0xa38;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
     let chapter_before = chapter_blocks(&store, &proposal.scope, &proposal.chapter_id).await;
-    let accepted = accept(&store, &admin, &proposal, &[0, 1], base + 0xa).await;
-    let second = version_at(&store, &admin, &proposal, &run, (base, 2)).await;
+    let accepted = accept(&store, &admin, &proposal, &[0, 1], lead_suffix(lead, 0xa)).await;
+    let second = version_at(&store, &admin, &proposal, &run, (lead, 2)).await;
     let answer = super::place_tests::answer("resp_v");
     settle(&store, &admin, &proposal.scope, &second.run_id, &answer).await;
     name_source(&admin, &proposal, &second.run_id).await;
-    let third = version_at(&store, &admin, &proposal, &second.run_id, (base, 3)).await;
+    let third = version_at(&store, &admin, &proposal, &second.run_id, (lead, 3)).await;
     park_queued_author_runs(&admin).await;
-    let undone = undo_at(&store, &admin, &proposal, &accepted, base + 0xb).await;
+    let undone = undo_at(&store, &admin, &proposal, &accepted, lead_suffix(lead, 0xb)).await;
 
     assert_eq!(
         (
@@ -735,8 +738,8 @@ async fn undo_of_an_acceptance_of_a_later_version_after_a_version_at_it_places_n
 async fn undo_of_an_acceptance_of_another_turn_after_a_version_of_r_reopens_the_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let base = 0x8680;
-    let (proposal, run) = replaceable(&store, &admin, base).await;
+    let lead = 0x868;
+    let (proposal, run) = replaceable(&store, &admin, lead).await;
     open_window(&admin, &proposal.scope).await;
     let other = Admission {
         destination: authorized(),
@@ -746,17 +749,17 @@ async fn undo_of_an_acceptance_of_another_turn_after_a_version_of_r_reopens_the_
         &store,
         &proposal.scope,
         &proposal.chapter_id,
-        &format!("{:03x}", (base >> 4) + 3),
+        &lead_prefix(lead, 3),
     )
     .await;
     let answer = super::place_tests::answer("resp_o");
     settle(&store, &admin, &proposal.scope, &other, &answer).await;
     name_source(&admin, &proposal, &other).await;
-    let accepted = accept(&store, &admin, &proposal, &[0, 1], base + 0xa).await;
+    let accepted = accept(&store, &admin, &proposal, &[0, 1], lead_suffix(lead, 0xa)).await;
     // The version comes after the other Run, so a rule of any later Run would close it.
-    let version = version_at(&store, &admin, &proposal, &run, (base, 4)).await;
+    let version = version_at(&store, &admin, &proposal, &run, (lead, 4)).await;
     park_queued_author_runs(&admin).await;
-    let undone = undo_at(&store, &admin, &proposal, &accepted, base + 0xb).await;
+    let undone = undo_at(&store, &admin, &proposal, &accepted, lead_suffix(lead, 0xb)).await;
 
     assert_eq!(
         (

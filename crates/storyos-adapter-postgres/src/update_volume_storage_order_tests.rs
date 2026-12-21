@@ -11,6 +11,7 @@ use crate::shared_tests::command_sequence_structure::{titled_chapter, titled_vol
 use crate::shared_tests::command_sequence_support::{applied, seed_project, stores, undo_named};
 use crate::shared_tests::delete_structure::settle_delete_volume;
 use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::shared_tests::test_leads::block_suffix;
 use crate::shared_tests::update_structure::settle_update_volume;
 
 #[tokio::test]
@@ -22,7 +23,10 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
     let scope = seed_project(&store, "7060").await;
     let mut volumes = Vec::new();
     for index in 0..4 {
-        let suffix = format!("{:04x}", 0x7061 + index);
+        let suffix = format!(
+            "{:04x}",
+            block_suffix(0x7061, u16::try_from(index).unwrap())
+        );
         let title = format!("Volume {}", index + 1);
         volumes.push(titled_volume(&store, &scope, &suffix, &title, index + 1).await);
     }
@@ -57,7 +61,10 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
         };
         prior_trees.push(prior);
         let revision = 7 + index;
-        let suffix = format!("{:04x}", 0x7067 + index);
+        let suffix = format!(
+            "{:04x}",
+            block_suffix(0x7067, u16::try_from(index).unwrap())
+        );
         let updated =
             settle_update_volume(&store, &scope, &suffix, &volumes[3], title, order, revision)
                 .await;
@@ -77,7 +84,10 @@ async fn undo_volume_reorders_then_delete_restores_the_original_tree() {
         .enumerate()
     {
         store.challenge_rate_clock_unix_seconds = Some(240 + index as i64 * 60);
-        let suffix = format!("{:04x}", 0x706a + index);
+        let suffix = format!(
+            "{:04x}",
+            block_suffix(0x706a, u16::try_from(index).unwrap())
+        );
         let undone = undo_named(
             &store,
             &scope,

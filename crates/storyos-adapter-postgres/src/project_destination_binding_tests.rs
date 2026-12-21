@@ -16,7 +16,9 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::RuntimeClock;
 use crate::shared_tests::model_gateway::{Admission, claim_run, queued_run};
-use crate::shared_tests::model_registration::agent_plan;
+use crate::shared_tests::model_registration::{
+    agent_plan, agent_plan_head, restore_agent_plan_head,
+};
 
 /// The non-secret binding facts that the Agent Plan binding of a Project records.
 #[derive(Debug, PartialEq)]
@@ -291,6 +293,8 @@ async fn a_binding_with_earlier_bounds_or_an_earlier_registration_gets_new_recor
 async fn a_run_that_pinned_fa21_refuses_with_drift_after_the_deployment_offers_a_later_head() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
+    // The head has no Project scope, so the test puts it back before it ends.
+    let saved_head = agent_plan_head(&admin).await;
     let (scope, chapter_id, drifted_run) = queued_run(&store, "b03", agent_plan()).await;
     let stale_run = Admission {
         destination: agent_plan(),
@@ -346,6 +350,7 @@ async fn a_run_that_pinned_fa21_refuses_with_drift_after_the_deployment_offers_a
         .unwrap()
         .unwrap();
 
+    restore_agent_plan_head(&admin, &saved_head).await;
     assert_eq!(
         (
             drifted.as_deref(),

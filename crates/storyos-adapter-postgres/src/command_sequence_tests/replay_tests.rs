@@ -47,6 +47,7 @@ use crate::shared_tests::command_sequence_support::{
     with_new_request_ids,
 };
 use crate::shared_tests::delete_memory_entry::delete;
+use crate::shared_tests::test_leads::block_suffix;
 
 const MISSING_VOLUME: &str = "018f0000-0000-7001-8000-00000000ffff";
 
@@ -498,7 +499,14 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             ],
         };
         for (offset, input) in (9..).zip(inputs) {
-            let call = issued(&store, &scope, base + offset, &ACCEPT_PROPOSAL, input).await;
+            let call = issued(
+                &store,
+                &scope,
+                block_suffix(base, offset),
+                &ACCEPT_PROPOSAL,
+                input,
+            )
+            .await;
             let outcome = replayed_outcome(&store, &admin, &call, accept_proposal).await;
             acceptance_records.push(acceptance_rows(&admin, &call.envelope.ids.receipt_id).await);
             observed.push((ACCEPT_PROPOSAL.kind, outcome));

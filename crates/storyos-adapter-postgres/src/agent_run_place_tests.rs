@@ -14,6 +14,7 @@ use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_capture::park_queued_author_runs;
 use crate::shared_tests::model_gateway::{Admission, queued_run};
 use crate::shared_tests::runtime_qualification::{ScriptedAgentPlan, authorized, settle};
+use crate::shared_tests::test_leads::lead_prefix;
 
 pub(super) fn answer(reference: &str) -> ScriptedAgentPlan {
     ScriptedAgentPlan::new(Observation::Terminal(ModelResponse {
@@ -41,7 +42,7 @@ async fn a_version_sends_the_prior_response_and_the_earlier_turns_of_the_request
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0xa48 + index);
+    let prefix = |index: u16| lead_prefix([0xa48, 0xcf8][usize::from(index / 8)], index % 8);
     let (scope, chapter_id, c1) = queued_run(&store, &prefix(0), authorized()).await;
     settle(&store, &admin, &scope, &c1, &answer("resp_c1")).await;
     let run = async |index: u16, conversation: u16, place: RunPlace, adapter: ScriptedAgentPlan| {
@@ -148,7 +149,7 @@ async fn each_named_run_gets_its_refusal_or_its_place_and_a_refusal_writes_no_ru
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
-    let prefix = |index: u16| format!("{:03x}", 0xe00 + index);
+    let prefix = |index: u16| lead_prefix([0xe00, 0xe08][usize::from(index / 8)], index % 8);
     let (scope, chapter_id, c1) =
         crate::shared_tests::agent_run_steering::queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &c1).await;

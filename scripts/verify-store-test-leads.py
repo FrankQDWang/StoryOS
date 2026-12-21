@@ -16,8 +16,7 @@ suffixes that it claims:
 
 The step of a base is an upper limit of the values that code makes from it by addition:
 
-- the additions right after it: `0x3114 + 2`, or `0x7061 + index` and `0x3150..`, which claim to the
-  end of the 16-block of the base, because the tests space their bases by 0x10;
+- the additions right after it: `0x3114 + 2`;
 - for a direct argument of a function, the step of the function: `set_current_chapter_call(&store,
   0x1240)` issues `base + 9`, so it claims `1240` to `1249`. A row `set_current_chapter: 0x1240` of
   `sequence_rows!` is the base argument of `set_current_chapter_call`;
@@ -25,7 +24,7 @@ The step of a base is an upper limit of the values that code makes from it by ad
   (`suffix + 10`), and the step of each function that gets a name of the test.
 
 The step of a function is the largest addition in it, and the step of each function that gets a
-name from it, plus the addition of the argument: `seed_long_tree` adds `first_suffix + 0x30 + index`.
+name from it, plus the addition of the argument: `undo_call` adds `base + 9`.
 A name that the function binds from an addition or a range, as `base` in `for (base, _) in
 [(first_base, false), (first_base + 0x10, true)]`, and an argument that is another expression, as a
 struct literal, add the largest addition of the function. A base parameter is a `u16`, or a struct
@@ -37,6 +36,15 @@ that a function returns. A value outside each test function, as in a helper of t
 belongs to the code outside a test of that file. An ID of tests/fixture.sql, such as
 `018f0000-0000-7001-8000-000000000101`, is a suffix of the fixture database. The check fails when
 two tests claim one suffix.
+
+The check cannot read a count of a loop or a list, so it refuses each lead that test code computes
+from one (issue 2517): a range, an added index on a number or on a lead or base name, a constant
+on a lead, an operator other than an addition, a shift, and a number that code parses from a string
+and adds to. A test names each
+lead in a list, or uses one of the functions of `BOUNDED`. `lead_prefix(lead, index)` and
+`lead_suffix(lead, index)` claim the 8 prefixes of the lead, and `block_suffix(base, offset)` claims
+to the end of the 16-block of the base, because the tests space their bases by 0x10. Each function stops a test that reaches outside
+its claim.
 """
 
 import re
@@ -84,6 +92,18 @@ OUTSIDE = "the code outside a test"
 SEQUENCE_ROWS = re.compile(r"\bsequence_rows!\s*\(")
 SEQUENCE_ROW = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*(0x[0-9a-f]{4})(?:_u16)?\b")
 FIXTURE_ID = re.compile(r"018f0000-0000-7001-8000-00000000([0-9a-f]{4})\b")
+# The two functions of shared_tests/test_leads.rs that compute a test ID inside the claim of the guard.
+BOUNDED = {"lead_prefix", "lead_suffix", "block_suffix"}
+# A file of test code has `tests` in its path, as `shared_tests/support.rs` or `undo_tests.rs`.
+TEST_CODE = re.compile(r"tests")
+U16_FIELD = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*u16\b")
+STRUCT = re.compile(r"\bstruct\s+[A-Z]\w*\s*(?:<[^>{]*>)?\s*\{")
+SHIFT = re.compile(r"(?:>>|<<)\s*(?:0x[0-9a-f]+|[0-9]+)")
+PARSE = re.compile(r"\bfrom_str_radix\s*\(")
+# An operator other than an addition, after or before a number or a base name.
+OPERATOR_AFTER = re.compile(r"\s*(?:<<|[*/%^]|-(?!>))(?!=)")
+OPERATOR_BEFORE = re.compile(r"(?:<<|[*/%^-])\s*$")
+PARSE_TAIL = re.compile(r"(?:\s*\.\s*[a-z_]\w*\s*\(\s*\))*")
 # A larger constant is not a step of a suffix.
 LARGEST_STEP = 0x40
 
@@ -362,8 +382,89 @@ def claims(value: str, number: bool, offset: tuple[int, bool]) -> range:
     return range(start, (last | 0xF if offset[1] else last) + 1)
 
 
-def check(source_dir: Path) -> tuple[list[str], set[int]]:
-    """The collisions, one line each, and each suffix that a test claims."""
+def u16_names(parameters: list[str]) -> set[str]:
+    return {found.group(1) for parameter in parameters if (found := PARAMETER.fullmatch(parameter)) and found.group(2) == "u16"}
+
+
+def refused(name: str, plain: str, fields: set[str]) -> list[str]:
+    """Each computed lead of a file of test code that the guard cannot read, one line each: a range,
+    an added index on a number or on a lead or base name, a constant on a lead, a shift, or a number
+    that code parses from a string and adds to. Each test is in a file of test code. The bodies of
+    the functions of `BOUNDED` compute in a form that they check."""
+    if not TEST_CODE.search(name):
+        return []
+    bounded = []
+    for match in FUNCTION.finditer(plain):
+        body = BODY.search(plain, block_end(plain, match.end() - 1, "(", ")"))
+        if match.group(1) in BOUNDED and body and body.group(0) == "{":
+            bounded.append((match.start(), block_end(plain, body.start())))
+    inside = lambda index: not any(start <= index <= end for start, end in bounded)
+    found: dict[int, str] = {}
+
+    def refuse(index: int, form: str, end: int) -> None:
+        if inside(index):
+            found.setdefault(index, f"{name}:{plain.count(chr(10), 0, index) + 1}: {form}: `{' '.join(plain[index:end].split())}`")
+
+    for match in NUMBER.finditer(plain):
+        (constant, named), end = chain(plain, match.end())
+        if RANGE.match(plain, match.end()):
+            refuse(match.start(), "a range", match.end() + 2)
+        elif named:
+            refuse(match.start(), "an added index on a number", end)
+        elif constant and len(match.group(1)) == 3:
+            refuse(match.start(), "a constant on a Fixture lead", end)
+        if OPERATOR_AFTER.match(plain, end) or OPERATOR_BEFORE.search(plain, max(0, match.start() - 4), match.start()):
+            refuse(match.start(), "an operator other than an addition", end + 3)
+    for match in FUNCTION.finditer(plain):
+        close = block_end(plain, match.end() - 1, "(", ")")
+        body = BODY.search(plain, close)
+        if not body or body.group(0) != "{":
+            continue
+        start, end = body.start(), block_end(plain, body.start())
+        text = plain[start:end]
+        bases = u16_names([plain[a:b] for a, b in arguments(plain, match.end() - 1)]) | fields | derived_from_numbers(text)
+        for base in sorted(bases):
+            for operated in re.finditer(rf"(?<![\w.])\b{base}\b(?=\s*(?:<<|[*/%^]|-(?!>))(?!=))", text):
+                refuse(start + operated.start(), "an operator other than an addition", start + operated.end() + 3)
+        for added in ADDED.finditer(text):
+            if added.group(0) not in bases:
+                continue
+            (constant, named), after = chain(text, added.end())
+            if named:
+                refuse(start + added.start(), "an added index on a lead or base name", start + after)
+            elif constant and added.group(0).startswith("lead"):
+                refuse(start + added.start(), "a constant on a lead name", start + after)
+    for match in SHIFT.finditer(plain):
+        refuse(match.start(), "a shifted base", match.end())
+    for match in PARSE.finditer(plain):
+        after = PARSE_TAIL.match(plain, block_end(plain, match.end() - 1, "(", ")") + 1).end()
+        if ATOM.match(plain, after):
+            refuse(match.start(), "a number that code parses from a string and adds to", chain(plain, after)[1])
+    return [found[index] for index in sorted(found)]
+
+
+def derived_from_numbers(body: str) -> set[str]:
+    """The names that `body` binds from an expression with a 3-hex or 4-hex number, as `base` in
+    `for base in [0x3000, 0x3010]`."""
+    names = set()
+    for binding in BINDING.finditer(body):
+        index, depth = len(body), 0
+        for mark in DERIVED_MARK.finditer(body, binding.end()):
+            if mark.group(0) in "([":
+                depth += 1
+            elif mark.group(0) in ")]":
+                depth -= 1
+            elif depth == 0 and mark.group(0) in (";{" if binding.group(1) == "for" else ";"):
+                index = mark.start()
+                break
+        if NUMBER.search(body, binding.end(), index):
+            names.update(re.findall(r"\b[a-z_][a-z0-9_]*\b", binding.group(2)))
+    return names - {"mut"}
+
+
+def check(source_dir: Path) -> tuple[list[str], set[int], list[str]]:
+    """The collisions, one line each, each suffix that a test claims, and each computed lead that
+    the guard refuses."""
     owners: dict[int, dict[tuple[str, str], str]] = {}
     fixture = source_dir.parent / "tests/fixture.sql"
     if fixture.exists():
@@ -376,6 +477,14 @@ def check(source_dir: Path) -> tuple[list[str], set[int]]:
     }
     bare_sources = {name: bare(text) for name, text in sources.items()}
     steps = helper_steps(bare_sources)
+    fields = {
+        field
+        for name, text in bare_sources.items()
+        if TEST_CODE.search(name)
+        for struct in STRUCT.finditer(text)
+        for field in U16_FIELD.findall(text, struct.end(), block_end(text, struct.end() - 1))
+    }
+    refusals = [line for name, text in bare_sources.items() for line in refused(name, text, fields)]
     for name, text in sources.items():
         tests, plain = [], bare_sources[name]
         for match in TEST.finditer(plain):
@@ -412,7 +521,7 @@ def check(source_dir: Path) -> tuple[list[str], set[int]]:
         f"{min(suffixes):04x} to {max(suffixes):04x}: {first} and {second}"
         for (one, other, first, second), suffixes in sorted(collisions.items())
     ]
-    return lines, set(owners)
+    return lines, set(owners), refusals
 
 
 def free_leads(claimed: set[int], count: int) -> list[str]:
@@ -426,7 +535,13 @@ def free_leads(claimed: set[int], count: int) -> list[str]:
 
 def main() -> None:
     source_dir = Path(sys.argv[1]) if sys.argv[1:] else SOURCE_DIR
-    collisions, claimed = check(source_dir)
+    collisions, claimed, refusals = check(source_dir)
+    if refusals:
+        raise SystemExit(
+            "A store test computes a test ID in a form that the guard cannot read:\n"
+            + "\n".join(refusals)
+            + "\nName each lead in a list, or use lead_prefix, lead_suffix, or block_suffix of shared_tests/test_leads.rs."
+        )
     if collisions:
         raise SystemExit(
             "Two store tests make the same test IDs, so the second of the two in one run fails:\n"

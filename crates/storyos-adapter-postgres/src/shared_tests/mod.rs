@@ -77,5 +77,6 @@ pub(crate) mod runtime_qualification;
 pub(crate) mod set_current_chapter_authority;
 pub(crate) mod skill_instruction_context;
 pub(crate) mod stream_commit_contention;
+pub(crate) mod test_leads;
 pub(crate) mod update_structure;
 pub(crate) mod wake_probe;
