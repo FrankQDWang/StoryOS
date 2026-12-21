@@ -42,8 +42,8 @@ fn hybrid_search(question: &str, passages: u32) -> ToolUse {
     }
 }
 
-/// The Tool Uses of the Run read of `run_id` in the Project Scope `scope`, or `None` when the
-/// read in that Scope has no Run.
+/// The Tool Uses of the Run Timeline of the Run read of `run_id` in the Project Scope `scope`
+/// (`Some(None)` when it has none), or `None` when the read in that Scope has no Run.
 async fn uses(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -237,7 +237,7 @@ async fn the_run_read_names_each_question_of_a_hybrid_search_only_in_its_own_run
                 hybrid_search("谁在渡口等船？", 0),
                 hybrid_search(&rejected, 0),
             ])),
-            Some(Some(Vec::new())),
+            Some(None),
             Some(Some(vec![keyword_search("谁在渡口等船？", 0)])),
             None,
         )

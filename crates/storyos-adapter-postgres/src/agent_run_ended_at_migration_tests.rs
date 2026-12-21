@@ -69,7 +69,8 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
         .unwrap()
         .unwrap();
 
-    // The Run Timeline has one Tool Use for each stored call, in the order of the calls.
+    // The Run Timeline has one Tool Use for each of the two read calls, in the order of the calls.
+    // The last stored call is `finish`, which gives no Tool Use.
     let timeline = run.timeline.unwrap_or_default();
     let calls: Vec<String> = (timeline.iter())
         .filter_map(|item| match item {
@@ -82,7 +83,7 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
         (
             AgentRunStatus::Completed,
             2,
-            rows.iter().map(|row| row.get(/*idx*/ 0)).collect()
+            rows[..2].iter().map(|row| row.get(/*idx*/ 0)).collect()
         )
     );
     assert_eq!(
