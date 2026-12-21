@@ -874,7 +874,8 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
   const answers = runAnswers();
   const show = async (subruns: object[]) => {
     await act(async () => {
-      panel.root.render(createElement(RunWorkList, { run: { ...read("claimed"), subruns } as never, context, answers }));
+      panel.root.render(createElement(RunWorkList, { run: { ...read("claimed"), subruns } as never, context, answers,
+        input: () => null }));
       answers.give();
     });
     await settle();

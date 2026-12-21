@@ -309,10 +309,9 @@ pub(super) const AGENT_RUN_FIXTURE: &str = r#"{
       "reference_recovery": {"kind": "absent"},
       "results": [],
       "run_id": "018f0000-0000-7001-8000-000000000a34",
-      "schema_id": "storyos.query.agent-run.response.v3",
+      "schema_id": "storyos.query.agent-run.response.v4",
       "started_at": "2026-11-10T03:00:00.000Z",
       "status": "queued",
-      "steering_inputs": [],
       "unknown_create_successor": {"kind": "absent"},
       "usage": {"kind": "unknown"}
     }"#;

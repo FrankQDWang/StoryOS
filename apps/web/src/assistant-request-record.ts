@@ -423,7 +423,7 @@ export function openedTurns(read: ConversationRows, conversationId: string)
 function openedExchange(row: ProjectConversationRun, conversationId: string)
   : TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {
-    run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,
+    run_id: row.run_id, status: row.status, decision: row.decision,
     results: row.results, unknown_create_successor: row.unknown_create_successor,
     ...(row.skill_uses === undefined ? {} : { skill_uses: row.skill_uses }),
     ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),

@@ -264,14 +264,17 @@ function retain(kind: "cancel" | "pause" | "guidance", references: readonly Chap
 // The request of a retained control is frozen with its references and its key, so it needs no save.
 it.each([
   ["a stop", "not ready", "cancel", [], "任务已取消。"],
-  ["a steering input with no Selection Reference", "not ready", "guidance", [], "要求已收到，将用于当前任务。"],
-  ["a steering input with a Selection Reference", "not ready", "guidance", [reference], "要求已收到，将用于当前任务。"],
-  ["a steering input with a Selection Reference", "saving", "guidance", [reference], "要求已收到，将用于当前任务。"],
+  ["a steering input with no Selection Reference", "not ready", "guidance", [], null],
+  ["a steering input with a Selection Reference", "not ready", "guidance", [reference], null],
+  ["a steering input with a Selection Reference", "saving", "guidance", [reference], null],
 ] as const)("tries %s of an earlier page at once after the load, one time, while the page is %s",
   async (_, save, kind, references, answer) => {
     retain(kind, references);
     const panel = await openPanel(save);
-    await expect.poll(panel.status).toBe(answer);
+    // The control of a steering input comes back after its reply, with no sentence (#2501).
+    await expect.poll(() => kind === "cancel" ? panel.status()
+      : [panel.routes(), panel.shown() !== null, panel.status()])
+      .toEqual(kind === "cancel" ? answer : [["steering-inputs"], true, answer]);
     await panel.render("saving");
     await panel.render("saved");
     if (kind === "cancel") {

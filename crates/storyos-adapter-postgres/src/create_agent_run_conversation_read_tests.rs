@@ -83,7 +83,6 @@ async fn run_reads(
         shown.push((
             record.run_id,
             AgentRunShown {
-                steering_inputs: record.steering_inputs,
                 decision: record.decision,
                 results: record.results.unwrap(),
                 skill_uses: record.skill_uses.unwrap(),

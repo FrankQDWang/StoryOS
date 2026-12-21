@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
+import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
@@ -512,6 +513,20 @@ export function arrivalServer() {
       server.run = { ...server.run, status: "cancelled" };
       return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope },
         effect: { ...cancelFixture.effect, run_id: server.run.run_id } });
+    }
+    // The fake retains a steering input as the Server does (agent_run_steering.rs): the Run read has it as the last
+    // item of the Run Timeline, and no RunStep read it.
+    if (server.run !== undefined && name === `POST ${P}/agent-runs/${server.run.run_id}/steering-inputs`) {
+      const { author_message: { text } } = (JSON.parse(String(init?.body)) as {
+        steer_agent_run_input: { author_message: { text: string } } }).steer_agent_run_input;
+      const timeline = (server.run as { timeline?: { kind: string }[] }).timeline ?? [];
+      const position = String(timeline.filter((item) => item.kind === "steering_input").length + 1);
+      const input = { steering_input_id: uuidV7(), input_position: position, author_message: text,
+        input_snapshot_id: null, model_attempt_id: null };
+      server.run = { ...server.run, timeline: [...timeline, { kind: "steering_input", steering_input: input }] };
+      return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
+        effect: { ...steerFixture.effect, run_id: server.run.run_id, steering_input_id: input.steering_input_id,
+          input_position: position } });
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/watch`) {
       return server.watch.answer(init);

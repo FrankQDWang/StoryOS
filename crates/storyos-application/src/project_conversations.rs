@@ -10,7 +10,7 @@ use storyos_contracts::{
 use storyos_core::AgentRunStatus;
 
 use crate::{
-    AgentRunDecisionInspect, AgentRunSteeringInspect, ProjectReadError, ProjectScope, SubrunEntry,
+    AgentRunDecisionInspect, ProjectReadError, ProjectScope, SubrunEntry,
     UnknownCreateSuccessorInspect,
 };
 
@@ -34,7 +34,6 @@ pub struct ProjectConversationRunItem {
 /// (ADR 0115).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentRunShown {
-    pub steering_inputs: Vec<AgentRunSteeringInspect>,
     pub decision: AgentRunDecisionInspect,
     pub results: Vec<storyos_contracts::AgentRunResultInspect>,
     pub skill_uses: Vec<storyos_core::SkillUse>,

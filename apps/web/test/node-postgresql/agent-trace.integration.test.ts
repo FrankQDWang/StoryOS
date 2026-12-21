@@ -12,7 +12,7 @@ import { closedSpans, diagnosticLines } from "../support/diagnostic-canary.ts";
 import { checkExplanation, checkSummary, commandResult, openFollow, output } from "../support/agent-trace.ts";
 import { message, run as admit } from "../support/agent-run-http.ts";
 import { PROJECT_A, TestServer, USER_A, USER_B, createStory, drainLeftoverWork, inspectRun, postRun, restartServer, runWorker,
-  runRequest, settleHeld, settleOnce, settleRun, startServer } from "../support/http-harness.ts";
+  runRequest, settleHeld, settleOnce, settleRun, startServer, steeringInputs } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
@@ -209,7 +209,7 @@ test("the local Agent Trace gives the Run state and the available task outcome i
       childCalls.item_access, calls(consolidation).item_access], [true, "author", "subrun_text", "none", "none"]);
     assert.deepEqual(traced.inputs, [{ kind: "initial", input_id: steered.runId, position: null },
       { kind: "steering", input_id: steeringId, position: "1" }]);
-    assert.equal(traced.attempts[0].attempt_id, steeredRun.steering_inputs?.[0]?.model_attempt_id);
+    assert.equal(traced.attempts[0].attempt_id, steeringInputs(steeredRun)[0]?.model_attempt_id);
     const inputs = output(directory, story, "steps", steered.runId, "--text");
     assert.ok(inputs.includes("input - initial " + steered.runId) && inputs.includes("input 1 steering " + steeringId));
     const recovered = await start("SCRIPT:successor-late");

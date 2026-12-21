@@ -178,11 +178,6 @@ pub(super) async fn read_agent_run(
         },
         memory_settings_revision: record.memory_settings_revision,
         run_id: record.run_id,
-        steering_inputs: record
-            .steering_inputs
-            .into_iter()
-            .map(super::agent_run_shown::steering_input)
-            .collect(),
         status: storyos_application::wire_agent_run_status(record.status),
         started_at: record.started_at,
         ended_at: record.ended_at,

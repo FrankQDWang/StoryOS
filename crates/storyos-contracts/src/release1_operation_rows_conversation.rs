@@ -11,7 +11,6 @@ use crate::release1_project_conversation::{
     ConversationBranchPoint, GET_PROJECT_CONVERSATION, GetProjectConversationRequest,
     GetProjectConversationResponse, LIST_PROJECT_CONVERSATIONS, ListProjectConversationsResponse,
     ProjectConversationCompleteness, ProjectConversationEntry, ProjectConversationRun,
-    ProjectConversationSteeringInput,
 };
 use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
@@ -82,7 +81,6 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
     .query_value(QueryValue::Uuid),
     typescript: &[
         GetProjectConversationRequest::decl,
-        ProjectConversationSteeringInput::decl,
         ProjectConversationRun::decl,
         GetProjectConversationResponse::decl,
     ],
@@ -117,11 +115,10 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
           ],
           "run_id": "018f0000-0000-7001-8000-000000000d12",
           "status": "completed",
-          "steering_inputs": [],
           "unknown_create_successor": {"kind": "absent"}
         }
       ],
-      "schema_id": "storyos.query.project-conversation.response.v2"
+      "schema_id": "storyos.query.project-conversation.response.v3"
     }"#,
     ),
 };
@@ -167,7 +164,6 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/ProjectConversationRun/properties/versions/items",
             "/$defs/ConversationBranchPoint/properties/conversation_id",
             "/$defs/ConversationBranchPoint/properties/run_id",
-            "/$defs/ProjectConversationSteeringInput/properties/steering_input_id",
             "/$defs/OptionalDecisionInspect/oneOf/2/properties/decision_id",
             "/$defs/OptionalDecisionInspect/oneOf/3/properties/decision_id",
             "/$defs/OptionalDecisionInspect/oneOf/4/properties/decision_id",
@@ -228,10 +224,6 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     Patch(
         Edit::MaxLength(8000),
         &["/$defs/ProjectConversationRun/properties/author_message"],
-    ),
-    Patch(
-        Edit::MinLength(1),
-        &["/$defs/ProjectConversationSteeringInput/properties/author_message"],
     ),
     Patch(
         Edit::Pattern("^[a-z0-9]+(-[a-z0-9]+)*$"),
