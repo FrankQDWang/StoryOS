@@ -35,4 +35,4 @@ Each `run` uses a new fixture and removes its database when the child exits. Run
 
 ## Test IDs
 
-The tests share one database, so two tests must not make the same ID. `python3 scripts/verify-store-test-leads.py` reads the hex values of each test as the ID suffixes that it claims, and fails when two tests claim one suffix. Its message gives free Fixture leads. The check refuses a lead that a test computes from a count, such as a range or an added index: name each lead in a list, or use `lead_prefix`, `lead_suffix`, or `block_suffix` of `src/shared_tests/test_leads.rs`. `make check-fast` runs the check.
+The tests share one database, so two tests must not make the same ID. `python3 scripts/verify-store-test-leads.py` reads the hex values of each test as the ID suffixes that it claims, and fails when two tests claim one suffix. Its message gives free Fixture leads. It also refuses each use of a lead in test code that it does not read. `make check-fast` runs the check.

@@ -67,7 +67,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - A new or changed Web test uses a shared fake Server of `apps/web/test/browser-source/` when one serves the routes of the test. The test file does not make a second fake of those routes. When the shared fake does not have an answer that the test needs, add the answer to the shared fake. The pull request body gives the place in the contract or in the Server code that gives the answer.
 - When a ticket asks for a mutation row of a Web test, the pull request body has the output of `scripts/mutation-rows.py` for the head, and a row that a person made is not evidence.
 - In `storyos-adapter-postgres`, the first statement of each `#[ignore]` test of the lib target is `let _test_guard = ...AUTHOR_EDIT_TEST_LOCK.lock().await;`. Keep the guard to the end of the test. A damaged evidence test drops or disables a database check under this lock, so write it only in the lib target. `postgres_test_lock_tests.rs` checks this rule.
-- A store test that changes a row with no Project scope, such as a Model Registration head, puts the row back before it ends.
+- A store test that changes a row with no Project scope, such as a Model Registration head, puts the row back before it ends. `put_back_after` of `src/shared_tests/shared_rows.rs` of the store crate puts it back also when the test fails.
 - Put a new test module in a separate sibling file. Use an explicit `#[path = "..._tests.rs"]` attribute that gives the file a descriptive name:
 
   ```rust

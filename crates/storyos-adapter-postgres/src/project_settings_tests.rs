@@ -20,11 +20,12 @@ use crate::shared_tests::command_sequence_project_session::{
 use crate::shared_tests::command_sequence_support::{
     CommandCall, Route, issued, seed_project, stores,
 };
+use crate::shared_tests::test_leads::block_suffix;
 
 const OTHER_USER: &str = "018f0000-0000-7001-8000-000000000101";
 
 /// Settles each input in order in the Project of `scope`. The Command Challenge of input `n` has
-/// the suffix `first_suffix + n`.
+/// the suffix `block_suffix(first_suffix, n)`.
 async fn settle_each<I, S>(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -34,7 +35,8 @@ async fn settle_each<I, S>(
     settle: impl AsyncFn(&PostgresProjectReader, &CommandCall<I>) -> Result<S, ProjectCommandError>,
 ) -> Vec<S> {
     let mut settled = Vec::new();
-    for (suffix, input) in (first_suffix..).zip(inputs) {
+    for (index, input) in inputs.into_iter().enumerate() {
+        let suffix = block_suffix(first_suffix, u16::try_from(index).unwrap());
         let call = issued(store, scope, suffix, route, input).await;
         settled.push(settle(store, &call).await.unwrap());
     }
