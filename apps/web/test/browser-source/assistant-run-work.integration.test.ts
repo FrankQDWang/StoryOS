@@ -444,10 +444,7 @@ it("turns the arrow of a web search line with no transition with reduced motion"
   }
 });
 
-// #2505: while the Run works, each Work Note is a line between the groups at its place: before the first step of a
-// group, between two steps (it ends the group before it), before a Steering Input, for a call with no Tool Use, and as
-// the last item. After the end, each Work Note is in the list of its group: a closed group hides it, and an open group
-// shows it at its place. A group with no step after the end does not show, also with its Work Note.
+// #2505: each place of a Work Note in a Run that works, then the groups after the end and after a reload.
 it("shows each Work Note between the groups while the Run works, and in the list of its group after the end",
   async () => {
     const { workspace, give } = await sendMessage([RUN, NEXT_RUN]);
@@ -488,9 +485,7 @@ it("shows each Work Note between the groups while the Run works, and in the list
       reloaded: null, unexpected: [] });
   });
 
-// #2505: the Work Note that the model writes now comes from the Run Preview, at the end of the work and above the live
-// line. When its call arrives in the Run Timeline, the note shows one time, at its place there. A call that arrives
-// with no note, and a note that comes only with its call, show no other line.
+// #2505: the Server gives the Work Note of the Run Preview only for a call that is not stored.
 it("shows the Work Note of the Run Preview until its call arrives, also when the note is late or not there",
   async () => {
     const { workspace, give } = await sendMessage();
@@ -499,16 +494,106 @@ it("shows the Work Note of the Run Preview until its call arrives, also when the
     await expect.poll(work).toEqual(["我先读", "正在处理…"]);
     give({ run_preview: { work_note: first.text } });
     await expect.poll(work).toEqual([first.text, "正在处理…"]);
-    give({ run_preview: { work_note: first.text }, timeline: [first, chapter(0x41, "working")] });
+    give({ run_preview: undefined, timeline: [first, chapter(0x41, "working")] });
     await expect.poll(work).toEqual([first.text, "正在读第 1 章…"]);
-    const once = turn()!.querySelectorAll("[data-work-note]").length;
-    // The next call has no note, and the Run Preview has none.
-    give({ run_preview: undefined, timeline: [first, chapter(0x41), keyword(0x42)] });
+    // The model writes the same sentence for the next call.
+    give({ run_preview: { work_note: first.text }, timeline: [first, chapter(0x41)] });
+    await expect.poll(work).toEqual([first.text, "读了 1 章", first.text, "正在处理…"]);
+    // A read with no Run Preview, whose Run Timeline does not have the call yet, shows no note of an earlier read.
+    give({ run_preview: undefined, timeline: [first, chapter(0x41)] });
+    await expect.poll(work).toEqual([first.text, "读了 1 章", "正在处理…"]);
+    // The next call has no note.
+    give({ timeline: [first, chapter(0x41), keyword(0x42)] });
     await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", "正在处理…"]);
     // A late note comes only with its call.
     const late = note(0x43, "再上网查一下。");
     give({ timeline: [first, chapter(0x41), keyword(0x42), late, web(0x43, "working")] });
 
     await expect.poll(work).toEqual([first.text, "读了 1 章 · 搜索了 1 次", late.text, "正在网上搜索「明代渡船」…"]);
-    expect({ once, unexpected: workspace.server.unexpected }).toEqual({ once: 1, unexpected: [] });
+    expect(workspace.server.unexpected).toEqual([]);
   });
+
+/**
+ * Sends a message, and gives a working Run whose Work Notes make two groups: a Chapter read, and `step`. The author
+ * opens the second group, whose folded line is `line`. Gives the end, and the giver of the Run reads.
+ */
+async function secondGroupOpen(step: { tool_call_id?: string; subrun?: { subrun_id: string } }, line: string) {
+  const sent = await sendMessage();
+  const first = note(0x51, "我先读第 3 章。");
+  const second = note(0x52, "再看一处。");
+  const timeline = [first, chapter(0x51), second, step];
+  sent.give({ timeline });
+  await expect.poll(work).toEqual([first.text, "读了 1 章", second.text, line, "正在处理…"]);
+  click(1);
+  await expect.poll(() => groups().map((group) => group.open)).toEqual(["false", "true"]);
+  return { ...sent, first, second, end: () => sent.give({ status: "completed", decision: settled, results: [answer],
+    ended_at: endedAfter(9), timeline }) };
+}
+
+// #2505: a group that the Work Notes split while the Run works is one group at the end. It is open when the author
+// opened one of its parts.
+it("keeps a group open at the end when the author opened its second part", async () => {
+  const { first, second, end } = await secondGroupOpen(keyword(0x53), "搜索了 1 次");
+  end();
+
+  await expect.poll(groups).toEqual([{ line: "用时 9 秒 · 读了 1 章 · 搜索了 1 次", live: false, open: "true",
+    lines: [`说：${first.text}`, "读了「渡口」", `说：${second.text}`, "在全书中搜索了「林舟」（3 处）"] }]);
+});
+
+it("keeps an open web search of the second part open at the end", async () => {
+  const { end } = await secondGroupOpen(searched(0x53, SOURCES), "搜索了 1 次");
+  const step = () => turn()!.querySelector<HTMLButtonElement>(".work-step-opens > button")!;
+  step().click();
+  await expect.poll(() => step().getAttribute("aria-expanded")).toBe("true");
+  const before = step();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章 · 搜索了 1 次");
+
+  expect({ remounted: step() !== before, open: step().getAttribute("aria-expanded"),
+    chips: turn()!.querySelector<HTMLElement>(".work-sources")!.hidden })
+    .toEqual({ remounted: true, open: "true", chips: false });
+});
+
+it("gives the focus to the Subrun line of the joined group when the drawer closes after the end", async () => {
+  const { workspace, end } = await secondGroupOpen(subrun(0x53, "completed"), "做了 1 步");
+  workspace.server.routes.set(`GET ${P}/subruns/${id(0x53)}`, () => new Response(JSON.stringify(
+    { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }), { status: 404 }));
+  const line = () => turn()!.querySelector<HTMLButtonElement>("[data-assistant-subrun]")!;
+  const before = line();
+  before.click();
+  const close = () => document.querySelector<HTMLButtonElement>(".subrun-drawer button")!;
+  await expect.poll(() => document.activeElement === close()).toBe(true);
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章");
+  close().click();
+
+  await expect.poll(() => document.activeElement === line()).toBe(true);
+  expect({ remounted: line() !== before, connected: before.isConnected }).toEqual({ remounted: true, connected: false });
+});
+
+// #2505: after the end a step that is not done is hidden (ADR 0131), and the Work Note before it stays in the list.
+it("keeps the Work Note of a step that the end hides", async () => {
+  const { give } = await sendMessage();
+  const first = note(0x61, "我先读第 3 章。");
+  const search = note(0x62, "再上网查一下。");
+  const timeline = [first, chapter(0x61), search, web(0x62, "working")];
+  give({ timeline });
+  await expect.poll(work).toEqual([first.text, "读了 1 章", search.text, "正在网上搜索「明代渡船」…"]);
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(9), timeline });
+  await expect.poll(lines).toEqual(["用时 9 秒 · 读了 1 章"]);
+  click(0);
+
+  await expect.poll(() => groups()[0]?.lines).toEqual([`说：${first.text}`, "读了「渡口」", `说：${search.text}`]);
+});
+
+// A Server of a later release can give a kind of item, or of Tool Use, that this client does not know.
+it("shows no line for a kind that the client does not know", async () => {
+  const { give } = await sendMessage();
+  give({ timeline: [{ kind: "later_kind", text: "x" }, chapter(0x71),
+    use(0x72, { kind: "later_tool", state: "done" }), keyword(0x73)] });
+
+  await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "正在处理…"]);
+  click(0);
+
+  await expect.poll(() => groups()[0]?.lines).toEqual(["读了「渡口」", "在全书中搜索了「林舟」（3 处）"]);
+});

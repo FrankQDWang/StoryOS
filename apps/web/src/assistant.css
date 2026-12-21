@@ -157,7 +157,7 @@
 .work-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-exchange .assistant-steps .work-subtask { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; }
 .work-state { flex: none; margin-left: auto; padding-left: 12px; color: var(--faint); }
-/* A Work Note (sample 13, part 1): between the groups while the Run works, and in the list of its group after the end. */
+/* A Work Note (sample 13, part 1). */
 .work-say { margin: 0 0 4px; color: var(--muted); }
 .assistant-steps li.work-say { display: block; margin: 0; font-size: var(--text-13); line-height: 1.9; }
 /* Sample 13, part 4. The link fills the chip, so the whole chip opens the page. */

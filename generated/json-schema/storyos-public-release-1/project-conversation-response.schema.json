@@ -1019,6 +1019,7 @@
               "type": "string"
             },
             "tool_call_id": {
+              "format": "uuid",
               "type": "string"
             }
           },

@@ -212,6 +212,7 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         UUID,
         &[
             "/$defs/RunTimelineItemInspect/oneOf/0/properties/tool_call_id",
+            "/$defs/RunTimelineItemInspect/oneOf/3/properties/tool_call_id",
             "/$defs/AgentRunSteeringInspect/properties/input_snapshot_id",
             "/$defs/AgentRunSteeringInspect/properties/model_attempt_id",
             "/$defs/AgentRunSteeringInspect/properties/steering_input_id",

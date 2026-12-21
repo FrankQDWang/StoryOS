@@ -121,6 +121,49 @@ fn run_reads_reject_a_malformed_memory_use_and_memory_read() {
     }
 }
 
+/// The call of a Work Note has a UUID, as the call of a Tool Use, in the Run read and in the
+/// Conversation read (#2505).
+#[test]
+fn run_reads_reject_a_work_note_with_a_malformed_call() {
+    let generated = super::tests::all_generated_files();
+    for (schema_file, wire_file, run) in [
+        ("agent-run-response.schema.json", "get-agent-run.json", ""),
+        (
+            "project-conversation-response.schema.json",
+            "get-project-conversation.json",
+            "/runs/0",
+        ),
+    ] {
+        let file = |folder: &str, name: &str| -> serde_json::Value {
+            let path = format!("generated/{folder}/storyos-public-release-1/{name}");
+            serde_json::from_slice(&generated[path.as_str()]).expect("the file is JSON")
+        };
+        let schema = file("json-schema", schema_file);
+        let validator = jsonschema::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .expect("response schema must compile");
+        let mut response = file("golden-wire", wire_file);
+        response.pointer_mut(run).expect("the Run exists")["timeline"] = serde_json::json!([{
+            "kind": "work_note", "tool_call_id": "018f0000-0000-7001-8000-000000000d62",
+            "text": "先读第三章。"
+        }]);
+        let mut malformed = response.clone();
+        *malformed
+            .pointer_mut(&format!("{run}/timeline/0/tool_call_id"))
+            .expect("the field exists") = serde_json::json!("not-a-uuid");
+
+        assert_eq!(
+            [
+                validator.is_valid(&response),
+                validator.is_valid(&malformed)
+            ],
+            [true, false],
+            "{schema_file}"
+        );
+    }
+}
+
 /// A request of each form that the contract had before the form `version` keeps its bytes and
 /// its digest. The digests are those of the contract before the change (#2403).
 #[test]
