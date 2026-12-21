@@ -2,8 +2,10 @@
 //!
 //! Each digest is `sha256:` and the hex SHA-256 of the `canonical_json` text of a value: the
 //! canonicalization of the Wire Payload Projections. The input schema digest covers the complete
-//! schema, as the Discovery Record gives it. The input contract digest covers the same schema
-//! without its `description` keywords. The provenance digest covers the tool description and the
+//! schema, as the Discovery Record gives it. The input contract digest covers only the part of
+//! the schema that a request of StoryOS depends on (ADR 0141): the schema of each argument that
+//! the Registration sends, without its `description` keywords, and each required property that a
+//! request does not always send. The provenance digest covers the tool description and the
 //! annotations. Descriptions and annotations are untrusted descriptive provenance, so a change
 //! of only them is not drift.
 
@@ -126,8 +128,20 @@ pub enum ContractCheck {
     /// Only descriptive provenance changed: the server version, a tool description, or an
     /// annotation. The revision stays active.
     ProvenanceChange,
+    /// The input schema of an approved tool changed, and the arguments that the Registration
+    /// sends still fit it. The revision stays active, and the Worker records each change.
+    InputSchemaChange(Vec<InputSchemaChange>),
     /// Tool Contract Drift. The revision becomes quarantined.
     Drift(Vec<ContractDifference>),
+}
+
+/// One changed input schema that is not drift.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InputSchemaChange {
+    /// The server name of the approved tool.
+    pub tool: &'static str,
+    /// The digest of the observed complete input schema.
+    pub observed: String,
 }
 
 /// One difference of the pinned contract. A tool that the Registration does not list is not a

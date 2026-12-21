@@ -456,6 +456,26 @@ pub enum ServerArguments {
 }
 
 impl ServerArguments {
+    /// The argument names that each request sends.
+    pub fn always_sent(&self) -> Vec<&'static str> {
+        match self {
+            Self::Search { query, goal, .. } => {
+                [Some(*query), *goal].into_iter().flatten().collect()
+            }
+            Self::Fetch { urls } => vec![*urls],
+        }
+    }
+
+    /// Each argument name that a request can send. A search sends its result count only when
+    /// the intake has one.
+    pub fn sent(&self) -> Vec<&'static str> {
+        let mut names = self.always_sent();
+        if let Self::Search { result_count, .. } = self {
+            names.push(*result_count);
+        }
+        names
+    }
+
     /// The server arguments of an intake. `None` when the intake is of another operation.
     pub fn map(&self, intake: &ToolIntake) -> Option<Map<String, Value>> {
         let mut arguments = Map::new();

@@ -511,3 +511,59 @@ async fn a_protocol_revision_with_a_null_character_quarantines_and_settles() {
         )
     );
 }
+
+/// An optional input that StoryOS does not send is a recorded change, not drift (ADR 0141).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_added_optional_input_keeps_the_revision_active_and_the_call_settles() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = reply(
+        0,
+        json!({"content": [{"type": "text", "text": RESULT}], "isError": false}),
+    );
+    let added = exa_tools(|tools| {
+        tools[0]["inputSchema"]["properties"]["category"] = json!({"type": "string"});
+    });
+    let (mcp_base, mcp) = destination(mcp_replies(added, Some(call))).await;
+    let (scope, run_id) = tool_run(&store, &admin, "dcd", &mcp_base).await;
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    let tools = Hooked {
+        admin: &admin,
+        after_prepare: String::new(),
+        after_exchange: String::new(),
+    };
+    complete_agent_run_with_tools(
+        &store,
+        &adapter(),
+        &tools,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await
+    .unwrap();
+    let lifecycle: String = admin
+        .query_one(
+            "SELECT lifecycle FROM storyos.tool_registration_revisions
+              WHERE tool_registration_revision = $1::text::uuid",
+            &[&EXA_TOOL_REGISTRATION.revision],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let facts = tool_facts(&admin, &run_id).await;
+
+    assert_eq!(
+        (
+            lifecycle,
+            facts["tool_call"]["state"].clone(),
+            mcp.await.unwrap(),
+        ),
+        (
+            "active".to_owned(),
+            json!("settled"),
+            vec![POST.to_owned(); 4]
+        )
+    );
+}

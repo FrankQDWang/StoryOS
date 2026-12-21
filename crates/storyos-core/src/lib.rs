@@ -473,8 +473,9 @@ pub use tool_loop_profile::{
     HOST_FAKE_TOOL_LOOP_MAPPING_REVISION, HOST_FAKE_TOOL_LOOP_REGISTRATION,
 };
 pub use tool_registration::{
-    ContractCheck, ContractDifference, MCP_STREAMABLE_HTTP_ADAPTER_REVISION, RegisteredTool,
-    ToolCallRefusal, ToolRegistration, ToolRegistrationKind, ToolRegistrationLifecycle,
+    ContractCheck, ContractDifference, InputSchemaChange, MCP_STREAMABLE_HTTP_ADAPTER_REVISION,
+    RegisteredTool, ToolCallRefusal, ToolRegistration, ToolRegistrationKind,
+    ToolRegistrationLifecycle,
 };
 pub use tool_result::{
     BoundedToolResult, TOOL_RESULT_SOURCE_TAG_INSTRUCTION, ToolResultProjection, Unavailability,

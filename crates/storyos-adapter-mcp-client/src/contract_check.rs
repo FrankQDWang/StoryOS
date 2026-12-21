@@ -1,9 +1,11 @@
 //! The Tool Contract Drift check of a fresh Tool Discovery Record against a pinned Tool
-//! Registration revision. The Worker runs it before each dispatch (S5-03); Project enablement
-//! reads the pinned active Registration and runs no discovery.
+//! Registration revision (ADR 0141). The Worker runs it before each dispatch (S5-03); Project
+//! enablement reads the pinned active Registration and runs no discovery.
 
-use serde_json::{Value, json};
-use storyos_core::{ContractCheck, ContractDifference, ToolRegistration};
+use serde_json::{Map, Value, json};
+use storyos_core::{
+    ContractCheck, ContractDifference, InputSchemaChange, ServerArguments, ToolRegistration,
+};
 
 use crate::ToolDiscoveryRecord;
 use crate::record::digest;
@@ -13,9 +15,12 @@ type Difference = fn(String, String) -> ContractDifference;
 impl ToolDiscoveryRecord {
     /// Compares this record with a pinned revision. A tool that the Registration does not list
     /// stays uncallable and is not a difference. A record of another protocol revision has no
-    /// tool list, so only its identity differences are named.
+    /// tool list, so only its identity differences are named. A changed input schema is drift
+    /// only when its input contract changed; each other change of it is an
+    /// `InputSchemaChange`.
     pub fn check(&self, registration: &ToolRegistration) -> ContractCheck {
         let mut differences = Vec::new();
+        let mut changes = Vec::new();
         let identities: [(&str, &str, Difference); 3] = [
             (
                 registration.server_url,
@@ -51,9 +56,12 @@ impl ToolDiscoveryRecord {
                 continue;
             };
             if observed.input_schema_digest != pinned.input_schema_digest {
-                let contract = digest(&without_descriptions(&observed.input_schema));
+                let contract = input_contract_digest(&observed.input_schema, &pinned.arguments);
                 if contract == pinned.input_contract_digest {
-                    provenance_changed = true;
+                    changes.push(InputSchemaChange {
+                        tool: pinned.name,
+                        observed: observed.input_schema_digest.clone(),
+                    });
                 } else {
                     differences.push(ContractDifference::InputSchema {
                         tool: tool.clone(),
@@ -78,12 +86,42 @@ impl ToolDiscoveryRecord {
         }
         if !differences.is_empty() {
             ContractCheck::Drift(differences)
+        } else if !changes.is_empty() {
+            ContractCheck::InputSchemaChange(changes)
         } else if provenance_changed {
             ContractCheck::ProvenanceChange
         } else {
             ContractCheck::Unchanged
         }
     }
+}
+
+/// The digest of the part of an input schema that a request of StoryOS depends on: the schema of
+/// each argument that the Registration can send, without its descriptions (`null` when the
+/// schema has no such property), and each required property that a request does not always
+/// send. A request still fits each other change of the schema.
+pub(crate) fn input_contract_digest(schema: &Value, arguments: &ServerArguments) -> String {
+    let properties: Map<String, Value> = arguments
+        .sent()
+        .into_iter()
+        .map(|name| {
+            let property = schema.get("properties").and_then(|named| named.get(name));
+            (
+                name.to_owned(),
+                property.map_or(Value::Null, without_descriptions),
+            )
+        })
+        .collect();
+    let always_sent = arguments.always_sent();
+    let unsent_required: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| !always_sent.contains(name))
+        .collect();
+    digest(&json!({"properties": properties, "unsent_required": unsent_required}))
 }
 
 /// A schema without its `description` keywords. The keys of a property map are names, and an

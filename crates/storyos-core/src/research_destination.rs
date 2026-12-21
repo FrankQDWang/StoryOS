@@ -30,18 +30,18 @@ pub const RESEARCH_TOOL_OFFER: ResearchToolOffer = ResearchToolOffer {
     account_boundary: EXA_ACCOUNT_BOUNDARY,
 };
 
-/// The Exa Registration of the Discovery Record `docs/research/exa-mcp-discovery-2026-11-03.md`.
-/// It approves only `web_search_exa` and `web_fetch_exa`; `agent_run`,
+/// The Exa Registration of the Discovery Record `docs/research/exa-mcp-discovery-2026-12-21.md`.
+/// It approves only `web_search_exa` and `web_fetch_exa`; `agent_run`, `agent_run_status`,
 /// `web_search_advanced_exa`, and each later tool stay uncallable. The server requires
 /// `objective` on a search, and the Registration derives it from the query.
 pub const EXA_TOOL_REGISTRATION: ToolRegistration = ToolRegistration {
     id: "web_research",
-    revision: "018f0000-0000-7001-8000-0000000e0001",
+    revision: "018f0000-0000-7001-8000-0000000e0002",
     kind: ToolRegistrationKind::McpRemote,
     server_url: EXA_MCP_SERVER_URL,
     server_name: "exa-search-server",
     protocol_revision: "2025-11-25",
-    server_version: "3.5.0",
+    server_version: "3.7.0",
     adapter_revision: MCP_STREAMABLE_HTTP_ADAPTER_REVISION,
     tools: &[
         RegisteredTool {
@@ -54,7 +54,7 @@ pub const EXA_TOOL_REGISTRATION: ToolRegistration = ToolRegistration {
             },
             result_format: ResultFormat::TitledEntries,
             input_schema_digest: "sha256:ea70b6dbd4ca5363f0ac82944520016e45d810ecfa332c39aa1c6ece65f2e4df",
-            input_contract_digest: "sha256:0653bc2961e1ce90bd0ca07a029a919f31dab615ec2a7ac3850879f3cc4ea87f",
+            input_contract_digest: "sha256:d6ecc947e29c3b9e3c640477bd32af7bbaf19cfe8e486b004f41f4e86e1325c5",
             output_schema_digest: None,
             provenance_digest: "sha256:bf787e0038f10ddaccd1dbd6b85db005c27a48cf5f1983ba7cea76f53e800ef7",
         },
@@ -63,10 +63,10 @@ pub const EXA_TOOL_REGISTRATION: ToolRegistration = ToolRegistration {
             spec: &WEB_FETCH_TOOL_SPEC,
             arguments: ServerArguments::Fetch { urls: "urls" },
             result_format: ResultFormat::PageBlocks,
-            input_schema_digest: "sha256:d72ee7687517df49ee4374713985811b9a87c252590b2ef26c9218786b0f805b",
-            input_contract_digest: "sha256:1e44be9a7159e1a2e95b5214dc238706a3bf834b72290530d889c4d53513aaf0",
+            input_schema_digest: "sha256:82b082d44840f7fbc9baa54818c7f22763ae572f0f43b74993e1d1b673de7840",
+            input_contract_digest: "sha256:9f10f23b715610affe9e0a87ee526f171d556ab336cde415b624d11c31f38483",
             output_schema_digest: None,
-            provenance_digest: "sha256:da47e485bad2c59a80504436f5c831c1c6b8cca7ab511c75e0ac33f8af027595",
+            provenance_digest: "sha256:1f2a74c4f33a7bdda1cbd8e53afa27c8201d644f14e0ed34aa27f9cd3d6b9587",
         },
     ],
 };
