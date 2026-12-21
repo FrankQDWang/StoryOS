@@ -4,7 +4,7 @@ import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import {
   groupLabel, liveWords, stepLine, workGroups, workingStep, workTime, type WorkGroup, type WorkStep,
 } from "./run-work.ts";
-import { SubrunDrawer, type RunAnswers } from "./subrun-list.tsx";
+import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
 import { FoldSymbol, StepSymbol } from "./ui-symbols.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
@@ -28,13 +28,15 @@ function LiveText({ step }: { step: WorkStep | undefined }) {
 }
 
 /** One line for each step of an open group. A Subrun line opens the drawer with its steps. */
-function StepLines({ group, id, open, onSubrun }: {
+function StepLines({ group, id, line: label, open, onSubrun }: {
   group: WorkGroup;
   id: string;
+  /** The identity of the line of the group, which names the list. */
+  line: string;
   open: boolean;
   onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
 }) {
-  return <ul id={id} aria-label="助手的步骤" data-assistant-tool-uses="" hidden={!open}>
+  return <ul id={id} aria-labelledby={label} data-assistant-tool-uses="" hidden={!open}>
     {group.steps.map((step) => {
       const line = stepLine(step);
       return step.kind === "tool_use"
@@ -43,7 +45,7 @@ function StepLines({ group, id, open, onSubrun }: {
         </li>
         : <li key={step.key}>
           <button type="button" className="work-subtask" data-assistant-subrun="" data-subrun-state={step.subrun.state}
-            onClick={(event) => onSubrun(step.subrun.subrun_id, event.currentTarget)}>
+            aria-label={`${line.text}，${line.state ?? ""}`} onClick={(event) => onSubrun(step.subrun.subrun_id, event.currentTarget)}>
             <StepMark step={step} /><span className="work-text">{line.text}</span>
             <span className="work-state">{line.state}</span>
           </button>
@@ -62,14 +64,14 @@ function Group({ group, label, live, open, onToggle, onSubrun }: {
   onSubrun: (subrunId: string, line: HTMLButtonElement) => void;
 }) {
   const list = useId();
+  const line = useId();
   return <div className="assistant-steps">
     {live === undefined
-      ? <button type="button" aria-expanded={open} aria-controls={list} data-assistant-steps="" onClick={onToggle}>
-        {label}<FoldSymbol />
-      </button>
-      : <button type="button" className="work-live" aria-expanded={open} aria-controls={list}
+      ? <button type="button" id={line} aria-expanded={open} aria-controls={list} data-assistant-steps=""
+        onClick={onToggle}>{label}<FoldSymbol /></button>
+      : <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
         data-assistant-run-status="" onClick={onToggle}><LiveText step={live} /></button>}
-    <StepLines group={group} id={list} open={open} onSubrun={onSubrun} />
+    <StepLines group={group} id={list} line={line} open={open} onSubrun={onSubrun} />
   </div>;
 }
 

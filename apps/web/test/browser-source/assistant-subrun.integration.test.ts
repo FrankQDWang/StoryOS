@@ -7,7 +7,7 @@ import sourcesFixture from "../../../../generated/golden-wire/storyos-public-rel
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import { RunWorkList } from "../../src/run-work-list.tsx";
-import { runAnswers } from "../../src/subrun-list.tsx";
+import { runAnswers } from "../../src/subrun-drawer.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -235,6 +235,12 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
       await act(async () => { (element as HTMLElement).click(); });
       await settle();
     },
+    /** Opens the drawer of the first Subrun line of `turn`, after its group opens. */
+    async openSubrun(turn: Element | null = current()) {
+      const line = await openedLine(turn);
+      await act(async () => { line!.click(); });
+      await settle();
+    },
     async key(key: string) {
       await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
       await settle();
@@ -255,6 +261,17 @@ afterEach(() => {
   const used = watches.splice(0);
   expect(used.map((watch) => watch.open)).toEqual(used.map(() => 0));
 });
+
+/**
+ * Opens the group of the first Subrun line of `turn` when it is closed, as the author does, and gives the line. A line
+ * of a closed group is hidden, and the author cannot click it.
+ */
+async function openedLine(turn: Element | null | undefined) {
+  const line = turn?.querySelector<HTMLElement>("[data-assistant-subrun]");
+  const group = line?.closest(".assistant-steps")?.querySelector<HTMLElement>(":scope > button");
+  if (group?.getAttribute("aria-expanded") === "false") await act(async () => { group.click(); });
+  return line;
+}
 
 /** The state words, the text, and the state attribute of each Subrun line. */
 function shownCards(cards: Element[]) {
@@ -383,7 +400,7 @@ it("gives the state text of each state, with the RunStep in work of a working Su
       [read("claimed", { subruns: [{ subrun_id: subrun, title: "通读前五章", state }] })],
       { records: { [subrun]: [record(subrun, state, stepCount, [])] } });
     try {
-      await shown.click(shown.cards()[0]);
+      await shown.openSubrun();
       shownStates.push([shownDrawer(shown.drawer())[1], shown.drawer()?.querySelectorAll("section").length]);
       expect(shown.unexpected).toEqual([]);
     } finally {
@@ -417,11 +434,11 @@ it("reads the record again at each Run answer while the Subrun works, and stops 
       return shown.requests.slice(before).sort();
     };
     const closeDrawer = () => shown.click(shown.drawer()?.querySelector("button"));
-    const perStep = [await sent(shown.tick), await sent(() => shown.click(shown.cards()[0]))];
+    const perStep = [await sent(shown.tick), await sent(() => shown.openSubrun())];
     const records = [shownRecord()];
     perStep.push(await sent(shown.tick));
     records.push(shownRecord());
-    perStep.push(await sent(closeDrawer), await sent(shown.tick), await sent(() => shown.click(shown.cards()[0])));
+    perStep.push(await sent(closeDrawer), await sent(shown.tick), await sent(() => shown.openSubrun()));
     records.push(shownRecord());
     perStep.push(await sent(shown.tick));
     records.push(shownRecord());
@@ -448,7 +465,7 @@ it("moves the focus through each control of the drawer and keeps it in the drawe
     entry(0x2f, "completed")] })],
   { records: { [subrun]: [record(subrun, "completed", 1, [], "灯在[渡口](https://example.org/a)。")] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     const drawer = shown.drawer()!;
     const name = () => document.activeElement === drawer ? "drawer"
       : drawer.contains(document.activeElement) ? document.activeElement!.textContent : "outside";
@@ -476,7 +493,7 @@ it("does nothing with a key while a modal card is open above the drawer", async 
   const card = document.createElement("dialog");
   card.innerHTML = '<button type="button">离开</button><button type="button">留下</button>';
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     document.body.append(card);
     card.showModal();
     const [leave, stay] = [...card.querySelectorAll("button")];
@@ -503,7 +520,7 @@ it("keeps the last record after a read that fails with the status 503, and reads
     const shown = await renderPanel(RUNS[6]!, [read("claimed", { subruns: [entry(0x29, "working")] })],
       { records: { [working]: [record(working, "working", 0, first), UNAVAILABLE, record(working, "working", 1, second)] } });
     try {
-      await shown.click(shown.cards()[0]);
+      await shown.openSubrun();
       const states = [shownDrawer(shown.drawer()).slice(1)];
       await shown.tick();
       // The second read fails. The drawer has a record, so it keeps the state text and shows no sentence.
@@ -533,7 +550,7 @@ it("sends no Subrun read while 30 seconds pass with no Run answer", () => withCl
   const shown = await renderPanel(id(0x60), [read("claimed", { subruns: [entry(0x36, "working")] })],
     { records: { [subrun]: [record(subrun, "working", 0, FIRST)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.advance(30_000);
 
     expect([shown.subrunReads(subrun), shown.watch.open, shown.unexpected]).toEqual([1, 1, []]);
@@ -547,7 +564,7 @@ it("starts exactly one Subrun read for one new Run answer, and shows its new ste
   const shown = await renderPanel(id(0x61), [read("claimed", { subruns: [entry(0x37, "working")] })],
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), record(subrun, "working", 1, SECOND)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.tick();
 
     expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[3], shown.unexpected])
@@ -563,7 +580,7 @@ it("gives exactly one more Subrun read after a held read for three Run answers d
   const shown = await renderPanel(id(0x62), [read("claimed", { subruns: [entry(0x38, "working")] })],
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), second, record(subrun, "working", 2, THIRD)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.tick();
     for (let answer = 0; answer < 3; answer += 1) await shown.tick();
     const during = shown.subrunReads(subrun);
@@ -589,7 +606,7 @@ it("gives one more Subrun read for the Run answers before the end of a read that
       read("completed", { subruns: [entry(0x43, "completed")] })],
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), second, record(subrun, "working", 2, THIRD)] } });
     try {
-      await shown.click(shown.cards()[0]);
+      await shown.openSubrun();
       await shown.tick();
       await act(async () => {
         shown.watch.last.send(...shown.events(3));
@@ -613,7 +630,7 @@ it("starts one Subrun read and one more read after it for two Run answers in one
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), record(subrun, "working", 1, SECOND),
       record(subrun, "working", 2, THIRD)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.tick(2);
 
     expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[3], shown.unexpected])
@@ -630,10 +647,10 @@ it("aborts the open Subrun read when the drawer closes, and its outcome changes 
   const shown = await renderPanel(id(0x69), [read("claimed", { subruns: [entry(0x3f, "working")] })],
     { records: { [subrun]: [first, record(subrun, "working", 1, SECOND)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.click(shown.drawer()?.querySelector("button"));
     const closed = shown.signals.map((signal) => signal?.aborted);
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await act(async () => { first.release(); });
     await shown.advance(30_000);
 
@@ -649,7 +666,7 @@ it("removes the wait of the read again when the drawer closes, and no read start
   const shown = await renderPanel(id(0x6a), [read("claimed", { subruns: [entry(0x41, "working")] })],
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), UNAVAILABLE, record(subrun, "working", 1, SECOND)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.tick();
     const failed = shown.subrunReads(subrun);
     await shown.click(shown.drawer()?.querySelector("button"));
@@ -669,7 +686,7 @@ it("starts no read before the read again after a failed read that had a Run answ
     const shown = await renderPanel(id(0x6b), [read("claimed", { subruns: [entry(0x42, "working")] })],
       { records: { [subrun]: [record(subrun, "working", 0, FIRST), failed, record(subrun, "working", 1, SECOND)] } });
     try {
-      await shown.click(shown.cards()[0]);
+      await shown.openSubrun();
       await shown.tick();
       await shown.tick();
       await act(async () => { failed.release(); });
@@ -697,7 +714,7 @@ it.each([
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), ...failures,
       record(subrun, "completed", 1, FIRST, "灯在渡口。")] } });
     try {
-      await shown.click(shown.cards()[0]);
+      await shown.openSubrun();
       await shown.tick();
       const ended = { open: shown.watch.open, reads: shown.subrunReads(subrun) };
       await shown.advance(999);
@@ -732,7 +749,7 @@ it("waits 1, 2, 4, 8, and 8 s before each read again, and an answer sets the wai
       return steps;
     };
     try {
-      await shown.click(shown.cards()[0]);
+      await shown.openSubrun();
       await shown.tick();
       const waits = await measure([1_000, 2_000, 4_000, 8_000, 8_000]);
       await shown.tick();
@@ -750,7 +767,7 @@ it("stops the reads of the drawer at the status 404 and keeps the last record", 
   const shown = await renderPanel(id(0x64), [read("claimed", { subruns: [entry(0x3a, "working")] })],
     { records: { [subrun]: [record(subrun, "working", 0, FIRST), NOT_FOUND, record(subrun, "working", 1, SECOND)] } });
   try {
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     await shown.tick();
     await shown.advance(60_000);
     await shown.tick();
@@ -770,7 +787,7 @@ it("starts one Subrun read for the Run answer of the recovery after the Run Watc
   try {
     // The Run Watch gave an event, so the recovery after its end starts at once.
     await shown.tick();
-    await shown.click(shown.cards()[0]);
+    await shown.openSubrun();
     const before = shown.requests.length;
     await act(async () => { shown.watch.last.end(); });
     await shown.settle();
@@ -796,7 +813,7 @@ it.each([
       records: { [subrun]: [kind === "a record" ? record(subrun, "working", 0, FIRST) : UNAVAILABLE] } });
     try {
       const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
-      await shown.click(shown.cards(turn)[0]);
+      await shown.openSubrun(turn);
       await shown.tick();
       await shown.tick();
       await shown.advance(30_000);
@@ -866,7 +883,8 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
     panel, requests, unexpected, show, advance, signals,
     drawer: () => document.querySelector("[data-subrun-drawer]"),
     async open() {
-      await act(async () => { panel.host.querySelector<HTMLElement>("[data-assistant-subrun]")!.click(); });
+      const line = await openedLine(panel.host);
+      await act(async () => { line!.click(); });
       await settle();
     },
   };

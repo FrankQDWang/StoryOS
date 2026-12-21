@@ -11,8 +11,8 @@ export const SendSymbol = () => <svg {...symbol} width="16" height="16">
 </svg>;
 
 /** The spark of a Skill. With `name`, the spark is an image with that name. */
-export const SkillSymbol = ({ name }: { name?: string }) => <svg {...symbol}
-  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width="12" height="12">
+export const SkillSymbol = ({ name, size = 12 }: { name?: string; size?: number }) => <svg {...symbol}
+  {...name === undefined ? {} : { role: "img", "aria-label": name, "aria-hidden": undefined }} width={size} height={size}>
   <path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor" />
 </svg>;
 
@@ -71,7 +71,8 @@ export const PanelSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M10 3v10" {...line} />
 </svg>;
 
-export const SearchSymbol = () => <svg {...symbol} viewBox="0 0 20 20" width="15" height="15">
+export const SearchSymbol = ({ size = 15 }: { size?: number } = {}) => <svg {...symbol} viewBox="0 0 20 20"
+  width={size} height={size}>
   <circle cx="8" cy="8" r="5.5" {...line} />
   <path d="m12 12 5 5" {...line} />
 </svg>;
@@ -187,7 +188,7 @@ export const CreateBelowSymbol = () => <svg {...symbol} width="15" height="15">
 </svg>;
 
 /** 创建章: a page. */
-export const ChapterSymbol = () => <svg {...symbol} width="15" height="15">
+export const ChapterSymbol = ({ size = 15 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
   <path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" {...line} />
 </svg>;
 
@@ -227,17 +228,15 @@ export const BoxPartSymbol = () => <svg {...symbol} width="10" height="10">
 export const StepSymbol = ({ kind }: { kind: ToolUseKind }) => {
   switch (kind) {
     case "chapter_read":
-      return <svg {...symbol} width="14" height="14"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" {...line} /></svg>;
+      return <ChapterSymbol size={14} />;
     case "keyword_search":
     case "hybrid_search":
     case "memory_search":
-      return <svg {...symbol} viewBox="0 0 20 20" width="14" height="14">
-        <circle cx="8" cy="8" r="5.5" {...line} /><path d="m12 12 5 5" {...line} />
-      </svg>;
+      return <SearchSymbol size={14} />;
     case "memory_read":
       return <MemorySymbol size={14} />;
     case "skill_load":
-      return <SkillSymbol />;
+      return <SkillSymbol size={14} />;
     case "web_search":
       return <svg {...symbol} width="14" height="14">
         <circle cx="8" cy="8" r="5.7" {...line} />

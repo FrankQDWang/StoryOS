@@ -126,15 +126,15 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     const live = turn.locator("[data-assistant-run-status]");
     await shown(live.locator(".work-text"), "正在做子任务「读当前章」…");
     await live.click();
-    const card = turn.locator("[data-assistant-subrun]");
-    await expect(card).toHaveAttribute("data-subrun-state", "working");
-    await shown(card.locator(".work-state"), "进行中");
-    await shown(card.locator(".work-text"), "子任务：读当前章");
+    const line = turn.locator("[data-assistant-subrun]");
+    await expect(line).toHaveAttribute("data-subrun-state", "working");
+    await shown(line.locator(".work-state"), "进行中");
+    await shown(line.locator(".work-text"), "子任务：读当前章");
     const working = (await inspectRun(server.baseUrl, setup, delegated.runId)).subruns?.[0];
     assert.ok(working !== undefined && working.state === "working");
     const brief = (await getSubrun({ baseUrl: server.baseUrl, fetchImpl: setup.fetchImpl, projectId: project,
       subrunId: working.subrun_id })).brief;
-    await card.click();
+    await line.click();
     const drawer = page.getByRole("dialog", { name: "子任务记录" });
     const state = drawer.locator("[data-subrun-drawer-state]");
     const sections = drawer.locator("section");
@@ -167,9 +167,9 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await expect(drawer).toHaveCount(0);
     await ended(delegated.runId);
     // The group stays open after the end, and its folded line starts with the time of the work.
-    await expect(card).toHaveAttribute("data-subrun-state", "completed");
-    await shown(card.locator(".work-state"), "已完成");
-    await shown(card.locator(".work-text"), "子任务：读当前章");
+    await expect(line).toHaveAttribute("data-subrun-state", "completed");
+    await shown(line.locator(".work-state"), "已完成");
+    await shown(line.locator(".work-text"), "子任务：读当前章");
     await expect(turn.locator("[data-assistant-steps]")).toHaveText(/^用时 \d+ 秒 · 做了 1 步$/);
     const delegatedAnswer = subrunRun.results?.[0];
     assert.ok(delegatedAnswer?.kind === "answer" && delegatedAnswer.text.includes(subrun.answer));

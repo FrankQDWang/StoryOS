@@ -471,15 +471,19 @@ it("shows the groups and the time of the work of each row of an opened Conversat
   const [first, second] = RUNS.slice(0, 2).map((stored) => stored.runId) as [string, string];
   const read = { kind: "chapter_read", state: "done", number: 1, chapter_id: CHAPTER, title: "渡口" };
   const search = { kind: "web_search", state: "done", query: "明代渡船" };
+  // A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
+  const input = { steering_input_id: id("ec2"), input_position: "1", author_message: "Shorter, please.",
+    input_snapshot_id: id("ec4"), model_attempt_id: id("ec5") };
   const panel = await openPanel({ conversations: [A], shown: {
     [first]: { tool_uses: [read] },
-    [second]: { tool_uses: [read, search], ended_at: "2026-11-27T09:31:12.000Z", timeline: [
+    [second]: { tool_uses: [read, search], steering_inputs: [input], ended_at: "2026-11-27T09:31:12.000Z", timeline: [
       { kind: "tool_use", tool_call_id: id("ec1"), tool_use: read },
-      { kind: "steering_input", steering_input: { steering_input_id: id("ec2"), input_position: "1",
-        author_message: "Shorter, please.", input_snapshot_id: null, model_attempt_id: null } },
+      { kind: "steering_input", steering_input: input },
       { kind: "tool_use", tool_call_id: id("ec3"), tool_use: search }] } } });
   await panel.select(A);
-  await expect.poll(() => panel.exchanges()).toEqual(A_SHOWN);
+  // The second turn shows its Steering Input (#2501 gives its place among the groups).
+  await expect.poll(() => panel.exchanges()).toEqual([A_SHOWN[0], ["A second", "Shorter, please.", "Answer to A second"],
+    A_SHOWN[2]]);
   const lines = (runId: string) => [...panel.host.querySelectorAll(`[data-assistant-history-run="${runId}"] `
     + "[data-assistant-steps]")].map((line) => line.textContent);
 

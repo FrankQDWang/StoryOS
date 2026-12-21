@@ -144,14 +144,16 @@ it.each([
     }
 
     const working = { status: "正在处理…", results: ["已联网搜索：tide tables"], answer: null, bold: null, changes: [] };
-    // No status line shows above a text that grows (ADR 0143).
+    // No status line shows above a text that grows. A read with no text, or with empty text, keeps the text of the
+    // earlier request, and the line `正在处理…` shows above that kept text (ADR 0143).
     const first = { ...working, status: null, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
+    const kept = { ...first, status: "正在处理…" };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [
         working,
         first,
-        first,
-        first,
+        kept,
+        kept,
         { ...first, answer: "I revise the passage and keep the voice.", bold: null,
           changes: ["Keep the quiet pace.", "Wi"] },
         { status: null, results, answer: null, bold: null, changes: [] },

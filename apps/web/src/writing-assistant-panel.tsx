@@ -29,7 +29,7 @@ import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
-import { runAnswers } from "./subrun-list.tsx";
+import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import { PROCESSING_WORDS, RunWorkList } from "./run-work-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
@@ -215,7 +215,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+  const { reference, shownSend, run, textGrows, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -605,15 +605,16 @@ export function WritingAssistantPanel({
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
-              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
-                record with open exits that is not settled is a record that the search did not find, so the panel says
-                nothing about whether its message went (#2177). */}
               {/* The plan is below the work while the Run works, and above it after the Run ends (ADR 0103). The
                 work keeps its place in the tree, so an open group and an open Subrun drawer stay at the end. */}
               {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
-              {/* The live line is at the end of the work; no status line shows above a text that grows (ADR 0143). */}
+              {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
+                above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} answers={answers}
-                processing={waiting && preview?.answer === undefined && (preview?.changes.length ?? 0) === 0} />}
+                processing={waiting && !(textGrows && currentRun === run)} />}
+              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
+                record with open exits that is not settled is a record that the search did not find, so the panel says
+                nothing about whether its message went (#2177). */}
               {currentRun !== undefined || !waiting ? null
                 : shownOpening !== undefined && (newestRow === undefined || !rowRunWorks(newestRow.status))
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>

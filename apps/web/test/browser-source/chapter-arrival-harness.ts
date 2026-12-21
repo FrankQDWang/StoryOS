@@ -162,6 +162,8 @@ export function arrivalServer() {
     otherProjects: [] as { project_scope: { owner_user_id: string; project_id: string }; title: string;
       revision: string; open: { kind: "empty" }; archived: boolean }[],
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
+    /** The identity of each next Run that `admitRuns` admits. With no item, the Run is `RUN`. */
+    runIds: [] as string[],
     sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     // The query of each search, and the completeness of its answer.
@@ -488,7 +490,8 @@ export function arrivalServer() {
           reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
     }
     // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
-    // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run `RUN`.
+    // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run of the next item of
+    // `runIds`, or else `RUN`.
     if (name === RUN_START && server.acceptRuns) {
       server.runRequests.push({ body: JSON.parse(String(init?.body)) as Record<string, unknown>,
         answered: [...server.answered] });
@@ -496,11 +499,12 @@ export function arrivalServer() {
       // As the Server answers: the correlation ID of the request, and one Run and Conversation in each field.
       const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
       const conversation = agentRunFixture.conversation_id;
-      server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed", decision: { kind: "absent" } };
+      const runId = server.runIds.shift() ?? RUN;
+      server.run = { ...agentRunFixture, project_scope: scope, run_id: runId, status: "claimed", decision: { kind: "absent" } };
       return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
         project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
-        operation_ref: { kind: "agent_run", run_id: RUN },
-        effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
+        operation_ref: { kind: "agent_run", run_id: runId },
+        effect: { ...createRunFixture.effect, run_id: runId, conversation_id: conversation } }, 202);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
     // The fake applies a cancellation of the Run.

@@ -74,19 +74,34 @@ export function workingStep(group: WorkGroup): WorkStep | undefined {
   return [...group.steps].reverse().find(works);
 }
 
-/** The Run Timeline of `run`. A record with no list (a read before the list) gives its Tool Uses, then its Subruns. */
-function timeline(run: ShownRun): readonly (RunTimelineItemInspect | WorkStep)[] {
-  if (run.timeline !== undefined) return run.timeline;
-  return [
-    ...(run.tool_uses ?? []).map((use, index): WorkStep => ({ kind: "tool_use", key: `tool-use:${index}`, use })),
-    ...(run.subruns ?? []).map((subrun): WorkStep => ({ kind: "subrun", key: subrun.subrun_id, subrun })),
-  ];
+/** A step of the Run Timeline, or the break between two groups: an item of another kind. */
+type TimelinePart = WorkStep | { kind: "break" };
+
+/**
+ * The steps and the breaks of the Run Timeline of `run`. A record with no list (a read before the list) gives its Tool
+ * Uses, then its Subruns, with no break.
+ */
+function timelineParts(run: ShownRun): TimelinePart[] {
+  if (run.timeline === undefined) {
+    return [
+      ...(run.tool_uses ?? []).map((use, index): WorkStep => ({ kind: "tool_use", key: `tool-use:${index}`, use })),
+      ...(run.subruns ?? []).map((subrun): WorkStep => ({ kind: "subrun", key: subrun.subrun_id, subrun })),
+    ];
+  }
+  return run.timeline.map((item: RunTimelineItemInspect): TimelinePart => {
+    switch (item.kind) {
+      case "tool_use": return { kind: "tool_use", key: item.tool_call_id, use: item.tool_use };
+      case "subrun": return { kind: "subrun", key: item.subrun.subrun_id, subrun: item.subrun };
+      case "steering_input": return { kind: "break" };
+    }
+  });
 }
 
 /**
  * The groups of the steps of `run`: the Tool Uses and the Subrun entries between two items of another kind of its Run
  * Timeline. After the Run settles, a group has only its done Tool Uses, and the read of an entry that the answer used
- * is in the memory line and not in a group (ADR 0131).
+ * is in the memory line and not in a group (ADR 0131). The key of a group is the key of its first step before that
+ * filter, so a group keeps its key, and an open group stays open, when the Run settles.
  */
 export function workGroups(run: ShownRun): WorkGroup[] {
   const settled = settledRun(run);
@@ -96,16 +111,13 @@ export function workGroups(run: ShownRun): WorkGroup[] {
   const groups: WorkGroup[] = [];
   let steps: WorkStep[] = [];
   const close = () => {
-    if (steps.length > 0) groups.push({ key: steps[0]!.key, steps });
+    const kept = steps.filter(shown);
+    if (kept.length > 0) groups.push({ key: steps[0]!.key, steps: kept });
     steps = [];
   };
-  for (const item of timeline(run)) {
-    const step: WorkStep | undefined = "key" in item ? item
-      : item.kind === "tool_use" ? { kind: "tool_use", key: item.tool_call_id, use: item.tool_use }
-        : item.kind === "subrun" ? { kind: "subrun", key: item.subrun.subrun_id, subrun: item.subrun }
-          : undefined;
-    if (step === undefined) close();
-    else if (shown(step)) steps.push(step);
+  for (const part of timelineParts(run)) {
+    if (part.kind === "break") close();
+    else steps.push(part);
   }
   close();
   return groups;
