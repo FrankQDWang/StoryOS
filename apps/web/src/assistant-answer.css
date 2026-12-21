@@ -24,3 +24,8 @@
 .assistant-answer td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .assistant-answer :is(th, td):last-child { padding-right: 0; }
 .assistant-answer tr:last-child td { border-bottom: 0; }
+/* The fade of the characters of one release of a text that grows (ADR 0145). Only the opacity changes: a transform
+   changes the line breaks of Chinese text. */
+.answer-ink { animation: answer-ink 180ms ease-out both; }
+@keyframes answer-ink { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .answer-ink { animation: none; } }
