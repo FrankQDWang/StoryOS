@@ -122,8 +122,9 @@ impl AgentRunKind {
             .unwrap_or_else(|| self.run_step_limit(decision_position).tool_choice())
     }
 
-    /// Whether a Run of the kind ends at the response with a `finish` call that counted: a Run of
-    /// the author and a Subrun (ADR 0111). A background Run has no `finish` call.
+    /// Whether a Run of the kind ends at the response with a `finish` call that counted, or at a
+    /// complete response with a text and no function call: a Run of the author and a Subrun (ADR
+    /// 0111, ADR 0142). A background Run has no `finish` call, and it ends at its output call.
     pub fn ends_at_finish(self) -> bool {
         self.fixed_tool_choice().is_none()
     }
@@ -157,18 +158,10 @@ impl AgentRunKind {
         RunStepLimit::within(self.max_run_steps(), decision_position)
     }
 
-    /// The rule that the finish rule applies to a response at `decision_position`. A background
-    /// Run requires its output call also in its last RunStep, so the rule reads each of its
-    /// RunSteps as a background RunStep (ADR 0111).
+    /// The rule that the finish rule applies to a response at `decision_position`: the rule of
+    /// its place.
     pub fn finish_rule_limit(self, decision_position: u64) -> FinishRuleLimit {
-        match (
-            self.ends_at_finish(),
-            self.run_step_limit(decision_position),
-        ) {
-            (false, _) => FinishRuleLimit::Background,
-            (true, RunStepLimit::Open) => FinishRuleLimit::Open,
-            (true, RunStepLimit::Last) => FinishRuleLimit::Last,
-        }
+        self.run_step_place(decision_position).finish_rule_limit()
     }
 
     /// The place of the RunStep at `decision_position` of a Run of the kind against its limit.
@@ -177,6 +170,7 @@ impl AgentRunKind {
             max_run_steps: self.max_run_steps(),
             decision_position,
             last_step_operation: self.last_step_operation(),
+            ends_at_finish: self.ends_at_finish(),
         }
     }
 

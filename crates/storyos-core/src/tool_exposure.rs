@@ -234,10 +234,11 @@ impl ToolOperation {
             }
             Self::WebFetch => "Reads the text of up to 5 web pages that you give by URL.",
             // A Run of the author and a Subrun declare the same `finish` call. Their instructions
-            // say who gets the answer (ADR 0111).
+            // say who gets the answer (ADR 0111) and give the other end of the work, a text with
+            // no function call (ADR 0142).
             Self::Finish => {
-                "Ends your work on the request and gives your complete final answer. Only this \
-                 answer is given: the text that you write outside it is not."
+                "Ends your work on the request and gives your complete final answer in the \
+                 argument answer. A text that you write beside a function call is not given."
             }
             Self::ProposeEdit => {
                 "Proposes a change of blocks of the manuscript. You can change each block that no other Proposal holds. Such a block is in the \

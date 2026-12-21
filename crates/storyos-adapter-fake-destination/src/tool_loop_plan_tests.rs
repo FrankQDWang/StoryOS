@@ -45,11 +45,11 @@ fn roles(request: &CreateRequest) -> Vec<StreamItemRole> {
         .collect()
 }
 
-/// `SCRIPT:text_first` gives a text with no call to the first request of its Run, also when that
-/// request continues the response with the `finish` call of an earlier Run (ADR 0111). The next
-/// request, after the response with no function call, gets the `finish` call.
+/// `SCRIPT:blank_first` gives a response with no text and no call to the first request of its
+/// Run, also when that request continues the response with the `finish` call of an earlier Run
+/// (ADR 0111). The next request, after the response with no function call, gets the `finish` call.
 #[test]
-fn text_first_gives_the_text_to_the_first_request_of_a_continued_run() {
+fn blank_first_gives_the_blank_response_to_the_first_request_of_a_continued_run() {
     let finish_output = ToolOutput {
         call_id: "call_finish".to_owned(),
         name: "finish".to_owned(),
@@ -58,14 +58,14 @@ fn text_first_gives_the_text_to_the_first_request_of_a_continued_run() {
         origin: ToolOutputOrigin::PriorResponse,
     };
     let requests = [
-        decision("SCRIPT:text_first", PriorResponseCalls::Other, Vec::new()),
+        decision("SCRIPT:blank_first", PriorResponseCalls::Other, Vec::new()),
         decision(
-            "SCRIPT:text_first",
+            "SCRIPT:blank_first",
             PriorResponseCalls::EarlierRun,
             vec![finish_output],
         ),
         decision(
-            "SCRIPT:text_first",
+            "SCRIPT:blank_first",
             PriorResponseCalls::NoFunctionCall,
             Vec::new(),
         ),
@@ -78,6 +78,23 @@ fn text_first_gives_the_text_to_the_first_request_of_a_continued_run() {
             vec![StreamItemRole::Assistant],
             vec![StreamItemRole::Tool],
         ]
+    );
+}
+
+/// `SCRIPT:text_answer` gives the final answer as a text with no function call, so the Run ends at
+/// its first response (ADR 0142).
+#[test]
+fn text_answer_gives_the_final_answer_as_a_text_with_no_function_call() {
+    let request = CreateRequest {
+        tool_choice: storyos_core::ToolChoice::Required,
+        ..decision("SCRIPT:text_answer", PriorResponseCalls::Other, Vec::new())
+    };
+    let items = crate::tool_loop_plan::plan(&request).items;
+    assert_eq!(
+        (items.iter())
+            .map(|item| (item.role, item.text.as_deref()))
+            .collect::<Vec<_>>(),
+        [(StreamItemRole::Assistant, Some(storyos_core::ADVISORY_TEXT))]
     );
 }
 

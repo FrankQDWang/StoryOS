@@ -109,8 +109,13 @@ pub(crate) fn broken_stream(reference: &str) -> String {
 
 /// The stored response that a Retrieve reads, with `status`.
 pub(crate) fn stored(reference: &str, status: &str) -> String {
+    stored_text(reference, status, ADVISORY)
+}
+
+/// `stored` with the message `text` in place of the advice.
+pub(crate) fn stored_text(reference: &str, status: &str, text: &str) -> String {
     let body = format!(
-        r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"msg_01","type":"message","role":"assistant","status":"{status}","content":[{{"type":"output_text","text":"{ADVISORY}"}}]}}],"usage":{{"input_tokens":40,"output_tokens":12}}}}"#
+        r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"msg_01","type":"message","role":"assistant","status":"{status}","content":[{{"type":"output_text","text":"{text}"}}]}}],"usage":{{"input_tokens":40,"output_tokens":12}}}}"#
     );
     http_reply(&body)
 }
