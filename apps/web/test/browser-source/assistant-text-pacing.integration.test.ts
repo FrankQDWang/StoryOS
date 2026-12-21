@@ -284,16 +284,18 @@ it("shows no 正在处理… between two reads of a text that grows", async () =
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
+  // A model that writes slowly: each read 1000 ms after the one before it has 12 new characters, which show whole before
+  // the next read.
   const start = performance.now();
-  const reads = arrivals(TEXT.length);
-  for (const read of reads) {
-    await until(start + read.at);
-    give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
+  for (let read = 1; read <= 6; read++) {
+    await until(start + read * 1000);
+    give({ run_preview: { answer_text: TEXT.slice(0, read * 12) } });
   }
-  await until(start + reads.at(-1)!.at + 400);
+  await until(start + 6 * 1000 + 900);
   sampling = false;
 
-  expect({ frames: frames > 100, seen }).toEqual({ frames: true, seen: 0 });
+  expect({ frames: frames > 100, seen, grew: (answer()?.textContent?.length ?? 0) > 48 })
+    .toEqual({ frames: true, seen: 0, grew: true });
 });
 
 it("shows 正在处理… when a read brings no new text and the note shows whole", async () => {
