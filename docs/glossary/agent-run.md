@@ -109,7 +109,7 @@ An author control that immediately creates a Run Hold, prevents new work from st
 _Avoid_: Run Wait, process kill, Run Cancellation
 
 **Run Preview**:
-The provisional answer text of the Model Attempt that runs now, the provisional `candidate_text` of each started change of its newest `propose_edit` call, and the started Work Note of its newest call. The Run read gives it while a Run works, and the assistant panel shows it. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
+The provisional answer text of the Model Attempt that runs now, by the answer rule of [ADR 0142](../adr/0142-end-a-run-at-a-text-with-no-function-call-and-keep-internal-names-out-of-the-answer.md), the provisional `candidate_text` of each started change of its newest `propose_edit` call, and the started Work Note of each of its calls that is not stored. A text that the Decision of the same Run read gives is not in it. The Run read gives it while a Run works, and the assistant panel shows it. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
 _Avoid_: Proposal, streamed Proposal generation, partial result
 
 **Run Timeline**:
@@ -117,7 +117,7 @@ The work of one Run of the author as one list in time order, which the Run read 
 _Avoid_: Run event stream, transcript, step list, Agent Trace
 
 **Work Note**:
-One short sentence of the model for the author in the argument `note` of a Tool call of a Run of the author: what the next part of the work does. The model writes it at the first call of the work and at the first call of each new part. It is not an argument of the Tool, and no Tool effect reads it. The Run Timeline gives it before the item of its call, and the Run Preview gives the note of the call that the model writes now. While the Run works, the assistant panel shows it as a line between the groups, and it ends the group before it. After the end, it is in the list of the group of its call ([ADR 0144](../adr/0144-let-the-model-write-a-work-note-in-each-tool-call-of-a-run-of-the-author.md)).
+One short sentence of the model for the author in the argument `note` of a Tool call of a Run of the author: what the next part of the work does. The model writes it at the first call of the work and at the first call of each new part. It is not an argument of the Tool, and no Tool effect reads it. The Run Timeline gives it before the item of its call, and the Run Preview gives the note of each call of the response that is not stored. While the Run works, the assistant panel shows it as a line between the groups, and it ends the group before it. After the end, it is in the list of the group of its call ([ADR 0144](../adr/0144-let-the-model-write-a-work-note-in-each-tool-call-of-a-run-of-the-author.md)).
 _Avoid_: thought, reasoning, commentary, narration
 
 **Run Watch**:

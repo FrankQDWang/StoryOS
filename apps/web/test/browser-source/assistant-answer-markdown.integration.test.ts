@@ -325,7 +325,7 @@ it("shows the title of a Memory write in the memory line with its Markdown chara
 
 it.each([
   ["a tool request decision", { ...advisoryRun(RUN, "未用。"), decision: { kind: "tool_request", decision_id: DECISION,
-    calls: [{ kind: "search", query: "**雨**", outcome: "settled" }] } }, "已联网搜索：**雨**"],
+    calls: [{ kind: "search", query: "**雨**", outcome: "unknown" }] } }, "可能已联网搜索，但没有收到结果：**雨**"],
 ])("shows the sentence of %s, which is not an answer, as its text", async (_, run, sentence) => {
   seed(run);
   const panel = await openPanel([run]);

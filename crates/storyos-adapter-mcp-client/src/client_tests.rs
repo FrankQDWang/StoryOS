@@ -508,8 +508,9 @@ fn added_fetch_input() -> (Vec<Value>, String) {
     (tools, observed)
 }
 
-/// The canary call, and a dispatch to a server whose input schema of `web_fetch_exa` changed in
-/// a part that StoryOS does not send.
+/// The canary call, a dispatch to a server whose input schema of `web_fetch_exa` changed in a
+/// part that StoryOS does not send, and a dispatch to a server with the same change and a drift
+/// of `web_search_exa`, whose compatible change is recorded too (issue 2524).
 #[tokio::test]
 async fn diagnostics_carry_no_key_content_or_session_identifier_and_name_an_input_schema_change() {
     let projection = Projection::default();
@@ -534,16 +535,26 @@ async fn diagnostics_carry_no_key_content_or_session_identifier_and_name_an_inpu
         pinned_server(tools, Arc::clone(&calls), conforming),
     )
     .await;
-    let dispatched = exchange(McpRequest::Dispatch {
-        server_url: changed_url,
+    let fetch = |server_url| McpRequest::Dispatch {
+        server_url,
         registration: &EXA_TOOL_REGISTRATION,
         tool: "web_fetch_exa".to_owned(),
         arguments: json!({"urls": ["https://example.com/"]})
             .as_object()
             .unwrap()
             .clone(),
-    })
+    };
+    let dispatched = exchange(fetch(changed_url)).await;
+    let (mut drifted_tools, _) = added_fetch_input();
+    drifted_tools[0]["inputSchema"]["required"] = json!(["query", "objective", "numResults"]);
+    let drift_calls = Arc::new(Mutex::new(Vec::new()));
+    let (drifted_url, _) = serve(
+        Body::Json,
+        Some(SESSION),
+        pinned_server(drifted_tools, Arc::clone(&drift_calls), conforming),
+    )
     .await;
+    let drifted = exchange(fetch(drifted_url)).await;
 
     let lines = String::from_utf8(projection.0.lock().unwrap().clone()).unwrap();
     let changes = lines
@@ -563,17 +574,20 @@ async fn diagnostics_carry_no_key_content_or_session_identifier_and_name_an_inpu
         ),
         (called(), [false; 3], true, true, true)
     );
+    let change = json!({
+        "message": "mcp input schema change",
+        "tool": "web_fetch_exa",
+        "observed_digest": observed,
+    });
     assert_eq!(
-        (dispatched, calls.lock().unwrap().len(), changes),
         (
-            called(),
-            1,
-            vec![json!({
-                "message": "mcp input schema change",
-                "tool": "web_fetch_exa",
-                "observed_digest": observed,
-            })]
-        )
+            dispatched,
+            calls.lock().unwrap().len(),
+            matches!(drifted, McpObservation::Drift(_)),
+            drift_calls.lock().unwrap().len(),
+            changes,
+        ),
+        (called(), 1, true, 0, vec![change.clone(), change])
     );
 }
 
@@ -619,10 +633,13 @@ async fn another_protocol_revision_gives_a_record_whose_drift_check_names_it() {
     );
     assert_eq!(
         record.check(&registration),
-        ContractCheck::Drift(vec![ContractDifference::ProtocolRevision {
-            pinned: PROTOCOL_REVISION.to_owned(),
-            observed: "2026-06-18".to_owned(),
-        }])
+        ContractCheck::Drift {
+            differences: vec![ContractDifference::ProtocolRevision {
+                pinned: PROTOCOL_REVISION.to_owned(),
+                observed: "2026-06-18".to_owned(),
+            }],
+            changes: Vec::new(),
+        }
     );
 }
 

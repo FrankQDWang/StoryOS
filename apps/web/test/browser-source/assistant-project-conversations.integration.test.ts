@@ -617,7 +617,7 @@ it("paces the first Work Note of the newest Run of an opened Conversation that h
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
-  setup.runOverride = { run_preview: { answer_text: "节奏偏慢。", work_note: said } };
+  setup.runOverride = { run_preview: { answer_text: "节奏偏慢。", work_notes: [said] } };
   await panel.refresh();
   await expect.poll(() => lengths.at(-1), { timeout: 5000 }).toBe(said.length);
   sampling = false;

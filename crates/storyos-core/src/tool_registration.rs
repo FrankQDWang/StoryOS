@@ -131,8 +131,12 @@ pub enum ContractCheck {
     /// The input schema of an approved tool changed, and the arguments that the Registration
     /// sends still fit it. The revision stays active, and the Worker records each change.
     InputSchemaChange(Vec<InputSchemaChange>),
-    /// Tool Contract Drift. The revision becomes quarantined.
-    Drift(Vec<ContractDifference>),
+    /// Tool Contract Drift. The revision becomes quarantined. `changes` are the input schema
+    /// changes of the other tools that are not drift, and the Worker records each of them too.
+    Drift {
+        differences: Vec<ContractDifference>,
+        changes: Vec<InputSchemaChange>,
+    },
 }
 
 /// One changed input schema that is not drift.

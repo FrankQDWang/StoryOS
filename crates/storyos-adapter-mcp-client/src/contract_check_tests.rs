@@ -276,7 +276,10 @@ fn a_changed_identity_output_schema_removed_tool_or_input_that_storyos_cannot_se
     for (edit, difference) in cases {
         assert_eq!(
             edited(edit).check(&EXA_TOOL_REGISTRATION),
-            ContractCheck::Drift(vec![difference])
+            ContractCheck::Drift {
+                differences: vec![difference],
+                changes: Vec::new(),
+            }
         );
     }
 }
@@ -401,10 +404,40 @@ fn the_added_offset_against_the_record_of_2026_11_03_is_recorded_and_a_new_requi
     );
     assert_eq!(
         required.check(&earlier),
-        ContractCheck::Drift(vec![ContractDifference::InputSchema {
-            tool: "web_fetch_exa".to_owned(),
-            pinned: earlier.tools[1].input_contract_digest.to_owned(),
-            observed: input_contract_digest(&fetch.input_schema, &earlier.tools[1].arguments),
-        }])
+        ContractCheck::Drift {
+            differences: vec![ContractDifference::InputSchema {
+                tool: "web_fetch_exa".to_owned(),
+                pinned: earlier.tools[1].input_contract_digest.to_owned(),
+                observed: input_contract_digest(&fetch.input_schema, &earlier.tools[1].arguments),
+            }],
+            changes: Vec::new(),
+        }
+    );
+}
+
+/// Issue 2524, finding 6: a compatible change of one tool beside a drift of another tool stays in
+/// the check, so the Worker records it too.
+#[test]
+fn a_compatible_change_beside_a_drift_of_another_tool_stays_in_the_check() {
+    let both: Edit = |recorded| {
+        require_category(recorded);
+        tool(recorded, "web_fetch_exa")["input_schema"]["properties"]["livecrawl"] =
+            json!({"type": "string"});
+    };
+    let record = edited(both);
+    let fetch = record
+        .tools
+        .iter()
+        .find(|tool| tool.name == "web_fetch_exa");
+
+    assert_eq!(
+        record.check(&EXA_TOOL_REGISTRATION),
+        ContractCheck::Drift {
+            differences: vec![input_schema_drift(both, "web_search_exa")],
+            changes: vec![InputSchemaChange {
+                tool: "web_fetch_exa",
+                observed: fetch.unwrap().input_schema_digest.clone(),
+            }],
+        }
     );
 }

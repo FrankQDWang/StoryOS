@@ -12,7 +12,7 @@ use storyos_application::{
     PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, ProjectScope,
     ReferenceRecoveryInspect, RunTimelineItem, UnknownCreateSuccessorInspect,
 };
-use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
+use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse};
 
 use crate::agent_run_results::CallResult;
@@ -37,7 +37,8 @@ pub(super) struct CurrentReads {
     /// The Steering Inputs of the Run, for its Run Timeline.
     pub(super) steering_inputs: Vec<AgentRunSteeringInspect>,
     pub(super) shown: ShownReads,
-    pub(super) run_preview: Option<RunPreviewInspect>,
+    /// The stored parts of the Run Preview: the read gives it beside its final Decision.
+    pub(super) run_preview: Option<crate::agent_run_preview::LoadedPreview>,
 }
 
 /// The answers of the reads of a Run that give the data that the panel shows for an exchange,

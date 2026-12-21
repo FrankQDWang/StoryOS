@@ -98,7 +98,7 @@ fn uses(calls: &[Call]) -> Vec<ToolUse> {
             },
         )
         .collect();
-    tool_uses(&stored)
+    stored.iter().filter_map(tool_use).collect()
 }
 
 /// The calls of each Tool of a Tool Use, first dispatched and then settled with the result of a
@@ -287,10 +287,13 @@ fn a_done_web_search_gives_the_sources_of_its_stored_call() {
     };
 
     assert_eq!(
-        tool_uses(&[
+        [
             call(ToolCallState::Dispatched),
             call(ToolCallState::Settled)
-        ]),
+        ]
+        .iter()
+        .filter_map(tool_use)
+        .collect::<Vec<_>>(),
         [
             ToolUse::WebSearch {
                 state: ToolUseState::Working,

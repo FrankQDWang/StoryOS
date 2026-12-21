@@ -10,8 +10,9 @@ pub struct RunPreview {
     pub answer_text: Option<String>,
     /// The text of each started `candidate_text` of the newest `propose_edit` call, in item order.
     pub change_texts: Option<Vec<String>>,
-    /// The started Work Note of the newest function call (ADR 0144).
-    pub work_note: Option<String>,
+    /// The started Work Note of each function call that is not stored, in the order of the calls
+    /// (ADR 0144, issue 2524). A call with no note gives none.
+    pub work_notes: Option<Vec<String>>,
 }
 
 impl RunPreview {
@@ -28,61 +29,75 @@ impl RunPreview {
         }
     }
 
-    /// The Run Preview of the items of one Model Attempt: the text of its message items in item
-    /// order and then the started `answer` of its first `finish` call, the only one that can
-    /// count (ADR 0111), the change texts of its newest `propose_edit` function call, and the
-    /// Work Note of its newest function call (ADR 0144). No reasoning summary, no refusal, no
-    /// JSON syntax, and no other Tool arguments. `None` when no text is there.
-    pub fn of_items(items: &[NativeStreamItem]) -> Option<Self> {
-        Self::of_attempt(items, &[])
-    }
-
     /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
-    /// `call_id`) are stored. The Run Timeline gives the Work Note of a stored call, so the Run
-    /// Preview gives no Work Note when the newest function call is stored.
-    pub fn of_attempt(items: &[NativeStreamItem], stored_calls: &[String]) -> Option<Self> {
-        let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
+    /// `call_id`) are stored, beside a Run read whose Decision `shown` gives a text of this attempt.
+    /// The answer text is the answer of the attempt by the rule of ADR 0142. It also gives the
+    /// change texts of the newest `propose_edit` call, and the Work Note of each function call in
+    /// call order that is not stored, because the Run Timeline gives the note of a stored call
+    /// (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool arguments.
+    /// A text that the Decision of the read gives is not in the Run Preview (issue 2524). `None`
+    /// when no text is there.
+    pub fn of_attempt(
+        items: &[NativeStreamItem],
+        stored_calls: &[String],
+        shown: DecisionShows,
+    ) -> Option<Self> {
+        let is_function_call = |item: &&NativeStreamItem| {
             item.role == StreamItemRole::Tool
                 && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-                && item.name.as_deref() == Some(operation.function_name())
+        };
+        let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
+            is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
         };
         let newest_call = |operation: ToolOperation| {
             (items.iter().rev())
                 .find(|item| is_call(item, operation))
                 .and_then(|item| item.arguments.as_deref())
         };
-        let answer = (items.iter())
-            .find(|item| is_call(item, ToolOperation::Finish))
-            .and_then(|item| item.arguments.as_deref())
-            .and_then(crate::propose_edit_preview::started_answer);
-        // The message text is also the final answer of a response with no function call (ADR
+        // The message text is the final answer only of a response with no function call (ADR
         // 0142).
-        let answer_text = [crate::message_text(items), answer.unwrap_or_default()]
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let answer_text = match (shown, items.iter().any(|item| is_function_call(&item))) {
+            (DecisionShows::Answer, _) => String::new(),
+            (_, false) => crate::message_text(items),
+            (_, true) => (items.iter())
+                .find(|item| is_call(item, ToolOperation::Finish))
+                .and_then(|item| item.arguments.as_deref())
+                .and_then(crate::propose_edit_preview::started_answer)
+                .unwrap_or_default(),
+        };
         let change_texts = newest_call(ToolOperation::ProposeEdit)
+            .filter(|_| shown != DecisionShows::Changes)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();
-        let work_note = (items.iter().rev())
-            .find(|item| {
-                item.role == StreamItemRole::Tool
-                    && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-            })
+        let work_notes: Vec<String> = (items.iter())
+            .filter(is_function_call)
             .filter(|item| !(item.call_id.as_ref()).is_some_and(|id| stored_calls.contains(id)))
-            .and_then(|item| item.arguments.as_deref())
-            .and_then(crate::propose_edit_preview::started_note)
-            .filter(|note| !note.trim().is_empty());
+            .filter_map(|item| item.arguments.as_deref())
+            .filter_map(crate::propose_edit_preview::started_note)
+            .filter(|note| !note.trim().is_empty())
+            .collect();
         let has_text = !answer_text.is_empty()
             || change_texts.iter().any(|text| !text.is_empty())
-            || work_note.is_some();
+            || !work_notes.is_empty();
         has_text.then(|| Self {
             answer_text: (!answer_text.is_empty()).then_some(answer_text),
             change_texts: (!change_texts.is_empty()).then_some(change_texts),
-            work_note,
+            work_notes: (!work_notes.is_empty()).then_some(work_notes),
         })
     }
+}
+
+/// What the Decision of a Run read gives of the texts of the Model Attempt of its Run Preview.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecisionShows {
+    /// The Decision of the read is not of this attempt, or it shows no text of it (for example a
+    /// `tool_request`, also of a `finish` call before the Run settles).
+    Nothing,
+    /// The Decision of the read is the `advisory` of this attempt: it shows the answer.
+    Answer,
+    /// The Decision of the read is the `prose_change` of this attempt: its Proposals show the
+    /// change texts.
+    Changes,
 }
 
 #[cfg(test)]

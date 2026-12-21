@@ -1,14 +1,17 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import type { AgentRunSteeringInspect, ToolUseInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type {
+  AgentRunSteeringInspect, SkillCatalogEntry, ToolUseInspect,
+} from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { InkedText } from "./answer-text.tsx";
-import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { runNotes, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { usePacedText } from "./paced-text.ts";
 import {
-  groupLabel, liveWords, previewNote, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
+  groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
   type WorkNote, type WorkStep,
 } from "./run-work.ts";
+import { shownSkillName } from "./skill-selection.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
 import {
   ChapterSymbol, FoldSymbol, GlobeSymbol, MemorySymbol, SearchSymbol, SkillSymbol, WindowSymbol,
@@ -164,8 +167,10 @@ function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }
  * follows the parts when no step works. The fold changes only the `hidden` attribute of its list, so the panel does not
  * take it as new content.
  */
-export function RunWorkList({ run, processing = false, context, answers, input }: {
+export function RunWorkList({ run, processing = false, context, answers, input, catalog }: {
   run: ShownRun;
+  /** The Skills that the page read, which give the name of a Skill for the author. */
+  catalog: readonly SkillCatalogEntry[] | undefined;
   /** The bubble of a Steering Input. */
   input: (input: AgentRunSteeringInspect) => ReactNode;
   processing?: boolean;
@@ -187,7 +192,7 @@ export function RunWorkList({ run, processing = false, context, answers, input }
       work.current?.querySelector<HTMLElement>(last.control)?.focus();
     }
   });
-  const parts = workParts(run);
+  const parts = workParts(run, (name) => shownSkillName(name, catalog));
   const groups = parts.flatMap((part) => part.kind === "group" ? [part.group] : []);
   const settled = settledRun(run);
   const live = (group: WorkGroup) => settled ? undefined : workingStep(group);
@@ -219,13 +224,14 @@ export function RunWorkList({ run, processing = false, context, answers, input }
   }) };
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
   const processingLine = processing && !groups.some((group) => live(group) !== undefined);
-  const note = previewNote(run);
-  // The key of a Work Note is its place among the notes of the Run, so the note of the Run Preview keeps its pacing
-  // when its call comes into the Run Timeline.
+  // The Work Notes of the Run Preview are the last part of the work until their calls arrive (ADR 0144). The key of a
+  // note is its place among the notes of the Run (`runNotes`).
+  const { stored: storedCount, texts: noteTexts } = runNotes(run);
+  const previewNotes = noteTexts.slice(storedCount);
   const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
   const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
   const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
-  if (parts.length === 0 && !processingLine && note === undefined) return null;
+  if (parts.length === 0 && !processingLine && previewNotes.length === 0) return null;
   const last = groups.at(-1);
   return <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
     const control = controlOf(event.target);
@@ -244,7 +250,8 @@ export function RunWorkList({ run, processing = false, context, answers, input }
         notePace={stored}
         label={time !== undefined && part.group === last ? `${time} · ${groupLabel(part.group)}` : groupLabel(part.group)}
         onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
-    {note === undefined ? null : <NoteLine element="p" text={note} pace={notePace(notes.length, false)} />}
+    {previewNotes.map((text, at) =>
+      <NoteLine key={`preview ${storedCount + at}`} element="p" text={text} pace={notePace(storedCount + at, false)} />)}
     {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}

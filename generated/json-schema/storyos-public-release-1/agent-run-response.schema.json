@@ -2256,9 +2256,12 @@
             "null"
           ]
         },
-        "work_note": {
+        "work_notes": {
+          "items": {
+            "type": "string"
+          },
           "type": [
-            "string",
+            "array",
             "null"
           ]
         }

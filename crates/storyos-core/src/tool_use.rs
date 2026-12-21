@@ -130,14 +130,9 @@ pub fn result_part(revision: &str) -> ResultPart {
     }
 }
 
-/// The Tool Uses of the stored calls `calls`, in their order: one for each dispatched or settled
-/// call of a Tool of `TOOL_USE_REVISIONS`. A settled call whose result does not give the facts of
-/// its Tool Use gives none.
-pub fn tool_uses(calls: &[StoredManuscriptCall<'_>]) -> Vec<ToolUse> {
-    calls.iter().filter_map(tool_use).collect()
-}
-
-/// The Tool Use of one stored call, or `None`.
+/// The Tool Use of one stored call: only of a dispatched or settled call of a Tool of
+/// `TOOL_USE_REVISIONS`. A settled call whose result does not give the facts of its Tool Use gives
+/// none.
 pub fn tool_use(call: &StoredManuscriptCall<'_>) -> Option<ToolUse> {
     let state = match call.state {
         ToolCallState::Dispatched => ToolUseState::Working,

@@ -21,7 +21,7 @@ export type WorkNote = { kind: "note"; key: string; text: string };
 export type WorkGroup = { key: string; keys: string[]; steps: WorkStep[]; items: (WorkStep | WorkNote)[] };
 
 /** A part of the work of a Run: a group of steps, a Steering Input at its place, or a Work Note while the Run works. */
-export type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
+type WorkPart = { kind: "group"; group: WorkGroup } | { kind: "input"; input: AgentRunSteeringInspect }
   | { kind: "note"; note: WorkNote };
 
 /** The state words of a Subrun entry. */
@@ -118,25 +118,33 @@ const TOOL_USE_KINDS: Record<ToolUseInspect["kind"], true> = {
 const known = (use: ToolUseInspect) => Object.hasOwn(TOOL_USE_KINDS, use.kind);
 
 /** A record that this browser stored from a read before the Run Timeline. It has the lists of that read. */
-type OldStoredRun = ShownRun & { tool_uses?: ToolUseInspect[]; subruns?: SubrunEntryInspect[] };
+type OldStoredRun = ShownRun & {
+  tool_uses?: ToolUseInspect[]; subruns?: SubrunEntryInspect[]; steering_inputs?: AgentRunSteeringInspect[];
+};
 
 /**
  * The steps and the Steering Inputs of the Run Timeline of `run`. A stored record from before the Run Timeline gives its
- * Tool Uses, then its Subruns, and no Steering Input, until the read of the Run again (`readOldRuns`).
+ * Tool Uses, then its Subruns, then its Steering Inputs at the end of the work, because it has no place for them, until
+ * the read of the Run again (`readOldRuns`), also when that read fails (issue 2524).
  */
-function timelineParts(run: ShownRun): TimelinePart[] {
+function timelineParts(run: ShownRun, skillName: (name: string) => string): TimelinePart[] {
+  // A Skill load shows the name of the Skill for the author (issue 2524).
+  const shownUse = (use: ToolUseInspect): ToolUseInspect =>
+    use.kind === "skill_load" ? { ...use, skill: skillName(use.skill) } : use;
   if (run.timeline === undefined) {
     const old: OldStoredRun = run;
     return [
       ...(old.tool_uses ?? []).flatMap((use, index): WorkStep[] =>
-        known(use) ? [{ kind: "tool_use", key: `tool-use:${index}`, use }] : []),
+        known(use) ? [{ kind: "tool_use", key: `tool-use:${index}`, use: shownUse(use) }] : []),
       ...(old.subruns ?? []).map((subrun): WorkStep => ({ kind: "subrun", key: subrun.subrun_id, subrun })),
+      ...(old.steering_inputs ?? []).map((input): TimelinePart => ({ kind: "input", input })),
     ];
   }
   // A Server of a later release can give a kind that this client does not know. Such an item shows no line.
   return run.timeline.flatMap((item: RunTimelineItemInspect): TimelinePart[] => {
     switch (item.kind) {
-      case "tool_use": return known(item.tool_use) ? [{ kind: "tool_use", key: item.tool_call_id, use: item.tool_use }] : [];
+      case "tool_use":
+        return known(item.tool_use) ? [{ kind: "tool_use", key: item.tool_call_id, use: shownUse(item.tool_use) }] : [];
       case "subrun": return [{ kind: "subrun", key: item.subrun.subrun_id, subrun: item.subrun }];
       case "steering_input": return [{ kind: "input", input: item.steering_input }];
       case "work_note": return [{ kind: "note", key: `note:${item.tool_call_id}`, text: item.text }];
@@ -148,9 +156,10 @@ function timelineParts(run: ShownRun): TimelinePart[] {
 /**
  * The parts of the work of `run` in the order of its Run Timeline (the UI standards give the form). After the Run
  * settles, a group has only its done Tool Uses, and the read of an entry that the answer used is in the memory line
- * (ADR 0131). The keys of a group come from its steps before that filter, so an open group stays open at the end.
+ * (ADR 0131). The keys of a group come from its steps before that filter, so an open group stays open at the end. A
+ * Skill load has the name `skillName` of its Skill.
  */
-export function workParts(run: ShownRun): WorkPart[] {
+export function workParts(run: ShownRun, skillName: (name: string) => string): WorkPart[] {
   const settled = settledRun(run);
   const used = new Set(settled ? usedEntries(run.results ?? []).map((entry) => entry.memoryEntryId) : []);
   const shown = (item: WorkStep | WorkNote) => !settled || item.kind !== "tool_use" || (item.use.state === "done"
@@ -165,7 +174,7 @@ export function workParts(run: ShownRun): WorkPart[] {
     if (keys.length > 0 && steps.length > 0) parts.push({ kind: "group", group: { key: keys[0]!, keys, steps, items: kept } });
     items = [];
   };
-  for (const part of timelineParts(run)) {
+  for (const part of timelineParts(run, skillName)) {
     if (part.kind === "input" || (part.kind === "note" && !settled)) {
       close();
       parts.push(part.kind === "input" ? part : { kind: "note", note: part });
@@ -175,14 +184,6 @@ export function workParts(run: ShownRun): WorkPart[] {
   }
   close();
   return parts;
-}
-
-/**
- * The Work Note of the Run Preview while `run` works (ADR 0144). The Server gives it only for a call that is not stored,
- * so it is not in the Run Timeline.
- */
-export function previewNote(run: ShownRun): string | undefined {
-  return settledRun(run) ? undefined : run.run_preview?.work_note;
 }
 
 /**

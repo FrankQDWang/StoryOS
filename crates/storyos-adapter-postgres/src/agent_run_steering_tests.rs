@@ -41,8 +41,7 @@ async fn steering_facts(
         .await
         .unwrap()
         .unwrap();
-    let inputs: Vec<Value> = record
-        .steering_inputs
+    let inputs: Vec<Value> = crate::shared_tests::run_timeline_items::steering_inputs(&record)
         .iter()
         .map(|input| {
             json!([

@@ -17,7 +17,7 @@ impl ToolDiscoveryRecord {
     /// stays uncallable and is not a difference. A record of another protocol revision has no
     /// tool list, so only its identity differences are named. A changed input schema is drift
     /// only when its input contract changed; each other change of it is an
-    /// `InputSchemaChange`.
+    /// `InputSchemaChange`, also beside a drift of another tool.
     pub fn check(&self, registration: &ToolRegistration) -> ContractCheck {
         let mut differences = Vec::new();
         let mut changes = Vec::new();
@@ -85,7 +85,10 @@ impl ToolDiscoveryRecord {
             provenance_changed |= digest(&provenance) != pinned.provenance_digest;
         }
         if !differences.is_empty() {
-            ContractCheck::Drift(differences)
+            ContractCheck::Drift {
+                differences,
+                changes,
+            }
         } else if !changes.is_empty() {
             ContractCheck::InputSchemaChange(changes)
         } else if provenance_changed {
