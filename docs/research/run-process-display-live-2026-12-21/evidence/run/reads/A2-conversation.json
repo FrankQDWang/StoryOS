@@ -1,0 +1,41 @@
+{
+  "schema_id": "storyos.query.project-conversation.response.v3",
+  "correlation_id": "01a29a24-e825-7cf1-a08a-ff492286a1bb",
+  "project_scope": {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a29a1e-77d3-74f1-a190-cadaed53e913"
+  },
+  "conversation_id": "01a29a1f-6437-7600-be89-1898601a8c84",
+  "completeness": "complete",
+  "runs": [
+    {
+      "run_id": "01a29a1f-6437-7600-be89-18a50f067a6a",
+      "conversation_id": "01a29a1f-6437-7600-be89-1898601a8c84",
+      "author_message": "“雾港”这个地名，英文怎么翻译比较好？给两个版本。",
+      "chapter_id": "01a29a1e-783b-7862-b755-cb7c0f9edf75",
+      "status": "completed",
+      "created_at": "2026-12-21T19:41:18.261Z",
+      "ended_at": "2026-12-21T19:41:30.164Z",
+      "decision": {
+        "kind": "advisory",
+        "decision_id": "01a29a1f-92b6-7ea2-96f0-ba14d23361ff",
+        "selected": true,
+        "text": "两个英文版本，风格不同：\n\n1. **Fog Harbor**\n   - 直译，准确、朴实。“fog”对应浓雾，贴合文中“一年两百多天起雾”“雾太浓，什么也看不清”的设定。\n   - 像一个真实的渔港小镇地名，适合偏现实主义、悬疑的调性。\n\n2. **Mistport**\n   - 把 mist（雾）和 port（港口）合成一个词，更像文学或影视里的专有地名，读起来顺口，也略带一点神秘、架空感。\n   - 若想保留“港”的通商、渡口意味，而不只是船只停泊的 harbor，可以选它。\n\n如果只能推荐一个：正文偏写实就用 **Fog Harbor**；想要地名更有记忆点、更带氛围，就用 **Mistport**。另外注意 mist 通常指薄雾，若强调浓雾弥漫，Fog Harbor 在字义上更贴切。",
+        "continuation": {
+          "kind": "present",
+          "continuation_binding_id": "01a29a1f-92bd-7282-9147-ca4ca68401f0"
+        }
+      },
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a29a1f-92b6-7ea2-96f0-ba14d23361ff",
+          "text": "两个英文版本，风格不同：\n\n1. **Fog Harbor**\n   - 直译，准确、朴实。“fog”对应浓雾，贴合文中“一年两百多天起雾”“雾太浓，什么也看不清”的设定。\n   - 像一个真实的渔港小镇地名，适合偏现实主义、悬疑的调性。\n\n2. **Mistport**\n   - 把 mist（雾）和 port（港口）合成一个词，更像文学或影视里的专有地名，读起来顺口，也略带一点神秘、架空感。\n   - 若想保留“港”的通商、渡口意味，而不只是船只停泊的 harbor，可以选它。\n\n如果只能推荐一个：正文偏写实就用 **Fog Harbor**；想要地名更有记忆点、更带氛围，就用 **Mistport**。另外注意 mist 通常指薄雾，若强调浓雾弥漫，Fog Harbor 在字义上更贴切。"
+        }
+      ],
+      "unknown_create_successor": {
+        "kind": "absent"
+      }
+    }
+  ]
+}

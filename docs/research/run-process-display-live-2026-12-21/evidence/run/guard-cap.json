@@ -1,0 +1,27 @@
+[
+  {
+    "kind": "author",
+    "cap": 6,
+    "used": 6
+  },
+  {
+    "kind": "embedding",
+    "cap": 0,
+    "used": 0
+  },
+  {
+    "kind": "exa",
+    "cap": 4,
+    "used": 3
+  },
+  {
+    "kind": "model",
+    "cap": 30,
+    "used": 13
+  },
+  {
+    "kind": "subrun",
+    "cap": 1,
+    "used": 0
+  }
+]

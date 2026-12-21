@@ -1,0 +1,19 @@
+{
+  "model_registration_heads": [
+    {
+      "model_kind": "volcengine_agent_plan_responses",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38"
+    }
+  ],
+  "model_registration_revisions": [
+    {
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+      "model_kind": "volcengine_agent_plan_responses",
+      "api_surface": "volcengine.agent-plan.responses./api/plan/v3",
+      "provider_model_id": "doubao-seed-2-1-pro-260915",
+      "capability_profile_revision": "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5"
+    }
+  ],
+  "tool_registration_revisions": [],
+  "tool_registration_tools": []
+}

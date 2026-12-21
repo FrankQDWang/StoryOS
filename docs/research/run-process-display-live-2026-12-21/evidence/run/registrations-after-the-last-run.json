@@ -1,0 +1,53 @@
+{
+  "model_registration_heads": [
+    {
+      "model_kind": "volcengine_agent_plan_responses",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38"
+    }
+  ],
+  "model_registration_revisions": [
+    {
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+      "model_kind": "volcengine_agent_plan_responses",
+      "api_surface": "volcengine.agent-plan.responses./api/plan/v3",
+      "provider_model_id": "doubao-seed-2-1-pro-260915",
+      "capability_profile_revision": "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5"
+    }
+  ],
+  "tool_registration_revisions": [
+    {
+      "tool_registration_revision": "018f0000-0000-7001-8000-0000000e0002",
+      "registration_kind": "mcp_remote",
+      "server_url": "https://mcp.exa.ai/mcp",
+      "server_name": "exa-search-server",
+      "protocol_revision": "2025-11-25",
+      "adapter_revision": "storyos.mcp-streamable-http.v1",
+      "lifecycle": "active",
+      "quarantined_at": null,
+      "created_at": "2026-12-21T19:40:18.916782+00:00"
+    },
+    {
+      "tool_registration_revision": "018f0000-0000-7001-8000-0000000e0109",
+      "registration_kind": "host",
+      "server_url": null,
+      "server_name": null,
+      "protocol_revision": null,
+      "adapter_revision": "storyos.host-tool.v1",
+      "lifecycle": "active",
+      "quarantined_at": null,
+      "created_at": "2026-12-21T19:40:25.891994+00:00"
+    }
+  ],
+  "tool_registration_tools": [
+    {
+      "tool_registration_revision": "018f0000-0000-7001-8000-0000000e0002",
+      "tool_name": "web_fetch_exa",
+      "tool_spec_revision": "storyos.tool.web-fetch.v1"
+    },
+    {
+      "tool_registration_revision": "018f0000-0000-7001-8000-0000000e0002",
+      "tool_name": "web_search_exa",
+      "tool_spec_revision": "storyos.tool.web-search.v1"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "run_id": "01a29a1e-7c75-75d1-970e-39a709007505",
+    "run_kind": "author",
+    "status": "completed",
+    "conversation_id": "01a29a1e-7c75-75d1-970e-3996d65651c9",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+    "ended_at": "2026-12-21T19:40:25.919404+00:00"
+  },
+  {
+    "run_id": "01a29a1f-6437-7600-be89-18a50f067a6a",
+    "run_kind": "author",
+    "status": "completed",
+    "conversation_id": "01a29a1f-6437-7600-be89-1898601a8c84",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+    "ended_at": "2026-12-21T19:41:30.164835+00:00"
+  },
+  {
+    "run_id": "01a29a1f-9446-75a2-a6aa-4ddf342ab272",
+    "run_kind": "author",
+    "status": "completed",
+    "conversation_id": "01a29a1f-9446-75a2-a6aa-4dcdd718f3b8",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+    "ended_at": "2026-12-21T19:41:45.162866+00:00"
+  },
+  {
+    "run_id": "01a29a1f-cf64-7bf3-9dd9-14cef91d5b7e",
+    "run_kind": "author",
+    "status": "completed",
+    "conversation_id": "01a29a1f-cf64-7bf3-9dd9-14b48713c1dd",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+    "ended_at": "2026-12-21T19:42:13.398579+00:00"
+  },
+  {
+    "run_id": "01a29a20-3cfd-7702-aa99-2dce0f4241a4",
+    "run_kind": "author",
+    "status": "completed",
+    "conversation_id": "01a29a20-3cfd-7702-aa99-2dbf1ec63760",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+    "ended_at": "2026-12-21T19:43:32.407862+00:00"
+  },
+  {
+    "run_id": "01a29a21-74fa-7771-8c68-565728122846",
+    "run_kind": "author",
+    "status": "completed",
+    "conversation_id": "01a29a21-74fa-7771-8c68-56421197d282",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa38",
+    "ended_at": "2026-12-21T19:44:03.307643+00:00"
+  }
+]

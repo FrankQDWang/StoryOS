@@ -1,0 +1,67 @@
+[
+  {
+    "model_attempt_id": "01a29a1e-7f3f-7631-898a-fea9b0b68e75",
+    "run_id": "01a29a1e-7c75-75d1-970e-39a709007505",
+    "file": "wire/A1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a29a1f-6476-70c3-ab24-7b79c1498c26",
+    "run_id": "01a29a1f-6437-7600-be89-18a50f067a6a",
+    "file": "wire/A2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a29a1f-947c-7341-8411-d9e5c0913a8d",
+    "run_id": "01a29a1f-9446-75a2-a6aa-4ddf342ab272",
+    "file": "wire/B1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a29a1f-bc43-7ba3-a270-66d47a919879",
+    "run_id": "01a29a1f-9446-75a2-a6aa-4ddf342ab272",
+    "file": "wire/B1-M2.json"
+  },
+  {
+    "model_attempt_id": "01a29a1f-cf88-7600-9e83-304d194ccdaa",
+    "run_id": "01a29a1f-cf64-7bf3-9dd9-14cef91d5b7e",
+    "file": "wire/B2-M1.json"
+  },
+  {
+    "model_attempt_id": "01a29a1f-e25f-7b61-a14d-e85c270033f1",
+    "run_id": "01a29a1f-cf64-7bf3-9dd9-14cef91d5b7e",
+    "file": "wire/B2-M2.json"
+  },
+  {
+    "model_attempt_id": "01a29a20-28b6-7ab0-934b-14de38321653",
+    "run_id": "01a29a1f-cf64-7bf3-9dd9-14cef91d5b7e",
+    "file": "wire/B2-M3.json"
+  },
+  {
+    "model_attempt_id": "01a29a20-3d64-73b3-90e3-8c8eda94040d",
+    "run_id": "01a29a20-3cfd-7702-aa99-2dce0f4241a4",
+    "file": "wire/W1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a29a20-87f0-7e33-8650-ed078fc6c7a2",
+    "run_id": "01a29a20-3cfd-7702-aa99-2dce0f4241a4",
+    "file": "wire/W1-M2.json"
+  },
+  {
+    "model_attempt_id": "01a29a21-234b-71a0-acf5-aaa74d880351",
+    "run_id": "01a29a20-3cfd-7702-aa99-2dce0f4241a4",
+    "file": "wire/W1-M3.json"
+  },
+  {
+    "model_attempt_id": "01a29a21-753e-7480-96b1-33d4ec6d9160",
+    "run_id": "01a29a21-74fa-7771-8c68-565728122846",
+    "file": "wire/S1-M1.json"
+  },
+  {
+    "model_attempt_id": "01a29a21-8bf5-7850-8844-360545ca773f",
+    "run_id": "01a29a21-74fa-7771-8c68-565728122846",
+    "file": "wire/S1-M2.json"
+  },
+  {
+    "model_attempt_id": "01a29a21-d86e-75d2-b54e-ab3ac953142e",
+    "run_id": "01a29a21-74fa-7771-8c68-565728122846",
+    "file": "wire/S1-M3.json"
+  }
+]
