@@ -67,6 +67,7 @@
     "notify_storyos_work()",
     "pass_recovery_visibility_proof(p_recovery_copy_id uuid, p_restore_proof_id uuid, p_visibility_proof_id uuid, p_isolated_target_identity text, p_chain_sha256 text, p_required_wal_member text, p_recovery_target_lsn text, p_method text, p_catalog_identity text)",
     "prepare_author_command_outcome_unknown_observation()",
+    "record_agent_run_end()",
     "reject_receipt_after_reconfirmation()",
     "reject_reconfirmation_after_receipt()",
     "require_activity_position_exclusive()",
@@ -646,6 +647,11 @@
           "nullable": true,
           "type": "uuid"
         },
+        "ended_at": {
+          "default": null,
+          "nullable": true,
+          "type": "timestamp with time zone"
+        },
         "fence_token": {
           "default": "0",
           "nullable": false,
@@ -814,6 +820,7 @@
         "forced": true
       },
       "triggers": {
+        "agent_runs_record_end": "CREATE TRIGGER agent_runs_record_end BEFORE INSERT OR UPDATE OF status ON storyos.agent_runs FOR EACH ROW EXECUTE FUNCTION storyos.record_agent_run_end()",
         "agent_runs_storyos_run": "CREATE TRIGGER agent_runs_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.agent_runs FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()",
         "agent_runs_storyos_work": "CREATE TRIGGER agent_runs_storyos_work AFTER INSERT OR UPDATE ON storyos.agent_runs FOR EACH ROW WHEN (((((new.status)::text = 'queued'::text) AND (new.run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text]))) OR (((new.status)::text = 'cancelled'::text) AND new.wakeup_pending AND (new.lease_expires_at IS NULL)))) EXECUTE FUNCTION storyos.notify_storyos_work()"
       }
