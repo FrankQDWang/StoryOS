@@ -116,9 +116,9 @@ pub struct ProjectConversationSteeringInput {
     pub author_message: String,
 }
 
-/// One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`.
-/// The other fields are the fields of the Run read that the panel shows for an exchange, with
-/// their values in the Run read (ADR 0115).
+/// One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`,
+/// which is the `started_at` of the Run read. The other fields are the fields of the Run read that
+/// the panel shows for an exchange, with their values in the Run read (ADR 0115).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConversationRun {
@@ -134,6 +134,9 @@ pub struct ProjectConversationRun {
     pub chapter_id: String,
     pub status: AgentRunStatus,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ended_at: Option<String>,
     pub steering_inputs: Vec<ProjectConversationSteeringInput>,
     pub decision: OptionalDecisionInspect,
     pub results: Vec<AgentRunResultInspect>,
@@ -149,6 +152,9 @@ pub struct ProjectConversationRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub subruns: Option<Vec<SubrunEntryInspect>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,
     pub unknown_create_successor: OptionalUnknownCreateSuccessorInspect,
 }
 

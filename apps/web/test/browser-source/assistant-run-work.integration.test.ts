@@ -1,0 +1,214 @@
+import { beforeEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+import { updateReducedMotion } from "../support/browser-command-client.ts";
+import { CHAPTER } from "./scenario.ts";
+import { RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+
+// ADR 0143: the panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
+// works, and after the end the time of the work on the last folded line. Each test sends a message in the workspace,
+// and the Run Watch of the fake Server gives each Run read.
+useArrivalWorkspace();
+// The workspace of the harness has no styles. The test of the shimmer needs the styles of the panel.
+beforeEach(async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+  return () => styles.remove();
+});
+
+const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
+const NEXT_RUN = id(0x10a01);
+const ANSWER = "第三章第一段已改好。";
+const answer = { kind: "answer", decision_id: id(0x10a02), text: ANSWER };
+const settled = { kind: "advisory", decision_id: answer.decision_id, selected: true, text: ANSWER,
+  continuation: { kind: "absent" } };
+// The start time of the Run read of the fake Server (`get-agent-run.json`).
+const STARTED = Date.parse("2026-11-10T03:00:00.000Z");
+const endedAfter = (seconds: number) => new Date(STARTED + seconds * 1000).toISOString();
+
+const use = (key: number, toolUse: object) => ({ kind: "tool_use", tool_call_id: id(key), tool_use: toolUse });
+const chapter = (key: number, state: "working" | "done" = "done") => use(key, state === "done"
+  ? { kind: "chapter_read", state, number: 1, chapter_id: CHAPTER, title: "渡口" }
+  : { kind: "chapter_read", state, number: 1 });
+const keyword = (key: number) => use(key, { kind: "keyword_search", state: "done", query: "林舟", matches: 3 });
+const web = (key: number, state: "working" | "done") => use(key, { kind: "web_search", state, query: "明代渡船" });
+const subrun = (key: number, state: "working" | "completed") =>
+  ({ kind: "subrun", subrun: { subrun_id: id(key), title: "通读前五章", state } });
+// A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
+const INPUT = { steering_input_id: id(0x10a03), input_position: "1", author_message: "短一点。",
+  input_snapshot_id: id(0x10a04), model_attempt_id: id(0x10a05) };
+const steering = { kind: "steering_input", steering_input: INPUT };
+
+/** Opens the workspace, sends one message, and gives the workspace when the panel shows the admitted Run `RUN`. */
+async function sendMessage(runIds: string[] = []) {
+  const workspace = await openWorkspace((server) => {
+    server.assistance = true;
+    server.acceptEdits = true;
+    server.sessionBases = true;
+    server.acceptRuns = true;
+    server.admitRuns = true;
+    server.runIds = runIds;
+  });
+  await send("请改第三章第一段。");
+  await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"))
+    .toBe(RUN);
+  await expect.poll(() => workspace.server.watch.open).toBe(1);
+  return {
+    workspace,
+    /** Gives the read of `fields` as the next event of the Run Watch, and as the Run read of a later load. */
+    give(fields: object) {
+      const read = { ...workspace.server.run!, ...fields };
+      workspace.server.run = read;
+      workspace.server.watch.last.send(read);
+    },
+  };
+}
+
+async function send(text: string) {
+  const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, text);
+  message.dispatchEvent(new Event("input", { bubbles: true }));
+  message.focus();
+  await userEvent.keyboard("{Enter}");
+}
+
+const turn = (selector = "[data-assistant-current-run]") => document.querySelector(selector);
+/** The line of each group of `section`, its state, and the lines of its open list. */
+const groups = (section: Element | null = turn()) =>
+  [...section?.querySelectorAll(".assistant-steps") ?? []].map((group) => {
+    const line = group.querySelector(":scope > button")!;
+    const list = group.querySelector<HTMLElement>("[data-assistant-tool-uses]")!;
+    return { line: line.textContent, live: line.hasAttribute("data-assistant-run-status"),
+      open: line.getAttribute("aria-expanded"), lines: list.hidden ? null
+        : [...list.querySelectorAll("li")].map((item) => item.querySelector(".work-text")?.textContent) };
+  });
+const lines = (section: Element | null = turn()) => groups(section).map((group) => group.line);
+/** The text of the line `正在处理…` at the end of the work, or `null`. */
+const processing = () => turn()?.querySelector("p[data-assistant-run-status]")?.textContent ?? null;
+const click = (index: number) => turn()!.querySelectorAll<HTMLElement>(".assistant-steps > button")[index]!.click();
+
+// One turn through its events, a reload, and the next turn. The steps of two RunSteps with a Steering Input that the
+// second one read are two groups. A group with a step that works is the live line, `正在处理…` shows when no step
+// works, a click opens a group during the work, and after the end the last line has the time of the work. The turn
+// has the same lines after a reload and as an earlier turn.
+it("shows the groups of one turn through its events, after a reload, and after the next turn started", async () => {
+  const { workspace, give } = await sendMessage([RUN, NEXT_RUN]);
+  give({ timeline: [chapter(0x1, "working")] });
+  await expect.poll(groups).toEqual([{ line: "正在读第 1 章…", live: true, open: "false", lines: null }]);
+  const noStep = { live: [processing()] };
+  give({ timeline: [chapter(0x1)] });
+  await expect.poll(() => [lines(), processing()]).toEqual([["读了 1 章"], "正在处理…"]);
+  click(0);
+  give({ timeline: [chapter(0x1), steering, web(0x2, "working")], steering_inputs: [INPUT] });
+  await expect.poll(groups).toEqual([
+    { line: "读了 1 章", live: false, open: "true", lines: ["读了「渡口」"] },
+    { line: "正在网上搜索「明代渡船」…", live: true, open: "false", lines: null }]);
+  const working = processing();
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(72),
+    timeline: [chapter(0x1), steering, web(0x2, "done")], steering_inputs: [INPUT] });
+  await expect.poll(groups).toEqual([
+    { line: "读了 1 章", live: false, open: "true", lines: ["读了「渡口」"] },
+    { line: "用时 1 分 12 秒 · 搜索了 1 次", live: false, open: "false", lines: null }]);
+  const order = turn()?.querySelector("[data-assistant-work]")?.nextElementSibling?.textContent;
+  await workspace.reload();
+  await expect.poll(lines).toEqual(["读了 1 章", "用时 1 分 12 秒 · 搜索了 1 次"]);
+  await send("再短一点。");
+  await expect.poll(() => lines(turn(`[data-assistant-history-run="${RUN}"]`)))
+    .toEqual(["读了 1 章", "用时 1 分 12 秒 · 搜索了 1 次"]);
+
+  expect({ noStep, working, order, unexpected: workspace.server.unexpected })
+    .toEqual({ noStep: { live: [null] }, working: null, order: ANSWER, unexpected: [] });
+});
+
+// No status line shows above a text that grows. At the next request of the Run, the panel keeps the text of the
+// earlier request (ADR 0109), and with no step that works, `正在处理…` shows above that kept text.
+it("shows no line above a text that grows, and `正在处理…` above a kept text of an earlier request", async () => {
+  const { give } = await sendMessage();
+  give({ run_preview: { answer_text: "我先改第一句。" } });
+  await expect.poll(() => turn()?.querySelector(".assistant-run-preview-answer")?.textContent).toBe("我先改第一句。");
+  const growing = processing();
+  // The next request of the Run has no text yet.
+  give({ run_preview: undefined });
+  await expect.poll(processing).toBe("正在处理…");
+
+  expect([growing, turn()?.querySelector(".assistant-run-preview-answer")?.textContent]).toEqual([null, "我先改第一句。"]);
+});
+
+// The key of a group comes from its first step before the filter of the end, so a group stays open when its first
+// step, the read of an entry that the answer used, goes to the memory line.
+it("keeps a group open at the end when its first step goes to the memory line", async () => {
+  const entry = id(0x10a06);
+  const { give } = await sendMessage();
+  const steps = [use(0x11, { kind: "memory_read", state: "done", memory_entry_id: entry, title: "林舟" }), chapter(0x12)];
+  give({ timeline: steps });
+  await expect.poll(lines).toEqual(["读了 1 章"]);
+  click(0);
+  give({ status: "completed", decision: settled, timeline: steps, results: [answer, { kind: "memory_use",
+    decision_id: answer.decision_id, memory_entry_id: entry, entry_type: "character", title: "林舟", current: true }] });
+
+  await expect.poll(groups).toEqual([{ line: "读了 1 章", live: false, open: "true", lines: ["读了「渡口」"] }]);
+});
+
+// Each line has the symbol of the kind of its step: one symbol for each kind, the same one for the three searches of
+// the manuscript and of the Memory, and the live line has the symbol of its step. The words of the live line shimmer,
+// and the shimmer stops with reduced motion.
+it("gives each line the symbol of its kind, and the shimmer of the live line stops with reduced motion", async () => {
+  const { give } = await sendMessage();
+  give({ timeline: [chapter(0x21), keyword(0x22),
+    use(0x23, { kind: "hybrid_search", state: "done", question: "谁在等船？", passages: 2 }),
+    use(0x24, { kind: "memory_read", state: "done", title: "林舟" }),
+    use(0x25, { kind: "memory_search", state: "done", query: "铜铃", entries: 2 }),
+    use(0x26, { kind: "skill_load", state: "done", skill: "noir-voice" }), web(0x27, "done"),
+    use(0x28, { kind: "web_fetch", state: "working", urls: ["https://example.org/a"] })] });
+  await expect.poll(() => groups()[0]?.line).toBe("正在打开网页「example.org」…");
+  click(0);
+  await expect.poll(() => groups()[0]?.open).toBe("true");
+  try {
+    const symbols = [...turn()!.querySelectorAll("[data-assistant-tool-uses] .work-symbol")]
+      .map((symbol) => symbol.innerHTML);
+    const live = turn()!.querySelector("[data-assistant-run-status] .work-symbol")!.innerHTML;
+    const text = turn()!.querySelector<HTMLElement>("[data-assistant-run-status] .work-text")!;
+    const style = getComputedStyle(text);
+    const moving = [style.animationName, style.animationDuration, style.animationIterationCount,
+      style.getPropertyValue("background-clip")];
+    const sizes = [...turn()!.querySelectorAll("[data-assistant-tool-uses] .work-symbol svg")]
+      .map((symbol) => symbol.getAttribute("width"));
+    await updateReducedMotion({ reducedMotion: "reduce" });
+
+    expect({ count: symbols.length, kinds: new Set(symbols).size, searches: new Set(symbols.slice(1, 3)).size,
+      memorySearch: symbols[4] === symbols[1], live: live === symbols[7], sizes: [...new Set(sizes)], moving,
+      still: getComputedStyle(text).animationName }).toEqual({ count: 8, kinds: 6, searches: 1, memorySearch: true,
+      live: true, sizes: ["14"], moving: ["work-shimmer", "1.8s", "infinite", "text"], still: "none" });
+  } finally {
+    await updateReducedMotion({ reducedMotion: "no-preference" });
+  }
+});
+
+// A group with no Chapter read and no search shows the count of its steps. A Run with no stored end time shows no time,
+// and a Run of under one minute shows only seconds.
+it.each([
+  ["no end time", {}, "做了 2 步"],
+  ["an end time 42 s after the start", { ended_at: endedAfter(42) }, "用时 42 秒 · 做了 2 步"],
+])("shows the count of the steps of a group with no read and no search, and the time for a Run with %s",
+  async (_, end, line) => {
+    const { give } = await sendMessage();
+    give({ status: "completed", decision: settled, results: [answer], ...end, timeline: [
+      use(0x31, { kind: "skill_load", state: "done", skill: "noir-voice" }),
+      use(0x32, { kind: "memory_read", state: "done", title: "林舟" })] });
+
+    await expect.poll(groups).toEqual([{ line, live: false, open: "false", lines: null }]);
+  });
+
+// A Run from before the Run Timeline has no list: its Tool Uses, then its Subruns, are one folded group with no time.
+it("shows the steps of a Run from before the Run Timeline as a folded group", async () => {
+  const { give } = await sendMessage();
+  give({ status: "completed", decision: settled, results: [answer],
+    tool_uses: [chapter(0x41).tool_use, keyword(0x42).tool_use],
+    subruns: [subrun(0x43, "completed").subrun] });
+  await expect.poll(lines).toEqual(["读了 1 章 · 搜索了 1 次"]);
+  click(0);
+
+  await expect.poll(groups).toEqual([{ line: "读了 1 章 · 搜索了 1 次", live: false, open: "true",
+    lines: ["读了「渡口」", "在全书中搜索了「林舟」（3 处）", "子任务：通读前五章"] }]);
+});

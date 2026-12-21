@@ -22,6 +22,7 @@ struct Head {
     chapter_id: String,
     status: AgentRunStatus,
     created_at: String,
+    ended_at: Option<String>,
     settlement: Option<serde_json::Value>,
     decision_position: String,
     /// The `decision` of the payload of the active decision Model Attempt, when the Run has one.
@@ -121,7 +122,8 @@ pub(super) async fn read(
                               OR version.version_of_run_id =
                                  COALESCE(run.version_of_run_id, run.run_id))
                        ORDER BY version.run_id) ELSE ARRAY[]::text[] END,
-                    (SELECT count(*) FROM path_rows)
+                    (SELECT count(*) FROM path_rows),
+                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
                FROM path_rows AS path
                JOIN storyos.agent_runs AS run
                  ON (run.owner_user_id, run.project_id, run.run_id) =
@@ -216,7 +218,9 @@ pub(super) async fn read(
     let newest_first = runs
         .into_iter()
         .map(|(head, steering_inputs, unknown_create_successor, shown)| {
-            ProjectConversationRunItem {
+            let timeline =
+                super::read_groups::timeline(&shown.tool_uses, &shown.subruns, &steering_inputs)?;
+            Ok(ProjectConversationRunItem {
                 run_id: head.run_id,
                 conversation_id: head.conversation_id,
                 versions: head.versions,
@@ -233,10 +237,12 @@ pub(super) async fn read(
                     plan: shown.plan,
                     subruns: super::read_groups::subrun_list(shown.subruns),
                     unknown_create_successor,
+                    ended_at: head.ended_at,
+                    timeline,
                 },
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, CreateAgentRunError>>()?;
     Ok(Some(StoredConversationRuns {
         newest_first,
         older,
@@ -264,6 +270,7 @@ fn head(row: &tokio_postgres::Row) -> Result<Head, CreateAgentRunError> {
             )))
         })?,
         created_at: row.get(/*idx*/ 4),
+        ended_at: row.get(/*idx*/ 13),
         settlement: json(5).ok().flatten(),
         decision_position: row.get(/*idx*/ 6),
         attempt: match row.get::<_, bool>(/*idx*/ 7) {

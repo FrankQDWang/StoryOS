@@ -9,8 +9,8 @@ import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
  * shows an earlier Run of an opened Conversation with no Run read (ADR 0115).
  */
 export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "steering_inputs" | "decision"
-  | "skill_uses" | "tool_uses" | "plan" | "subruns" | "unknown_create_successor">
-  & { results?: AgentRunResultInspect[] | undefined };
+  | "skill_uses" | "tool_uses" | "plan" | "subruns" | "unknown_create_successor" | "ended_at" | "timeline">
+  & { results?: AgentRunResultInspect[] | undefined; started_at?: string | undefined };
 
 /** The sentence for a request whose result did not arrive. The author approved it (#1132). */
 export const NO_RESULT_SENTENCE = "没有收到这次的结果，正文没有改动。请开始新对话重试。";

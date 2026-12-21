@@ -42,6 +42,10 @@ pub struct AgentRunShown {
     pub plan: Option<Vec<storyos_core::PlanStep>>,
     pub subruns: Option<Vec<SubrunEntry>>,
     pub unknown_create_successor: Option<UnknownCreateSuccessorInspect>,
+    /// The stored time of the settlement that ended the Run, as UTC text, when it has one.
+    pub ended_at: Option<String>,
+    /// The Run Timeline.
+    pub timeline: Vec<crate::RunTimelineItem>,
 }
 
 /// The Run of another Conversation that the first Run of a branch comes after (ADR 0137).

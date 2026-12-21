@@ -248,7 +248,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await expect(chapterA).toHaveAttribute("aria-current", "true");
     await expect(page.locator(".editor-panel h2")).toHaveText("Chapter A");
     await page.locator(SAVED).waitFor();
-    // The steps of a settled Run are in the fold above its result (ADR 0124).
+    // The steps of a settled Run are in a folded group above its result (ADR 0143).
     const stepsOf = async (lines: readonly (string | RegExp)[]) => {
       await current.locator("[data-assistant-steps]").click();
       await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(lines);

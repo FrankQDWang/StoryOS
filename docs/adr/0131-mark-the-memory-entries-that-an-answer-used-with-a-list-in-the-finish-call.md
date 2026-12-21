@@ -21,4 +21,4 @@ The new request form is the Agent Plan mapping `v21` on the Model Registration `
 ## Consequences
 
 - The Host fake gives the list of a line `SCRIPT:used_memory [...]`, and an empty list with no such line. The fake keeps its mapping name, as at ADR 0111.
-- After the Run settles, the step line of a read of an entry that the answer used is in the memory line, and the fold does not show it (ADR 0124).
+- After the Run settles, the step line of a read of an entry that the answer used is in the memory line, and its group does not show it (ADR 0143).

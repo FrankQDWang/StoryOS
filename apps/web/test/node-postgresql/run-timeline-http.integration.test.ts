@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getProjectConversation, type GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { message, run as admit } from "../support/agent-run-http.ts";
 import { createStory, drainLeftoverWork, inspectRun, serverForFile, settleHeld, settleRun, waitFor } from "../support/http-harness.ts";
@@ -69,4 +69,10 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       [subrun("completed"), read(0, 1), steering(settled.steering_inputs[0]), read(1, 2)]);
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
+    // The Conversation read gives the same list and times for the Run, so a turn keeps its form at a reload.
+    const conversation = await getProjectConversation({ baseUrl: story.baseUrl, projectId: story.projectId,
+      fetchImpl: story.fetchImpl, conversationId });
+    const row = conversation.runs.find((item) => item.run_id === runId);
+    assert.deepEqual([row?.created_at, row?.ended_at, row?.timeline],
+      [settled.started_at, settled.ended_at, settled.timeline]);
   });

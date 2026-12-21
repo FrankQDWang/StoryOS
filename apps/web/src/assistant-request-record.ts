@@ -135,6 +135,8 @@ export type RequestSnapshot = {
   readonly shownSend: ShownSend | undefined;
   /** The Run of the current turn of the record (`recordRun`). */
   readonly run: RecordRun | undefined;
+  /** True when the last Run read has text of its own: the text grows. A text that `keptRun` kept does not grow. */
+  readonly textGrows: boolean;
   /** The failure sentence of the follow of the record, or else the last status sentence. */
   readonly status: string;
   readonly sending: boolean;
@@ -152,7 +154,8 @@ export type RequestSnapshot = {
 };
 
 /** The snapshot of a panel with no Project. */
-export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, status: "",
+export const NO_REQUEST: RequestSnapshot = { reference: undefined, shownSend: undefined, run: undefined, textGrows: false,
+  status: "",
   sending: false, opening: undefined, openFailed: false, unresolved: false, exitsLocked: false, regenerable: false,
   branchOpen: false };
 
@@ -426,6 +429,10 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
     ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),
     ...(row.plan === undefined ? {} : { plan: row.plan }),
     ...(row.subruns === undefined ? {} : { subruns: row.subruns }),
+    // The Receipt time of the Run is its start time.
+    started_at: row.created_at,
+    ...(row.ended_at === undefined ? {} : { ended_at: row.ended_at }),
+    ...(row.timeline === undefined ? {} : { timeline: row.timeline }),
   };
   const result = resultText(run);
   return { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,
@@ -460,6 +467,8 @@ type State = {
   /** The exchange of a send or of a held message before the record of the send exists. */
   shownSend: ShownSend | undefined;
   run: GetAgentRunResponse | undefined;
+  /** True when the last Run read of `run` has text of its own (`RequestSnapshot.textGrows`). */
+  textGrows: boolean;
   status: string;
   /**
    * The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
@@ -515,7 +524,7 @@ const exitsLocked = (state: State) => unresolved(state) && !state.notFound;
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
 const snapshotOf = (state: State): RequestSnapshot => {
   const { reference, shownSend, status, failure, sending, opening, openFailed } = state;
-  return { reference, shownSend, run: recordRun(state), sending, opening, openFailed, unresolved: unresolved(state),
+  return { reference, shownSend, run: recordRun(state), textGrows: state.run !== undefined && state.textGrows, sending, opening, openFailed, unresolved: unresolved(state),
     exitsLocked: exitsLocked(state), regenerable: regenerable(state) && shownSend === undefined,
     branchOpen: branchOpen(state),
     status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
@@ -555,7 +564,8 @@ export function createAssistantRequestRecord({
   const storage = page.sessionStorage;
   const key = proseRequestKey(scope);
   const created = storage.getItem(key);
-  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, status: "",
+  let state: State = { reference: readReference(created, scope), shownSend: undefined, run: undefined, textGrows: false,
+    status: "",
     failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false, controlHeld: false };
   // True after the first change of the memory. Before it, `start` takes a stored record that a late answer changed.
   let changed = false;
@@ -908,7 +918,9 @@ export function createAssistantRequestRecord({
       ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
     const last = newOutcome(from);
     answeredRecord = current.correlationId;
-    record(current, { failure: undefined, run,
+    const text = result.run_preview;
+    record(current, { failure: undefined, run, textGrows: settledRun(result) ? false
+      : (text?.answer_text ?? "") !== "" || (text?.change_texts ?? []).some((change) => change.length > 0),
       status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.

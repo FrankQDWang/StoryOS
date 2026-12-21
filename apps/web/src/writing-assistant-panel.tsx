@@ -29,9 +29,9 @@ import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
-import { runAnswers, SubrunList } from "./subrun-list.tsx";
+import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
-import { ToolUseList } from "./tool-use-list.tsx";
+import { PROCESSING_WORDS, RunWorkList } from "./run-work-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -132,8 +132,6 @@ function AuthorMessages({ message, labels, skills, catalog, run, guidance }: {
   </>;
 }
 
-/** The one status word of a Run that is not settled. */
-const PROCESSING_WORDS = "正在处理…";
 /** The timers of the page. A test fakes them at the time of the call, and can count them. */
 export const PAGE_TIMERS = {
   setTimeoutImpl: (callback: () => void, timeout: number) => globalThis.setTimeout(callback, timeout),
@@ -217,7 +215,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+  const { reference, shownSend, run, textGrows, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -471,6 +469,8 @@ export function WritingAssistantPanel({
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
   const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
+  // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
+  const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
   const busy = sending || opening !== undefined;
   // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
@@ -569,9 +569,7 @@ export function WritingAssistantPanel({
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} run={exchange.run} guidance={exchange.guidance} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
-              {exchange.run === undefined ? null
-                : <SubrunList run={exchange.run} context={context} />}
-              {exchange.run === undefined ? null : <ToolUseList run={exchange.run} />}
+              {exchange.run === undefined ? null : <RunWorkList run={exchange.run} context={context} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
@@ -607,22 +605,22 @@ export function WritingAssistantPanel({
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
+              {/* The plan is below the work while the Run works, and above it after the Run ends (ADR 0103). The
+                work keeps its place in the tree, so an open group and an open Subrun drawer stay at the end. */}
+              {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
+              {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
+                above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
+              {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} answers={answers}
+                processing={waiting && !(textGrows && currentRun === run)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
-              {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
-              {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
-              {currentTerminal || (shownOpening === undefined && shownSend === undefined && !exitsLocked) ? null
-                : shownOpening !== undefined && currentRun === undefined
-                && (newestRow === undefined || !rowRunWorks(newestRow.status))
-                ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
-              {/* The plan and the Subruns are below the status line while the Run works, and above the first result
-                after it ends (ADR 0103). */}
-              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
-              {currentRun === undefined ? null
-                : <SubrunList run={currentRun} context={context} answers={answers} />}
-              {currentTerminal ? <ToolUseList run={currentRun} /> : null}
+              {currentRun !== undefined || !waiting ? null
+                : shownOpening !== undefined && (newestRow === undefined || !rowRunWorks(newestRow.status))
+                  ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
+                  : <p className="work-live" data-assistant-run-status=""><span className="work-text">
+                    {PROCESSING_WORDS}</span></p>}
+              {currentRun === undefined || currentTerminal ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>

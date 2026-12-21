@@ -1,7 +1,7 @@
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunEvidence, AgentRunModelInspect, AgentRunRecord,
-    AgentRunSteeringInspect, AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability,
-    PlacedSteeringInput, ProjectCommandError, ProjectScope,
+    AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectCommandError,
+    ProjectScope,
 };
 use storyos_core::{AgentRunKind, AgentRunStatus};
 
@@ -233,11 +233,11 @@ pub(super) async fn load_agent_run(
         answer = shown.answer;
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
-        record.timeline = Some(storyos_application::run_timeline(
+        record.timeline = Some(super::read_groups::timeline(
             &shown.tool_uses,
             &shown.subruns,
-            &placed_inputs(&record.steering_inputs)?,
-        ));
+            &record.steering_inputs,
+        )?);
         record.tool_uses = Some(super::read_groups::tool_use_list(shown.tool_uses));
         record.plan = shown.plan;
         record.subruns = super::read_groups::subrun_list(shown.subruns);
@@ -255,23 +255,6 @@ pub(super) async fn load_agent_run(
         record.results = Some(storyos_core::run_results(call_results, answer));
     }
     Ok(Some(record))
-}
-
-/// The Steering Inputs `inputs` with their stored input positions.
-fn placed_inputs(
-    inputs: &[AgentRunSteeringInspect],
-) -> Result<Vec<PlacedSteeringInput>, CreateAgentRunError> {
-    (inputs.iter())
-        .map(|input| {
-            Ok(PlacedSteeringInput {
-                input_position: input
-                    .input_position
-                    .parse()
-                    .map_err(agent_run_parse_error)?,
-                input: input.clone(),
-            })
-        })
-        .collect()
 }
 
 fn parse_run_status(status: &str) -> Result<AgentRunStatus, CreateAgentRunError> {

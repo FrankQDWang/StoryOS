@@ -144,13 +144,16 @@ it.each([
     }
 
     const working = { status: "正在处理…", results: ["已联网搜索：tide tables"], answer: null, bold: null, changes: [] };
-    const first = { ...working, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
+    // No status line shows above a text that grows. A read with no text, or with empty text, keeps the text of the
+    // earlier request, and the line `正在处理…` shows above that kept text (ADR 0143).
+    const first = { ...working, status: null, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
+    const kept = { ...first, status: "正在处理…" };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [
         working,
         first,
-        first,
-        first,
+        kept,
+        kept,
         { ...first, answer: "I revise the passage and keep the voice.", bold: null,
           changes: ["Keep the quiet pace.", "Wi"] },
         { status: null, results, answer: null, bold: null, changes: [] },
@@ -197,8 +200,8 @@ it("shows inline code, a link, and a table in the answer text of the Run Preview
   }
 });
 
-it("shows each Tool Use above the status line while the Run works, and its done calls in a closed fold above the "
-  + "result after the Run settles",
+it("shows the step that works as the live line, `正在处理…` when no step works, and the done calls in a closed fold "
+  + "above the result after the Run settles",
   async () => {
     seedRun();
     const read = (state: "working" | "done") => state === "working"
@@ -228,8 +231,9 @@ it("shows each Tool Use above the status line while the Run works, and its done 
     const panel = openPanelHost();
     const { host, root } = panel;
     const turn = () => host.querySelector("[data-assistant-current-run]");
-    // The lines of the list, the line of the fold, and the shown parts of the turn in their order.
+    // The live line, the lines of the list, the line of the fold, and the shown parts of the turn in their order.
     const panelState = () => ({
+      live: turn()?.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       fold: turn()?.querySelector("[data-assistant-steps]")?.textContent ?? "",
       hidden: turn()?.querySelector<HTMLElement>("[data-assistant-tool-uses]")?.hidden,
       lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] li") ?? []].map((line) => line.textContent),
@@ -254,15 +258,16 @@ it("shows each Tool Use above the status line while the Run works, and its done 
       }
 
       const done = ["读了「渡口」", "检索了记忆「铜铃」（2 条）", "网上搜索了「明代渡船」"];
+      // The live line is the newest step that works, and it opens the list of its group.
       expect({ states, unexpected: server.unexpected }).toEqual({
         states: [
-          { lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」", "正在查看记忆", "正在检索记忆「铜铃」",
-            "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」", "正在打开网页「example.org」"],
-          order: ["list", "status"], fold: "", hidden: false },
-          { lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"], order: ["list", "status"], fold: "",
-            hidden: false },
-          { lines: done, order: ["list", "status"], fold: "", hidden: false },
-          { lines: done, order: ["list", "result"], fold: "做了 3 步", hidden: true },
+          { live: "正在打开网页「example.org」…", lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」",
+            "正在查看记忆", "正在检索记忆「铜铃」", "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」",
+            "正在打开网页「example.org」"], order: ["status", "list"], fold: "", hidden: true },
+          { live: "正在网上搜索「明代渡船」…", lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"],
+            order: ["status", "list"], fold: "", hidden: true },
+          { live: "正在处理…", lines: done, order: ["list", "status"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
+          { live: null, lines: done, order: ["list", "result"], fold: "读了 1 章 · 搜索了 2 次", hidden: true },
         ],
         unexpected: [],
       });

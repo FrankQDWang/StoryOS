@@ -91,6 +91,8 @@ async fn run_reads(
                 plan: record.plan,
                 subruns: record.subruns,
                 unknown_create_successor: record.unknown_create_successor,
+                ended_at: record.ended_at,
+                timeline: record.timeline.unwrap(),
             },
         ));
     }
