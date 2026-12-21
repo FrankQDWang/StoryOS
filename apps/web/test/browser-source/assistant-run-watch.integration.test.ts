@@ -7,6 +7,7 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { pacedTextMoves } from "../../src/paced-text.ts";
 import { PAGE_TIMERS, WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -279,6 +280,8 @@ it.each([
   await until(() => byEvent.watch.open === 1);
   await send(byEvent, body);
   await until(() => first.panel.host.textContent?.includes(text) === true);
+  // The text of the event grows at the pace of the page (ADR 0145), and a text at the load shows at once.
+  await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
   const fromEvent = first.panel.host.innerHTML;
   await first.close();
   const byRead = fakeServer({ [RUN_READ]: [ok(body)] });

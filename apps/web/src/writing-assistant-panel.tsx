@@ -8,6 +8,8 @@ import type {
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { AnswerText } from "./answer-text.tsx";
+import { expectPacedText, pacedTextMoves } from "./paced-text.ts";
+import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
@@ -220,51 +222,51 @@ export function WritingAssistantPanel({
   // puts it at the place of the question at the top (so its text does not move when the copy takes it), or at the
   // bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
+  const follower = useRef<ReturnType<typeof followView>>(undefined);
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
     // A collapsed panel has no layout, so the input waits until the panel opens.
     if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
-    // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom, at once:
-    // a change before the scroll event, as the labels of the input, does not move the view to the end.
-    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - PIN_TOP;
-    followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2;
+    // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom.
+    follower.current!.moveTo(view.scrollTop + line.getBoundingClientRect().top - view.getBoundingClientRect().top
+      - PIN_TOP);
     return true;
   };
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
     const placePin = () => placeQuestionPin(view);
-    const placed = () => {
-      followNewest.current = atBottom();
-      placePin();
-    };
+    // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
+    const follow = followView(view, followNewest);
+    follower.current = follow;
     // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
     // as an open fold or a late read does, places the copy of the question again. It does not move the view.
     const resized = new ResizeObserver(placePin);
     const watch = () => {
       for (const part of view.children) resized.observe(part);
     };
-    const follow = () => {
+    const changedContent = () => {
       watch();
-      if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+      if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
       placePin();
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
-      if (!records.every((record) => pin?.contains(record.target))) follow();
+      if (!records.every((record) => pin?.contains(record.target))) changedContent();
     });
-    view.addEventListener("scroll", placed);
+    view.addEventListener("scroll", placePin);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
     resized.observe(view);
     watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
-      view.removeEventListener("scroll", placed);
+      view.removeEventListener("scroll", placePin);
+      follow.dispose();
+      follower.current = undefined;
     };
   }, []);
   // Each render can change the exchange at the top, so the copy of its question is placed again.
@@ -465,6 +467,11 @@ export function WritingAssistantPanel({
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
   const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
+  // The texts of a Run that works while the panel shows it, or that a send of the panel started, are paced from their
+  // first character, and not shown as texts of the page load (ADR 0145).
+  const expected = currentTerminal ? undefined
+    : run !== undefined && currentRun === run ? run.run_id : started ? current?.runId : undefined;
+  useLayoutEffect(() => expected === undefined ? undefined : expectPacedText(expected), [expected]);
   // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
   const busy = sending || opening !== undefined;
@@ -621,14 +628,16 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
+                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current
+                    pace={currentTerminal ? { key: currentRun.run_id, ended: true } : undefined} />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
-                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
-                  <RunPreviewChanges texts={preview?.changes ?? []} />
+                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
+                      pace={{ key: currentRun.run_id, ended: false }} />}
+                  <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} />
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}

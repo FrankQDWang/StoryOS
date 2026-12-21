@@ -41,9 +41,12 @@
   line-height: 1.7;
 }
 
+/* The follow of a text that grows owns the place of the view, and it is a little behind the end (ADR 0145). */
 .assistant-conversation {
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
+  padding-bottom: 56px;
 }
 
 .assistant-exchange {
