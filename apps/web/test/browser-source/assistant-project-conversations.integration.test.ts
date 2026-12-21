@@ -586,6 +586,18 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     });
   });
 
+// The text of the first Run read of an open grows as the text of a Run Watch read, so `正在处理…` does not show above it.
+it("shows no 正在处理… above the growing answer of the newest Run of an opened Conversation", async () => {
+  const claimed = run(id("f14"), A, "A in progress", { status: "claimed" });
+  const panel = await openPanel({ runs: [earlier[0]!, claimed], stored: current,
+    list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")], runOverride: { run_preview: { answer_text: "节奏偏慢。" } } });
+  await panel.open(A);
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] .assistant-answer")?.textContent)
+    .toBe("节奏偏慢。");
+
+  expect(panel.runStatus()).toBe(null);
+});
+
 it("shows an empty panel in a new browser session and reads no Conversation", async () => {
   const panel = await openPanel({ runs: earlier });
 

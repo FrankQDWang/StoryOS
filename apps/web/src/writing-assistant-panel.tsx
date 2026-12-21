@@ -191,8 +191,8 @@ export function WritingAssistantPanel({
   const [fieldFocus, setFieldFocus] = useState(0);
   const historyControl = useRef<HTMLButtonElement>(null);
   const conversationView = useRef<HTMLDivElement>(null);
-  // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
-  // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
+  // The follow of the end of the conversation (`followView`). A load, a send, and the selection of a Conversation set
+  // it; each change of the content then shows the newest message.
   const followNewest = useRef(true);
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
@@ -241,12 +241,11 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
     const follow = followView(view, followNewest, () => placeEnd.current());
     follower.current = follow;
-    // The rule of ADR 0148, read at each event that can change it.
+    // The button shows while the follow is off and the end is below (ADR 0148).
     placeEnd.current = () => {
-      const below = !follow.moving() && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
+      const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
       if (!below && toEndButton.current !== null && document.activeElement === toEndButton.current) {
         setFieldFocus((requests) => requests + 1);
       }
@@ -256,9 +255,12 @@ export function WritingAssistantPanel({
       placeQuestionPin(view);
       placeEnd.current();
     };
-    // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
-    // as an open fold or a late read does, places the copy of the question and the button again. It moves no view.
-    const resized = new ResizeObserver(placed);
+    // One observer of the view and of each part of its content. A change of a height that adds or removes no node, as
+    // an open fold does, is a size change for the follow and places the copy of the question again.
+    const resized = new ResizeObserver(() => {
+      follow.resized();
+      placed();
+    });
     const watch = () => {
       // The callback changes the size of the copy of the question, so an observer of it gives a ResizeObserver loop.
       for (const part of view.children) if (!part.hasAttribute("data-question-pin")) resized.observe(part);
@@ -268,10 +270,11 @@ export function WritingAssistantPanel({
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
       placed();
     };
-    // The copy of the question at the top is not a part of the conversation, so its text moves no view.
+    // The copy of the question at the top, and the time, the symbols, and the names in the answer actions, are no change
+    // of the conversation. The mount of the answer actions is one: its record is of the parent.
     const changed = new MutationObserver((records) => {
-      const pin = view.querySelector("[data-question-pin]");
-      if (!records.every((record) => pin?.contains(record.target))) changedContent();
+      if (!records.every((record) => (record.target instanceof Element ? record.target : record.target.parentElement)
+        ?.closest("[data-question-pin], [data-answer-actions]"))) changedContent();
     });
     view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true });

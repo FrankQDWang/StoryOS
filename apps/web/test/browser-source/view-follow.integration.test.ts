@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
 import { followView } from "../../src/view-follow.ts";
+import { frameEnd } from "./assistant-workspace.ts";
 
 // ADR 0145: the follow of the end of a view. Each test has a view of 100 px with content of `height` px.
 let view: HTMLElement;
@@ -19,7 +20,6 @@ afterEach(() => {
   view.remove();
 });
 
-const frameEnd = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const end = () => view.scrollHeight - view.clientHeight;
 /** A move of the author to `top`, and the scroll event of it. */
 async function move(top: number) {
@@ -55,6 +55,16 @@ it("starts the follow again at 24 px from the end", async () => {
   await move(end() - 24);
 
   expect([stopped, following.current]).toEqual([false, true]);
+});
+
+it("keeps the follow off after a move of the author down that ends more than 24 px from the end", async () => {
+  mount(1000);
+  view.scrollTop = end();
+  await frameEnd();
+  await move(end() - 300);
+  await move(end() - 25);
+
+  expect({ following: following.current, place: end() - view.scrollTop }).toEqual({ following: false, place: 25 });
 });
 
 it("lets a spring that moves come to the end by itself when the view goes to the end at once", async () => {

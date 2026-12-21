@@ -12,3 +12,6 @@ The page reads the text of a working Run each 500 ms, so the text grew in jumps;
 - Bold, italic, code, and link text shows only after its end mark and one more character. A star that can still open holds the rest of its block. A paragraph that becomes a setext heading or a list that becomes loose changes its form, not its text.
 - The answer has no link reference definitions: a later definition line would make a reference of a text that already shows, so `[1]` and `[1]: https://…` are text.
 - A table can interrupt a paragraph. So a line that showed, and that a later `|` and delimiter row make the head of a table, loses the line ending before it, and a line with `|` holds the rest of its paragraph until its next line.
+- A list item and a table row show only when the released text reaches them, so no empty row shows and the view follows no empty row.
+- A Work Note of the Run Preview grows as the answer text, and its pacing continues when its call comes into the Run Timeline. While a text of a working Run grows, also at the first Run read of an opened Conversation, `正在处理…` does not show.
+- The follow is the one state of ADR 0148: on only while the view is at its end or a move of the follow runs.

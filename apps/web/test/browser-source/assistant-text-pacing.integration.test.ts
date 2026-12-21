@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
-import { RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { frameEnd, sendMessage, view } from "./assistant-workspace.ts";
 
 // ADR 0145: the text of a working Run shows at a constant rate, fades in, and the view follows it smoothly. Each test
 // sends a message in the workspace, and the Run Watch of the fake Server gives each Run read.
@@ -24,6 +25,7 @@ beforeEach(async () => {
 });
 
 const id = (suffix: number) => `018f0000-0000-7001-8000-${suffix.toString(16).padStart(12, "0")}`;
+const CALL = id(0x10b03);
 // An answer with bold, emphasis, inline code, a list, and a link, longer than the panel.
 const TEXT = [
   "这一章的节奏问题主要在**中段**：冲突来得太晚，读者在第三节之前没有理由担心林舟。",
@@ -42,41 +44,6 @@ const BLOCKS = ["这一章的节奏问题主要在中段：冲突来得太晚，
 const VISIBLE = BLOCKS.join("");
 const advisory = (text: string) => ({ kind: "advisory", decision_id: id(0x10b02), selected: true, text,
   continuation: { kind: "absent" } });
-
-/**
- * Opens the workspace and sends one message. Gives `give`, which sends the next Run read as an event. With `firstText`,
- * the first Run read has that answer text.
- */
-async function sendMessage(firstText?: string) {
-  const workspace = await openWorkspace((server) => {
-    server.assistance = true;
-    server.acceptEdits = true;
-    server.sessionBases = true;
-    server.acceptRuns = true;
-    server.admitRuns = true;
-    server.runIds = [RUN];
-  });
-  if (firstText !== undefined) {
-    let run = workspace.server.run;
-    Object.defineProperty(workspace.server, "run", { configurable: true, get: () => run, set: (value: typeof run) => {
-      run = run === undefined && value !== undefined ? { ...value, run_preview: { answer_text: firstText } } : value;
-    } });
-  }
-  const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, "这一章的节奏对吗？");
-  message.dispatchEvent(new Event("input", { bubbles: true }));
-  message.focus();
-  await userEvent.keyboard("{Enter}");
-  await expect.poll(() => workspace.server.watch.open).toBe(1);
-  return {
-    workspace,
-    give(fields: object) {
-      const read = { ...workspace.server.run!, ...fields };
-      workspace.server.run = read;
-      workspace.server.watch.last.send(read);
-    },
-  };
-}
 
 /**
  * The reads of the stream prototype: the model writes 40 characters each second and nothing for 900 ms in the middle,
@@ -103,10 +70,8 @@ function arrivals(length: number) {
   return reads;
 }
 
-const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
 const answer = () => document.querySelector("[data-assistant-current-run] .assistant-answer");
 const until = (at: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, at - performance.now())));
-const frameEnd = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 /** One sample in each animation frame: the answer text, the place of the view, and its distance to the end. */
 function sampleFrames() {
@@ -211,8 +176,8 @@ it("continues the fade of the newest characters in the settled answer", async ()
   expect(inkAt(newest)).toBeGreaterThanOrEqual(before);
 });
 
-/** The length of the first text of `read` that shows in a frame, after `start`. */
-async function firstShown(read: () => string, start: () => Promise<unknown>): Promise<number> {
+/** The length of the first text of `read` that shows in a frame, after `start`, of a text of `length` characters. */
+async function firstShown(read: () => string, start: () => Promise<unknown>, length = 60): Promise<number> {
   const lengths: number[] = [];
   let sampling = true;
   const sample = () => {
@@ -223,7 +188,7 @@ async function firstShown(read: () => string, start: () => Promise<unknown>): Pr
   requestAnimationFrame(sample);
   await start();
   // With no end of the Run, the last characters show at the least rate.
-  await expect.poll(read, { timeout: 5000 }).toHaveLength(60);
+  await expect.poll(read, { timeout: 5000 }).toHaveLength(length);
   sampling = false;
   return lengths.find((length) => length > 0)!;
 }
@@ -253,7 +218,7 @@ it("copies the complete answer while its last characters still show", async () =
 });
 
 it("paces the text of the first Run read after a send", async () => {
-  const first = await firstShown(() => answer()?.textContent ?? "", () => sendMessage("这".repeat(60)));
+  const first = await firstShown(() => answer()?.textContent ?? "", () => sendMessage({ firstText: "这".repeat(60) }));
 
   expect(first).toBeLessThanOrEqual(3);
 });
@@ -265,6 +230,56 @@ it("paces the change texts of a Run as its answer text", async () => {
 
   expect([first <= 3, document.querySelector("[data-run-preview-change]")!.getAttribute("aria-busy")])
     .toEqual([true, "true"]);
+});
+
+it("paces the Work Note of the Run Preview, and continues it when its call comes into the Run Timeline", async () => {
+  const { give } = await sendMessage();
+  const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
+  const note = () => document.querySelector<HTMLElement>("[data-work-note]");
+  const first = await firstShown(() => note()?.textContent ?? "", async () => {
+    give({ run_preview: { work_note: said } });
+    await expect.poll(() => (note()?.textContent?.length ?? 0) > 3, { interval: 1 }).toBe(true);
+  }, said.length);
+  const busy = note()!.getAttribute("aria-busy");
+  give({ run_preview: { work_note: said.repeat(2) } });
+  await expect.poll(() => note()?.textContent?.length ?? 0).toBeGreaterThan(said.length + 3);
+  const before = note()!.textContent!.length;
+  // The call of the note comes: the note is now the first item of the Run Timeline.
+  give({ run_preview: undefined, timeline: [{ kind: "work_note", tool_call_id: CALL, text: said.repeat(2) },
+    { kind: "tool_use", tool_call_id: CALL, tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
+  await expect.poll(() => document.querySelector("[data-assistant-run-status]")?.textContent).toBe("正在读第 3 章…");
+  const after = note()!.textContent!.length;
+  await expect.poll(() => note()?.getAttribute("aria-busy") ?? null).toBe(null);
+
+  expect({ first: first <= 3, busy, continued: after >= before, end: note()!.textContent })
+    .toEqual({ first: true, busy: "true", continued: true, end: said.repeat(2) });
+});
+
+it("shows a list item and a table row only when the shown text reached them", async () => {
+  const { give } = await sendMessage();
+  // The rows have short texts, so the table is less than the text that shows at once (`TEXT_PACING.catchUpChars`).
+  const rows = Array.from({ length: 30 }, (_, at) => `| ${at + 1} | 等船 |`);
+  const items = Array.from({ length: 10 }, (_, at) => `- 改 ${at + 1}`);
+  const table = `要改的：\n\n${items.join("\n")}\n\n各章的节奏：\n\n| 章 | 内容 |\n| --- | --- |\n${rows.join("\n")}`;
+  const sampled: Array<{ rows: number; empty: number; height: number }> = [];
+  let sampling = true;
+  const sample = () => {
+    if (!sampling) return;
+    const shown = [...answer()?.querySelectorAll("li, tbody tr") ?? []];
+    sampled.push({ rows: shown.length, empty: shown.filter((row) => row.textContent === "").length,
+      height: answer()?.getBoundingClientRect().height ?? 0 });
+    requestAnimationFrame(sample);
+  };
+  requestAnimationFrame(sample);
+  give({ run_preview: { answer_text: table } });
+  await expect.poll(() => answer()?.querySelector("tbody tr:last-child")?.textContent, { timeout: 15000 }).toBe("30等船");
+  sampling = false;
+  const growing = sampled.filter((frame) => frame.rows > 0 && frame.rows < 40);
+
+  // The answer grows with the shown rows: it is not higher than its rows in a frame.
+  expect({ growing: growing.length > 10, empty: Math.max(...sampled.map((frame) => frame.empty)),
+    grows: growing.every((frame, at) => at === 0 || frame.height >= growing[at - 1]!.height) })
+    .toEqual({ growing: true, empty: 0, grows: true });
 });
 
 it("stops the follow when the author moves the view up, and follows again at the end", async () => {

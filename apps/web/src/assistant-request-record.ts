@@ -10,7 +10,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
-  keptRun, stoppedWithoutResult, toolCallLines, type ShownRun,
+  keptRun, readTextGrows, stoppedWithoutResult, toolCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -919,9 +919,7 @@ export function createAssistantRequestRecord({
       ...(state.reference!.shownRun === undefined ? {} : { shownRun: run }) };
     const last = newOutcome(from);
     answeredRecord = current.correlationId;
-    const text = result.run_preview;
-    record(current, { failure: undefined, run, textGrows: settledRun(result) ? false
-      : (text?.answer_text ?? "") !== "" || (text?.change_texts ?? []).some((change) => change.length > 0),
+    record(current, { failure: undefined, run, textGrows: readTextGrows(result),
       status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
@@ -1031,7 +1029,8 @@ export function createAssistantRequestRecord({
         opened, ...selectedSkillNames(run), sentAt: row.created_at, ...shownVersions(row.versions),
         ...(read.branchedFrom === undefined ? {} : { branchedFrom: read.branchedFrom }),
       };
-      record(next, { opening: undefined, run, ...(after === undefined ? {} : { status: after }) });
+      record(next, { opening: undefined, run, textGrows: readTextGrows(run),
+        ...(after === undefined ? {} : { status: after }) });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");
       answeredRecord = next.correlationId;

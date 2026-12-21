@@ -159,7 +159,7 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
     case "list": {
       // A list is tight when no blank line is between its items or in an item (CommonMark).
       const tight = shown.spread !== true && shown.children.every((item) => item.spread !== true);
-      const items = shown.children.map((item, at) => <li key={at}>
+      const items = Array.from(reached(shown.children, walk), (item, at) => <li key={at}>
         {children(item, { ...context, around: [...context.around, itemIndent(item, context)] }, true, tight)}
       </li>);
       return shown.ordered === true ? <ol key={key} start={shown.start ?? 1}>{items}</ol> : <ul key={key}>{items}</ul>;
@@ -182,7 +182,8 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       // A table that is wider than the panel moves inside its own box.
       return <div key={key} className="assistant-answer-table"><table>
         <thead><tr>{cells(head!, "th")}</tr></thead>
-        {body.length === 0 ? null : <tbody>{body.map((row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody>}
+        {body.length === 0 ? null
+          : <tbody>{Array.from(reached(body, walk), (row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody>}
       </table></div>;
     }
     case "inlineCode":
@@ -197,6 +198,17 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
 }
 
 const webAddress = /^https?:\/\//i;
+
+/**
+ * The items of `nodes` that the walk reaches, one at a time, so the walk of an item ends before the next item: an item
+ * or a row shows only when the shown text reached it.
+ */
+function* reached<T>(nodes: readonly T[], walk: Walk): Generator<T> {
+  for (const item of nodes) {
+    if (walk.at >= walk.limit) return;
+    yield item;
+  }
+}
 
 /** The part of `value` before the limit of the walk, with each release that fades in its own element. */
 function leaf(value: string, shown: Nodes, context: Context, key: number): ReactNode {

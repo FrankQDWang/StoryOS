@@ -169,6 +169,16 @@ export function rowRunWorks(status: AgentRunStatus): boolean {
 }
 
 /**
+ * True when the read `result` of a Run that works has text of its own that grows: answer text, a change text, or a
+ * Work Note. A text that `keptRun` keeps from an earlier read does not grow.
+ */
+export function readTextGrows(result: GetAgentRunResponse): boolean {
+  const text = result.run_preview;
+  return !settledRun(result) && ((text?.answer_text ?? "") !== "" || (text?.work_note ?? "") !== ""
+    || (text?.change_texts ?? []).some((change) => change.length > 0));
+}
+
+/**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
  * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109). The
  * Work Note of the Run Preview is only that of `result`, because it is the note of the call that the model writes now.
