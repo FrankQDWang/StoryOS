@@ -41,7 +41,7 @@ No Project selection enables or disables a Tool Registration. `createAgentRun` b
 _Avoid_: research switch, Tool Registration, Tool Exposure, Capability Grant
 
 **Tool Contract Drift**:
-The condition in which a Tool Registration's pinned implementation identity, trusted model-visible callable contract, input or output contract, or trusted adapter mapping no longer matches the currently discovered implementation. Drift quarantines the Registration for new calls, clears derived Exposure, and requires a new StoryOS-controlled mapping; untrusted descriptive provenance alone does not cause Drift, and name equality never carries authority across versions.
+The condition in which a Tool Registration's pinned implementation identity, trusted model-visible callable contract, input or output contract, or trusted adapter mapping no longer matches the currently discovered implementation. An input schema is Drift only when a request of StoryOS can fail on it: a property that the Registration sends is absent, the schema of such a property without its descriptions is different, or the schema requires a property that a request does not always send. Each other change of an input schema is a recorded change, and the call continues ([ADR 0141](../adr/0141-quarantine-a-research-registration-only-when-storyos-cannot-call-its-tools.md)). Drift quarantines the Registration for new calls, clears derived Exposure, and requires a new StoryOS-controlled mapping; untrusted descriptive provenance alone does not cause Drift, and name equality never carries authority across versions.
 _Avoid_: Compatible runtime update, automatic permission inheritance, retryable tool error
 
 **Tool Exposure**:
