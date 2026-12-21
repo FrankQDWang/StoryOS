@@ -232,6 +232,7 @@ pub use embedding_request::{
     EmbeddingRefusal, EmbeddingRegistration, EmbeddingSettlement, HOST_FAKE_EMBEDDING_REGISTRATION,
     MANUSCRIPT_EMBEDDING_PURPOSE, admit_embedding, embedding_binding_to_make,
 };
+pub(crate) use finish_rule::message_text;
 pub use finish_rule::{
     EARLIER_RUN_CALL_OUTPUT, FinishRuleLimit, FinishRuleOutcome, MAX_RUN_STEPS,
     NO_FUNCTION_CALL_FACTS, NO_FUNCTION_CALL_INPUT, RunStepLimit, RunStepPlace, StepCall,

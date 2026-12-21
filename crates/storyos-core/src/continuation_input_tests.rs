@@ -306,3 +306,54 @@ fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_com
         assert_eq!(prior_response_attempt(attempts), expected, "{case}");
     }
 }
+
+/// ADR 0142: only a request of a Run of the author names a prior response, because only such a
+/// Run has a Conversation. After a response of its own Run with no function call and no final
+/// answer, the request sends the Host sentence, which says nothing about what the author sees. A
+/// response of its own Run that settled as the final answer ended the Run, and a Steering Input
+/// opened the Run again: the request sends no Host sentence. A response of an earlier Run with no
+/// function call ended that Run, so it gets no Host sentence.
+#[test]
+fn the_host_sentence_follows_the_prior_response_of_a_request_of_a_run_of_the_author() {
+    use crate::{AgentRunKind, PriorResponseCalls};
+    let last = AgentRunKind::Author.max_run_steps() - 1;
+    let sentence = |of_claimed_run, final_answer, position| {
+        let place = AgentRunKind::Author.run_step_place(position);
+        PriorResponseCalls::of(of_claimed_run, 0, final_answer, place).host_sentence()
+    };
+    let cases = [
+        ("open", true, false, 1, Some(crate::NO_FUNCTION_CALL_INPUT)),
+        (
+            "last",
+            true,
+            false,
+            last,
+            Some(crate::NO_FUNCTION_CALL_FACTS),
+        ),
+        ("steering after a text answer", true, true, 1, None),
+        (
+            "steering after a text answer at the last RunStep",
+            true,
+            true,
+            last,
+            None,
+        ),
+        ("earlier Run", false, false, 0, None),
+        ("earlier Run that ended at a text", false, true, 0, None),
+    ];
+    for (case, of_claimed_run, final_answer, position, expected) in cases {
+        assert_eq!(
+            sentence(of_claimed_run, final_answer, position),
+            expected,
+            "{case}"
+        );
+    }
+    assert_eq!(
+        [crate::NO_FUNCTION_CALL_INPUT, crate::NO_FUNCTION_CALL_FACTS],
+        [
+            "Your last response had no function call and no answer: call a Tool, or give the \
+             complete final answer as text or in the argument answer of finish.",
+            "Your last response had no function call and no answer.",
+        ]
+    );
+}

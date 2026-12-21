@@ -95,7 +95,7 @@ impl Runs<'_> {
     async fn two_steps(&self, index: u16, place: RunPlace) -> String {
         open_window(self.admin, self.scope).await;
         let run_id = Admission {
-            message: "SCRIPT:text_first",
+            message: "SCRIPT:blank_first",
             place,
             ..Default::default()
         }

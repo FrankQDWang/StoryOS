@@ -46,10 +46,10 @@ impl RunPreview {
             .find(|item| is_call(item, ToolOperation::Finish))
             .and_then(|item| item.arguments.as_deref())
             .and_then(crate::propose_edit_preview::started_answer);
-        let answer_text = (items.iter())
-            .filter(|item| item.role == StreamItemRole::Assistant)
-            .filter_map(|item| item.text.as_deref())
-            .chain(answer.as_deref())
+        // The message text is also the final answer of a response with no function call (ADR
+        // 0142).
+        let answer_text = [crate::message_text(items), answer.unwrap_or_default()]
+            .into_iter()
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");

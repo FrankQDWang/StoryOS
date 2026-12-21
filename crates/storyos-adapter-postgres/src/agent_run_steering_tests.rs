@@ -403,6 +403,87 @@ async fn a_cancel_fences_the_research_call_of_a_later_run_step_and_no_later_run_
     );
 }
 
+/// ADR 0142: a steering input arrives while the request of RunStep 1 is out, and the response of
+/// that request is a text with no function call, so the Run completes at that text and opens again
+/// for the input. The next request continues from that response, which is the answer of the Run:
+/// it sends the current input with the steering input and no Host sentence about a missing answer.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_steering_input_opens_again_a_run_that_ended_at_a_text_with_no_host_sentence() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, first) = queued(&store, "368").await;
+    settle(&store, &admin, &scope, &first, &FakeDestination)
+        .await
+        .unwrap();
+    let run_id = Admission {
+        destination: DeploymentDestination::HostFakeToolLoop,
+        message: "SCRIPT:text_answer",
+        conversation: ConversationSelection::New,
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "369")
+    .await;
+    let input = steering(&store, &scope, 0x36a0, &run_id, "Keep the voice.", None).await;
+    let author = AuthorAt::new(
+        &store,
+        Moment::DuringRequest(1),
+        AuthorAction::Steer(vec![input]),
+    );
+    settle(&store, &admin, &scope, &run_id, &author)
+        .await
+        .unwrap();
+    // Each request: its position, its Decision, its author message, whether it continues a prior
+    // response, and its Host sentence.
+    let requests: Value = admin
+        .query(
+            "SELECT jsonb_build_array(decision_position, payload #>> '{decision,kind}',
+                                      wire ->> 'author_message',
+                                      wire ? 'previous_response_reference',
+                                      wire -> 'host_sentence')::text
+               FROM storyos.model_attempts,
+                    LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
+              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
+              ORDER BY decision_position",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| serde_json::from_str::<Value>(row.get(/*idx*/ 0)).unwrap())
+        .collect();
+    let record = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        (
+            requests,
+            steering_facts(&store, &scope, &run_id).await,
+            author.answers.into_inner().unwrap(),
+            format!("{:?}", record.decision).contains(ADVISORY_TEXT),
+        ),
+        (
+            json!([
+                [0, "advisory", "SCRIPT:text_answer", false, null],
+                [
+                    1,
+                    "advisory",
+                    "SCRIPT:text_answer\nKeep the voice.",
+                    true,
+                    null
+                ],
+            ]),
+            json!({"status": format!("{:?}", AgentRunStatus::Completed),
+                   "inputs": [["1", "Keep the voice.", true]]}),
+            vec![SteeringAnswer::Retained],
+            true,
+        )
+    );
+}
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_steering_input_that_only_the_last_run_step_can_read_is_conflicted() {

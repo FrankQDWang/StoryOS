@@ -56,7 +56,7 @@ async fn a_run_sends_its_effort_in_each_request_and_a_steering_input_does_not_ch
     let (store, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&store, "160").await;
     let run_id = Admission {
-        message: "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
+        message: "Revise these passages in the narrator voice. SCRIPT:propose_blank_before_finish",
         reasoning_effort: Some(ReasoningEffort::Low),
         ..Default::default()
     }

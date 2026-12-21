@@ -11,7 +11,7 @@ use storyos_application::{
 use storyos_core::ModelAdapter;
 
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_compaction_summary::streamed;
+use crate::shared_tests::agent_run_compaction_summary::{SPACE_TEXT, streamed};
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_retrieval::{
     adapter, broken_stream, complete_plan, input_text, plan, plan_run, stored,
@@ -252,10 +252,10 @@ async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unkn
     assert_eq!(served.await.unwrap().len(), 4);
 }
 
-/// The successor gives a text with no function call at RunStep 0, so the Run continues from it to
-/// RunStep 1. The response of RunStep 1 is cut, and the Run completes with no binding for its last
-/// response. The successor did not settle the last response, so the next Run names no prior
-/// response.
+/// The successor gives a response with no text and no function call at RunStep 0, so the Run
+/// continues from it to RunStep 1. The response of RunStep 1 is cut, and the Run completes with no
+/// binding for its last response. The successor did not settle the last response, so the next Run
+/// names no prior response.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_response() {
@@ -264,7 +264,7 @@ async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_respon
     let replies = vec![
         broken_stream("resp_49d"),
         stored("resp_49d", "in_progress"),
-        sse(&streamed("resp_49ds", "Mara waits.")),
+        sse(&streamed("resp_49ds", SPACE_TEXT)),
         stored("resp_49d", "in_progress"),
         calls_stream_in("resp_49d1", &[], "incomplete"),
         finish_stream("resp_49f"),
@@ -299,9 +299,9 @@ async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_respon
     assert_eq!(served.await.unwrap().len(), 6);
 }
 
-/// ADR 0102, for each role: Run 1 completes with a bound last response, the only response of
-/// Run 2 is cut and Run 2 completes. Run 3 names no prior response and sends the earlier turns, with
-/// the message of Run 2.
+/// ADR 0102, for each role: Run 1 completes with a bound last response, the only response of Run 2
+/// is cut and Run 2 completes. Run 3 names no prior response and sends the earlier turns, with the
+/// message of Run 2.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn after_a_cut_last_response_the_next_run_sends_the_full_input() {
@@ -380,16 +380,16 @@ async fn after_a_cut_last_response_the_next_run_sends_the_full_input() {
     }
 }
 
-/// ADR 0102: the text of RunStep 0 is bound when RunStep 1 opens, and the response of RunStep 1 is
-/// cut. The bound response of the earlier RunStep is not the last response, so the next Run names
-/// no prior response and sends the earlier turn.
+/// ADR 0102: the response of RunStep 0 with no text is bound when RunStep 1 opens, and the response
+/// of RunStep 1 is cut. The bound response of the earlier RunStep is not the last response, so the
+/// next Run names no prior response and sends the earlier turn.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_bound_response_of_an_earlier_run_step_gives_the_next_run_no_prior_response() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let replies = vec![
-        sse(&streamed("resp_017", "Mara waits.")),
+        sse(&streamed("resp_017", SPACE_TEXT)),
         calls_stream_in("resp_0171", &[], "incomplete"),
         finish_stream("resp_018"),
     ];
@@ -437,7 +437,7 @@ fn refusal_stream(reference: &str) -> String {
 /// ADR 0088 and ADR 0102: the successor of the last response of a completed Run responded with no
 /// binding, so the unknown create has its response. The next Run names no prior response and
 /// sends the earlier turn. One successor gets a cut response at RunStep 0. The other gets a
-/// response with only a refusal item at the last RunStep, after 23 text RunSteps.
+/// response with only a refusal item at the last RunStep, after 23 RunSteps with no text.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_successor_response_with_no_binding_gives_the_next_run_the_full_input() {
@@ -445,7 +445,7 @@ async fn a_successor_response_with_no_binding_gives_the_next_run_the_full_input(
     let (store, admin) = stores().await;
     let texts = |prefix: &str| {
         (0..23)
-            .map(|step| sse(&streamed(&format!("resp_{prefix}_{step}"), "Mara waits.")))
+            .map(|step| sse(&streamed(&format!("resp_{prefix}_{step}"), SPACE_TEXT)))
             .collect::<Vec<_>>()
     };
     let cases = [

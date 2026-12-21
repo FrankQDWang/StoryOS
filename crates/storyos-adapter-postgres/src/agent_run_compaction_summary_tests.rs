@@ -539,9 +539,9 @@ async fn a_later_run_step_counts_only_the_outputs_of_its_prior_response_in_the_e
             &admin,
             prefixes,
             &message,
-            // With no compaction, the request at position 1 gets the text, and the request at
-            // position 2 gets the `finish` call. With a compaction, the summary request gets the
-            // text, and the request at position 1 gets the `finish` call.
+            // With no compaction, the request at position 1 gets the text, which ends the Run (ADR
+            // 0142). With a compaction, the summary request gets the text, and the request at
+            // position 1 gets the `finish` call.
             vec![
                 finish_events("resp_finish"),
                 with_usage(

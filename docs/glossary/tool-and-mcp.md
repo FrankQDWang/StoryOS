@@ -61,7 +61,7 @@ The RunStep that a Run opens when each ToolCall of its durable function request 
 _Avoid_: Tool replay, second ToolCall, author message
 
 **Run Finish Request**:
-The ToolCall to the Host Tool `finish` with which the Agent says that the work of the AgentRun is complete. Its argument `answer` is the final answer of the Run. A request that counts has an empty result, and the Run completes at its response with no other model request. A request in one response with a refused call does not count, and its result says that the Run continues. A text with no request that counts does not end the Run. The ADR gives one exception: the RunStep limit of a Run ([ADR 0111](../adr/0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)).
+The ToolCall to the Host Tool `finish` with which the Agent says that the work of the AgentRun is complete. Its argument `answer` is the final answer of the Run. A request that counts has an empty result, and the Run completes at its response with no other model request. A request in one response with a refused call does not count, and its result says that the Run continues. A text beside a function call does not end the Run. Two other ends exist: a complete response with a text that is not blank and no function call ends a Run of the author or a Subrun, and that text is the final answer ([ADR 0142](../adr/0142-end-a-run-at-a-text-with-no-function-call-and-keep-internal-names-out-of-the-answer.md)), and the RunStep limit of a Run ends it ([ADR 0111](../adr/0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)).
 _Avoid_: Terminal Tool, stop call, Run Cancellation, final answer
 
 **Tool Gateway**:

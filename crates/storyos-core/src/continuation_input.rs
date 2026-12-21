@@ -16,19 +16,21 @@ pub enum PriorInput {
 }
 
 /// What the prior response of a request called, and so the Host sentence of the request (ADR
-/// 0110).
+/// 0110). Only a Run of the author has a Conversation, so only its requests name a prior response:
+/// a Subrun and a background Run send the full input in each request (ADR 0085).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PriorResponseCalls {
     /// The request names no prior response, the prior response has a function call of this Run,
-    /// or it is a response of an earlier Run with no function call.
+    /// it is a response of an earlier Run with no function call, or it is the final answer of
+    /// this Run that a Steering Input opened again (ADR 0142).
     #[default]
     Other,
     /// The response with the `finish` call that ended an earlier Run. The request sends the
     /// current input and then the output of each call of that response (ADR 0111).
     EarlierRun,
-    /// A response of an earlier RunStep of this Run with no function call, and the request is of a
-    /// RunStep before the last. The request sends `NO_FUNCTION_CALL_INPUT` in place of an empty
-    /// input or of the full author request.
+    /// A response of an earlier RunStep of this Run with no function call and no final answer,
+    /// and the request is of a RunStep before the last. The request sends
+    /// `NO_FUNCTION_CALL_INPUT` in place of an empty input or of the full author request.
     NoFunctionCall,
     /// The same response, and the request is of the last RunStep. The request sends
     /// `NO_FUNCTION_CALL_FACTS`.
@@ -36,19 +38,27 @@ pub enum PriorResponseCalls {
 }
 
 impl PriorResponseCalls {
-    /// The value for a stored prior response: whether it is a response of the claimed Run, and the
-    /// count of its function calls, for a request at `place`. Only an earlier RunStep with
-    /// `tool_choice: "required"` gives such a response that a request names: another response with
-    /// no function call ends its Run.
-    pub fn of(of_claimed_run: bool, function_calls: usize, place: crate::RunStepPlace) -> Self {
-        match (of_claimed_run, function_calls > 0) {
-            (false, true) => return Self::EarlierRun,
-            (false, false) | (true, true) => return Self::Other,
-            (true, false) => {}
-        }
-        match crate::RunStepLimit::within(place.max_run_steps, place.decision_position) {
-            crate::RunStepLimit::Open => Self::NoFunctionCall,
-            crate::RunStepLimit::Last => Self::NoFunctionCallInLastStep,
+    /// The value for a stored prior response: whether it is a response of the claimed Run, the
+    /// count of its function calls, and whether it settled as the final answer of its Run, for a
+    /// request at `place`. A response of this Run with no function call that is the final answer
+    /// ended the Run, and a Steering Input opened the Run again: the request sends the input and
+    /// no Host sentence (ADR 0142).
+    pub fn of(
+        of_claimed_run: bool,
+        function_calls: usize,
+        final_answer: bool,
+        place: crate::RunStepPlace,
+    ) -> Self {
+        match (of_claimed_run, function_calls > 0, final_answer) {
+            (false, true, _) => Self::EarlierRun,
+            (false, false, _) | (true, true, _) | (true, false, true) => Self::Other,
+            (true, false, false) => match place.finish_rule_limit() {
+                crate::FinishRuleLimit::Open => Self::NoFunctionCall,
+                crate::FinishRuleLimit::Last => Self::NoFunctionCallInLastStep,
+                // A background Run has no Conversation, so no request of it names a prior
+                // response.
+                crate::FinishRuleLimit::Background => Self::Other,
+            },
         }
     }
 
