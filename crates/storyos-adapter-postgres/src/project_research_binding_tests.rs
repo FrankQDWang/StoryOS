@@ -268,7 +268,7 @@ async fn a_project_bound_to_the_quarantined_revision_binds_the_new_revision_at_i
         qualification_authorization: None,
     };
     let (scope, chapter_id, _first) =
-        queued_run_offering(&store, "6e8", plan.clone(), Some(&QUARANTINED_OFFER)).await;
+        queued_run_offering(&store, "638", plan.clone(), Some(&QUARANTINED_OFFER)).await;
     park_queued_runs(&admin, &scope).await;
     // The quarantine of the instance on 2026-12-21: the added `offset` input of `web_fetch_exa`.
     admin
@@ -285,13 +285,13 @@ async fn a_project_bound_to_the_quarantined_revision_binds_the_new_revision_at_i
         .await
         .unwrap();
     let quarantined = bound_revision(&admin, &scope).await;
-    let (base, served) = destination(vec![finish_stream("resp_6eb")]).await;
+    let (base, served) = destination(vec![finish_stream("resp_63a")]).await;
     let run_id = Admission {
         destination: plan,
         research: Some(&RESEARCH_TOOL_OFFER),
         ..Default::default()
     }
-    .admit(&store, &scope, &chapter_id, "6eb")
+    .admit(&store, &scope, &chapter_id, "63a")
     .await;
     admin
         .execute(
