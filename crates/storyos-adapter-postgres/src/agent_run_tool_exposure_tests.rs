@@ -317,7 +317,11 @@ async fn an_exposure_change_before_the_claim_sends_the_request_again_with_the_cu
     complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(&admin).await;
+    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(
+        &admin,
+        EXA_TOOL_REGISTRATION.revision,
+    )
+    .await;
     let attempts: i64 = admin
         .query_one(
             "SELECT count(*) FROM storyos.model_attempts WHERE run_id = $1::text::uuid",

@@ -374,15 +374,17 @@ async fn the_same_number_reads_the_chapter_of_the_project_of_each_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut results = Vec::new();
-    for (lead, suffix, title) in [("179", 0x1850, "Harbor"), ("17b", 0x1860, "Quay")] {
+    for (lead, prefix, suffix, title) in [
+        ("179", "17a", 0x1850, "Harbor"),
+        ("17b", "17c", 0x1860, "Quay"),
+    ] {
         let (scope, chapter_id, first) = queued(&store, lead).await;
         complete(&store, &admin, &scope, &first).await;
         let call = rename(&store, &scope, suffix, &chapter_id, title).await;
         update_chapter(&store, &call).await.unwrap();
-        let prefix = format!("{:03x}", u16::from_str_radix(lead, 16).unwrap() + 1);
         let new = ConversationSelection::New;
         let message = "SCRIPT:read_chapter 1";
-        let run_id = admitted(&store, &scope, &chapter_id, &prefix, message, new).await;
+        let run_id = admitted(&store, &scope, &chapter_id, prefix, message, new).await;
         complete(&store, &admin, &scope, &run_id).await;
         let revision = read_head(&admin, &chapter_id).await;
         let text = read_text(1, (title, &chapter_id, &revision), &[""]);

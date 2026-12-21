@@ -21,6 +21,7 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run_offering};
 use crate::shared_tests::project_research_binding::park_queued_runs;
+use crate::shared_tests::shared_rows::put_back_after;
 
 /// The same research destination with another Credential Reference.
 static CHANGED_OFFER: ResearchToolOffer = ResearchToolOffer {
@@ -200,7 +201,7 @@ async fn a_quarantined_offer_binds_nothing_and_a_research_call_is_a_refused_call
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let completed =
         complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim).await;
-    reactivate_research_revision(&admin).await;
+    reactivate_research_revision(&admin, EXA_TOOL_REGISTRATION.revision).await;
     completed.unwrap();
     let settlement: Value = json_of(
         &admin,
@@ -263,6 +264,15 @@ async fn bound_revision(admin: &Client, scope: &ProjectScope) -> String {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_project_bound_to_the_quarantined_revision_binds_the_new_revision_at_its_next_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (_, admin) = stores().await;
+    put_back_after(
+        a_quarantined_revision_test_body(),
+        reactivate_research_revision(&admin, QUARANTINED.revision),
+    )
+    .await;
+}
+
+async fn a_quarantined_revision_test_body() {
     let (store, admin) = stores().await;
     let plan = DeploymentDestination::VolcengineAgentPlan {
         qualification_authorization: None,

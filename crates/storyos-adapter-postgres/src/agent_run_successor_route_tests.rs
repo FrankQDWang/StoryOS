@@ -412,7 +412,11 @@ async fn an_exposure_change_before_the_successor_claim_pauses_the_successor_befo
     complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(&admin).await;
+    crate::shared_tests::agent_run_tool_call::reactivate_research_revision(
+        &admin,
+        storyos_core::EXA_TOOL_REGISTRATION.revision,
+    )
+    .await;
     let facts = successor_facts(&admin, &run_id).await;
     let declared: Vec<bool> = route
         .prepared

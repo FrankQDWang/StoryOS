@@ -573,7 +573,7 @@ async fn revoked_create(
     complete_agent_run(store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    reactivate_research_revision(admin).await;
+    reactivate_research_revision(admin, EXA_TOOL_REGISTRATION.revision).await;
     served.await.unwrap();
     let mut facts = decision_facts(admin, &run_id).await;
     facts.as_object_mut().unwrap().remove("model_attempt_id");
@@ -816,7 +816,7 @@ async fn successor_run(
     complete_agent_run(store, &route, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    reactivate_research_revision(admin).await;
+    reactivate_research_revision(admin, EXA_TOOL_REGISTRATION.revision).await;
     let facts: serde_json::Value = json_of(
         admin,
         "SELECT jsonb_build_object(

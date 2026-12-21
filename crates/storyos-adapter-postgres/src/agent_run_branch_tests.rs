@@ -24,6 +24,7 @@ use crate::shared_tests::memory_work_schedule::claim_due;
 use crate::shared_tests::model_gateway::{Admission, queued_run};
 use crate::shared_tests::runtime_qualification::{ScriptedAgentPlan, authorized, settle};
 use crate::shared_tests::skill_instruction_context::selected;
+use crate::shared_tests::test_leads::{lead_prefix, lead_suffix};
 use crate::statement_cache::Client;
 
 /// The first request of a Run as the Host sent it: the prior response and the earlier turns.
@@ -40,7 +41,7 @@ struct Runs<'a> {
 
 impl Runs<'_> {
     fn prefix(&self, index: u16) -> String {
-        format!("{:03x}", self.lead + index)
+        lead_prefix(self.lead, index)
     }
 
     /// The selection of the Conversation of the lead `conversation`, or a new one for its own.
@@ -175,7 +176,7 @@ async fn the_first_request_of_a_branch_sends_the_turns_of_the_path_to_its_branch
     let input = steering(
         &store,
         &scope,
-        (lead << 4) | 0xa,
+        lead_suffix(lead, 0xa),
         &a1,
         "Keep the voice.",
         None,
@@ -263,7 +264,7 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
     let lead = 0xde0;
-    let prefix = |index: u16| format!("{:03x}", lead + index);
+    let prefix = |index: u16| lead_prefix(lead, index);
     let (scope, chapter_id, a1) = queued(&store, &prefix(0)).await;
     complete(&store, &admin, &scope, &a1).await;
     let conversation_a = format!("018f0000-0000-7001-8000-00000006{}6", prefix(0));
@@ -303,7 +304,7 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
     }
     .admit(&store, &scope, &chapter_id, &prefix(4))
     .await;
-    let cancel = cancellation(&store, &scope, ((lead + 4) << 4) | 0xa, &cancelled).await;
+    let cancel = cancellation(&store, &scope, lead_suffix(lead, 0x4a), &cancelled).await;
     store
         .cancel_agent_run(&cancel.envelope, &cancel.input)
         .await
@@ -365,7 +366,7 @@ async fn each_refusal_of_a_branch_writes_no_conversation_and_no_run() {
             &store,
             &scope,
             &chapter_id,
-            &format!("{:03x}", 0xed3 + u16::try_from(index).unwrap()),
+            &lead_prefix([0xed3, 0xe38][index / 8], u16::try_from(index % 8).unwrap()),
         )
         .await;
         change(&mut call.input);
@@ -425,7 +426,7 @@ async fn a_branch_is_a_new_conversation_after_its_run_and_copies_or_changes_no_r
     let (store, admin) = stores().await;
     park_queued_author_runs(&admin).await;
     let lead = 0xeb4;
-    let prefix = |index: u16| format!("{:03x}", lead + index);
+    let prefix = |index: u16| lead_prefix(lead, index);
     let (scope, chapter_id, a1) = queued_run(&store, &prefix(0), authorized()).await;
     settle(&store, &admin, &scope, &a1, &answer("resp_a1")).await;
     let runs = Runs {
