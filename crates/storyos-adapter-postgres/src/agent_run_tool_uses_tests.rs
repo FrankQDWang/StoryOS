@@ -1,5 +1,5 @@
 //! The Tool Uses of a Run, in the Run read (ADR 0119), and the Work Notes of its calls (ADR 0144).
-//! Test prefix leads `ac`, `188`, `1a8`, `be8`, `e18`, `e70`, and `feb` to `fef`.
+//! Test prefix leads `ac`, `188`, `1a8`, `be8`, `e18`, `e90`, and `feb` to `fef`.
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
 use storyos_application::{
@@ -394,7 +394,7 @@ async fn the_read_takes_no_arguments_of_a_call_that_it_gets_only_for_its_work_no
     let block = blocks(&admin, &revision).await.remove(0);
     let message = format!("{REVISE} SCRIPT:propose_block {block}");
     let new = ConversationSelection::New;
-    let run_id = admitted(&store, &scope, &chapter_a, "e70", &message, new).await;
+    let run_id = admitted(&store, &scope, &chapter_a, "e90", &message, new).await;
     crate::shared_tests::agent_run_propose_edit::complete(&store, &admin, &scope, &run_id).await;
     let stored: String = admin
         .query_one(
