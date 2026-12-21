@@ -330,10 +330,11 @@ fn the_consolidation_decision_follows_its_order() {
     );
 }
 
-/// Issue 2522: a rebind makes each empty row of a Conversation due, except a row whose newest
-/// capture failed or stopped at its step limit with no completed Run after it.
+/// Issue 2522: a rebind or a Run of the author that did not complete makes an empty row of a
+/// Conversation due, except a row whose newest capture failed or stopped at its step limit with
+/// no completed Run after it.
 #[test]
-fn a_rebind_leaves_a_stopped_capture_with_no_later_run_empty() {
+fn an_empty_row_after_a_stopped_capture_with_no_later_run_stays_empty() {
     use crate::CaptureOutcome::*;
     assert_eq!(
         [
@@ -345,7 +346,7 @@ fn a_rebind_leaves_a_stopped_capture_with_no_later_run_empty() {
             (Some(Failed), true),
             (Some(StepLimit), true),
         ]
-        .map(|(newest, later_run)| rebind_makes_conversation_due(newest, later_run)),
+        .map(|(newest, later_run)| empty_conversation_row_may_be_due(newest, later_run)),
         [true, true, true, false, false, true, true]
     );
 }

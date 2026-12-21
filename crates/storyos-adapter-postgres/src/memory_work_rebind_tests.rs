@@ -1,6 +1,7 @@
 //! Issue 2522: the start of a background Run is refused on a route that does not admit a Create
 //! submission, and the Run of the author that binds a new route makes the rows due again. A Run
-//! of the author that does not complete makes the empty row of its Conversation due.
+//! of the author that does not complete makes the empty row of its Conversation due, except after
+//! a capture that failed or stopped at its step limit.
 
 use serde_json::{Value, json};
 use storyos_application::{
@@ -503,4 +504,47 @@ async fn a_cancelled_run_of_the_author_makes_the_empty_row_of_its_conversation_d
             Some(Some(true))
         )
     );
+}
+
+/// The newest capture of Conversation X failed, and its row is empty, as the claim that started
+/// the capture left it. A Run of the author in X that the author cancels completes nothing after
+/// the last Run that the capture read, so the row stays empty, and no capture starts again for the
+/// same messages.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_cancelled_run_of_the_author_leaves_the_row_of_a_failed_capture_empty() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter, _, _) = crate::shared_tests::agent_run_read_chapter::project(
+        &store,
+        &admin,
+        "e70",
+        0xe720,
+        &["林舟站在渡口。"],
+    )
+    .await;
+    let x = first_source(&admin, &scope).await;
+    let x_id = conversation(&x);
+    capture(&store, &admin, &scope, &x, json!([])).await;
+    admin
+        .execute(
+            "WITH captures AS (
+                 UPDATE storyos.memory_captures
+                    SET outcome = 'failed', failure_reason = 'model_request_failed'
+                  WHERE conversation_id = $1::text::uuid)
+             UPDATE storyos.memory_work_schedules SET due_at = NULL
+              WHERE source_id = $1::text::uuid",
+            &[&x_id],
+        )
+        .await
+        .unwrap();
+    let working = rebind(&store, &scope, &chapter, &x_id, "e71").await;
+    let cancel = cancellation(&store, &scope, 0xe724, &working).await;
+    store
+        .cancel_agent_run(&cancel.envelope, &cancel.input)
+        .await
+        .unwrap();
+
+    assert_eq!(due(&admin, &x_id).await, Some(None));
+    assert!(store.claim_due_memory_work().await.unwrap().is_none());
 }
