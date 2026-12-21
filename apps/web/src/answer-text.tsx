@@ -6,7 +6,7 @@ import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { webAddressSyntax } from "./answer-address.ts";
-import { firstOpenMark, withoutOpenLine } from "./growing-markdown.ts";
+import { firstOpenMark, tableHold, withoutOpenLine } from "./growing-markdown.ts";
 import { type ShownText, usePacedText } from "./paced-text.ts";
 import type { InkBatch } from "./text-pacing.ts";
 // The style sheet of the answer. Vite puts its rules in the style sheet of the build.
@@ -53,7 +53,8 @@ export type AnswerShape = { readonly tree: Root; readonly source: string; readon
 export function answerShape(text: string, ended: boolean): AnswerShape {
   const source = ended ? text : withoutOpenLine(text);
   const tree = fromMarkdown(source, {
-    extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension()],
+    // A later definition line would make a reference of an earlier text, so the answer has no definitions (ADR 0145).
+    extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension(), { disable: { null: ["definition"] } }],
     mdastExtensions: [gfmTableFromMarkdown()],
   });
   const walk: Walk = { at: 0, limit: Infinity, leaves: [], spans: [] };
@@ -62,17 +63,26 @@ export function answerShape(text: string, ended: boolean): AnswerShape {
   const shown = walk.leaves!.map((leaf) => leaf.value).join("");
   let bound = shown.length;
   if (!ended) {
-    // A mark run at the end can still change the parts that end in it.
+    // A mark run at the end can still change the parts that end in it, and an address can still take its last marks.
     const tail = source.length - /[*_`]*$/.exec(source)![0].length;
+    const linkTail = source.length - /[*_`!"',.:;?\]~]*$/.exec(source)![0].length;
     for (const span of walk.spans!) {
-      if ((span.node.position?.end.offset ?? -1) >= tail) bound = Math.min(bound, span.start);
+      const end = span.node.position?.end.offset ?? -1;
+      if (end >= (span.node.type === "link" ? linkTail : tail)) bound = Math.min(bound, span.start);
     }
     const block = openBlock(tree, source);
+    const blockStart = block?.position?.start.offset ?? Infinity;
+    const from = block?.type === "paragraph" ? tableHold(source, blockStart) : Infinity;
     for (const leaf of block === undefined ? [] : walk.leaves!) {
       const start = leaf.node.position?.start.offset;
       const end = leaf.node.position?.end.offset;
-      if (leaf.node.type !== "text" || start === undefined || end === undefined || start < block!) continue;
-      const at = firstOpenMark(source, start, end, leaf.value);
+      if (start === undefined || end === undefined || start < blockStart) continue;
+      if (leaf.node.type === "break" && start >= from) {
+        bound = Math.min(bound, leaf.start);
+        break;
+      }
+      if (leaf.node.type !== "text") continue;
+      const at = firstOpenMark(source, start, end, leaf.value, from);
       if (at >= 0) {
         bound = Math.min(bound, leaf.start + at);
         break;
@@ -82,15 +92,15 @@ export function answerShape(text: string, ended: boolean): AnswerShape {
   return { tree, source, lines, text: shown, bound };
 }
 
-/** The start of the last block of `tree` when more text can still go into it. */
-function openBlock(tree: Root, source: string): number | undefined {
+/** The last block of `tree` when more text can still go into it. */
+function openBlock(tree: Root, source: string): Nodes | undefined {
   let last: Nodes = tree;
   while ((last.type === "root" || last.type === "blockquote" || last.type === "list" || last.type === "listItem")
     && last.children.length > 0) last = last.children.at(-1)!;
   if (last.type === "root" || last.position === undefined) return undefined;
   const after = source.slice(last.position.end.offset);
   return /\n[ \t]*\n/.test(after) || (last.type === "heading" && after.includes("\n")) ? undefined
-    : last.position.start.offset;
+    : last;
 }
 
 /** The elements of the first `limit` characters that the author sees of `shape`. */

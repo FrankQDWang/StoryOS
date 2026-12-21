@@ -27,6 +27,14 @@ const CASES = {
   "star that is no mark": "5*3 元，a * b，snake_case_name。",
   "setext heading": "标题\n===\n\n正文。",
   "list that becomes loose": "- 一\n- 二\n\n- 三",
+  "citation mark": "据记载[1]，渡口在城南。",
+  "chapter name in brackets": "见[第三章]的写法，后文。",
+  "brackets at the end of the text": "第一段。\n\n见[注]",
+  "image mark": "看图 ![图](https://example.org/a.png) 后文。",
+  "reference with a later definition line": "见[*粗*][1]。\n\n[1]: https://example.org/a",
+  "table that interrupts a paragraph": "前文\n列 a | 列 b\n--- | ---\n一 | 二",
+  "address with marks at its end": "见 https://example.org/a.b?c 页。",
+  "paragraph with a line that is no table": "前文\n列 a | 列 b\n后文。\n再",
 };
 
 /** The text of a static markup. */
@@ -44,10 +52,10 @@ describe("the text that shows of a growing answer", () => {
       const shown = shape.text.slice(0, shape.bound);
       const rendered = textOf(renderToStaticMarkup(createElement(Fragment, null, ...renderShape(shape, shape.bound))));
       const low = shape.text.charCodeAt(shape.bound);
-      // The text that showed stays: the text of each later prefix starts with it.
+      // The text that showed stays: the shown text of each later prefix starts with it.
       if (!complete.startsWith(shown) || rendered !== shown || (low >= 0xdc00 && low <= 0xdfff)
-        || !shape.text.startsWith(before)) wrong.push(`${length}: ${JSON.stringify(shown)}`);
-      if (shown.length > before.length) before = shown;
+        || !shown.startsWith(before)) wrong.push(`${length}: ${JSON.stringify(shown)}`);
+      before = shown;
     }
 
     expect(wrong).toEqual([]);
@@ -61,6 +69,14 @@ describe("the text that shows of a growing answer", () => {
     ["看[渡口](https://example.org/a(b)", "看"],
     ["author&#6", "author"],
     ["- 一\n-", "一"],
+    ["见 https://", "见 "],
+    ["列 a | 列 b", "列 a"],
+    ["前文\n列 a", "前文"],
+    ["据记载[1]，渡口", "据记载[1]，渡口"],
+    ["见[第三章]的", "见[第三章]的"],
+    ["第一段。\n\n见[注]", "第一段。见"],
+    ["看图 !", "看图 "],
+    ["看图 ![图](https://example.org/a.png", "看图 "],
   ])("holds %j before a mark that can still change", (text, shown) => {
     const shape = answerShape(text, false);
 

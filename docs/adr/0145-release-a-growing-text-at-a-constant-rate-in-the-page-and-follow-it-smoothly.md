@@ -10,3 +10,5 @@ The page reads the text of a working Run each 500 ms, so the text grew in jumps;
 ## Consequences
 
 - Bold, italic, code, and link text shows only after its end mark and one more character. A star that can still open holds the rest of its block. A paragraph that becomes a setext heading or a list that becomes loose changes its form, not its text.
+- The answer has no link reference definitions: a later definition line would make a reference of a text that already shows, so `[1]` and `[1]: https://…` are text.
+- The last line of a paragraph holds its line ending until the next line starts, because a table can interrupt a paragraph.
