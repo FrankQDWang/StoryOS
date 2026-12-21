@@ -138,7 +138,7 @@ async function fitView(more: number) {
   await expect.poll(() => view().clientHeight).toBe(content + more);
 }
 
-it("shows the button only while the view does not follow and the end is below it", async () => {
+it("shows no button while the view follows a growing text, and shows it after a move up until the end", async () => {
   const { give } = await sendMessage();
   const sampled = sampleButton();
   // The view follows a text that grows, also while the spring is behind the end.
