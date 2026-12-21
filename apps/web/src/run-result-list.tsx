@@ -5,7 +5,7 @@ import type {
   AgentRunResultInspect, GetManuscriptTreeResponse, SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RESEARCH_SYNTHESIS_SENTENCE, proposalSentence, type ShownRun } from "./assistant-run-outcome.ts";
-import { AnswerText } from "./answer-text.tsx";
+import { AnswerText, answerPace } from "./answer-text.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { memoryResult } from "./memory-writes.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
@@ -35,8 +35,11 @@ function resultLine(result: ShownResult): string {
  * with the Research Artifact. Each of these results is a part of the answer that 复制 copies. The Memory writes and
  * the Memory uses are one memory line after the results (ADR 0130, ADR 0131).
  */
-export function RunResultList({ run, results, context, history, tree, sourceChapterId, onNavigate, catalog, children }: {
+export function RunResultList({ run, answer = 0, results, context, history, tree, sourceChapterId, onNavigate, catalog,
+  children }: {
   run: ShownRun;
+  /** The place of the current answer among the answers of the Run (`nextAnswer`), for its pace. */
+  answer?: number;
   /** The Skills that the page read, which give the name of a Skill for the author. */
   catalog: readonly SkillCatalogEntry[] | undefined;
   results: readonly AgentRunResultInspect[];
@@ -59,7 +62,7 @@ export function RunResultList({ run, results, context, history, tree, sourceChap
   const paced = history ? -1 : shown.map((result) => result.kind).lastIndexOf("answer");
   return <>{shown.map((result, index) => <Fragment key={index}>
     {result.kind === "answer" ? <AnswerText text={result.text} className="assistant-result" current={!history}
-      pace={index === paced ? { key: run.run_id, ended: true } : undefined} />
+      pace={index === paced ? answerPace(run.run_id, answer, true) : undefined} />
       : <p className="assistant-result" data-assistant-result={history ? undefined : ""} data-answer-part="">
         {resultLine(result)}</p>}
     {index === 0 ? <SkillUseList run={run} catalog={catalog} /> : null}

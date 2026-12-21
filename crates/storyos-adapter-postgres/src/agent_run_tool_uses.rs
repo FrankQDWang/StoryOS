@@ -74,8 +74,9 @@ pub(crate) struct StoredCall {
     pub(crate) call_position: u64,
     pub(crate) tool_spec_revision: String,
     pub(crate) state: ToolCallState,
-    /// The arguments of a call of an asked revision. A call that the read gets only for its Work
-    /// Note has `null`: no rule reads its arguments.
+    /// The arguments of a dispatched or settled call of an asked revision, else `null`: no rule
+    /// reads the arguments of a call in another state or of a call that the read gets only for its
+    /// Work Note.
     pub(crate) arguments: serde_json::Value,
     /// The part of the stored result that `storyos_core::result_part` names for the revision.
     pub(crate) result_text: Option<String>,
@@ -103,7 +104,8 @@ impl StoredCall {
 /// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, and each call
 /// with a Work Note, in the order of their RunSteps and calls. Only a call of a Run of the author
 /// has a Work Note (ADR 0144), so a Subrun gets only the calls of `revisions`. Each result is only
-/// its part that the rules read, and only a call of `revisions` has its arguments.
+/// its part that the rules read, and only a dispatched or settled call of `revisions` has its
+/// arguments.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -119,6 +121,7 @@ pub(crate) async fn stored_calls(
         .query(
             "SELECT call.tool_spec_revision, call.state,
                     CASE WHEN call.tool_spec_revision = ANY($4::text[])
+                          AND call.state IN ('dispatched', 'settled')
                          THEN call.arguments::text END,
                     CASE WHEN call.tool_spec_revision = ANY($5::text[]) THEN call.result_text
                          WHEN call.tool_spec_revision = ANY($6::text[])

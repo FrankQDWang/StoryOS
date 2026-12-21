@@ -7,7 +7,7 @@ import type {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
-import { AnswerText } from "./answer-text.tsx";
+import { AnswerText, answerPace } from "./answer-text.tsx";
 import { expectPacedText, pacedTextMoves, useTextReleases } from "./paced-text.ts";
 import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
@@ -213,7 +213,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, shownSend, run, textGrew, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
+  const { reference, shownSend, run, textGrew, answer, status, sending, opening, openFailed, unresolved, exitsLocked, regenerable,
     branchOpen }
     = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   useEffect(() => {
@@ -666,21 +666,24 @@ export function WritingAssistantPanel({
                     {PROCESSING_WORDS}</span></p>}
               {currentRun === undefined || currentTerminal ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
-                ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} catalog={skills}
+                ? <RunResultList run={currentRun} answer={answer} results={runResults(currentRun)!} context={context}
+                  catalog={skills}
                   history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
                     when the Run settles (issue 2524). */}
-                  {answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current
-                    pace={{ key: currentRun.run_id, ended: currentTerminal }} />
+                  {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
+                  {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
+                    : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
+                      pace={answerPace(currentRun.run_id, answer, currentTerminal)} />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
-                      pace={{ key: currentRun.run_id, ended: false }} />}
+                      pace={answerPace(currentRun.run_id, answer, false)} />}
                   <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} catalog={skills} />
                   {context === undefined ? null

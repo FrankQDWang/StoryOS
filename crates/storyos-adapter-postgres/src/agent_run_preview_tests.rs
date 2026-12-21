@@ -17,7 +17,7 @@ use storyos_core::{
 };
 
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_finish_rule::{finish_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::{answer_item, finish_item, text_item};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
@@ -274,9 +274,8 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
 /// The Run read gives the texts of the attempt that runs now: the decision attempt, then its
 /// successor at the same position, which gives only its own texts, and no message text beside its
 /// function calls (issue 2524). A text with U+0000 and a backslash comes back decoded. The read of
-/// one Model Attempt gives none, and the read of the settled Run gives none. When the Decision of
-/// the successor is stored, its Run Preview has no change texts, though its stored items have
-/// them: the result of the Decision shows them (issue 2524).
+/// one Model Attempt gives none, and the read of the settled Run gives none, though the stored
+/// items of the successor, whose Decision is stored, still give its change texts.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run_settles() {
@@ -309,21 +308,18 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
         .await
         .unwrap()
         .unwrap();
-    let (position, items, stored): (String, Option<String>, bool) = admin
+    let (items, stored): (Option<String>, bool) = admin
         .query_one(
-            "SELECT decision_position::text, (payload->'items')::text, decision_id IS NOT NULL
+            "SELECT (payload->'items')::text, decision_id IS NOT NULL
                FROM storyos.model_attempts
               WHERE run_id = $1::text::uuid AND attempt_role = 'successor'",
             &[&run_id],
         )
         .await
-        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2)))
+        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
         .unwrap();
     let items: serde_json::Value = serde_json::from_str(&items.unwrap()).unwrap();
     let items = super::preview_items(Some(&items));
-    let stored_decision = super::load(&admin, &scope, &run_id, &position)
-        .await
-        .unwrap();
     let preview = |answer: Option<&str>, changes: Option<Vec<&str>>| {
         Some(RunPreviewInspect {
             answer_text: answer.map(str::to_owned),
@@ -364,13 +360,11 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
     assert_eq!(
         (
             stored,
-            stored_decision,
-            storyos_core::RunPreview::of_attempt(&items, &[], false)
+            storyos_core::RunPreview::of_attempt(&items, &[], storyos_core::DecisionShows::Nothing)
                 .and_then(|preview| preview.change_texts),
         ),
         (
             true,
-            None,
             Some(vec![
                 "Rain\0 hit\\ the roof.".to_owned(),
                 "Wind.".to_owned()
@@ -379,19 +373,22 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
     );
 }
 
-/// Issue 2524, finding 1: the answer of a text with no function call is in one field of each Run
-/// read. While the model writes, the Run Preview has it. After the commit of the Decision and
-/// before the settlement, the Run is `claimed`, the Decision has the text, and the Run Preview has
-/// none. After the settlement, only the Decision has it.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+/// The Run reads of a Run whose one response is `item`: while the model writes it, after the
+/// commit of its Decision, and after the next work of the Run, with whether that work settles the
+/// Run. Each read gives the status, the kind and the answer of the Decision, and the answer text
+/// of the Run Preview.
+async fn reads_between_the_store_and_the_settlement(
+    lead: &str,
+    item: NativeStreamItem,
+) -> (
+    [(AgentRunStatus, &'static str, Option<String>, Option<String>); 3],
+    bool,
+) {
     let (store, admin) = stores().await;
     let destination = DeploymentDestination::VolcengineAgentPlan {
         qualification_authorization: None,
     };
-    let (scope, _, run_id) = queued_run(&store, "e8d", destination).await;
+    let (scope, _, run_id) = queued_run(&store, lead, destination).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let adapters = &[ModelAdapter::VolcengineAgentPlanResponses];
     let NextDispatchWork::Request(request) =
@@ -411,10 +408,9 @@ async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement
         .await)
         .unwrap()
         .unwrap();
-    let answer = "雾港在海湾最北端。";
     let written = NativeStreamItem {
         state: StreamItemState::Provisional,
-        ..text_item(answer)
+        ..item.clone()
     };
     (store
         .append_model_stream_events(&claim, &dispatch, &[written], None)
@@ -426,17 +422,19 @@ async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement
             .await
             .unwrap()
             .unwrap();
-        let text = match run.decision {
-            AgentRunDecisionInspect::Advisory { text, .. } => Some(text),
-            _ => None,
+        let (kind, text) = match run.decision {
+            AgentRunDecisionInspect::Advisory { text, .. } => ("advisory", Some(text)),
+            AgentRunDecisionInspect::ToolRequest { .. } => ("tool_request", None),
+            AgentRunDecisionInspect::Absent => ("absent", None),
+            _ => ("other", None),
         };
         let preview = run.run_preview.and_then(|preview| preview.answer_text);
-        (run.status, text, preview)
+        (run.status, kind, text, preview)
     };
     let writing = read().await;
     let observation = Observation::Terminal(ModelResponse {
         state: StreamItemState::Complete,
-        items: vec![text_item(answer)],
+        items: vec![item],
         usage: ModelUsage::Unknown,
         cache_use: CacheUse::Unknown,
         response_reference: None,
@@ -451,19 +449,132 @@ async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement
         .unwrap();
     let stored = read().await;
     let settled = store.next_dispatch_work(&claim, adapters).await.unwrap();
+    (
+        [writing, stored, read().await],
+        matches!(settled, NextDispatchWork::Settled(_)),
+    )
+}
+
+/// Issue 2524, finding 1 of the review of pull request 2529: the answer of a `finish` call is in
+/// the Run Preview between the commit of its Decision and the settlement. The Decision of the read
+/// is then a `tool_request`, which shows no answer, and the answer result comes only when the Run
+/// is `completed` (ADR 0111).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_answer_of_finish_is_in_the_run_preview_between_the_decision_and_the_settlement() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let answer = "雾港在海湾最北端。";
 
     assert_eq!(
+        reads_between_the_store_and_the_settlement("e8f", answer_item("call_finish", answer)).await,
         (
-            writing,
-            stored,
-            matches!(settled, NextDispatchWork::Settled(_)),
-            read().await
+            [
+                (
+                    AgentRunStatus::Claimed,
+                    "absent",
+                    None,
+                    Some(answer.to_owned())
+                ),
+                (
+                    AgentRunStatus::Claimed,
+                    "tool_request",
+                    None,
+                    Some(answer.to_owned())
+                ),
+                (
+                    AgentRunStatus::Claimed,
+                    "tool_request",
+                    None,
+                    Some(answer.to_owned())
+                ),
+            ],
+            false,
+        )
+    );
+}
+
+/// Issue 2524: the Run Preview gives no text that the Decision of the same read gives. The
+/// `advisory` and the `prose_change` of the attempt give its answer and its change texts; a
+/// Decision of an earlier attempt (for example the `prose_change` of an earlier Proposal of the
+/// Run) and a `tool_request` give neither, so the Run Preview keeps them.
+#[test]
+fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give() {
+    let edit = NativeStreamItem {
+        arguments: Some(
+            r#"{"note":"先改第一段。","changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#
+                .to_owned(),
         ),
+        name: Some("propose_edit".to_owned()),
+        ..finish_item("call_propose")
+    };
+    let loaded = |items: Vec<NativeStreamItem>| super::LoadedPreview {
+        items,
+        stored_calls: vec!["call_propose".to_owned(), "call_finish".to_owned()],
+        decision_id: Some("decision-of-the-attempt".to_owned()),
+    };
+    let advisory = |decision_id: &str| AgentRunDecisionInspect::Advisory {
+        decision_id: decision_id.to_owned(),
+        selected: true,
+        text: "Done.".to_owned(),
+        continuation_binding_id: None,
+    };
+    let prose_change = |decision_id: &str| AgentRunDecisionInspect::ProseChange {
+        decision_id: decision_id.to_owned(),
+        selected: true,
+        text: String::new(),
+        producer_input: String::new(),
+        locations: None,
+        continuation_binding_id: None,
+        opened_proposal_id: None,
+    };
+    let text = || vec![text_item("Done.")];
+    let both = || vec![edit.clone(), answer_item("call_finish", "Done.")];
+    let texts = |preview: Option<RunPreviewInspect>| {
+        preview.map(|preview| (preview.answer_text, preview.change_texts))
+    };
+    let shown =
+        |items, decision: &AgentRunDecisionInspect| texts(super::inspect(loaded(items), decision));
+    let answer = Some("Done.".to_owned());
+    let changes = Some(vec!["Rain.".to_owned()]);
+
+    assert_eq!(
+        [
+            shown(text(), &advisory("decision-of-the-attempt")),
+            shown(text(), &prose_change("decision-of-an-earlier-attempt")),
+            shown(text(), &advisory("decision-of-an-earlier-attempt")),
+            shown(both(), &prose_change("decision-of-the-attempt")),
+            shown(both(), &AgentRunDecisionInspect::Absent),
+        ],
+        [
+            None,
+            Some((answer.clone(), None)),
+            Some((answer.clone(), None)),
+            Some((answer.clone(), None)),
+            Some((answer, changes)),
+        ]
+    );
+}
+
+/// Issue 2524, finding 1: the answer of a text with no function call is in one field of each Run
+/// read. While the model writes, the Run Preview has it. After the commit of the Decision and
+/// before the settlement, the Run is `claimed`, the Decision has the text, and the Run Preview has
+/// none. After the settlement, only the Decision has it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let answer = "雾港在海湾最北端。";
+    let text = |shown: bool| shown.then(|| answer.to_owned());
+
+    assert_eq!(
+        reads_between_the_store_and_the_settlement("e8d", text_item(answer)).await,
         (
-            (AgentRunStatus::Claimed, None, Some(answer.to_owned())),
-            (AgentRunStatus::Claimed, Some(answer.to_owned()), None),
+            [
+                (AgentRunStatus::Claimed, "absent", None, text(true)),
+                (AgentRunStatus::Claimed, "advisory", text(true), None),
+                (AgentRunStatus::Completed, "advisory", text(true), None),
+            ],
             true,
-            (AgentRunStatus::Completed, Some(answer.to_owned()), None),
         )
     );
 }

@@ -200,11 +200,29 @@ export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | und
     || notes.texts.slice(notes.stored).some((text, at) => changed(text, wasNotes[notes.stored + at]));
 }
 
+/** The place of the current answer of a Run, and the stored answer after which it started. */
+export type ShownAnswer = { readonly place: number; readonly after?: string };
+
+/**
+ * The current answer of the Run after the read `result`. A new answer starts when the panel shows a stored answer of the
+ * Run and the read gives an answer text or another stored answer: a request after a Steering Input answers again. Its
+ * text then starts at its first character, and the earlier answer keeps its own pace (issue 2524). The place goes up
+ * one time for each new answer, and no place is of two Runs, because the pace key also has the Run.
+ */
+export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, result: GetAgentRunResponse): ShownAnswer {
+  const before = shown?.run_id === result.run_id && shown.decision.kind === "advisory"
+    ? shown.decision.decision_id : undefined;
+  if (before === undefined || before === answer.after) return answer;
+  const again = (result.run_preview?.answer_text ?? "") !== ""
+    || (result.decision.kind === "advisory" && result.decision.decision_id !== before);
+  return again ? { place: answer.place + 1, after: before } : answer;
+}
+
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
  * works, a read with no decision or no change texts keeps the decision and the change texts that the panel shows, and
- * newer change texts replace them (ADR 0109). The Proposals of a Decision show its change texts, so the panel keeps no
- * change texts when the Decision has Proposals. The answer text and the Work Notes are only those of `result` (issue
+ * newer change texts replace them (ADR 0109). The Proposals of a Decision show its change texts, so the kept change
+ * texts go in the read in which a `prose_change` Decision that the panel did not show comes. The answer text and the Work Notes are only those of `result` (issue
  * 2524): the Server gives the answer text of a response only while it has no function call, and the Decision shows a
  * stored answer, so a shown answer text that the read does not give is not an answer.
  */
@@ -214,8 +232,11 @@ export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgent
     decision: shown.decision.kind !== "absent" && result.decision.kind === "absent" ? shown.decision : result.decision };
   const answer = result.run_preview?.answer_text || undefined;
   const fresh = result.run_preview?.change_texts;
-  const changes = fresh?.some((text) => text.length > 0) ? fresh
-    : kept.decision.kind === "prose_change" ? undefined : shown.run_preview?.change_texts;
+  // The Proposals of a Decision that is new in this read show the kept change texts. A read with the same Decision as
+  // before shows no Proposal of a later request, so its change texts stay.
+  const proposed = result.decision.kind === "prose_change" && !(shown.decision.kind === "prose_change"
+    && shown.decision.decision_id === result.decision.decision_id);
+  const changes = fresh?.some((text) => text.length > 0) ? fresh : proposed ? undefined : shown.run_preview?.change_texts;
   const notes = result.run_preview?.work_notes;
   if (answer === undefined && changes === undefined && notes === undefined) {
     delete kept.run_preview;

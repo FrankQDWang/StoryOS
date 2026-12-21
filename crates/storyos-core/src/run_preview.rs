@@ -30,20 +30,17 @@ impl RunPreview {
     }
 
     /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
-    /// `call_id`) are stored, with `decision_stored` when the Decision of the attempt is stored.
-    /// It gives the text of the message items while the attempt has no function call item, else
-    /// the started `answer` of its first `finish` call, the only one that can count (ADR 0111): a
-    /// text beside a function call reaches the author in no place (issue 2524). It also gives the
+    /// `call_id`) are stored, beside a Run read whose Decision `shown` gives a text of this attempt.
+    /// The answer text is the answer of the attempt by the rule of ADR 0142. It also gives the
     /// change texts of the newest `propose_edit` call, and the Work Note of each function call in
-    /// call order (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
-    /// arguments. The Run Timeline gives the Work Note of a stored call, so the Run Preview gives
-    /// no Work Note of a stored call (issue 2524, finding 10). When the Decision is stored, the
-    /// result of the Decision shows its answer and its Proposals, so the Run Preview gives no
-    /// answer text and no change texts. `None` when no text is there.
+    /// call order that is not stored, because the Run Timeline gives the note of a stored call
+    /// (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool arguments.
+    /// A text that the Decision of the read gives is not in the Run Preview (issue 2524). `None`
+    /// when no text is there.
     pub fn of_attempt(
         items: &[NativeStreamItem],
         stored_calls: &[String],
-        decision_stored: bool,
+        shown: DecisionShows,
     ) -> Option<Self> {
         let is_function_call = |item: &&NativeStreamItem| {
             item.role == StreamItemRole::Tool
@@ -59,21 +56,17 @@ impl RunPreview {
         };
         // The message text is the final answer only of a response with no function call (ADR
         // 0142).
-        let answer_text = match items.iter().any(|item| is_function_call(&item)) {
-            false => crate::message_text(items),
-            true => (items.iter())
+        let answer_text = match (shown, items.iter().any(|item| is_function_call(&item))) {
+            (DecisionShows::Answer, _) => String::new(),
+            (_, false) => crate::message_text(items),
+            (_, true) => (items.iter())
                 .find(|item| is_call(item, ToolOperation::Finish))
                 .and_then(|item| item.arguments.as_deref())
                 .and_then(crate::propose_edit_preview::started_answer)
                 .unwrap_or_default(),
         };
-        let answer_text = if decision_stored {
-            String::new()
-        } else {
-            answer_text
-        };
         let change_texts = newest_call(ToolOperation::ProposeEdit)
-            .filter(|_| !decision_stored)
+            .filter(|_| shown != DecisionShows::Changes)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();
         let work_notes: Vec<String> = (items.iter())
@@ -92,6 +85,19 @@ impl RunPreview {
             work_notes: (!work_notes.is_empty()).then_some(work_notes),
         })
     }
+}
+
+/// What the Decision of a Run read gives of the texts of the Model Attempt of its Run Preview.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecisionShows {
+    /// The Decision of the read is not of this attempt, or it shows no text of it (for example a
+    /// `tool_request`, also of a `finish` call before the Run settles).
+    Nothing,
+    /// The Decision of the read is the `advisory` of this attempt: it shows the answer.
+    Answer,
+    /// The Decision of the read is the `prose_change` of this attempt: its Proposals show the
+    /// change texts.
+    Changes,
 }
 
 #[cfg(test)]

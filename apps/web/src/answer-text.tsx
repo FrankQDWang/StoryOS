@@ -18,21 +18,32 @@ import "./assistant-answer.css";
  * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
  * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
  * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
- * With `pace`, the text of the Run `pace.key` grows until `pace.ended` (ADR 0145).
+ * With `pace`, the text grows at the pace of its key until `pace.ended` (ADR 0145).
  */
 export function AnswerText({ text, className, current = false, pace }: { text: string; className: string;
-  current?: boolean; pace?: { key: string; ended: boolean } | undefined }) {
+  current?: boolean; pace?: AnswerPace | undefined }) {
   // A CR line end is a line feed, so that no CR shows as a space in the text.
   const source = text.replace(/\r\n?/g, "\n");
   const ended = pace?.ended ?? true;
   const shape = useMemo(() => answerShape(source, ended), [source, ended]);
-  const shown = usePacedText(pace?.key, shape.text, shape.bound, ended);
+  const shown = usePacedText(pace?.key, shape.text, shape.bound, ended, pace?.group);
   const paced = pace !== undefined;
   const blocks = useMemo(() => renderShape(shape, shown.released, paced ? shown.batches : undefined),
     [shape, shown.released, shown.batches, paced]);
   return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}
     data-answer-part="" aria-busy={shown.busy ? true : undefined}>{blocks}</div>;
 }
+
+/** The pace of one answer text: its key, the group of its key, and whether more text comes. */
+export type AnswerPace = { readonly key: string; readonly group: string; readonly ended: boolean };
+
+/**
+ * The pace of the answer at `place` among the answers of the Run `runId` (`nextAnswer`). Its own key keeps the pace of
+ * that answer from its Run Preview to its result, and a text that leaves the page takes its pace away with it: the key
+ * of the Run only groups the texts of the Run (issue 2524).
+ */
+export const answerPace = (runId: string, place: number, ended: boolean): AnswerPace =>
+  ({ key: `${runId} answer ${place}`, group: runId, ended });
 
 /** The shown part of the plain `text`, with each release that fades in its own element. */
 export function InkedText({ text, shown }: { text: string; shown: ShownText }) {

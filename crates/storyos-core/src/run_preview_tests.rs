@@ -1,4 +1,4 @@
-use super::RunPreview;
+use super::{DecisionShows, RunPreview};
 use crate::{FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, StreamItemRole, StreamItemState};
 
 fn message(text: &str) -> NativeStreamItem {
@@ -51,7 +51,7 @@ fn call(name: &str, arguments: &str) -> NativeStreamItem {
 
 /// The Run Preview of the items of an attempt with no stored call and no stored Decision.
 fn of_items(items: &[NativeStreamItem]) -> Option<RunPreview> {
-    RunPreview::of_attempt(items, &[], false)
+    RunPreview::of_attempt(items, &[], DecisionShows::Nothing)
 }
 
 fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<RunPreview> {
@@ -195,7 +195,7 @@ fn a_stored_call_gives_no_work_note() {
     let search = call("web_search", r#"{"note":"先读第三章。","query":"灯塔"}"#);
     let stored = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
     let note = |items: &[NativeStreamItem], ids: &[&str]| {
-        RunPreview::of_attempt(items, &stored(ids), false)
+        RunPreview::of_attempt(items, &stored(ids), DecisionShows::Nothing)
             .and_then(|preview| preview.work_notes)
             .map(|notes| notes.join("|"))
     };
@@ -220,12 +220,12 @@ fn a_stored_call_gives_no_work_note() {
             RunPreview::of_attempt(
                 std::slice::from_ref(&read),
                 &stored(&["call_read_chapter"]),
-                false
+                DecisionShows::Nothing
             ),
             RunPreview::of_attempt(
                 &[call("finish", r#"{"answer":"Rain","#), read],
                 &stored(&["call_read_chapter"]),
-                false
+                DecisionShows::Nothing
             ),
         ],
         [None, preview(Some("Rain"), None)]
@@ -276,35 +276,39 @@ fn a_message_text_is_the_answer_text_only_while_no_function_call_started() {
     );
 }
 
-/// Issue 2524, finding 1: when the Decision of the attempt is stored, the result of the Decision
-/// shows its answer and its Proposals, so the Run Preview gives no answer text and no change
-/// texts. A Work Note of a call that is not stored stays.
+/// Issue 2524: a text of the attempt is in the Run Preview until the Decision of the same Run read
+/// gives it. The `advisory` of the attempt gives the answer, and its `prose_change` the change
+/// texts. A `tool_request`, also of a `finish` call before the Run settles, and a Decision of an
+/// earlier attempt give neither. A Work Note of a call that is not stored stays.
 #[test]
-fn a_stored_decision_gives_no_answer_text_and_no_change_texts() {
+fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     let edit = call(
         "propose_edit",
         r#"{"note":"先改第一段。","changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
     );
     let finish = call("finish", r#"{"answer":"Done."}"#);
-    let all = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
+    let both = [edit, finish];
+    let stored = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
+    let of = |items: &[NativeStreamItem], shown| RunPreview::of_attempt(items, &stored, shown);
 
     assert_eq!(
         [
-            RunPreview::of_attempt(&[message("Rain")], &[], true),
-            RunPreview::of_attempt(&[edit.clone(), finish.clone()], &all, true),
-            RunPreview::of_attempt(&[finish.clone(), edit.clone()], &all[1..], true),
-            RunPreview::of_attempt(&[finish, edit], &all[1..], false),
+            of(&[message("Rain")], DecisionShows::Answer),
+            of(&[message("Rain")], DecisionShows::Nothing),
+            of(&both, DecisionShows::Nothing),
+            of(&both, DecisionShows::Changes),
+            of(&both, DecisionShows::Answer),
+            RunPreview::of_attempt(&both, &stored[1..], DecisionShows::Answer),
         ],
         [
             None,
-            None,
+            preview(Some("Rain"), None),
+            preview(Some("Done."), Some(&["Rain."])),
+            preview(Some("Done."), None),
+            preview(None, Some(&["Rain."])),
             Some(RunPreview {
                 work_notes: Some(vec!["先改第一段。".to_owned()]),
-                ..preview(None, None).expect("a preview")
-            }),
-            Some(RunPreview {
-                work_notes: Some(vec!["先改第一段。".to_owned()]),
-                ..preview(Some("Done."), Some(&["Rain."])).expect("a preview")
+                ..preview(None, Some(&["Rain."])).expect("a preview")
             }),
         ]
     );
@@ -321,7 +325,8 @@ fn two_calls_of_one_response_give_two_notes_and_a_stored_call_gives_none() {
     };
     let notes = |items: &[NativeStreamItem], stored: &[&str]| {
         let stored: Vec<String> = stored.iter().map(|id| (*id).to_owned()).collect();
-        RunPreview::of_attempt(items, &stored, false).and_then(|preview| preview.work_notes)
+        RunPreview::of_attempt(items, &stored, DecisionShows::Nothing)
+            .and_then(|preview| preview.work_notes)
     };
 
     assert_eq!(

@@ -635,85 +635,134 @@ const callOf = { search: { kind: "search", query: "明代渡船" }, page_read: {
 const request = (call: object, outcome: string) =>
   ({ kind: "tool_request", decision_id: id(0x10a06), calls: [{ ...call, outcome }] });
 
-// Issue 2524, finding 2: the Run Timeline is the one source of the progress of a web search and of a page read. From
-// the store of the call (`pending`, rows W2 and P2) through its dispatch (W3, P3) to its end (W4, P4), one line shows
-// its progress, and `decision.calls` gives no line.
+// Issue 2524, finding 2, with the decision of the review of pull request 2529 (row 3): a `pending` call has no Tool
+// Use. From its store (rows W2 and P2) the Work Note and `正在处理…` show, from its dispatch (W3, P3) to its end (W4, P4)
+// one line shows its progress, and `decision.calls` gives no line.
 it.each([
   ["web search", web, callOf.search, "正在网上搜索「明代渡船」…", "搜索了 1 次"],
   ["page read", fetched, callOf.page_read, "正在打开网页「example.org」…", "做了 1 步"],
-] as const)("shows one line of progress for a %s from its store to its end", async (_, step, call, working, done) => {
+] as const)("shows one line of progress for a %s from its dispatch to its end", async (_, step, call, working, done) => {
   const { workspace, give } = await sendMessage();
-  give({ decision: request(call, "pending"), timeline: [step(0x51, "working")] });
-  await expect.poll(work).toEqual([working]);
+  give({ decision: request(call, "pending"), timeline: [note(0x51, "先查一下。")] });
+  await expect.poll(work).toEqual(["先查一下。", "正在处理…"]);
   const stored = resultLines();
-  give({ decision: request(call, "settled"), timeline: [step(0x51, "done")] });
-  await expect.poll(work).toEqual([done, "正在处理…"]);
+  give({ decision: request(call, "pending"), timeline: [note(0x51, "先查一下。"), step(0x51, "working")] });
+  await expect.poll(work).toEqual(["先查一下。", working]);
+  const dispatched = resultLines();
+  give({ decision: request(call, "settled"), timeline: [note(0x51, "先查一下。"), step(0x51, "done")] });
+  await expect.poll(work).toEqual(["先查一下。", done, "正在处理…"]);
   const settledCall = resultLines();
   give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(9),
-    timeline: [step(0x51, "done")] });
+    timeline: [note(0x51, "先查一下。"), step(0x51, "done")] });
   await expect.poll(work).toEqual([`用时 9 秒 · ${done}`]);
 
-  expect({ stored, settledCall, end: resultLines(), unexpected: workspace.server.unexpected })
-    .toEqual({ stored: [], settledCall: [], end: [ANSWER], unexpected: [] });
+  expect({ stored, dispatched, settledCall, end: resultLines(), unexpected: workspace.server.unexpected })
+    .toEqual({ stored: [], dispatched: [], settledCall: [], end: [ANSWER], unexpected: [] });
 });
 
-// Issue 2524, row W2r: a stored call that is refused before its dispatch has no Tool Use, so its working line goes, and
-// the failure line of `decision.calls` shows. This is the only change of a line. A call with no known result (W6, P6)
-// has the line that says that it may have run.
+// Issue 2524, rows W5, P5, W6, and P6: the working line of a dispatched call goes when the call fails or has no known
+// result, and one line of `decision.calls` shows in its place.
 it.each([
-  ["refused before its dispatch", "failed", callOf.search, "有一次联网检索没有完成。"],
-  ["with no known result", "unknown", callOf.search, "可能已联网搜索，但没有收到结果：明代渡船"],
-  ["of a page with no known result", "unknown", callOf.page_read, `可能已阅读，但没有收到结果：${PAGE}`],
-] as const)("replaces the working line of a call %s with one line of decision.calls", async (_, outcome, call, line) => {
+  ["search that fails", "failed", callOf.search, "正在网上搜索「明代渡船」…", "有一次联网检索没有完成。"],
+  ["page read that fails", "failed", callOf.page_read, "正在打开网页「example.org」…", "有一次联网检索没有完成。"],
+  ["search with no known result", "unknown", callOf.search, "正在网上搜索「明代渡船」…",
+    "可能已联网搜索，但没有收到结果：明代渡船"],
+  ["page read with no known result", "unknown", callOf.page_read, "正在打开网页「example.org」…",
+    `可能已阅读，但没有收到结果：${PAGE}`],
+] as const)("replaces the working line of a %s with one line of decision.calls", async (_, outcome, call, working, line) => {
   const { give } = await sendMessage();
   const step = call.kind === "search" ? web(0x52, "working") : fetched(0x52, "working");
   give({ decision: request(call, "pending"), timeline: [step] });
-  await expect.poll(work).toHaveLength(1);
-  const before = { work: work(), results: resultLines() };
+  await expect.poll(work).toEqual([working]);
+  const before = resultLines();
   give({ decision: request(call, outcome), timeline: [] });
   await expect.poll(resultLines).toEqual([line]);
 
-  expect({ before: before.results, after: work() }).toEqual({ before: [], after: ["正在处理…"] });
+  expect({ before, after: work() }).toEqual({ before: [], after: ["正在处理…"] });
+});
+
+// Issue 2524, review of pull request 2529, row 3 (row W7): one response has two web searches. While the first is
+// dispatched and the second is `pending`, the live line names the first; then it names the second.
+it("names the dispatched web search in the live line while the second search of the response waits", async () => {
+  const { give } = await sendMessage();
+  const second = (state: "working" | "done") => use(0x57, { kind: "web_search", state, query: "宋代渡船" });
+  const calls = (first: string, last: string) => ({ kind: "tool_request", decision_id: id(0x10a06), calls: [
+    { ...callOf.search, outcome: first }, { kind: "search", query: "宋代渡船", outcome: last }] });
+  give({ decision: calls("pending", "pending"), timeline: [web(0x56, "working")] });
+  await expect.poll(work).toEqual(["正在网上搜索「明代渡船」…"]);
+  give({ decision: calls("settled", "pending"), timeline: [web(0x56, "done"), second("working")] });
+
+  await expect.poll(work).toEqual(["正在网上搜索「宋代渡船」…"]);
+  expect(resultLines()).toEqual([]);
 });
 
 // Issue 2524, finding 10 (rows N1 to N3): one response has two calls with a Work Note. The note of the first call stays
-// when the second starts, and when the two calls are stored, no note starts again and no note shows whole at once: the
-// key of a note is its place among the notes of the Run.
+// when the second starts. When the two calls are stored, each note is an item of the Run Timeline in a new element, and
+// it goes on from its place: the key of a note is its place among the notes of the Run. The animation frames wait
+// during the store, so the pace does not move: each note has the same length before and after it.
 it("keeps the first Work Note when the second call of the response starts, and starts no note again at the store",
   async () => {
     const { workspace, give } = await sendMessage();
     const first = "我先读第三章，看林舟在渡口等船的那一段写得怎么样。";
     const second = "再上网查一下明代的渡船是什么样子，船上能坐几个人。";
     const notes = () => [...turn()?.querySelectorAll<HTMLElement>("[data-assistant-work] > p.work-say") ?? []];
+    const lengths = () => notes().map((item) => item.textContent!.length);
     give({ run_preview: { work_notes: [first] } });
     await expect.poll(() => notes()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(3);
     const firstNote = notes()[0]!;
-    give({ run_preview: { work_notes: [first, second.slice(0, 4)] } });
-    await expect.poll(() => notes().length, { interval: 1 }).toBe(2);
-    const kept = { same: notes()[0] === firstNote, released: firstNote.textContent!.length };
     give({ run_preview: { work_notes: [first, second] } });
-    await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(4);
-    const before = notes().map((item) => item.textContent!.length);
-    // The two calls are stored: each note is now an item of the Run Timeline, in a new element.
-    give({ run_preview: undefined, timeline: [note(0x53, first), chapter(0x53, "working"), note(0x54, second),
-      web(0x54, "working")] });
-    await expect.poll(() => turn()?.querySelectorAll("[data-assistant-work] > .work-say").length).toBe(2);
-    const stored = [...turn()!.querySelectorAll<HTMLElement>("[data-assistant-work] > .work-say")];
-    const after = stored.map((item) => item.textContent!.length);
-    await expect.poll(() => stored[1]!.textContent).toBe(second);
+    await expect.poll(() => notes()[1]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(3);
+    const kept = notes()[0] === firstNote;
+    const frames: FrameRequestCallback[] = [];
+    const animate = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => frames.push(callback);
+    try {
+      // The frame that the pace asked before the hold comes first.
+      await new Promise((resolve) => animate(resolve));
+      const before = lengths();
+      // The two calls are stored. The line of the Chapter read comes only from the Run Timeline.
+      give({ run_preview: undefined, timeline: [note(0x53, first), chapter(0x53, "working"), note(0x54, second),
+        web(0x54, "working")] });
+      await expect.poll(() => turn()?.querySelector(".assistant-steps") !== null).toBe(true);
+      const stored = notes();
 
-    expect({ kept: kept.same && kept.released >= 4, before, after: after.map((length, at) => length >= before[at]!),
-      whole: after[1]! < second.length, unexpected: workspace.server.unexpected })
-      .toEqual({ kept: true, before, after: [true, true], whole: true, unexpected: [] });
+      expect({ kept, before: before.map((length, at) => length < [first, second][at]!.length), after: lengths(),
+        moved: stored.every((item, at) => item.textContent === [first, second][at]!.slice(0, before[at])),
+        unexpected: workspace.server.unexpected })
+        .toEqual({ kept: true, before: [true, true], after: before, moved: true, unexpected: [] });
+    } finally {
+      window.requestAnimationFrame = animate;
+      for (const callback of frames) animate(callback);
+    }
   });
 
+// Issue 2524, review of pull request 2529, row 16: a read compares each note of the Run Preview with the note at its
+// place among the notes of the Run. When the first call of a response is stored, the second note of the Run Preview
+// has the same place as before, so it is not new text, and `正在处理…` shows when no step works.
+it("shows 正在处理… when the first call of a response is stored and the second note did not change", async () => {
+  const { workspace, give } = await sendMessage();
+  const first = "我先读第三章。";
+  const second = "再查一下渡船。";
+  give({ run_preview: { work_notes: [first, second] } });
+  await expect.poll(() => [...turn()?.querySelectorAll("[data-assistant-work] > p.work-say") ?? []]
+    .map((item) => item.textContent)).toEqual([first, second]);
+  give({ run_preview: { work_notes: [second] }, timeline: [note(0x58, first), chapter(0x58, "done")] });
+  await expect.poll(() => turn()?.querySelector(".assistant-steps") !== null).toBe(true);
+
+  await expect.poll(processing).toBe("正在处理…");
+  expect({ work: work(), unexpected: workspace.server.unexpected })
+    .toEqual({ work: [first, "读了 1 章", second, "正在处理…"], unexpected: [] });
+});
+
 // Issue 2524, finding 7: a Skill shows its name for the author (the description before `：`) in its step line, while it
-// works and after the end, and in the list of the used Skills, and its package name shows in no place. A Skill whose
-// description has no `：` shows its package name.
+// works and after the end, and in the list of the used Skills, and its package name shows in no place. A Skill of the
+// catalog whose description has no `：` shows its package name.
 it("shows the name of a Skill for the author in its step line and in the list of the used Skills", async () => {
   const noir = { reference: { name: "noir-voice", package_digest: `sha256:${"a".repeat(64)}` },
     description: "冷硬派旁白：用短句和冷的意象写旁白。" };
-  const { give } = await sendMessage([], [noir]);
+  const plain = { reference: { name: "plain-style", package_digest: `sha256:${"b".repeat(64)}` },
+    description: "Plain sentences." };
+  const { give } = await sendMessage([], [noir, plain]);
   const load = (state: "working" | "done") => use(0x55, { kind: "skill_load", state, skill: "noir-voice" });
   give({ timeline: [load("working")] });
   await expect.poll(work).toEqual(["正在使用技能「冷硬派旁白」…"]);

@@ -219,6 +219,7 @@ pub(super) async fn load_agent_run(
     }
     let mut call_results = Vec::new();
     let mut answer = None;
+    let mut preview = None;
     if let Some(current) = reads.current {
         let shown = super::read_groups::shown(
             current.shown,
@@ -237,7 +238,7 @@ pub(super) async fn load_agent_run(
             &current.steering_inputs,
         )?);
         record.plan = shown.plan;
-        record.run_preview = current.run_preview;
+        preview = current.run_preview;
     }
     Box::pin(super::read_groups::answer_reads(
         client,
@@ -247,6 +248,9 @@ pub(super) async fn load_agent_run(
         &mut record.decision,
     ))
     .await?;
+    // The Decision of the read is final here, so the Run Preview has no text that it gives.
+    record.run_preview =
+        preview.and_then(|preview| crate::agent_run_preview::inspect(preview, &record.decision));
     if requested_attempt.is_none() {
         record.results = Some(storyos_core::run_results(call_results, answer));
     }

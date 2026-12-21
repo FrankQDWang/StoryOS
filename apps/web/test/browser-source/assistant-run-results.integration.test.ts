@@ -4,6 +4,7 @@ import { page, userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { COPY_REFUSED_SENTENCE, answerCopyText } from "../../src/answer-actions.tsx";
 import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -82,24 +83,34 @@ const ARTIFACT_LINES = [
 /** Renders the panel for the stored request and returns its host, the opened Proposals, and a cleanup. */
 async function renderPanel(runs: readonly { run_id: string }[], stored: object,
   openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void,
-  held?: { runId: string; released: Promise<void> }, failing?: { runId: string; reads: number }) {
+  held?: { runId: string; released: Promise<void> }, failing?: { runId: string; reads: number; answered: () => void }) {
   seedProseRequest({ scope, chapterId: CHAPTER,
     conversationId: CONVERSATION, ...stored });
   const watch = runWatchFake();
+  const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const method = init?.method ?? "GET";
     // A Run that works opens its Run Watch, which stays open.
     if (runs.some((item) => path.endsWith(`/agent-runs/${item.run_id}/watch`))) return watch.answer(init);
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (failing !== undefined && path.endsWith(`/agent-runs/${failing.runId}`)) {
+    // The Skills read of the panel, in the form of its golden wire file, with no Skill.
+    if (method === "GET" && path === `/api/v1/projects/${PROJECT}/skills`) {
+      return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    }
+    if (failing !== undefined && method === "GET" && path === `/api/v1/projects/${PROJECT}/agent-runs/${failing.runId}`) {
       failing.reads += 1;
-      return jsonResponse({ code: "service_unavailable" }, 503);
+      failing.answered();
+      // The problem of the Server when its Project store is unavailable (`command_admission.rs`).
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+        message: "The Project store is unavailable." }, 503);
     }
     const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
     if (run !== undefined && run.run_id === held?.runId) await held.released;
     if (run !== undefined) return jsonResponse(run);
     if (path.endsWith("/research-sources")) return jsonResponse({ code: "resource_unavailable" }, 404);
     if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
+    unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request ${path}`);
   };
   const opened: string[] = [];
@@ -113,7 +124,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     }));
   });
   // Each test waits for the results that it reads.
-  return { host: host.host, opened, remove: () => host.close() };
+  return { host: host.host, opened, unexpected, remove: () => host.close() };
 }
 
 /** The result lines of one exchange in their order, with the controls that go with them. */
@@ -417,30 +428,39 @@ it("reads an earlier Run of a stored record from before the Run Timeline from th
 });
 
 // Issue 2524, finding 4: when the read of the earlier Run of a stored record from before the Run Timeline fails, the
-// turn keeps the work of the record, with its Steering Inputs.
+// turn keeps the work of the record, with its Steering Inputs. The read of a second such Run answers after the failed
+// read, so when its turn shows the Run of the Server, the module handled the failure.
 it("keeps the Steering Inputs of a stored record from before the Run Timeline after a failed read of its Run", async () => {
   const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d62", input_position: 2,
     author_message: "再短一点。" };
   const read = { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" };
-  const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d63", [answer]),
-    tool_uses: [read], steering_inputs: [input] };
+  const old = (runId: string) => {
+    const { started_at: _started, ...run } = { ...completedRun(runId, [answer]), tool_uses: [read], steering_inputs: [input] };
+    return run;
+  };
+  const stored = old("018f0000-0000-7001-8000-000000000d63");
+  const later = old("018f0000-0000-7001-8000-000000000d69");
   const current = completedRun("018f0000-0000-7001-8000-000000000d64", [answer]);
-  const failing = { runId: stored.run_id, reads: 0 };
+  let answered = () => {};
+  const released = new Promise<void>((resolve) => { answered = resolve; });
+  const failing = { runId: stored.run_id, reads: 0, answered };
+  const exchange = (run: { run_id: string }, requestId: string) => ({ requestId, chapterId: CHAPTER,
+    conversationId: CONVERSATION, runId: run.run_id, run, message: "改成铜铃声。", status: "completed", result: ANSWER });
   await inActEnvironment(async () => {
-    const panel = await renderPanel([current], { message: "再看一遍。",
+    const panel = await renderPanel([current, completedRun(later.run_id, [answer])], { message: "再看一遍。",
       correlationId: "018f0000-0000-7001-8000-000000000d65", idempotencyKey: "018f0000-0000-7001-8000-000000000d66",
       snapshotId: "018f0000-0000-7001-8000-000000000d67", runId: current.run_id,
-      history: [{ requestId: "018f0000-0000-7001-8000-000000000d68", chapterId: CHAPTER, conversationId: CONVERSATION,
-        runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
-    () => undefined, undefined, failing);
+      history: [exchange(stored, "018f0000-0000-7001-8000-000000000d68"),
+        exchange(later, "018f0000-0000-7001-8000-000000000d6a")] },
+    () => undefined, { runId: later.run_id, released }, failing);
     try {
-      const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
-      const work = () => [...history()?.querySelectorAll(".assistant-steps > button, [data-steering-input]") ?? []]
-        .map((part) => part.textContent);
-      await expect.poll(() => failing.reads).toBe(1);
-      for (let turn = 0; turn < 4; turn += 1) await act(async () => { await Promise.resolve(); });
+      const work = (runId: string) => [...panel.host.querySelector(`[data-assistant-history-run="${runId}"]`)
+        ?.querySelectorAll(".assistant-steps > button, [data-steering-input]") ?? []].map((part) => part.textContent);
+      // The Run of the Server of the later record has no Run Timeline, so its turn shows no work.
+      await expect.poll(() => work(later.run_id)).toEqual([]);
 
-      expect([work(), history()?.textContent?.includes("改成铜铃声。")]).toEqual([["读了 1 章", "再短一点。"], true]);
+      expect({ work: work(stored.run_id), reads: failing.reads, unexpected: panel.unexpected })
+        .toEqual({ work: ["读了 1 章", "再短一点。"], reads: 1, unexpected: [] });
     } finally {
       await panel.remove();
     }

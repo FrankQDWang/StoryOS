@@ -309,14 +309,15 @@ fn a_done_web_search_gives_the_sources_of_its_stored_call() {
     );
 }
 
-/// A call that is not pending, dispatched, or settled gives no Tool Use, and a call of a Tool of
-/// no Tool Use gives none in each state. A settled call whose result does not give the facts of its
+/// A call that is not dispatched or settled gives no Tool Use, and a call of a Tool of no Tool
+/// Use gives none in each state. A settled call whose result does not give the facts of its
 /// Tool Use gives none.
 #[test]
 fn a_call_in_another_state_or_of_another_tool_or_with_no_facts_gives_no_tool_use() {
     let results = results();
     let read = each_tool(&results).swap_remove(1);
     let others = [
+        ToolCallState::Pending,
         ToolCallState::Refused,
         ToolCallState::Failed,
         ToolCallState::Unknown,
@@ -369,29 +370,4 @@ fn the_part_of_each_result_gives_the_same_tool_uses_as_the_whole_result() {
         .collect();
 
     assert_eq!(uses(&parts), uses(&calls));
-}
-
-/// Issue 2524: a pending call (stored, not yet dispatched) of each Tool of a Tool Use gives the
-/// same working Tool Use as a dispatched call, so its line shows from the store of the call.
-#[test]
-fn a_pending_call_of_each_tool_gives_the_working_tool_use_of_a_dispatched_call() {
-    let results = results();
-    let dispatched: Vec<Call> = (each_tool(&results).into_iter())
-        .filter(|call| call.1 == ToolCallState::Dispatched)
-        .collect();
-    let pending: Vec<Call> = (dispatched.iter())
-        .map(|(revision, _, arguments, result)| {
-            (
-                *revision,
-                ToolCallState::Pending,
-                arguments.clone(),
-                result.clone(),
-            )
-        })
-        .collect();
-
-    assert_eq!(
-        (uses(&pending), dispatched.len()),
-        (uses(&dispatched), TOOL_USE_REVISIONS.len())
-    );
 }

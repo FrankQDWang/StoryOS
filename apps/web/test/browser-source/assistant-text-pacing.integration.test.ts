@@ -449,30 +449,151 @@ it("shows a text answer one time between the stored Decision and the settlement,
       unexpected: [] });
   });
 
-// Issue 2524, finding 1 (rows C1 and C2, S1-working-09 of the live run): the change texts grow in their box. Their
-// Decision is stored with its Proposals while one more request of the Run works, so the Server gives no change texts
-// of that Decision. The box goes in the frame in which the Proposals show: no frame shows the two.
+/** A `prose_change` Decision `decisionId` with one opened Proposal of `change`, as the Run read gives it. */
+const PROPOSAL = id(0x10b10);
+const opened = (decisionId: string, change: string) => {
+  const proposal = PROPOSAL;
+  return { kind: "prose_change", decision_id: decisionId, selected: true, text: "改了一处。", producer_input: "[]",
+    continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "present", proposal_id: proposal },
+    locations: [{ chapter_id: CHAPTER, manuscript_block_id: id(0x10b11), base_authoritative_revision_id: id(0x10b12),
+      candidate_text: change, explanation: "保持叙述的语气。", current: null, outcome: { kind: "opened",
+        proposal_id: proposal, operation_id: id(0x10b13), revision_id: id(0x10b14), validation_receipt_id: id(0x10b15) } }] };
+};
+const box = () => document.querySelector("[data-assistant-current-run] [data-run-preview-changes]") !== null;
+const proposals = () => document.querySelector("[data-assistant-current-run] .proposal-locations") !== null;
+
+// Issue 2524, review of pull request 2529, row 7 (rows C1 and C2', S1-working-09 of the live run): the change texts
+// grow in their box. The Decision of their attempt is stored with an opened Proposal, and one more request of the Run
+// works. The box goes in the frame in which the Proposal shows, and after that frame the box does not come back and the
+// Proposal does not go.
 it("removes the kept change texts in the frame in which the Proposals of their Decision show", async () => {
-  const { workspace, give } = await sendMessage();
+  const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
   const change = "林舟把铜铃攥紧，没有回头。";
-  const box = () => document.querySelector("[data-assistant-current-run] [data-run-preview-changes]") !== null;
-  const proposals = () => document.querySelector("[data-assistant-current-run] .proposal-locations") !== null;
   give({ run_preview: { change_texts: [change] } });
   await expect.poll(box).toBe(true);
   const sampled = eachFrame(() => ({ box: box(), proposals: proposals() }));
-  give({ status: "claimed", run_preview: undefined, decision: { kind: "prose_change", decision_id: id(0x10b04),
-    selected: true, text: "", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
-    opened_proposal: { kind: "absent" }, locations: [{ chapter_id: CHAPTER, manuscript_block_id: id(0x10b05),
-      base_authoritative_revision_id: id(0x10b06), candidate_text: change, explanation: "这一段已经有修改建议。",
-      outcome: { kind: "refused", reason: "conflicting_reservation" }, current: null }] } });
+  give({ status: "claimed", run_preview: undefined, decision: opened(id(0x10b04), change) });
   await expect.poll(proposals).toBe(true);
-  // The next request of the Run has no text and no Decision yet.
+  // The next request of the Run works: the read has no Decision of it yet, and then the Work Note of its call.
   give({ decision: { kind: "absent" } });
+  give({ run_preview: { work_notes: ["再读一遍第三章。"] } });
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] .work-say")?.textContent?.length ?? 0)
+    .toBeGreaterThan(2);
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  sampled.stop();
+  const shown = sampled.samples.findIndex((sample) => sample.proposals);
+
+  expect({ before: sampled.samples.slice(0, shown).every((sample) => sample.box && !sample.proposals),
+    after: sampled.samples.slice(shown).every((sample) => !sample.box && sample.proposals),
+    unexpected: workspace.server.unexpected }).toEqual({ before: true, after: true, unexpected: [] });
+});
+
+// Issue 2524, review of pull request 2529, row 6 (row C3): a later request of the Run writes change texts beside the
+// opened Proposal of an earlier request. A read with no change texts and the same Decision does not take the box away:
+// only a Decision that is new to the panel brings the Proposals of the box.
+it("keeps the change texts of a later request when a read gives the same Decision with no change texts", async () => {
+  const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
+  const decision = opened(id(0x10b04), "林舟把铜铃攥紧。");
+  give({ status: "claimed", decision });
+  await expect.poll(proposals).toBe(true);
+  give({ decision: { kind: "absent" }, run_preview: { change_texts: ["船夫没有说话。"] } });
+  await expect.poll(box).toBe(true);
+  const sampled = eachFrame(() => box());
+  give({ decision, run_preview: { work_notes: ["再改一处。"] } });
+  await expect.poll(() => document.querySelector("[data-assistant-current-run] .work-say")?.textContent?.length ?? 0)
+    .toBeGreaterThan(2);
   for (let frame = 0; frame < 3; frame++) await frameEnd();
   sampled.stop();
 
-  expect({ both: sampled.samples.some((sample) => sample.box && sample.proposals), box: box(), proposals: proposals(),
-    unexpected: workspace.server.unexpected }).toEqual({ both: false, box: false, proposals: true, unexpected: [] });
+  expect({ box: sampled.samples.every(Boolean), proposals: proposals(), unexpected: workspace.server.unexpected })
+    .toEqual({ box: true, proposals: true, unexpected: [] });
+});
+
+// Issue 2524, review of pull request 2529, row 1 (row F1): the answer of `finish` is in the Run Preview while the
+// Decision of its response is a `tool_request` and the Run is `claimed`, and its result comes at the settlement. One
+// copy shows at each frame, and the shown text does not start again.
+it("shows the answer of finish one time between the stored Decision and the settlement", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ run_preview: { answer_text: TEXT.slice(0, 120) } });
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(10);
+  const sampled = eachFrame(() => ({ copies: answers().length, length: answers()[0]?.textContent?.length ?? 0 }));
+  give({ status: "claimed", decision: { kind: "tool_request", decision_id: id(0x10b16), calls: [] },
+    run_preview: { answer_text: TEXT } });
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(140);
+  give(settled(TEXT));
+  await expect.poll(() => answers()[0]?.textContent).toBe(VISIBLE);
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  sampled.stop();
+  const { samples } = sampled;
+
+  expect({ copies: Math.max(...samples.map((sample) => sample.copies)),
+    back: samples.some((sample, at) => at > 0 && sample.length < samples[at - 1]!.length),
+    unexpected: workspace.server.unexpected }).toEqual({ copies: 1, back: false, unexpected: [] });
+});
+
+// Issue 2524, review of pull request 2529, row 2 (row S1): a Steering Input comes after a text answer, and the next
+// request of the Run writes a new answer. The earlier answer shows until the new text comes, and then only the new text
+// shows, from its first character.
+it("shows only the new answer after a Steering Input, from its first character", async () => {
+  const { workspace, give } = await sendMessage();
+  const first = "第一段的节奏可以放慢。";
+  const next = "好的，短一点：先写等船，再写铜铃。";
+  give({ status: "claimed", decision: advisory(first) });
+  await expect.poll(() => answers()[0]?.textContent).toBe(first);
+  // A RunStep read the Steering Input, and its request has no Decision and no text yet.
+  give({ decision: { kind: "absent" }, timeline: [{ kind: "steering_input", steering_input: {
+    steering_input_id: id(0x10b17), input_position: "1", author_message: "短一点。", input_snapshot_id: id(0x10b18),
+    model_attempt_id: id(0x10b19) } }] });
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  const kept = answers().map((answer) => answer.textContent);
+  const sampled = eachFrame(() => answers().map((answer) => answer.textContent ?? ""));
+  give({ run_preview: { answer_text: next } });
+  // The end of a text that works waits for more text (ADR 0145), so the wait is for its first 12 characters.
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
+  sampled.stop();
+  const shown = sampled.samples.filter((texts) => texts[0] !== first);
+
+  expect({ kept, copies: Math.max(...sampled.samples.map((texts) => texts.length)),
+    start: shown[0]![0]!.length < next.length, grows: shown.every((texts) => next.startsWith(texts[0] ?? "")),
+    unexpected: workspace.server.unexpected })
+    .toEqual({ kept: [first], copies: 1, start: true, grows: true, unexpected: [] });
+});
+
+// Issue 2524, review of pull request 2529, row 4 (row A4'): the text of a response goes before all of it showed. Its
+// characters that did not show release nothing, so `正在处理…` shows when no other text grows.
+it("shows 正在处理… when a text goes before all of it showed", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ run_preview: { answer_text: TEXT.slice(0, 60) } });
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(5);
+  give({ run_preview: undefined, timeline: [{ kind: "tool_use", tool_call_id: CALL,
+    tool_use: { kind: "chapter_read", state: "done", number: 3, chapter_id: CHAPTER, title: "渡口" } }] });
+  await expect.poll(() => answers().length, { interval: 1 }).toBe(0);
+  const gone = performance.now();
+  await expect.poll(processing, { interval: 1 }).toBe(true);
+
+  // 60 characters at the pace take more than one second, so a stale pace would hold the line for longer.
+  expect({ wait: performance.now() - gone < 500, unexpected: workspace.server.unexpected })
+    .toEqual({ wait: true, unexpected: [] });
+});
+
+// Issue 2524, review of pull request 2529, row 4: the next answer of the Run after a text that went does not take the
+// pace of that text: it starts at its first character, and it does not show whole at once.
+it("starts the next answer of the Run at its first character after a text went", async () => {
+  const { workspace, give } = await sendMessage();
+  const next = "雾港在海湾最北端，渡口在它的南边。";
+  give({ run_preview: { answer_text: TEXT.slice(0, 60) } });
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(5);
+  give({ run_preview: { work_notes: ["先读第三章。"] } });
+  await expect.poll(() => answers().length, { interval: 1 }).toBe(0);
+  const sampled = eachFrame(() => answers()[0]?.textContent ?? "");
+  give({ run_preview: { answer_text: next } });
+  // The end of a text that works waits for more text (ADR 0145), so the wait is for its first 12 characters.
+  await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThanOrEqual(12);
+  sampled.stop();
+  const shown = sampled.samples.filter((text) => text !== "");
+
+  expect({ start: shown[0]!.length < next.length, grows: shown.every((text) => next.startsWith(text)),
+    unexpected: workspace.server.unexpected }).toEqual({ start: true, grows: true, unexpected: [] });
 });
 
 // Issue 2524, finding 5 (row A4): the text of a response shows while it grows, and goes when a function call of the
@@ -483,9 +604,14 @@ it("removes the text of a response when a function call of that response starts"
   await expect.poll(() => answers()[0]?.textContent).toBe("我先看第三章。");
   give({ run_preview: { work_notes: ["先读第三章。"] } });
   await expect.poll(() => answers().length).toBe(0);
+  const sampled = eachFrame(() => answers().length);
   give({ run_preview: undefined, timeline: [{ kind: "tool_use", tool_call_id: CALL,
     tool_use: { kind: "chapter_read", state: "working", number: 3 } }] });
-  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  // The live line of the stored call comes only from the Run Timeline of the last read.
+  const live = () => document.querySelector("[data-assistant-current-run] .assistant-steps > button")?.textContent;
+  await expect.poll(live).toBe("正在读第 3 章…");
+  sampled.stop();
 
-  expect({ copies: answers().length, unexpected: workspace.server.unexpected }).toEqual({ copies: 0, unexpected: [] });
+  expect({ copies: Math.max(...sampled.samples), unexpected: workspace.server.unexpected })
+    .toEqual({ copies: 0, unexpected: [] });
 });

@@ -1,7 +1,8 @@
 import { expect } from "vitest";
 import { userEvent } from "vitest/browser";
+import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import { openWorkspace, P } from "./chapter-arrival-harness.ts";
+import { openWorkspace, P, RUN } from "./chapter-arrival-harness.ts";
 import { OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 /** The conversation of the panel in the workspace. */
@@ -21,10 +22,11 @@ export async function send(text: string) {
  * Opens the workspace with a Server that admits each Run, sends `message`, and waits for the Run Watch. `give` sends
  * the next Run read as an event of the Run Watch, and the Server gives it at a later Run read. The Server gives the Runs
  * `runIds`, then `RUN`. With `firstText`, the first Run read has that answer text. With `skills`, the Skills read gives
- * these Skills.
+ * these Skills. With `proposals`, the Server gives the read of each of these Proposals, of a Decision of `RUN`.
  */
-export async function sendMessage({ runIds = [], message = "这一章的节奏对吗？", firstText, skills }: {
-  runIds?: string[]; message?: string; firstText?: string; skills?: readonly object[] } = {}) {
+export async function sendMessage({ runIds = [], message = "这一章的节奏对吗？", firstText, skills, proposals = [] }: {
+  runIds?: string[]; message?: string; firstText?: string; skills?: readonly object[];
+  proposals?: readonly { proposalId: string; decisionId: string }[] } = {}) {
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.acceptEdits = true;
@@ -32,9 +34,13 @@ export async function sendMessage({ runIds = [], message = "这一章的节奏�
     server.acceptRuns = true;
     server.admitRuns = true;
     server.runIds = runIds;
-    if (skills !== undefined) {
-      server.routes.set(`GET ${P}/skills`, () => jsonResponse({ ...skillsFixture,
-        project_scope: { owner_user_id: OWNER, project_id: PROJECT }, skills }));
+    const scope = { owner_user_id: OWNER, project_id: PROJECT };
+    // The answers have the form of the golden wire files of the Skills read and of the Proposal read.
+    if (skills !== undefined) server.routes.set(`GET ${P}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills }));
+    for (const { proposalId, decisionId } of proposals) {
+      server.routes.set(`GET ${P}/proposals/${proposalId}`, () => jsonResponse({ ...proposalFixture, project_scope: scope,
+        proposal: { ...proposalFixture.proposal, proposal_id: proposalId,
+          source: { ...proposalFixture.proposal.source, run_id: RUN, decision_id: decisionId } } }));
     }
   });
   if (firstText !== undefined) {

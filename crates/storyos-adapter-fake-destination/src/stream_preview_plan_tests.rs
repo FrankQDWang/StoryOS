@@ -65,7 +65,7 @@ async fn batch_previews(request: DestinationRequest) -> Vec<Option<RunPreview>> 
         .exchange(prepared.prepared, &mut batches)
         .await;
     (batches.0.iter())
-        .map(|batch| RunPreview::of_attempt(batch, &[], false))
+        .map(|batch| RunPreview::of_attempt(batch, &[], storyos_core::DecisionShows::Nothing))
         .collect()
 }
 
@@ -128,7 +128,7 @@ fn the_partial_call_stops_in_the_first_half_of_the_decoded_candidate_text() {
     assert_eq!(
         (
             partial.state,
-            RunPreview::of_attempt(&[partial], &[], false)
+            RunPreview::of_attempt(&[partial], &[], storyos_core::DecisionShows::Nothing)
         ),
         (
             StreamItemState::Provisional,

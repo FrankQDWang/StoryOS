@@ -1,4 +1,3 @@
-import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { InkedText } from "./answer-text.tsx";
 import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { usePacedText } from "./paced-text.ts";
@@ -7,7 +6,7 @@ import { usePacedText } from "./paced-text.ts";
 const WRITING_CHANGE_WORDS = "正在写修改建议…";
 
 /** The Run Preview of a Run that works, or `undefined` for a settled Run. */
-export function shownPreview(run: ShownRun & Pick<GetAgentRunResponse, "run_preview">)
+export function shownPreview(run: ShownRun)
   : { answer?: string; changes: string[] } | undefined {
   if (settledRun(run) || run.run_preview === undefined) return undefined;
   const answer = run.run_preview.answer_text;
