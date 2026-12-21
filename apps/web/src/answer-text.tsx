@@ -1,22 +1,20 @@
 /// <reference types="vite/client" />
-import type { ListItem, Nodes, Parent } from "mdast";
+import type { ListItem, Nodes, Parent, TableRow } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly";
-import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { Fragment, useMemo, type ReactNode } from "react";
+import { webAddressSyntax } from "./answer-address.ts";
 // The style sheet of the answer. Vite puts its rules in the style sheet of the build.
 import "./assistant-answer.css";
 
 /**
- * The answer text of the model with a small set of Markdown: paragraphs, line breaks, a
- * heading as a bold line, block quotes, unordered and ordered lists, bold, and italic. A CommonMark parser reads the
- * text. The parser also knows tables and addresses, so that they show as their text. The CJK extension lets bold and
- * italic end at Chinese punctuation, as in `**注意：**内容`. This makes React elements only, so HTML in an answer
- * shows as text. Each other node (code, links, images, tables, HTML) shows as its text. `current` marks the result of
- * the current turn.
+ * The answer text of the model with a small set of Markdown: paragraphs, line breaks, a heading as a bold line, block
+ * quotes, unordered and ordered lists, bold, italic, inline code, links to `http` and `https` addresses, and tables
+ * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
+ * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
+ * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
  */
 export function AnswerText({ text, className, current = false }: { text: string; className: string;
   current?: boolean }) {
@@ -24,8 +22,8 @@ export function AnswerText({ text, className, current = false }: { text: string;
     // A CR line end is a line feed, so that no CR shows as a space in the text.
     const source = text.replace(/\r\n?/g, "\n");
     const tree = fromMarkdown(source, {
-      extensions: [gfmTable(), gfmAutolinkLiteral(), cjkFriendlyExtension()],
-      mdastExtensions: [gfmTableFromMarkdown(), gfmAutolinkLiteralFromMarkdown()],
+      extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension()],
+      mdastExtensions: [gfmTableFromMarkdown()],
     });
     return children(tree, { source, lines: source.split("\n"), around: [] }, true);
   }, [text]);
@@ -34,10 +32,12 @@ export function AnswerText({ text, className, current = false }: { text: string;
 }
 
 /**
- * The source text and its lines, and the steps that remove the marks of each quote and list around a node from a line.
+ * The source text and its lines, the steps that remove the marks of each quote and list around a node from a line, and
+ * `inLink` inside the label of a link.
  * A step removes the marks of one container, from the outer container to the inner container.
  */
-type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string> };
+type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string>;
+  inLink?: true };
 
 // The marks of one quote: up to three spaces, `>`, and one optional space. A lazy line has no marks.
 const quoteMarks = (line: string) => line.replace(/^ {0,3}> ?/, "");
@@ -71,14 +71,35 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       return <strong key={key}>{children(shown, context, false)}</strong>;
     case "emphasis":
       return <em key={key}>{children(shown, context, false)}</em>;
+    case "link":
+      // Only a web address is a link, and an address in the label of a link is text.
+      if (context.inLink === true || !webAddress.test(shown.url)) break;
+      // The page opens a link in a new tab with no access to this page.
+      return <a key={key} href={shown.url} target="_blank" rel="noopener noreferrer">
+        {children(shown, { ...context, inLink: true }, false)}</a>;
+    case "table": {
+      // Each row has the cells of the head row (GFM): a missing cell is empty, and an excess cell does not show.
+      const [head, ...body] = shown.children;
+      const cells = (row: TableRow, Cell: "th" | "td") => Array.from({ length: head!.children.length }, (_, at) =>
+        <Cell key={at}>{row.children[at] === undefined ? null : children(row.children[at], context, false)}</Cell>);
+      // A table that is wider than the panel moves inside its own box.
+      return <div key={key} className="assistant-answer-table"><table>
+        <thead><tr>{cells(head!, "th")}</tr></thead>
+        {body.length === 0 ? null : <tbody>{body.map((row, at) => <tr key={at}>{cells(row, "td")}</tr>)}</tbody>}
+      </table></div>;
+    }
+    case "inlineCode":
+      return <code key={key}>{shown.value}</code>;
     case "text":
       return shown.value;
     case "break":
       return "\n";
-    default:
-      return block ? <p key={key}>{literal(shown, context)}</p> : literal(shown, context);
   }
+  return block ? <p key={key}>{literal(shown, context)}</p> : literal(shown, context);
 }
+
+const webAddress = /^https?:\/\//i;
+
 
 /** `line` with the marks of the containers of `context` removed. */
 const inside = (line: string, context: Context) => context.around.reduce((rest, step) => step(rest), line);

@@ -10,7 +10,9 @@
 //! (ADR 0093).
 
 use storyos_application::CreateRequest;
-use storyos_core::{ContextSourceClass, SUBRUN_REQUESTS_MAX, ToolChoice, ToolOperation};
+use storyos_core::{
+    ContextSourceClass, NativeStreamItem, SUBRUN_REQUESTS_MAX, ToolChoice, ToolOperation,
+};
 
 use crate::create_plan::FakeCreate;
 use crate::research_plan::function_call;
@@ -34,10 +36,7 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     match (request.tool_choice, answer(request)) {
         (ToolChoice::None, _) | (_, Some(_)) => None,
         (ToolChoice::Required, None) => {
-            let brief = format!("SCRIPT:read_chapter {}", current_chapter(request));
-            let arguments =
-                serde_json::json!({ "title": SUBRUN_SCRIPT_TITLE, "brief": brief }).to_string();
-            let call = |suffix: &str| function_call(ToolOperation::StartSubrun, suffix, &arguments);
+            let call = |suffix: &str| call(request, suffix);
             let items = match count {
                 None => vec![call("")],
                 Some(count) => (0..count).map(|index| call(&format!("_{index}"))).collect(),
@@ -45,6 +44,13 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
             Some(FakeCreate { items })
         }
     }
+}
+
+/// The `start_subrun` call of the script with the call identifier suffix `suffix`.
+pub(crate) fn call(request: &CreateRequest, suffix: &str) -> NativeStreamItem {
+    let brief = format!("SCRIPT:read_chapter {}", current_chapter(request));
+    let arguments = serde_json::json!({ "title": SUBRUN_SCRIPT_TITLE, "brief": brief }).to_string();
+    function_call(ToolOperation::StartSubrun, suffix, &arguments)
 }
 
 /// The final answer of the parent Run of the script after the result of its `start_subrun`

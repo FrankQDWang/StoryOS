@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
-import { listMemoryEntries } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { listMemoryEntries, listResearchSources } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
   prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, waitFor } from "../support/http-harness.ts";
@@ -53,6 +53,16 @@ test("the Run read gives each result in the order in which the model made them",
     assert.equal(answer.text, ADVISORY);
     // The `finish` call is in the response of the Proposal, so the two results have one Decision (ADR 0111).
     assert.equal(answer.decision_id, proposal.decision_id);
+
+    // The web search of the Run Timeline names the ToolCall of each source of the search.
+    const sources = await listResearchSources({ baseUrl: started.baseUrl, projectId: prepared.projectId,
+      runId: created.effect.run_id, fetchImpl: prepared.fetchImpl });
+    const searches = (run.timeline ?? []).filter((item) => item.kind === "tool_use")
+      .filter((item) => item.tool_use.kind === "web_search");
+    assert.equal(searches.length, 1);
+    assert.ok(sources.snapshots.length > 0);
+    assert.deepEqual(new Set(sources.snapshots.map((source) => source.tool_call_id)),
+      new Set([searches[0]?.tool_call_id]));
 
     // A read of one Model Attempt gives the Decision of its RunStep and no results of the Run. The last RunStep made
     // the Proposal and the `finish` call, so its Decision is the tool request.

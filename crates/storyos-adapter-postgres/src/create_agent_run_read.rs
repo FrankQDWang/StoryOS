@@ -1,7 +1,7 @@
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunEvidence, AgentRunModelInspect, AgentRunRecord,
-    AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectCommandError,
-    ProjectScope,
+    AgentRunSteeringInspect, AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability,
+    PlacedSteeringInput, ProjectCommandError, ProjectScope,
 };
 use storyos_core::{AgentRunKind, AgentRunStatus};
 
@@ -36,10 +36,15 @@ pub(super) async fn load_agent_run(
                           THEN attempt.payload - 'evidence' #- '{wire,serialized_payload}'
                           ELSE attempt.payload END)::text,
                     settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
-                    registration.model_kind
+                    registration.model_kind,
+                    to_char(receipt.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+                    to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
                FROM storyos.agent_runs AS run
                JOIN storyos.model_registration_revisions AS registration
                  ON registration.model_registration_revision = run.model_registration_revision
+               JOIN storyos.domain_receipts AS receipt
+                 ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
+                    (run.owner_user_id, run.project_id, run.receipt_id)
                LEFT JOIN storyos.conversation_memory_settings AS settings
                  ON (settings.owner_user_id, settings.project_id, settings.conversation_id,
                      settings.memory_settings_revision) =
@@ -165,6 +170,8 @@ pub(super) async fn load_agent_run(
             }),
         run_id: row.get(3),
         status,
+        started_at: row.get(/*idx*/ 18),
+        ended_at: row.get(/*idx*/ 19),
         steering_inputs: reads.steering_inputs,
         context: storyos_application::AgentRunContext {
             joinable_block_ids: payload
@@ -187,6 +194,7 @@ pub(super) async fn load_agent_run(
         tool_uses: None,
         plan: None,
         subruns: None,
+        timeline: None,
         run_preview: None,
         model,
         compactions: reads.compactions,
@@ -225,9 +233,14 @@ pub(super) async fn load_agent_run(
         answer = shown.answer;
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
-        record.tool_uses = Some(shown.tool_uses);
+        record.timeline = Some(storyos_application::run_timeline(
+            &shown.tool_uses,
+            &shown.subruns,
+            &placed_inputs(&record.steering_inputs)?,
+        ));
+        record.tool_uses = Some(super::read_groups::tool_use_list(shown.tool_uses));
         record.plan = shown.plan;
-        record.subruns = shown.subruns;
+        record.subruns = super::read_groups::subrun_list(shown.subruns);
         record.run_preview = current.run_preview;
     }
     Box::pin(super::read_groups::answer_reads(
@@ -242,6 +255,23 @@ pub(super) async fn load_agent_run(
         record.results = Some(storyos_core::run_results(call_results, answer));
     }
     Ok(Some(record))
+}
+
+/// The Steering Inputs `inputs` with their stored input positions.
+fn placed_inputs(
+    inputs: &[AgentRunSteeringInspect],
+) -> Result<Vec<PlacedSteeringInput>, CreateAgentRunError> {
+    (inputs.iter())
+        .map(|input| {
+            Ok(PlacedSteeringInput {
+                input_position: input
+                    .input_position
+                    .parse()
+                    .map_err(agent_run_parse_error)?,
+                input: input.clone(),
+            })
+        })
+        .collect()
 }
 
 fn parse_run_status(status: &str) -> Result<AgentRunStatus, CreateAgentRunError> {

@@ -129,12 +129,18 @@ impl ModelProviderAdapter for Hooks<'_> {
     }
 }
 
+/// The Run read with no end time: `drain` claims a settled Run again, so each drain stores a new
+/// end time.
 async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str) -> AgentRunRecord {
-    store
+    let record = store
         .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
-        .unwrap()
+        .unwrap();
+    AgentRunRecord {
+        ended_at: None,
+        ..record
+    }
 }
 
 /// The `getAgentRun` facts of the recovery: the status, the Decision kind, the dispatch state of

@@ -682,6 +682,25 @@ it("keeps the start of each line of an answer, and leaves out an empty list and 
   }
 });
 
+it("copies inline code and a link of an answer as their text, and each row of a table as one line with a tab between "
+  + "its cells", async () => {
+  const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);
+  const current = completedRun("018f0000-0000-7001-8000-000000000d60", [{ ...answer, text: ["用 `青枫渡`，见[来源](https://example.org/)。",
+    "", "| 位置 | 建议 |", "| --- | --- |", "| 第 3 章 | **改**成三文 |", "| | 不改 |"].join("\n") }]);
+  await inActEnvironment(async () => {
+    const panel = await renderTurns(earlier, current);
+    try {
+      await expect.poll(() => panel.turns()[1]?.querySelector("[data-copy-answer]")).not.toBeNull();
+      await act(async () => panel.copy(1).click());
+      await expect.poll(() => panel.copies.length).toBe(1);
+
+      expect(panel.copies).toEqual(["用 青枫渡，见来源。\n\n位置\t建议\n第 3 章\t改成三文\n\t不改"]);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
 it("folds the steps of a settled Run into one line above its result, which a click and the keyboard open", async () => {
   // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",

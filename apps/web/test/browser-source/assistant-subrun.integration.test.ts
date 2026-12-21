@@ -441,25 +441,28 @@ it("reads the record again at each Run answer while the Subrun works, and stops 
   }
 });
 
-// The close button is the only control of the drawer: after a click on the text of the drawer, Tab and Shift+Tab
-// keep the focus on it, so no card behind the dim layer gets the focus.
-it("keeps the focus in the drawer after a click on its text", async () => {
+// After a click on the text of the drawer, Tab and Shift+Tab go through each control of the drawer (the close button and
+// a link of the conclusion) and keep the focus in it, so no card behind the dim layer gets the focus.
+it("moves the focus through each control of the drawer and keeps it in the drawer", async () => {
   const subrun = id(0x2e);
   const shown = await renderPanel(RUNS[8]!, [read("completed", { subruns: [entry(0x2e, "completed"),
-    entry(0x2f, "completed")] })], { records: { [subrun]: [record(subrun, "completed", 1, [], "灯在渡口。")] } });
+    entry(0x2f, "completed")] })],
+  { records: { [subrun]: [record(subrun, "completed", 1, [], "灯在[渡口](https://example.org/a)。")] } });
   try {
     await shown.click(shown.cards()[0]);
-    const close = shown.drawer()?.querySelector("button");
+    const drawer = shown.drawer()!;
+    const name = () => document.activeElement === drawer ? "drawer"
+      : drawer.contains(document.activeElement) ? document.activeElement!.textContent : "outside";
     const focused: unknown[] = [];
-    await userEvent.click(shown.drawer()!.querySelector("section p")!);
-    focused.push(shown.drawer()?.contains(document.activeElement));
-    await userEvent.tab();
-    focused.push(document.activeElement === close);
-    await userEvent.tab({ shift: true });
-    focused.push(document.activeElement === close);
+    await userEvent.click(drawer.querySelector("section p")!);
+    focused.push(name());
+    for (const shift of [false, false, false, true, true]) {
+      await userEvent.tab({ shift });
+      focused.push(name());
+    }
 
     expect([focused, document.querySelectorAll("[data-subrun-drawer]").length, shown.unexpected])
-      .toEqual([[true, true, true], 1, []]);
+      .toEqual([["drawer", "关闭", "渡口", "关闭", "渡口", "关闭"], 1, []]);
   } finally {
     await shown.panel.close();
   }

@@ -91,18 +91,22 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   // A read failed. The drawer shows the sentence only while it has no record.
   const [unreadable, setUnreadable] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDivElement>(null);
   const follows = answers !== undefined;
   useEffect(() => { close.current?.focus(); }, []);
   useEffect(() => {
-    // The close button is the only control, so Tab and Shift+Tab keep the focus on it, also after a click on the text
-    // of the drawer. The dim layer takes each pointer event outside the drawer. A modal card above the drawer, as the
-    // settings card after a failed save, has the keys.
+    // Tab and Shift+Tab go through the close button and each link of the conclusion, and keep the focus in the drawer,
+    // also after a click on its text. The dim layer takes each pointer event outside the drawer. A modal card above the
+    // drawer, as the settings card after a failed save, has the keys.
     const onKey = (event: KeyboardEvent) => {
       if (document.querySelector("dialog:modal") !== null) return;
       if (event.key === "Escape") onClose();
       if (event.key !== "Tab") return;
       event.preventDefault();
-      close.current?.focus();
+      const controls = [...drawer.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? []];
+      const at = controls.indexOf(document.activeElement as HTMLElement);
+      const step = event.shiftKey ? -1 : 1;
+      controls.at(at < 0 ? (event.shiftKey ? -1 : 0) : (at + step) % controls.length)?.focus();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -166,7 +170,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
     <div className="subrun-drawer-layer" data-subrun-drawer-layer="" onClick={onClose} />
     {/* A click on the text of the drawer keeps the focus in the drawer. */}
     <div className="subrun-drawer soft-edge" role="dialog" aria-modal="true" aria-label="子任务记录" data-subrun-drawer=""
-      tabIndex={-1}>
+      tabIndex={-1} ref={drawer}>
       <header>
         <h2>子任务：通读前文</h2>
         {/* The place of the state text. A failed read with no record shows the sentence of the panel for a result

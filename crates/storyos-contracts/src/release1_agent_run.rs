@@ -996,6 +996,20 @@ pub struct GetAgentRunResponse {
     pub steering_inputs: Vec<AgentRunSteeringInspect>,
     pub run_id: String,
     pub status: AgentRunStatus,
+    // The stored time of the Receipt of the Run: its start.
+    pub started_at: String,
+    // The stored time of the settlement that ended the Run. No field when the Run did not end, or
+    // when it ended before StoryOS stored that time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ended_at: Option<String>,
+    // Only the Run read has it: the Run Timeline. Each Tool Use and each Subrun Request in the
+    // order of the RunStep and of the call, each Steering Input before the items of the RunStep
+    // that read it, and each Steering Input that no RunStep read at the end. No field when the
+    // Run has no item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,
     pub context: AgentRunContextInspect,
     // In the Run read, the Host derives one kind from `results` for a client that reads one
     // kind: the last Proposal gives `prose_change`, else a Research Artifact gives
