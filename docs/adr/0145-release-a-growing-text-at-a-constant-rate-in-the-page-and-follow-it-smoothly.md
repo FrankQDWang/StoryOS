@@ -1,0 +1,14 @@
+# Release a Growing Text at a Constant Rate in the Page and Follow It Smoothly
+
+The page reads the text of a working Run each 500 ms, so the text grew in jumps; the page now releases the characters that the author sees at a rate of the waiting characters in 500 ms (10 to 300 each second), fades each release in 180 ms, and follows the end with a spring of 220 ms, as the stream prototype of issue 2495 does. The growing text has the render path of the settled answer: the page parses the text that came, releases only characters that the author sees, and holds them before a mark that can still change, so each text that shows is a start of the text of the complete answer, also at the end of the Run.
+
+## Considered Options
+
+- Give an open mark its end before the parse, so the text after it has its form at once. Rejected: a mark that does not end (`5*3`), or a closer that the next character changes, then changes text that already shows.
+- Write the page from an append-only tokenizer, as the prototype does. Rejected: a second render path gives another tree at the end of the Run.
+
+## Consequences
+
+- Bold, italic, code, and link text shows only after its end mark and one more character. A star that can still open holds the rest of its block. A paragraph that becomes a setext heading or a list that becomes loose changes its form, not its text.
+- The answer has no link reference definitions: a later definition line would make a reference of a text that already shows, so `[1]` and `[1]: https://…` are text.
+- A table can interrupt a paragraph. So a line that showed, and that a later `|` and delimiter row make the head of a table, loses the line ending before it, and a line with `|` holds the rest of its paragraph until its next line.

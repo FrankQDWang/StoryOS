@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
+import { finishEndedTexts } from "./paced-text.ts";
 import { relativeTime } from "./relative-time.ts";
 import { SymbolButton, useHoverName } from "./symbol-button.tsx";
 import { AgainSymbol, CheckSymbol, CopySymbol, ForkSymbol, NextSymbol, PreviousSymbol } from "./ui-symbols.tsx";
@@ -96,6 +98,8 @@ export function AnswerActions({ sentAt, now, newest, copyable = true, again, ver
   const shownTime = time === undefined || Number.isNaN(time.getTime()) ? undefined : time;
   const full = useHoverName(shownTime === undefined ? "" : FULL_TIME.format(shownTime));
   const copyAnswer = () => {
+    // The copy takes the complete answer, also while its last characters still show (ADR 0145).
+    flushSync(finishEndedTexts);
     const parts = [...actions.current?.closest(".assistant-exchange")?.querySelectorAll("[data-answer-part]") ?? []];
     const mine = ++press.current;
     clearTimeout(timer.current);
