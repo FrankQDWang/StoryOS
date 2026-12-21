@@ -86,7 +86,7 @@ const groups = (section: Element | null = turn()) =>
     const list = group.querySelector<HTMLElement>("[data-assistant-tool-uses]")!;
     return { line: line.textContent, live: line.hasAttribute("data-assistant-run-status"),
       open: line.getAttribute("aria-expanded"), lines: list.hidden ? null
-        : [...list.querySelectorAll("li")].map((item) => item.querySelector(".work-text")?.textContent) };
+        : [...list.querySelectorAll(":scope > li")].map((item) => item.querySelector(".work-text")?.textContent) };
   });
 const lines = (section: Element | null = turn()) => groups(section).map((group) => group.line);
 /** The text of the line `正在处理…` at the end of the work, or `null`. */
@@ -312,20 +312,21 @@ it("keeps the view at a Steering Input with a label whose bubble showed before t
 });
 
 // #2502: a done web search step of an open group opens to one chip for each search result: the site (the host with no
-// `www.`) and the title. A
-// chip with an `http` or `https` address opens its page in a new browser tab with no access to this page. The address
-// comes from a search result, so a chip of another address has no link.
+// `www.`) and the title. A chip with an `http` or `https` address opens its page in a new browser tab with no access to
+// this page. The address comes from a search result, so a chip of another address has no link.
 const SOURCES = [
   { url: "https://zh.wikipedia.org/wiki/渡口", title: "渡口" },
   { url: "http://www.example.org/boat", title: "宋代渡船的船资" },
   { url: "https://example.com/" },
   { url: "javascript:alert(1)", title: "不安全" },
 ];
-/** The web search line of the turn, and the chips of its search results while they show. */
-const searchLine = () => turn()?.querySelector<HTMLButtonElement>(".work-step-opens > button") ?? null;
-const chips = () => [...turn()?.querySelectorAll<HTMLElement>(".work-sources .work-source") ?? []]
+/** The line of the web search `index` of the turn that opens, and the chips of its search results while they show. */
+const searchLine = (index = 0) =>
+  turn()?.querySelectorAll<HTMLButtonElement>(".work-step-opens > button")[index] ?? null;
+const chips = (index = 0) => [...searchLine(index)?.parentElement?.querySelectorAll<HTMLElement>(".work-source") ?? []]
   .filter((chip) => chip.checkVisibility())
-  .map((chip) => ({ site: chip.firstChild?.textContent, title: chip.querySelector("span")?.textContent ?? null,
+  .map((chip) => ({ site: chip.querySelector("span")?.textContent,
+    title: chip.querySelector("span + span")?.textContent ?? null,
     link: chip instanceof HTMLAnchorElement ? [chip.href, chip.target, chip.rel] : null }));
 
 it("opens a done web search step to the chips of its search results, and closes it", async () => {
@@ -369,4 +370,73 @@ it("shows no chip row for a web search with no result or that works", async () =
     .toEqual(["网上搜索了「宋代渡船」", "网上搜索了「宋代渡船」", "正在网上搜索「明代渡船」"]);
 
   expect([searchLine(), turn()?.querySelector(".work-sources") ?? null]).toEqual([null, null]);
+});
+
+// Two done searches of one group each open to their own chips, and each line of the list is one step.
+it("opens each done web search of one group to its own chips", async () => {
+  const { give } = await sendMessage();
+  const other = [{ url: "https://ctext.org/mengliang", title: "梦粱录" }];
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42),
+    timeline: [searched(0xa1, SOURCES.slice(0, 1)), chapter(0xa2), searched(0xa3, other)] });
+  await expect.poll(lines).toEqual(["用时 42 秒 · 读了 1 章 · 搜索了 2 次"]);
+  click(0);
+  await expect.poll(() => groups()[0]?.lines)
+    .toEqual(["网上搜索了「宋代渡船」", "读了「渡口」", "网上搜索了「宋代渡船」"]);
+  searchLine(1)!.click();
+  await expect.poll(() => [chips(0), chips(1)]).toEqual([[],
+    [{ site: "ctext.org", title: "梦粱录", link: ["https://ctext.org/mengliang", "_blank", "noopener noreferrer"] }]]);
+  searchLine(0)!.click();
+
+  await expect.poll(() => [chips(0).map((chip) => chip.site), chips(1).map((chip) => chip.site)])
+    .toEqual([["zh.wikipedia.org"], ["ctext.org"]]);
+});
+
+// At the smallest width of the panel, a long host and a long address with no host end with an ellipsis in their chip,
+// and the conversation does not scroll sideways.
+it("keeps a chip of a long host and of a long address with no host in the panel at its smallest width", async () => {
+  localStorage.setItem("column_widths", JSON.stringify({ assistant: 320 }));
+  const { give } = await sendMessage();
+  const long = "a".repeat(120);
+  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42), timeline: [
+    searched(0xb1, [{ url: `https://${long}.example.org/page`, title: `${"标题".repeat(40)}` },
+      { url: `urn:${long}${long}` }])] });
+  await expect.poll(() => turn()?.querySelector(".assistant-steps > button") !== null).toBe(true);
+  click(0);
+  await expect.poll(() => searchLine() !== null).toBe(true);
+  searchLine()!.click();
+  await expect.poll(() => chips().length).toBe(2);
+  const view = document.querySelector<HTMLElement>(".assistant-conversation")!;
+  const list = turn()!.querySelector(".work-sources")!.getBoundingClientRect();
+  const shown = [...turn()!.querySelectorAll<HTMLElement>(".work-source")].map((chip) => ({
+    inside: chip.getBoundingClientRect().right <= list.right,
+    cut: [...chip.querySelectorAll("span")].map((part) => part.scrollWidth > part.clientWidth
+      && getComputedStyle(part).textOverflow === "ellipsis"),
+  }));
+
+  expect({ panel: document.querySelector<HTMLElement>("[data-writing-assistant]")!.getBoundingClientRect().width,
+    shown, sideways: view.scrollWidth > view.clientWidth })
+    .toEqual({ panel: 320, shown: [{ inside: true, cut: [true, true] }, { inside: true, cut: [true] }],
+      sideways: false });
+});
+
+// With reduced motion, the arrow of a web search line turns at once, as the arrow of a group.
+it("turns the arrow of a web search line with no transition with reduced motion", async () => {
+  const { give } = await sendMessage();
+  give({ status: "completed", decision: settled, results: [answer], timeline: [searched(0xc1, SOURCES.slice(0, 1))] });
+  await expect.poll(() => turn()?.querySelector(".assistant-steps > button") !== null).toBe(true);
+  click(0);
+  await expect.poll(() => searchLine() !== null).toBe(true);
+  const arrow = () => getComputedStyle(searchLine()!.querySelector(":scope > svg")!);
+  const moving = arrow().transitionDuration;
+  try {
+    await updateReducedMotion({ reducedMotion: "reduce" });
+    const still = arrow().transitionDuration;
+    searchLine()!.click();
+    await expect.poll(() => searchLine()!.getAttribute("aria-expanded")).toBe("true");
+
+    expect({ moving, still, turned: arrow().transform }).toEqual({ moving: "0.14s", still: "0s",
+      turned: "matrix(0, 1, -1, 0, 0, 0)" });
+  } finally {
+    await updateReducedMotion({ reducedMotion: "no-preference" });
+  }
 });

@@ -99,13 +99,12 @@ pub(crate) async fn stored_calls(
                          THEN substring(call.result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     call.decision_position::text AS run_step, call.call_position::text AS place,
                     read.memory_entry_id::text, call.tool_call_id::text,
-                    CASE WHEN call.tool_spec_revision = $7 AND call.state = 'settled' THEN
+                    CASE WHEN call.tool_spec_revision = $7 THEN
                       (SELECT jsonb_agg(jsonb_build_array(source.locator, source.title)
                                         ORDER BY source.entry_position)
                          FROM storyos.source_snapshots AS source
                         WHERE (source.owner_user_id, source.project_id, source.tool_call_id) =
-                              (call.owner_user_id, call.project_id, call.tool_call_id)
-                          AND source.kind = 'search_result')::text END
+                              (call.owner_user_id, call.project_id, call.tool_call_id))::text END
                FROM storyos.tool_calls AS call
                LEFT JOIN storyos.memory_entry_reads AS read
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =

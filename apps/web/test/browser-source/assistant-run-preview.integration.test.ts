@@ -209,7 +209,9 @@ it("shows the step that works as the live line, `正在处理…` when no step w
       : { kind: "chapter_read", state, number: 1, chapter_id: CHAPTER, title: "渡口" };
     const memory = (state: "working" | "done") => state === "working"
       ? { kind: "memory_search", state, query: "铜铃" } : { kind: "memory_search", state, query: "铜铃", entries: 2 };
-    const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船" });
+    // A done web search with a search result: its line is one line of the list, with no chip text.
+    const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船",
+      ...(state === "done" ? { sources: [{ url: "https://example.org/boat", title: "渡船" }] } : {}) });
     const fetching = { kind: "web_fetch", state: "working", urls: ["https://example.org/a"] };
     const uses = (tool_uses: object[]) => ({ tool_uses } as Partial<GetAgentRunResponse>);
     // One working call of each Tool.
@@ -236,7 +238,8 @@ it("shows the step that works as the live line, `正在处理…` when no step w
       live: turn()?.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       fold: turn()?.querySelector("[data-assistant-steps]")?.textContent ?? "",
       hidden: turn()?.querySelector<HTMLElement>("[data-assistant-tool-uses]")?.hidden,
-      lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] li") ?? []].map((line) => line.textContent),
+      lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] > li") ?? []]
+        .map((line) => line.querySelector(".work-text")?.textContent),
       order: [...turn()?.querySelectorAll("[data-assistant-tool-uses], [data-assistant-run-status], "
         + "[data-assistant-result]") ?? []].map((part) => part.hasAttribute("data-assistant-tool-uses") ? "list"
         : part.hasAttribute("data-assistant-run-status") ? "status" : "result"),

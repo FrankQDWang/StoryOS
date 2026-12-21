@@ -262,10 +262,10 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
     );
 }
 
-/// A done web search gives each search result of its Source Snapshots, in their order. A working
-/// web search has no sources, also when the read gives some.
+/// A done web search gives the sources of its stored call with no change. A working web search
+/// has no sources, also when the read gives some.
 #[test]
-fn a_done_web_search_gives_its_sources_in_result_order() {
+fn a_done_web_search_gives_the_sources_of_its_stored_call() {
     let sources = [
         WebSource {
             url: "https://zh.wikipedia.org/wiki/渡口".to_owned(),
