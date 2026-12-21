@@ -11,7 +11,8 @@ use crate::model_attempt_items::{ItemText, StoredRole};
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
 /// The Run Preview of the successor attempt of `decision_position`, else of its decision attempt.
-/// `None` when no text is there. The statement goes after the read of the stored calls of the Run,
+/// `None` when no text is there. When the Decision of the attempt is stored, the Run Preview has no
+/// answer text and no change texts: the result of the Decision shows them. The statement goes after the read of the stored calls of the Run,
 /// so a call that this read finds stored is in the Run Timeline of the same Run read.
 pub(crate) async fn load(
     client: &crate::statement_cache::Client,
@@ -26,7 +27,8 @@ pub(crate) async fn load(
                             FROM storyos.tool_calls AS call
                            WHERE call.owner_user_id = attempt.owner_user_id
                              AND call.project_id = attempt.project_id
-                             AND call.model_attempt_id = attempt.model_attempt_id)
+                             AND call.model_attempt_id = attempt.model_attempt_id),
+                    attempt.decision_id IS NOT NULL
                FROM storyos.model_attempts AS attempt
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
@@ -45,6 +47,7 @@ pub(crate) async fn load(
         .await
         .map_err(agent_run_database_error)?;
     let stored_calls: Vec<String> = (row.as_ref()).map(|row| row.get(1)).unwrap_or_default();
+    let decision_stored = (row.as_ref()).is_some_and(|row| row.get::<_, bool>(2));
     let items: Option<Value> = row
         .and_then(|row| row.get::<_, Option<String>>(0))
         .as_deref()
@@ -53,10 +56,12 @@ pub(crate) async fn load(
         .map_err(agent_run_parse_error)?;
     let items = preview_items(items.as_ref());
     Ok(
-        RunPreview::of_attempt(&items, &stored_calls).map(|preview| RunPreviewInspect {
-            answer_text: preview.answer_text,
-            change_texts: preview.change_texts,
-            work_note: preview.work_note,
+        RunPreview::of_attempt(&items, &stored_calls, decision_stored).map(|preview| {
+            RunPreviewInspect {
+                answer_text: preview.answer_text,
+                change_texts: preview.change_texts,
+                work_note: preview.work_note,
+            }
         }),
     )
 }

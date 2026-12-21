@@ -28,48 +28,55 @@ impl RunPreview {
         }
     }
 
-    /// The Run Preview of the items of one Model Attempt: the text of its message items in item
-    /// order and then the started `answer` of its first `finish` call, the only one that can
-    /// count (ADR 0111), the change texts of its newest `propose_edit` function call, and the
-    /// Work Note of its newest function call (ADR 0144). No reasoning summary, no refusal, no
-    /// JSON syntax, and no other Tool arguments. `None` when no text is there.
-    pub fn of_items(items: &[NativeStreamItem]) -> Option<Self> {
-        Self::of_attempt(items, &[])
-    }
-
     /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
-    /// `call_id`) are stored. The Run Timeline gives the Work Note of a stored call, so the Run
-    /// Preview gives no Work Note when the newest function call is stored.
-    pub fn of_attempt(items: &[NativeStreamItem], stored_calls: &[String]) -> Option<Self> {
-        let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
+    /// `call_id`) are stored, with `decision_stored` when the Decision of the attempt is stored.
+    /// It gives the text of the message items while the attempt has no function call item, else
+    /// the started `answer` of its first `finish` call, the only one that can count (ADR 0111): a
+    /// text beside a function call reaches the author in no place (issue 2524). It also gives the
+    /// change texts of the newest `propose_edit` call, and the Work Note of the newest function
+    /// call (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
+    /// arguments. The Run Timeline gives the Work Note of a stored call, so the Run Preview gives
+    /// no Work Note when the newest function call is stored. When the Decision is stored, the
+    /// result of the Decision shows its answer and its Proposals, so the Run Preview gives no
+    /// answer text and no change texts. `None` when no text is there.
+    pub fn of_attempt(
+        items: &[NativeStreamItem],
+        stored_calls: &[String],
+        decision_stored: bool,
+    ) -> Option<Self> {
+        let is_function_call = |item: &&NativeStreamItem| {
             item.role == StreamItemRole::Tool
                 && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-                && item.name.as_deref() == Some(operation.function_name())
+        };
+        let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
+            is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
         };
         let newest_call = |operation: ToolOperation| {
             (items.iter().rev())
                 .find(|item| is_call(item, operation))
                 .and_then(|item| item.arguments.as_deref())
         };
-        let answer = (items.iter())
-            .find(|item| is_call(item, ToolOperation::Finish))
-            .and_then(|item| item.arguments.as_deref())
-            .and_then(crate::propose_edit_preview::started_answer);
-        // The message text is also the final answer of a response with no function call (ADR
+        // The message text is the final answer only of a response with no function call (ADR
         // 0142).
-        let answer_text = [crate::message_text(items), answer.unwrap_or_default()]
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let answer_text = match items.iter().any(|item| is_function_call(&item)) {
+            false => crate::message_text(items),
+            true => (items.iter())
+                .find(|item| is_call(item, ToolOperation::Finish))
+                .and_then(|item| item.arguments.as_deref())
+                .and_then(crate::propose_edit_preview::started_answer)
+                .unwrap_or_default(),
+        };
+        let answer_text = if decision_stored {
+            String::new()
+        } else {
+            answer_text
+        };
         let change_texts = newest_call(ToolOperation::ProposeEdit)
+            .filter(|_| !decision_stored)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();
         let work_note = (items.iter().rev())
-            .find(|item| {
-                item.role == StreamItemRole::Tool
-                    && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-            })
+            .find(is_function_call)
             .filter(|item| !(item.call_id.as_ref()).is_some_and(|id| stored_calls.contains(id)))
             .and_then(|item| item.arguments.as_deref())
             .and_then(crate::propose_edit_preview::started_note)

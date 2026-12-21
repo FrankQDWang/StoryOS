@@ -101,7 +101,9 @@ async fn the_later_request_sends_the_earlier_author_messages_of_the_conversation
         .await
         .unwrap()
         .unwrap();
-    let steered = first_read.steering_inputs[0].steering_input_id.clone();
+    let steered = crate::shared_tests::run_timeline_items::steering_inputs(&first_read)[0]
+        .steering_input_id
+        .clone();
     let read = store
         .read_agent_run(&scope, &runs[3], &AgentRunReadSelection::Current)
         .await

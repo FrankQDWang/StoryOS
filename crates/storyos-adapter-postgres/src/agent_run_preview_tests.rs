@@ -1,13 +1,14 @@
-//! The Run Preview of the Run read (ADR 0109). Test prefix `e8b`.
+//! The Run Preview of the Run read (ADR 0109). Test prefixes `e8b` and `e8d`.
 
 use std::sync::Mutex;
 
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, CacheUse, CreatePurpose, DestinationRequest,
-    DispatchClaim, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
-    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
-    ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestRoute, ResponseReference,
-    RetrievePurpose, StreamControl, WirePayloadProjection, complete_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CacheUse, CreatePurpose,
+    DestinationRequest, DispatchClaim, DispatchRecord, ModelDispatchStore, ModelProviderAdapter,
+    ModelResponse, ModelStreamSink, ModelUsage, NextDispatchWork, NoContractFaults, Observation,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, ReferenceRetrieval, ReportedBinding,
+    RequestAttempt, RequestRoute, ResponseReference, RetrievePurpose, StreamControl,
+    WirePayloadProjection, complete_agent_run,
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
@@ -99,7 +100,7 @@ impl PreviewRoute<'_> {
 fn plan(name: &'static str) -> Planned {
     let end = ARGUMENTS.find("Wind").unwrap() + "Wi".len();
     match name {
-        "create" => (vec![message("msg_01", "Before the cut.")], None),
+        "create" => (vec![message("msg_01", "Before\\ the\0 cut.")], None),
         "successor" => {
             let mut complete = successor_items(ARGUMENTS.len(), StreamItemState::Complete);
             complete.push(finish_item("call_finish"));
@@ -271,9 +272,11 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
 }
 
 /// The Run read gives the texts of the attempt that runs now: the decision attempt, then its
-/// successor at the same position, which gives only its own texts. A field in `escaped_fields`
-/// comes back decoded. The read of one Model Attempt gives none, and the read of the settled Run
-/// gives none.
+/// successor at the same position, which gives only its own texts, and no message text beside its
+/// function calls (issue 2524). A text with U+0000 and a backslash comes back decoded. The read of
+/// one Model Attempt gives none, and the read of the settled Run gives none. When the Decision of
+/// the successor is stored, its Run Preview has no change texts, though its stored items have
+/// them: the result of the Decision shows them (issue 2524).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run_settles() {
@@ -306,9 +309,24 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
         .await
         .unwrap()
         .unwrap();
-    let preview = |answer: &str, changes: Option<Vec<&str>>| {
+    let (position, items, stored): (String, Option<String>, bool) = admin
+        .query_one(
+            "SELECT decision_position::text, (payload->'items')::text, decision_id IS NOT NULL
+               FROM storyos.model_attempts
+              WHERE run_id = $1::text::uuid AND attempt_role = 'successor'",
+            &[&run_id],
+        )
+        .await
+        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1), row.get(/*idx*/ 2)))
+        .unwrap();
+    let items: serde_json::Value = serde_json::from_str(&items.unwrap()).unwrap();
+    let items = super::preview_items(Some(&items));
+    let stored_decision = super::load(&admin, &scope, &run_id, &position)
+        .await
+        .unwrap();
+    let preview = |answer: Option<&str>, changes: Option<Vec<&str>>| {
         Some(RunPreviewInspect {
-            answer_text: Some(answer.to_owned()),
+            answer_text: answer.map(str::to_owned),
             change_texts: changes.map(|texts| texts.into_iter().map(str::to_owned).collect()),
             work_note: None,
         })
@@ -332,18 +350,120 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
                 _ => vec![None; 2],
             })),
             vec![
-                [preview("Before the cut.", None), None],
+                [preview(Some("Before\\ the\0 cut."), None), None],
                 [
-                    preview(
-                        "Kept\\ the\0 voice.",
-                        Some(vec!["Rain\0 hit\\ the roof.", "Wi"])
-                    ),
+                    preview(None, Some(vec!["Rain\0 hit\\ the roof.", "Wi"])),
                     None,
                 ],
-                [preview("Keep \"the\" voi", None), None],
+                [preview(Some("Keep \"the\" voi"), None), None],
             ],
             AgentRunStatus::Completed,
             None,
+        )
+    );
+    assert_eq!(
+        (
+            stored,
+            stored_decision,
+            storyos_core::RunPreview::of_attempt(&items, &[], false)
+                .and_then(|preview| preview.change_texts),
+        ),
+        (
+            true,
+            None,
+            Some(vec![
+                "Rain\0 hit\\ the roof.".to_owned(),
+                "Wind.".to_owned()
+            ]),
+        )
+    );
+}
+
+/// Issue 2524, finding 1: the answer of a text with no function call is in one field of each Run
+/// read. While the model writes, the Run Preview has it. After the commit of the Decision and
+/// before the settlement, the Run is `claimed`, the Decision has the text, and the Run Preview has
+/// none. After the settlement, only the Decision has it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_text_answer_is_in_one_field_between_the_decision_and_the_settlement() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let destination = DeploymentDestination::VolcengineAgentPlan {
+        qualification_authorization: None,
+    };
+    let (scope, _, run_id) = queued_run(&store, "e8d", destination).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    let adapters = &[ModelAdapter::VolcengineAgentPlanResponses];
+    let NextDispatchWork::Request(request) =
+        store.next_dispatch_work(&claim, adapters).await.unwrap()
+    else {
+        panic!("the Run has a request");
+    };
+    let projection = WirePayloadProjection {
+        execution_profile: "storyos.volcengine-agent-plan.execution.v1".to_owned(),
+        mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
+        digest: "sha256:create".to_owned(),
+        serialized_payload: None,
+        cache_setting: None,
+    };
+    let dispatch = (store
+        .commit_dispatch_claim(&claim, &request, &projection)
+        .await)
+        .unwrap()
+        .unwrap();
+    let answer = "雾港在海湾最北端。";
+    let written = NativeStreamItem {
+        state: StreamItemState::Provisional,
+        ..text_item(answer)
+    };
+    (store
+        .append_model_stream_events(&claim, &dispatch, &[written], None)
+        .await)
+        .unwrap();
+    let read = || async {
+        let run = store
+            .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+        let text = match run.decision {
+            AgentRunDecisionInspect::Advisory { text, .. } => Some(text),
+            _ => None,
+        };
+        let preview = run.run_preview.and_then(|preview| preview.answer_text);
+        (run.status, text, preview)
+    };
+    let writing = read().await;
+    let observation = Observation::Terminal(ModelResponse {
+        state: StreamItemState::Complete,
+        items: vec![text_item(answer)],
+        usage: ModelUsage::Unknown,
+        cache_use: CacheUse::Unknown,
+        response_reference: None,
+    });
+    let record = DispatchRecord::Exchange {
+        claim: &dispatch,
+        request: &request,
+        observation,
+    };
+    ModelDispatchStore::record(&store, &claim, record)
+        .await
+        .unwrap();
+    let stored = read().await;
+    let settled = store.next_dispatch_work(&claim, adapters).await.unwrap();
+
+    assert_eq!(
+        (
+            writing,
+            stored,
+            matches!(settled, NextDispatchWork::Settled(_)),
+            read().await
+        ),
+        (
+            (AgentRunStatus::Claimed, None, Some(answer.to_owned())),
+            (AgentRunStatus::Claimed, Some(answer.to_owned()), None),
+            true,
+            (AgentRunStatus::Completed, Some(answer.to_owned()), None),
         )
     );
 }

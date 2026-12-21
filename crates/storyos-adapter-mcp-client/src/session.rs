@@ -204,19 +204,24 @@ pub(crate) async fn run(
                 protocol_revision,
                 tools,
             };
-            match record.check(registration) {
-                ContractCheck::Drift(differences) => return McpObservation::Drift(differences),
-                // The operator refreshes the Registration at a convenient time (ADR 0141).
-                ContractCheck::InputSchemaChange(changes) => {
-                    for change in changes {
-                        tracing::warn!(
-                            tool = change.tool.diagnostic(),
-                            observed_digest = DiagnosticId(&change.observed).diagnostic(),
-                            "mcp input schema change"
-                        );
-                    }
-                }
-                ContractCheck::Unchanged | ContractCheck::ProvenanceChange => {}
+            let (drift, changes) = match record.check(registration) {
+                ContractCheck::Drift {
+                    differences,
+                    changes,
+                } => (Some(differences), changes),
+                ContractCheck::InputSchemaChange(changes) => (None, changes),
+                ContractCheck::Unchanged | ContractCheck::ProvenanceChange => (None, Vec::new()),
+            };
+            // The operator refreshes the Registration at a convenient time (ADR 0141).
+            for change in changes {
+                tracing::warn!(
+                    tool = change.tool.diagnostic(),
+                    observed_digest = DiagnosticId(&change.observed).diagnostic(),
+                    "mcp input schema change"
+                );
+            }
+            if let Some(differences) = drift {
+                return McpObservation::Drift(differences);
             }
             // `prepare` made the Wire Payload Projection of the claim from the same body.
             session

@@ -49,6 +49,11 @@ fn call(name: &str, arguments: &str) -> NativeStreamItem {
     native(FUNCTION_CALL_NATIVE_TYPE, name, arguments)
 }
 
+/// The Run Preview of the items of an attempt with no stored call and no stored Decision.
+fn of_items(items: &[NativeStreamItem]) -> Option<RunPreview> {
+    RunPreview::of_attempt(items, &[], false)
+}
+
 fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<RunPreview> {
     Some(RunPreview {
         answer_text: answer_text.map(str::to_owned),
@@ -57,11 +62,10 @@ fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<R
     })
 }
 
-/// ADR 0109: the answer text of each message item in item order, and the change texts
-/// of the newest `propose_edit` call. No reasoning summary, no refusal, and no arguments of
-/// another Tool.
+/// ADR 0109: the change texts of the newest `propose_edit` call. No reasoning summary, no
+/// refusal, no arguments of another Tool, and no message text beside a function call (issue 2524).
 #[test]
-fn the_messages_and_the_newest_propose_edit_call_give_the_preview() {
+fn the_newest_propose_edit_call_gives_the_change_texts() {
     let items = [
         reasoning("I read the request."),
         message("I revise"),
@@ -78,17 +82,14 @@ fn the_messages_and_the_newest_propose_edit_call_give_the_preview() {
         ),
     ];
 
-    assert_eq!(
-        RunPreview::of_items(&items),
-        preview(Some("I revise\n\nthe passage."), Some(&["Rain.", "Wi"]))
-    );
+    assert_eq!(of_items(&items), preview(None, Some(&["Rain.", "Wi"])));
 }
 
 /// A change that started with no character yet keeps its place beside an answer text.
 #[test]
 fn a_started_empty_change_stays_beside_an_answer_text() {
     let items = [
-        message("I revise the passage."),
+        call("finish", r#"{"answer":"I revise the passage.","#),
         call(
             "propose_edit",
             r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text": ""#,
@@ -96,7 +97,7 @@ fn a_started_empty_change_stays_beside_an_answer_text() {
     ];
 
     assert_eq!(
-        RunPreview::of_items(&items),
+        of_items(&items),
         preview(Some("I revise the passage."), Some(&[""]))
     );
 }
@@ -116,18 +117,15 @@ fn only_a_function_call_named_propose_edit_gives_change_texts() {
         ),
     ];
 
-    assert_eq!(
-        RunPreview::of_items(&items),
-        preview(None, Some(&["Rain."]))
-    );
+    assert_eq!(of_items(&items), preview(None, Some(&["Rain."])));
 }
 
-/// ADR 0111: the started `answer` of the first `finish` call follows the message texts, as only
-/// that call can give the final answer of the Run. The
-/// preview decodes it up to the last complete character, so it shows no JSON syntax and no
-/// escape sequence.
+/// ADR 0111: the started `answer` of the first `finish` call is the answer text, as only that
+/// call can give the final answer of the Run, and the message text beside it gives none (issue
+/// 2524). The preview decodes it up to the last complete character, so it shows no JSON syntax
+/// and no escape sequence.
 #[test]
-fn the_started_answer_of_the_first_finish_call_follows_the_messages() {
+fn the_started_answer_of_the_first_finish_call_is_the_answer_text() {
     let items = [
         message("I checked the Chapter."),
         call(
@@ -139,15 +137,9 @@ fn the_started_answer_of_the_first_finish_call_follows_the_messages() {
     let cut_in_escape = [call("finish", r#"{"answer":"Rain\"#)];
 
     assert_eq!(
+        [of_items(&items), of_items(&cut_in_escape),],
         [
-            RunPreview::of_items(&items),
-            RunPreview::of_items(&cut_in_escape),
-        ],
-        [
-            preview(
-                Some("I checked the Chapter.\n\nLine one.\n\"Run,\" she said. 中"),
-                None
-            ),
+            preview(Some("Line one.\n\"Run,\" she said. 中"), None),
             preview(Some("Rain"), None),
         ]
     );
@@ -157,9 +149,7 @@ fn the_started_answer_of_the_first_finish_call_follows_the_messages() {
 /// other arguments and beside an answer text. A note of white space or null gives no Work Note.
 #[test]
 fn the_started_note_of_the_newest_call_gives_the_work_note() {
-    let note = |items: &[NativeStreamItem]| {
-        RunPreview::of_items(items).and_then(|preview| preview.work_note)
-    };
+    let note = |items: &[NativeStreamItem]| of_items(items).and_then(|preview| preview.work_note);
     let read = |arguments| call("read_chapter", arguments);
 
     assert_eq!(
@@ -187,10 +177,10 @@ fn the_started_note_of_the_newest_call_gives_the_work_note() {
         ]
     );
     assert_eq!(
-        RunPreview::of_items(&[message("Rain"), read(r#"{"note":"先读"#)]),
+        of_items(&[message("Rain"), read(r#"{"note":"先读"#)]),
         Some(RunPreview {
             work_note: Some("先读".to_owned()),
-            ..preview(Some("Rain"), None).expect("a preview")
+            ..preview(None, None).expect("a preview")
         })
     );
 }
@@ -203,7 +193,7 @@ fn a_stored_newest_call_gives_no_work_note() {
     let search = call("web_search", r#"{"note":"先读第三章。","query":"灯塔"}"#);
     let stored = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
     let note = |items: &[NativeStreamItem], ids: &[&str]| {
-        RunPreview::of_attempt(items, &stored(ids)).and_then(|preview| preview.work_note)
+        RunPreview::of_attempt(items, &stored(ids), false).and_then(|preview| preview.work_note)
     };
 
     assert_eq!(
@@ -223,8 +213,16 @@ fn a_stored_newest_call_gives_no_work_note() {
     );
     assert_eq!(
         [
-            RunPreview::of_attempt(std::slice::from_ref(&read), &stored(&["call_read_chapter"])),
-            RunPreview::of_attempt(&[message("Rain"), read], &stored(&["call_read_chapter"])),
+            RunPreview::of_attempt(
+                std::slice::from_ref(&read),
+                &stored(&["call_read_chapter"]),
+                false
+            ),
+            RunPreview::of_attempt(
+                &[call("finish", r#"{"answer":"Rain","#), read],
+                &stored(&["call_read_chapter"]),
+                false
+            ),
         ],
         [None, preview(Some("Rain"), None)]
     );
@@ -247,7 +245,63 @@ fn items_with_no_text_give_no_preview() {
     ];
 
     assert_eq!(
-        cases.map(|items| RunPreview::of_items(&items)),
+        cases.map(|items| of_items(&items)),
         [None, None, None, None, None, None, None]
+    );
+}
+
+/// Issue 2524, finding 5: the message text is the answer text only while the response has no
+/// function call item. From the first function call item, the answer text is only the `answer`
+/// of `finish`.
+#[test]
+fn a_message_text_is_the_answer_text_only_while_no_function_call_started() {
+    let text = || message("雾港在海湾最北端。");
+    let cases = [
+        vec![text()],
+        vec![text(), call("read_chapter", r#"{"chap"#)],
+        vec![text(), call("finish", r#"{"answer":"雾"#)],
+    ];
+
+    assert_eq!(
+        cases.map(|items| of_items(&items)),
+        [
+            preview(Some("雾港在海湾最北端。"), None),
+            None,
+            preview(Some("雾"), None)
+        ]
+    );
+}
+
+/// Issue 2524, finding 1: when the Decision of the attempt is stored, the result of the Decision
+/// shows its answer and its Proposals, so the Run Preview gives no answer text and no change
+/// texts. A Work Note of a call that is not stored stays.
+#[test]
+fn a_stored_decision_gives_no_answer_text_and_no_change_texts() {
+    let edit = call(
+        "propose_edit",
+        r#"{"note":"先改第一段。","changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
+    );
+    let finish = call("finish", r#"{"answer":"Done."}"#);
+    let all = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
+
+    assert_eq!(
+        [
+            RunPreview::of_attempt(&[message("Rain")], &[], true),
+            RunPreview::of_attempt(&[edit.clone(), finish.clone()], &all, true),
+            RunPreview::of_attempt(&[finish.clone(), edit.clone()], &all[1..], true),
+            RunPreview::of_attempt(&[finish, edit], &all[1..], false),
+        ],
+        [
+            None,
+            None,
+            Some(RunPreview {
+                work_note: Some("先改第一段。".to_owned()),
+                ..preview(None, None).expect("a preview")
+            }),
+            Some(RunPreview {
+                work_note: Some("先改第一段。".to_owned()),
+                ..preview(Some("Done."), Some(&["Rain."])).expect("a preview")
+            }),
+        ]
     );
 }

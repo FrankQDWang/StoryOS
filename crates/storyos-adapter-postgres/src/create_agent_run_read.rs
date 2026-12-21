@@ -172,7 +172,6 @@ pub(super) async fn load_agent_run(
         status,
         started_at: row.get(/*idx*/ 18),
         ended_at: row.get(/*idx*/ 19),
-        steering_inputs: Vec::new(),
         context: storyos_application::AgentRunContext {
             joinable_block_ids: payload
                 .as_ref()
@@ -231,12 +230,11 @@ pub(super) async fn load_agent_run(
         answer = shown.answer;
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
-        record.steering_inputs = current.steering_inputs;
         record.timeline = Some(super::read_groups::timeline(
             &shown.work_notes,
             &shown.tool_uses,
             &shown.subruns,
-            &record.steering_inputs,
+            &current.steering_inputs,
         )?);
         record.plan = shown.plan;
         record.run_preview = current.run_preview;

@@ -426,8 +426,7 @@ async fn a_successor_finish_call_reopens_the_run_for_a_retained_steering_input()
         .await
         .unwrap()
         .unwrap();
-    let inputs: Vec<_> = record
-        .steering_inputs
+    let inputs: Vec<_> = crate::shared_tests::run_timeline_items::steering_inputs(&record)
         .iter()
         .map(|input| {
             (

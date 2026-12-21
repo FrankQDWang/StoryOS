@@ -495,7 +495,7 @@ pub use tool_spec::{
 };
 pub use tool_use::{
     ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, WebSource,
-    result_part, tool_use, tool_uses,
+    result_part, tool_use,
 };
 pub use transition_outcome::{ReasonCode, ReceiptResult, TransitionOutcome};
 pub use undo_acceptance_link::{UndoAcceptanceLink, UndoAcceptanceLinkFacts, undo_acceptance_link};

@@ -297,7 +297,8 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(record.steering_inputs.len(), request);
+        let inputs = crate::shared_tests::run_timeline_items::steering_inputs(&record);
+        assert_eq!(inputs.len(), request);
         let trace = async || {
             store
                 .agent_trace_steps(&scope, &third, /*after*/ None)

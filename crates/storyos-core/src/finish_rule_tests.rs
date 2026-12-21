@@ -364,7 +364,8 @@ fn a_complete_text_with_no_function_call_ends_a_run_of_the_author_and_a_subrun()
         message("msg_2", Some(""), None),
         message("msg_3", Some("Second part."), None),
     ];
-    let preview = crate::RunPreview::of_items(&texts).and_then(|preview| preview.answer_text);
+    let preview =
+        crate::RunPreview::of_attempt(&texts, &[], false).and_then(|preview| preview.answer_text);
     assert_eq!(preview.as_deref(), Some("First part.\n\nSecond part."));
     let no_answer: [Vec<NativeStreamItem>; 5] = [
         vec![],
