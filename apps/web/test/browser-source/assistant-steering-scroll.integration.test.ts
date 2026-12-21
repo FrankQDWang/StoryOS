@@ -69,8 +69,7 @@ async function openPanel(kept: string | undefined) {
   const watch = runWatchFake();
   const claimedRun = () => ({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed",
     decision: kept === undefined ? { kind: "absent" } : advisory(kept), ...steered ? { timeline: [{ kind: "steering_input",
-      steering_input: { steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE,
-        input_snapshot_id: null, model_attempt_id: null } }] } : {} });
+      steering_input: { steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE } }] } : {} });
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });

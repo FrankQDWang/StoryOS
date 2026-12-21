@@ -35,11 +35,11 @@ const FOUR = [entry(0x20, "working", LONG_TITLE), entry(0x21, "completed"), entr
   entry(0x23, "stopped", "查时间")];
 const STATES = { working: "进行中", completed: "已完成", no_result: "没有结论", stopped: "已停止" };
 
-/** One read of a Run with `status`, with the plan and the Subruns of `extra`. */
-function read(status: "claimed" | "completed", extra: { plan?: object[]; subruns?: object[] } = {}) {
+/** One read of a Run with `status`, with the plan of `extra`, and its Subruns as items of the Run Timeline. */
+function read(status: "claimed" | "completed", { subruns, ...extra }: { plan?: object[]; subruns?: object[] } = {}) {
   return { ...agentRunFixture, project_scope: scope, status,
     ...(status === "completed" ? { decision: settled, results: [answer] } : { decision: { kind: "absent" } }),
-    ...extra };
+    ...extra, ...(subruns === undefined ? {} : { timeline: subruns.map((subrun) => ({ kind: "subrun", subrun })) }) };
 }
 
 /** One record of the Subrun `subrunId`, with an answer only when `answer` is given. */
@@ -874,7 +874,7 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
   const answers = runAnswers();
   const show = async (subruns: object[]) => {
     await act(async () => {
-      panel.root.render(createElement(RunWorkList, { run: { ...read("claimed"), subruns } as never, context, answers,
+      panel.root.render(createElement(RunWorkList, { run: read("claimed", { subruns }) as never, context, answers,
         input: () => null }));
       answers.give();
     });

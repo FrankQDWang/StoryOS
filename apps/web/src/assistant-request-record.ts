@@ -426,9 +426,7 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
     run_id: row.run_id, status: row.status, decision: row.decision,
     results: row.results, unknown_create_successor: row.unknown_create_successor,
     ...(row.skill_uses === undefined ? {} : { skill_uses: row.skill_uses }),
-    ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),
     ...(row.plan === undefined ? {} : { plan: row.plan }),
-    ...(row.subruns === undefined ? {} : { subruns: row.subruns }),
     // The Receipt time of the Run is its start time.
     started_at: row.created_at,
     ...(row.ended_at === undefined ? {} : { ended_at: row.ended_at }),

@@ -85,8 +85,7 @@ test("listProjectConversations and getProjectConversation give the Conversations
   const shown = async (runId: string) => {
     const run = await getAgentRun({ ...project, runId });
     // ADR 0143: the row has the end time and the Run Timeline of the Run read.
-    const optional = { skill_uses: run.skill_uses, tool_uses: run.tool_uses, plan: run.plan,
-      subruns: run.subruns, ended_at: run.ended_at, timeline: run.timeline };
+    const optional = { skill_uses: run.skill_uses, plan: run.plan, ended_at: run.ended_at, timeline: run.timeline };
     return { decision: run.decision, results: run.results,
     unknown_create_successor: run.unknown_create_successor,
     ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };

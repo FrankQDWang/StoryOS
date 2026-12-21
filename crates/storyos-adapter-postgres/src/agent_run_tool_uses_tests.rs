@@ -42,8 +42,9 @@ fn hybrid_search(question: &str, passages: u32) -> ToolUse {
     }
 }
 
-/// The Tool Uses of the Run read of `run_id` in the Project Scope `scope`, or `None` when the
-/// read in that Scope has no Run.
+/// The Tool Uses of the Run Timeline of the Run read of `run_id` in the Project Scope `scope`
+/// (`Some(None)` when the read has no Run Timeline), or `None` when the read in that Scope has no
+/// Run.
 async fn uses(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -53,7 +54,9 @@ async fn uses(
         .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
-        .map(|run| run.tool_uses)
+        .map(|run| {
+            (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses)
+        })
 }
 
 #[tokio::test]
@@ -99,9 +102,14 @@ async fn the_run_read_names_each_settled_call_in_call_order() {
         .collect();
 
     // Each settled call is one entry, also the second read of Chapter A, and the refused read gives
-    // none. A read of one Model Attempt has no such field.
+    // none. A read of one Model Attempt has no Run Timeline.
     assert_eq!(
-        (run.status, states, run.tool_uses, attempt.tool_uses),
+        (
+            run.status,
+            states,
+            (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses),
+            attempt.timeline,
+        ),
         (
             AgentRunStatus::Completed,
             ["settled", "settled", "settled", "settled", "refused"]

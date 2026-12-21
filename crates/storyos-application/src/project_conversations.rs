@@ -10,8 +10,7 @@ use storyos_contracts::{
 use storyos_core::AgentRunStatus;
 
 use crate::{
-    AgentRunDecisionInspect, ProjectReadError, ProjectScope, SubrunEntry,
-    UnknownCreateSuccessorInspect,
+    AgentRunDecisionInspect, ProjectReadError, ProjectScope, UnknownCreateSuccessorInspect,
 };
 
 /// One Run on the path of a Project Conversation read (ADR 0137).
@@ -37,9 +36,7 @@ pub struct AgentRunShown {
     pub decision: AgentRunDecisionInspect,
     pub results: Vec<storyos_contracts::AgentRunResultInspect>,
     pub skill_uses: Vec<storyos_core::SkillUse>,
-    pub tool_uses: Vec<storyos_core::ToolUse>,
     pub plan: Option<Vec<storyos_core::PlanStep>>,
-    pub subruns: Option<Vec<SubrunEntry>>,
     pub unknown_create_successor: Option<UnknownCreateSuccessorInspect>,
     /// The stored time of the settlement that ended the Run, as UTC text, when it has one.
     pub ended_at: Option<String>,

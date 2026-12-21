@@ -79,8 +79,9 @@ test.each([FIRST, "Compact active context between calls. SCRIPT:refuse look_up_n
   const queried = await inspectRun(started.baseUrl, prepared, runId);
   assert.equal(queried.status, "completed");
   assert.equal(queried.conversation_id, created.conversation_id);
-  assert.deepEqual(steeringInputs(queried).map((item) => [item.input_position, item.author_message, item.model_attempt_id !== null]),
-    corrections.map((text, index) => [String(index + 1), text, true]));
+  // Each input has the Model Attempt that read it. An input that no RunStep read has no such key.
+  assert.deepEqual(steeringInputs(queried).map((item) => [item.input_position, item.author_message,
+    /^[0-9a-f-]{36}$/.test(item.model_attempt_id ?? "")]), corrections.map((text, index) => [String(index + 1), text, true]));
   // A new Conversation has no prior response before the first decision request. The second RunStep
   // continues the prior response, so the compaction request compacts before it (ADR 0085).
   assert.equal(queried.active_compaction.kind, original === FIRST ? "absent" : "present");

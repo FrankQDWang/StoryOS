@@ -200,6 +200,16 @@ export function steeringInputs(run: GetAgentRunResponse) {
   return (run.timeline ?? []).flatMap((item) => item.kind === "steering_input" ? [item.steering_input] : []);
 }
 
+/** The Subrun entries of the Run Timeline of `run`, in their order. */
+export function timelineSubruns(run: GetAgentRunResponse) {
+  return (run.timeline ?? []).flatMap((item) => item.kind === "subrun" ? [item.subrun] : []);
+}
+
+/** The Tool Uses of the Run Timeline of `run`, in their order. */
+export function timelineToolUses(run: GetAgentRunResponse) {
+  return (run.timeline ?? []).flatMap((item) => item.kind === "tool_use" ? [item.tool_use] : []);
+}
+
 const SETTLED_RUN = ["completed", "refused", "cancelled", "paused"];
 
 /** Runs Worker passes (`pass`), at most eight, until `done` holds for the AgentRun. By default `done` is a settled

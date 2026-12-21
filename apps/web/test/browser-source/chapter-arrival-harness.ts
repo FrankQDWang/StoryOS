@@ -521,8 +521,7 @@ export function arrivalServer() {
         steer_agent_run_input: { author_message: { text: string } } }).steer_agent_run_input;
       const timeline = (server.run as { timeline?: { kind: string }[] }).timeline ?? [];
       const position = String(timeline.filter((item) => item.kind === "steering_input").length + 1);
-      const input = { steering_input_id: uuidV7(), input_position: position, author_message: text,
-        input_snapshot_id: null, model_attempt_id: null };
+      const input = { steering_input_id: uuidV7(), input_position: position, author_message: text };
       server.run = { ...server.run, timeline: [...timeline, { kind: "steering_input", steering_input: input }] };
       return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
         effect: { ...steerFixture.effect, run_id: server.run.run_id, steering_input_id: input.steering_input_id,

@@ -110,10 +110,11 @@ fn conversation_run(
         decision: super::create_agent_run::inspect_decision(&shown.decision),
         results: shown.results,
         skill_uses: super::agent_run_shown::skill_uses(Some(shown.skill_uses)),
-        tool_uses: super::agent_run_shown::tool_uses(Some(shown.tool_uses)),
         plan: super::agent_run_shown::plan(shown.plan),
-        subruns: super::agent_run_shown::subruns(shown.subruns),
-        timeline: super::agent_run_shown::timeline(Some(shown.timeline)),
+        timeline: super::agent_run_shown::timeline(
+            Some(shown.timeline),
+            super::agent_run_shown::TimelineRead::ConversationRow,
+        ),
         unknown_create_successor: super::create_agent_run::inspect_unknown_create_successor(
             shown.unknown_create_successor.as_ref(),
         ),

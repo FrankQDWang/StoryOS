@@ -31,7 +31,7 @@ import {
   stopStoryOSServer as stopRealServer,
 } from "../support/node-integration.ts";
 import { BINDING, USER_A, TestServer, attempt, challenged, createStory, drainLeftoverWork, postRun,
-  runRequest, runWorker, startServer } from "../support/http-harness.ts";
+  runRequest, runWorker, startServer, timelineSubruns } from "../support/http-harness.ts";
 
 function id(suffix: string): string {
   return `018f0000-0000-7001-8000-0000000a48${suffix}`;
@@ -303,7 +303,7 @@ test.each(["info", "warn"])("control conflicts and Subrun failures keep verified
     runId = run.effect.run_id;
     worker = await failSubrun(projectId, storeError, level, databaseUrl, credential);
     const parent = await getAgentRun({ baseUrl, projectId, fetchImpl, runId });
-    const child = parent.subruns?.[0];
+    const child = timelineSubruns(parent)[0];
     assert.equal(parent.status, "completed");
     assert.ok(child && child.state === "completed");
     childId = child.subrun_id;

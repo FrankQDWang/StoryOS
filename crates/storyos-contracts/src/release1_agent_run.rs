@@ -983,7 +983,14 @@ pub struct AgentRunSteeringInspect {
     pub steering_input_id: String,
     pub input_position: String,
     pub author_message: String,
+    // The Run read gives the snapshot and the Model Attempt of the RunStep that read the input,
+    // when one read it. The row of the Conversation read gives neither, because the panel reads
+    // neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub input_snapshot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub model_attempt_id: Option<String>,
 }
 
@@ -1006,10 +1013,10 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ended_at: Option<String>,
-    // Only the Run read has it: the Run Timeline. Each Tool Use and each Subrun Request in the
-    // order of the RunStep and of the call, each Steering Input before the items of the RunStep
-    // that read it, and each Steering Input that no RunStep read at the end. No field when the
-    // Run has no item.
+    // Only the Run read has it: the Run Timeline. Each Tool Use and each Subrun Request of the Run
+    // in the order of the RunStep and of the call, each Work Note before the item of its call,
+    // each Steering Input before the items of the RunStep that read it, and each Steering Input
+    // that no RunStep read at the end. No field when the Run has no item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,
@@ -1029,23 +1036,12 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub skill_uses: Option<Vec<crate::SkillUseInspect>>,
-    // Only the Run read has it: one entry for each dispatched or settled ToolCall of a Tool that
-    // gives a Tool Use, in call order, while the Run works and after it ends. No field when the
-    // Run has no entry (ADR 0119).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub tool_uses: Option<Vec<crate::ToolUseInspect>>,
     // Only the Run read has it: the steps of the newest accepted `update_plan` call of the Run, in
     // their order, while the Run works and after it ends. No field when the Run has no accepted
     // call (ADR 0103).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub plan: Option<Vec<crate::PlanStepInspect>>,
-    // Only the Run read has it: one entry for each Subrun Request of the Run, in the order of its
-    // `start_subrun` calls. No field when the Run has no Subrun Request (ADR 0103).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub subruns: Option<Vec<crate::SubrunEntryInspect>>,
     // Only the Run read has it, while the Run works and when a text is not empty (ADR 0109).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

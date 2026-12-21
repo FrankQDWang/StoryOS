@@ -661,7 +661,7 @@ async fn the_run_read_gives_each_web_search_its_own_search_results() {
     };
 
     assert_eq!(
-        run.tool_uses,
+        (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses),
         Some(vec![
             search(
                 "tide tables of 1890",

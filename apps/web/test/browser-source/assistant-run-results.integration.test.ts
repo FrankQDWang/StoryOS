@@ -7,7 +7,7 @@ import artifactFixture from "../../../../generated/golden-wire/storyos-public-re
 import { COPY_REFUSED_SENTENCE, answerCopyText } from "../../src/answer-actions.tsx";
 import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { inActEnvironment, openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -48,14 +48,15 @@ const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
 // The Tool Uses of a settled turn are in a folded group above its first result (ADR 0143): one line for each done call of
 // each kind.
-const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 },
+const WITH_USES = { ...WITH_SKILLS, timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin",
+  matches: 2 },
   { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 1 },
   { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" },
   { kind: "memory_read", state: "done", title: "铜铃" },
   { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
   { kind: "skill_load", state: "done", skill: "internal-comms" },
   { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
-  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }] };
+  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }]) };
 const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
   "打开了网页「example.org、tide.example.net」"];
@@ -80,7 +81,8 @@ const ARTIFACT_LINES = [
 
 /** Renders the panel for the stored request and returns its host, the opened Proposals, and a cleanup. */
 async function renderPanel(runs: readonly { run_id: string }[], stored: object,
-  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void) {
+  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void,
+  held?: { runId: string; released: Promise<void> }) {
   seedProseRequest({ scope, chapterId: CHAPTER,
     conversationId: CONVERSATION, ...stored });
   const watch = runWatchFake();
@@ -90,6 +92,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     if (runs.some((item) => path.endsWith(`/agent-runs/${item.run_id}/watch`))) return watch.answer(init);
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
+    if (run !== undefined && run.run_id === held?.runId) await held.released;
     if (run !== undefined) return jsonResponse(run);
     if (path.endsWith("/research-sources")) return jsonResponse({ code: "resource_unavailable" }, 404);
     if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
@@ -170,7 +173,8 @@ it.each([
 // A search by meaning that settled with the exact-term list only, because the embedding request gave no vector, has
 // the same entry (ADR 0119). The Agent got a result, so the turn shows the line in its fold and no error.
 it("shows the line of a search by meaning with no error, in the current turn and in a history turn", async () => {
-  const uses = { tool_uses: [{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？", passages: 1 }] };
+  const uses = { timeline: toolUseTimeline([{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？",
+    passages: 1 }]) };
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d44", [answer]), ...uses };
   const current = { ...completedRun("018f0000-0000-7001-8000-000000000d45", [answer]), ...uses };
   await inActEnvironment(async () => {
@@ -365,28 +369,42 @@ it("reads an earlier Run of a stored record from before the entry identity from 
   });
 });
 
-// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, and
-// its Steering Inputs in a list that the Server no longer gives. The page reads that Run from the Server one time, and
-// the bubble of its Steering Input then shows at its place in the work.
+// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, its
+// Tool Uses and its Subruns in two lists, and its Steering Inputs in a list. The Server gives none of these lists. Until
+// the read of that Run answers, its Tool Uses, then its Subruns, are one folded group with no time. The page reads that
+// Run from the Server one time, and the turn then shows the Run Timeline of the Server.
 it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
   const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
-    author_message: "短一点。", input_snapshot_id: null, model_attempt_id: null };
+    author_message: "短一点。" };
+  const read = { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" };
+  const search = { kind: "keyword_search", state: "done", query: "Lin", matches: 2 };
+  const subrun = { subrun_id: "018f0000-0000-7001-8000-000000000d61", title: "通读前五章", state: "completed" };
   const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]),
-    steering_inputs: [input] };
-  const served = { ...completedRun(stored.run_id, [answer]),
-    timeline: [{ kind: "steering_input", steering_input: input }] };
+    tool_uses: [read, search], subruns: [subrun], steering_inputs: [input] };
+  const served = { ...completedRun(stored.run_id, [answer]), timeline: [
+    ...toolUseTimeline([read]), { kind: "steering_input", steering_input: input }] };
   const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [answer]);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
   await inActEnvironment(async () => {
     const panel = await renderPanel([served, current], { message: "再看一遍。",
       correlationId: "018f0000-0000-7001-8000-000000000d5d", idempotencyKey: "018f0000-0000-7001-8000-000000000d5e",
       snapshotId: "018f0000-0000-7001-8000-000000000d5f", runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d60", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
-    () => undefined);
+    () => undefined, { runId: stored.run_id, released });
     try {
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
-      await expect.poll(() => history()?.querySelector("[data-steering-input]")?.textContent).toBe("短一点。");
+      const work = () => [...history()?.querySelectorAll(".assistant-steps > button, [data-steering-input], "
+        + "[data-assistant-tool-uses]:not([hidden]) > li .work-text") ?? []].map((part) => part.textContent);
+      await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次"]);
+      await act(async () => { history()!.querySelector<HTMLElement>(".assistant-steps > button")!.click(); });
+      expect(work()).toEqual(["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在全书中搜索了「Lin」（2 处）", "子任务：通读前五章"]);
+      release();
+      await expect.poll(() => work()[1]).toBe("短一点。");
+      expect(work()).toEqual(["读了 1 章", "短一点。"]);
     } finally {
+      release();
       await panel.remove();
     }
   });
@@ -590,8 +608,8 @@ it.each([
 
 // After the Run settles, the step of a read of an entry that the answer used is in the memory line (ADR 0131).
 it("folds no step line of a read of an entry that the answer used", async () => {
-  const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
-    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }] };
+  const reads = { timeline: toolUseTimeline([{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
+    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }]) };
   const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "foreshadowing", "铜铃", 2),
     answer]), ...reads };
   await inActEnvironment(async () => {
@@ -613,9 +631,9 @@ it("copies each answer as the page shows it, with its results and no step, Skill
   async () => {
   // The author stopped the earlier Run after a change of a Memory entry and a Proposal settled.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d55", [change, proposal]), status: "cancelled",
-    decision: { kind: "absent" }, tool_uses: WITH_USES.tool_uses };
+    decision: { kind: "absent" }, timeline: WITH_USES.timeline };
   const current = { ...completedRun(ALL.run_id, [research, create, proposal, LIST_ANSWER]),
-    skill_uses: WITH_SKILLS.skill_uses, tool_uses: WITH_USES.tool_uses };
+    skill_uses: WITH_SKILLS.skill_uses, timeline: WITH_USES.timeline };
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current);
     try {
@@ -732,8 +750,8 @@ it("folds the steps of a settled Run into one line with their counts above its r
   // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",
     decision: { kind: "execution_refused", capability: "destination_refused" },
-    tool_uses: [{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }] };
-  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), tool_uses: WITH_USES.tool_uses };
+    timeline: toolUseTimeline([{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }]) };
+  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), timeline: WITH_USES.timeline };
   const noStep = completedRun("018f0000-0000-7001-8000-000000000d5a", [answer]);
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current, { result: REFUSED_SENTENCE });
@@ -787,7 +805,7 @@ it.each([
   ["was refused", { status: "refused", results: [], decision: { kind: "execution_refused",
     capability: "destination_refused" } }],
   ["was stopped after a search only", { status: "cancelled", results: [], decision: { kind: "absent" },
-    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }] }],
+    timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }]) }],
 ] as const)("gives the last turn whose Run %s no 复制, and shows the row of the earlier answer only at hover",
   async (name, fields) => {
     const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);

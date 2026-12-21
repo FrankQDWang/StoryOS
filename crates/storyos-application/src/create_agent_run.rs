@@ -120,15 +120,11 @@ pub struct AgentRunRecord {
     pub results: Option<Vec<storyos_contracts::AgentRunResultInspect>>,
     /// Each Skill that the Run used (ADR 0089). Only the Run read has it.
     pub skill_uses: Option<Vec<storyos_core::SkillUse>>,
-    /// Each Tool Use of the Run (ADR 0119). Only the Run read has it.
-    pub tool_uses: Option<Vec<storyos_core::ToolUse>>,
     /// The plan of the Run: the steps of its newest settled `update_plan` call (ADR 0103). Only the
     /// Run read has it, and a Run with no settled call has none.
     pub plan: Option<Vec<storyos_core::PlanStep>>,
-    /// Each Subrun Request of the Run, in the order of its calls (ADR 0103). Only the
-    /// Run read has it, and a Run with no Subrun Request has none.
-    pub subruns: Option<Vec<SubrunEntry>>,
-    /// The Run Timeline. Only the Run read has it.
+    /// The Run Timeline: each Work Note, Tool Use, Subrun Request, and Steering Input of the Run.
+    /// Only the Run read has it.
     pub timeline: Option<Vec<crate::RunTimelineItem>>,
     /// The Run Preview (ADR 0109). Only the Run read of a Run that works has it.
     pub run_preview: Option<storyos_contracts::RunPreviewInspect>,

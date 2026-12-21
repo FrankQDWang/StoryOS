@@ -9,7 +9,7 @@ import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
  * shows an earlier Run of an opened Conversation with no Run read (ADR 0115).
  */
 export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "decision"
-  | "skill_uses" | "tool_uses" | "plan" | "subruns" | "unknown_create_successor" | "ended_at" | "timeline">
+  | "skill_uses" | "plan" | "unknown_create_successor" | "ended_at" | "timeline">
   & { results?: AgentRunResultInspect[] | undefined; started_at?: string | undefined }
   & Partial<Pick<GetAgentRunResponse, "run_preview">>;
 

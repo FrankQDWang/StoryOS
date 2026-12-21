@@ -12,7 +12,8 @@ import * as client from "../../../../generated/typescript/storyos-public-release
 import type { CreateEditorSessionResponse, DigestValue, GetProposalResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, issueChallenge, postRun,
-  prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs } from "./acceptance.ts";
+  prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
+  timelineToolUses } from "./acceptance.ts";
 import { zipStoreFiles } from "./archive.ts";
 import { SECURITY_POLICY_REVISION } from "../../src/client-identity.ts";
 import { createEmptyProject, queryStoryOSPostgres, requireStoryOSProtocolError, sessionFetch, startStoryOSServer,
@@ -20,7 +21,8 @@ import { createEmptyProject, queryStoryOSPostgres, requireStoryOSProtocolError, 
 import type { StoryOSServer } from "./node-integration.ts";
 
 export { BINDING, PROSE, USER_A, admitProse, admitRun, attempt, challenged, drainLeftoverWork, id, inspectRun, issueChallenge, postRun,
-  prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs };
+  prepare, produced, rewriteChapter, runRequest, runWorker, selected, settleOnce, settleRun, steeringInputs, timelineSubruns,
+  timelineToolUses };
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 /** The path of one binary of the release package. */
