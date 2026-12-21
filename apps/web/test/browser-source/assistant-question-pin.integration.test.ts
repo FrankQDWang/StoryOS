@@ -6,7 +6,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import { PIN_TOP } from "../../src/question-pin.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -33,7 +33,7 @@ function run(runId: string, fields: object = {}) {
 
 /** A completed Run with one steering input. */
 const steered = () => run(RUN, { timeline: [{ kind: "steering_input", steering_input: { steering_input_id: STEERING,
-  input_position: "1", author_message: STEER_TEXT, input_snapshot_id: null, model_attempt_id: null } }] });
+  input_position: "1", author_message: STEER_TEXT } }] });
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -248,7 +248,7 @@ it("places the copy and the edge above the composer again when an open fold make
   const uses = Array.from({ length: 12 }, (_, index) => ({ kind: "keyword_search", state: "done", query: `雨${index}`,
     matches: 1 }));
   // The short answer fits in the view, and the open list does not.
-  const short = run(RUN, { tool_uses: uses, decision: { ...run(RUN).decision, text: "雨还在下。" } });
+  const short = run(RUN, { timeline: toolUseTimeline(uses), decision: { ...run(RUN).decision, text: "雨还在下。" } });
   const panel = await openPanel(short);
   await expect.poll(() => panel.view().querySelector("[data-assistant-steps]")).not.toBeNull();
   const view = panel.view();

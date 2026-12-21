@@ -99,8 +99,9 @@ fn run_reads_reject_a_malformed_memory_use_and_memory_read() {
             "kind": "memory_use", "decision_id": id, "memory_entry_id": id,
             "entry_type": "foreshadowing", "title": title, "current": true
         }]);
-        target["tool_uses"] = serde_json::json!([{
-            "kind": "memory_read", "state": "done", "title": title, "memory_entry_id": id
+        target["timeline"] = serde_json::json!([{
+            "kind": "tool_use", "tool_call_id": id,
+            "tool_use": {"kind": "memory_read", "state": "done", "title": title, "memory_entry_id": id}
         }]);
         assert!(validator.is_valid(&response), "{schema_file}");
         for (path, value) in [
@@ -108,7 +109,7 @@ fn run_reads_reject_a_malformed_memory_use_and_memory_read() {
             ("results/0/title", serde_json::json!("锁".repeat(31))),
             ("results/0/title", serde_json::json!("")),
             (
-                "tool_uses/0/memory_entry_id",
+                "timeline/0/tool_use/memory_entry_id",
                 serde_json::json!("not-a-uuid"),
             ),
         ] {

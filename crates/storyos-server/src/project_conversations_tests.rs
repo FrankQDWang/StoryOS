@@ -18,6 +18,8 @@ const CHAPTER: &str = "018f0000-0000-7001-8000-000000000e05";
 const SUBRUN: &str = "018f0000-0000-7001-8000-000000000e06";
 const CONVERSATION: &str = "018f0000-0000-7001-8000-000000000e07";
 const TOOL_CALL: &str = "018f0000-0000-7001-8000-000000000e08";
+const SNAPSHOT: &str = "018f0000-0000-7001-8000-000000000e09";
+const ATTEMPT: &str = "018f0000-0000-7001-8000-000000000e0a";
 
 /// A Run with a suggestion from its ToolCalls and each other kind of shown data gives each field
 /// of the shown data with its value, and no context.
@@ -61,26 +63,9 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                     reason: "The scene needs an outline.".to_owned(),
                 },
             ],
-            tool_uses: vec![
-                ToolUse::ChapterRead {
-                    state: ToolUseState::Done,
-                    number: 1,
-                    read: Some((CHAPTER.to_owned(), "Chapter A".to_owned())),
-                },
-                ToolUse::KeywordSearch {
-                    state: ToolUseState::Working,
-                    query: "Lin".to_owned(),
-                    matches: None,
-                },
-            ],
             plan: Some(vec![PlanStep {
                 text: "Read the chapter.".to_owned(),
                 status: PlanStepStatus::Completed,
-            }]),
-            subruns: Some(vec![SubrunEntry {
-                subrun_id: SUBRUN.to_owned(),
-                title: "Read Chapter A".to_owned(),
-                state: SubrunState::Completed,
             }]),
             unknown_create_successor: None,
             ended_at: Some("2026-12-07T09:31:12.000Z".to_owned()),
@@ -101,8 +86,9 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                     steering_input_id: STEERING.to_owned(),
                     input_position: "1".to_owned(),
                     author_message: "Keep the voice.".to_owned(),
-                    input_snapshot_id: None,
-                    model_attempt_id: None,
+                    // The row leaves out the snapshot and the Model Attempt that read the input.
+                    input_snapshot_id: Some(SNAPSHOT.to_owned()),
+                    model_attempt_id: Some(ATTEMPT.to_owned()),
                 }),
                 RunTimelineItem::Subrun(SubrunEntry {
                     subrun_id: SUBRUN.to_owned(),
@@ -132,21 +118,14 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                 {"provenance": "agent_selected", "name": "plot-outline",
                  "reason": "The scene needs an outline."}
             ],
-            "tool_uses": [
-                {"kind": "chapter_read", "state": "done", "number": 1, "chapter_id": CHAPTER,
-                 "title": "Chapter A"},
-                {"kind": "keyword_search", "state": "working", "query": "Lin"}
-            ],
             "plan": [{"text": "Read the chapter.", "status": "completed"}],
-            "subruns": [{"subrun_id": SUBRUN, "title": "Read Chapter A", "state": "completed"}],
             "timeline": [
                 {"kind": "work_note", "tool_call_id": TOOL_CALL, "text": "先读第一章。"},
                 {"kind": "tool_use", "tool_call_id": TOOL_CALL,
                  "tool_use": {"kind": "chapter_read", "state": "done", "number": 1, "chapter_id": CHAPTER,
                               "title": "Chapter A"}},
                 {"kind": "steering_input", "steering_input": {"steering_input_id": STEERING,
-                 "input_position": "1", "author_message": "Keep the voice.", "input_snapshot_id": null,
-                 "model_attempt_id": null}},
+                 "input_position": "1", "author_message": "Keep the voice."}},
                 {"kind": "subrun", "subrun": {"subrun_id": SUBRUN, "title": "Read Chapter A",
                  "state": "completed"}}
             ],

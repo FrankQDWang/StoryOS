@@ -22,6 +22,7 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_agent_run_skill::{fixture, set};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, conversation, queued_run_offering};
+use crate::shared_tests::run_timeline_items::{subruns, tool_uses};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted;
@@ -86,9 +87,7 @@ async fn run_reads(
                 decision: record.decision,
                 results: record.results.unwrap(),
                 skill_uses: record.skill_uses.unwrap(),
-                tool_uses: record.tool_uses.unwrap(),
                 plan: record.plan,
-                subruns: record.subruns,
                 unknown_create_successor: record.unknown_create_successor,
                 ended_at: record.ended_at,
                 timeline: record.timeline.unwrap(),
@@ -254,7 +253,7 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     );
     let done = ToolUseState::Done;
     assert_eq!(
-        shown_for(2).tool_uses,
+        tool_uses(&shown_for(2).timeline),
         [ToolUse::SkillLoad {
             state: done,
             skill: "internal-comms".to_owned()
@@ -266,7 +265,7 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
         matches: Some(0),
     };
     assert_eq!(
-        shown_for(3).tool_uses,
+        tool_uses(&shown_for(3).timeline),
         [
             search("Lin"),
             ToolUse::ChapterRead {
@@ -292,9 +291,9 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
             )
         }),
         with(|run| !run.skill_uses.is_empty()),
-        with(|run| !run.tool_uses.is_empty()),
+        with(|run| !tool_uses(&run.timeline).is_empty()),
         with(|run| run.plan.is_some()),
-        with(|run| run.subruns.is_some()),
+        with(|run| !subruns(&run.timeline).is_empty()),
     ];
 
     assert_eq!(

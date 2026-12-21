@@ -3133,31 +3133,11 @@
     "status": {
       "$ref": "#/$defs/AgentRunStatus"
     },
-    "subruns": {
-      "items": {
-        "$ref": "#/$defs/SubrunEntryInspect"
-      },
-      "maxItems": 4,
-      "minItems": 1,
-      "type": [
-        "array",
-        "null"
-      ]
-    },
     "timeline": {
       "items": {
         "$ref": "#/$defs/RunTimelineItemInspect"
       },
       "minItems": 1,
-      "type": [
-        "array",
-        "null"
-      ]
-    },
-    "tool_uses": {
-      "items": {
-        "$ref": "#/$defs/ToolUseInspect"
-      },
       "type": [
         "array",
         "null"

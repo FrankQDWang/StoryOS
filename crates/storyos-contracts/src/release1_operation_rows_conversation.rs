@@ -292,14 +292,6 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         Edit::MaxItems(12),
         &["/$defs/ProjectConversationRun/properties/plan"],
     ),
-    Patch(
-        Edit::MinItems(1),
-        &["/$defs/ProjectConversationRun/properties/subruns"],
-    ),
-    Patch(
-        Edit::MaxItems(4),
-        &["/$defs/ProjectConversationRun/properties/subruns"],
-    ),
     Patch(Edit::MaxItems(64), &["/properties/runs"]),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];

@@ -438,7 +438,7 @@ it("shows the labels above each bubble at the right, keeps the line breaks and a
   const listed = { ...skillsFixture.skills[0]!, description: "对话：小说对话的规则。" };
   const steered = { ...agentRunFixture, project_scope: scope, run_id: EARLIER, conversation_id: B, status: "completed",
     timeline: [{ kind: "steering_input", steering_input: { steering_input_id: STEERING, input_position: "1",
-      author_message: WORD, input_snapshot_id: null, model_attempt_id: null } }] };
+      author_message: WORD } }] };
   const panel = await openPanel({ runs: [current], stored: current, skills: [listed], history: [{ requestId: id("f33"),
     chapterId: CHAPTER, conversationId: B, runId: EARLIER, run: steered, message: LINES, status: "completed",
     result: "好的。", referenceLabels: [REFERENCE], skillNames: [listed.reference.name, "not-listed"],

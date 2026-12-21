@@ -41,7 +41,7 @@ afterEach(async () => {
 
 /** One Run read of the fake Server. */
 type Run = Omit<typeof agentRunFixture, "decision" | "results"> & { decision: object; results: AgentRunResultInspect[];
-  subruns?: object[] };
+  timeline?: object[] };
 
 /** A settled Run with an Advisory `text`, and with `results` when the Run has a result list. */
 function advisoryRun(runId: string, text: string, results: AgentRunResultInspect[] = []): Run {
@@ -262,7 +262,8 @@ it.each<[string, (text: string) => { runs: Run[]; result?: string }]>([
 });
 
 it("shows the Markdown of the conclusion of a Subrun in its drawer", async () => {
-  const run = { ...advisoryRun(RUN, "当前。"), subruns: [{ subrun_id: SUBRUN, title: "通读前文", state: "completed" }] };
+  const run = { ...advisoryRun(RUN, "当前。"),
+    timeline: [{ kind: "subrun", subrun: { subrun_id: SUBRUN, title: "通读前文", state: "completed" } }] };
   seed(run);
   const panel = await openPanel([run], { ...subrunFixture, project_scope: scope, subrun_id: SUBRUN,
     answer: "灯在**渡口**。" });

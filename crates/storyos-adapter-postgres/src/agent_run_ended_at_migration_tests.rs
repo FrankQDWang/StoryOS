@@ -69,19 +69,24 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
         .unwrap()
         .unwrap();
 
-    let tool_uses = run.tool_uses.clone().unwrap_or_default();
-    let expected: Vec<RunTimelineItem> = (rows.iter().zip(tool_uses.iter()))
-        .map(|(row, tool_use)| RunTimelineItem::ToolUse {
-            tool_call_id: row.get(/*idx*/ 0),
-            tool_use: tool_use.clone(),
+    // The Run Timeline has one Tool Use for each stored call, in the order of the calls.
+    let timeline = run.timeline.unwrap_or_default();
+    let calls: Vec<String> = (timeline.iter())
+        .filter_map(|item| match item {
+            RunTimelineItem::ToolUse { tool_call_id, .. } => Some(tool_call_id.clone()),
+            _ => None,
         })
         .collect();
     assert_eq!(
-        (run.status, tool_uses.len()),
-        (AgentRunStatus::Completed, 2)
+        (run.status, timeline.len(), calls),
+        (
+            AgentRunStatus::Completed,
+            2,
+            rows.iter().map(|row| row.get(/*idx*/ 0)).collect()
+        )
     );
     assert_eq!(
-        (run.started_at, run.ended_at, run.timeline),
-        (rows[0].get(/*idx*/ 1), None, Some(expected))
+        (run.started_at, run.ended_at),
+        (rows[0].get(/*idx*/ 1), None)
     );
 }

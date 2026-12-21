@@ -117,16 +117,20 @@ const TOOL_USE_KINDS: Record<ToolUseInspect["kind"], true> = {
 };
 const known = (use: ToolUseInspect) => Object.hasOwn(TOOL_USE_KINDS, use.kind);
 
+/** A record that this browser stored from a read before the Run Timeline. It has the two lists of that read (#2512). */
+type OldStoredRun = ShownRun & { tool_uses?: ToolUseInspect[]; subruns?: SubrunEntryInspect[] };
+
 /**
- * The steps and the Steering Inputs of the Run Timeline of `run`. A stored record with no list (a read before the list)
- * gives its Tool Uses, then its Subruns, and no Steering Input, until the read of the Run again (`readOldRuns`).
+ * The steps and the Steering Inputs of the Run Timeline of `run`. A stored record from before the Run Timeline gives its
+ * Tool Uses, then its Subruns, and no Steering Input, until the read of the Run again (`readOldRuns`).
  */
 function timelineParts(run: ShownRun): TimelinePart[] {
   if (run.timeline === undefined) {
+    const old: OldStoredRun = run;
     return [
-      ...(run.tool_uses ?? []).flatMap((use, index): WorkStep[] =>
+      ...(old.tool_uses ?? []).flatMap((use, index): WorkStep[] =>
         known(use) ? [{ kind: "tool_use", key: `tool-use:${index}`, use }] : []),
-      ...(run.subruns ?? []).map((subrun): WorkStep => ({ kind: "subrun", key: subrun.subrun_id, subrun })),
+      ...(old.subruns ?? []).map((subrun): WorkStep => ({ kind: "subrun", key: subrun.subrun_id, subrun })),
     ];
   }
   // A Server of a later release can give a kind that this client does not know. Such an item shows no line.

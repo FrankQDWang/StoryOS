@@ -6,7 +6,7 @@ import type { BrowserContext, Locator } from "playwright";
 import { expect } from "playwright/test";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { USER_A, drainLeftoverWork, inspectRun, prepare, runWorker, settleRun } from "./acceptance.ts";
+import { USER_A, drainLeftoverWork, inspectRun, prepare, runWorker, settleRun, timelineSubruns } from "./acceptance.ts";
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
 import { addChapter } from "./production-memory-settings-command.ts";
 import { send } from "./production-project-conversations-command.ts";
@@ -130,7 +130,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     await expect(line).toHaveAttribute("data-subrun-state", "working");
     await shown(line.locator(".work-state"), "进行中");
     await shown(line.locator(".work-text"), "子任务：读当前章");
-    const working = (await inspectRun(server.baseUrl, setup, delegated.runId)).subruns?.[0];
+    const working = timelineSubruns(await inspectRun(server.baseUrl, setup, delegated.runId))[0];
     assert.ok(working !== undefined && working.state === "working");
     const brief = (await getSubrun({ baseUrl: server.baseUrl, fetchImpl: setup.fetchImpl, projectId: project,
       subrunId: working.subrun_id })).brief;

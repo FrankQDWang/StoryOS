@@ -8,7 +8,8 @@ import { test } from "vitest";
 import { getProjectConversation, type GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
 import { message, run as admit } from "../support/agent-run-http.ts";
-import { createStory, drainLeftoverWork, inspectRun, serverForFile, settleHeld, settleRun, waitFor } from "../support/http-harness.ts";
+import { createStory, drainLeftoverWork, inspectRun, serverForFile, settleHeld, settleRun, timelineSubruns, waitFor,
+} from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 
 const server = serverForFile();
@@ -30,7 +31,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
     try {
       writeFileSync(hold, "hold");
       const worker = settleHeld({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold, STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" });
-      await waitFor(() => inspectRun(story.baseUrl, story, runId), (run) => run.subruns?.[0]?.state === "working");
+      await waitFor(() => inspectRun(story.baseUrl, story, runId), (run) => timelineSubruns(run)[0]?.state === "working");
       const sent = await story.send("steerAgentRun", { request: {
         command_schema: "storyos.command.steer-agent-run.request.v1", steer_agent_run_input: {
           conversation_id: conversationId, author_message: { text: "Keep the fog." }, ...story.binding() } },
@@ -64,7 +65,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
     const read = (index: number, number: number) => ({ kind: "tool_use", tool_call_id: calls[index], tool_use: {
       kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
       title: number === 1 ? "Chapter A" : "Fog" } });
-    const subrun = (state: string) => ({ kind: "subrun", subrun: { ...settled.subruns?.[0], state } });
+    const subrun = (state: string) => ({ kind: "subrun", subrun: { ...timelineSubruns(settled)[0], state } });
     const note = { kind: "work_note", tool_call_id: calls[0], text: NOTE };
     /** The Steering Input as an item of the Run Timeline, with the RunStep that read it, or with no reader. */
     type Reader = { snapshot: string | undefined; attempt: string | undefined } | "unread";

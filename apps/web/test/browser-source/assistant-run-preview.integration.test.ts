@@ -7,7 +7,7 @@ import type { GetAgentRunResponse } from "../../../../generated/typescript/story
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { pacedTextMoves } from "../../src/paced-text.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -220,7 +220,7 @@ it("shows the step that works as the live line, `正在处理…` when no step w
     const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船",
       ...(state === "done" ? { sources: [{ url: "https://example.org/boat", title: "渡船" }] } : {}) });
     const fetching = { kind: "web_fetch", state: "working", urls: ["https://example.org/a"] };
-    const uses = (tool_uses: object[]) => ({ tool_uses } as Partial<GetAgentRunResponse>);
+    const uses = (tool_uses: object[]) => ({ timeline: toolUseTimeline(tool_uses) } as Partial<GetAgentRunResponse>);
     // One working call of each Tool.
     const working = [read("working"), { kind: "keyword_search", state: "working", query: "Lin" },
       { kind: "hybrid_search", state: "working", question: "谁在等船？" }, { kind: "memory_read", state: "working" },

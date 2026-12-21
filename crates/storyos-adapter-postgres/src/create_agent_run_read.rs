@@ -191,9 +191,7 @@ pub(super) async fn load_agent_run(
         ),
         results: None,
         skill_uses: None,
-        tool_uses: None,
         plan: None,
-        subruns: None,
         timeline: None,
         run_preview: None,
         model,
@@ -240,9 +238,7 @@ pub(super) async fn load_agent_run(
             &shown.subruns,
             &record.steering_inputs,
         )?);
-        record.tool_uses = Some(super::read_groups::tool_use_list(shown.tool_uses));
         record.plan = shown.plan;
-        record.subruns = super::read_groups::subrun_list(shown.subruns);
         record.run_preview = current.run_preview;
     }
     Box::pin(super::read_groups::answer_reads(

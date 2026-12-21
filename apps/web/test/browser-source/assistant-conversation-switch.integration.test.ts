@@ -412,10 +412,9 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
     plan: [{ text: "Read the chapter.", status: "completed" }],
     skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
-    subruns: [subrun], tool_uses: [search], timeline: [{ kind: "subrun", subrun },
-      { kind: "tool_use", tool_call_id: id("eb4"), tool_use: search }, { kind: "steering_input", steering_input: {
-        steering_input_id: id("eb3"), input_position: "1", author_message: "Shorter, please.", input_snapshot_id: null,
-        model_attempt_id: null } }] };
+    timeline: [{ kind: "subrun", subrun }, { kind: "tool_use", tool_call_id: id("eb4"), tool_use: search },
+      { kind: "steering_input", steering_input: { steering_input_id: id("eb3"), input_position: "1",
+        author_message: "Shorter, please." } }] };
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
@@ -465,18 +464,18 @@ it("shows the time of each Run row of an opened Conversation below its answer, a
   });
 
 // ADR 0143: the row of a Run gives its Run Timeline, its start time, and its end time, so an earlier turn of an opened
-// Conversation has the groups and the time of the work of its Run read. A row from before the Run Timeline has its
-// steps as one folded group and no time.
+// Conversation has the groups and the time of the work of its Run read. A Run that ended before the end time was stored
+// has no end time, and its steps show no time.
 it("shows the groups and the time of the work of each row of an opened Conversation", async () => {
   const [first, second] = RUNS.slice(0, 2).map((stored) => stored.runId) as [string, string];
   const read = { kind: "chapter_read", state: "done", number: 1, chapter_id: CHAPTER, title: "渡口" };
   const search = { kind: "web_search", state: "done", query: "明代渡船" };
   // A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
-  const input = { steering_input_id: id("ec2"), input_position: "1", author_message: "Shorter, please.",
-    input_snapshot_id: id("ec4"), model_attempt_id: id("ec5") };
+  // The row gives no snapshot and no Model Attempt of the input (#2512).
+  const input = { steering_input_id: id("ec2"), input_position: "1", author_message: "Shorter, please." };
   const panel = await openPanel({ conversations: [A], shown: {
-    [first]: { tool_uses: [read] },
-    [second]: { tool_uses: [read, search], ended_at: "2026-11-27T09:31:12.000Z", timeline: [
+    [first]: { timeline: [{ kind: "tool_use", tool_call_id: id("ec4"), tool_use: read }] },
+    [second]: { ended_at: "2026-11-27T09:31:12.000Z", timeline: [
       { kind: "tool_use", tool_call_id: id("ec1"), tool_use: read },
       { kind: "steering_input", steering_input: input },
       { kind: "tool_use", tool_call_id: id("ec3"), tool_use: search }] } } });

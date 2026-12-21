@@ -10,10 +10,10 @@ use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
     AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect,
     PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, ProjectScope,
-    ReferenceRecoveryInspect, RunTimelineItem, SubrunEntry, UnknownCreateSuccessorInspect,
+    ReferenceRecoveryInspect, RunTimelineItem, UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
-use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
+use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse};
 
 use crate::agent_run_results::CallResult;
 use crate::agent_run_successor::SuccessorSelection;
@@ -90,16 +90,6 @@ pub(super) fn timeline(
     Ok(storyos_application::run_timeline(
         notes, tool_uses, subruns, &inputs,
     ))
-}
-
-/// The Tool Uses of `placed`, in the order of their calls.
-pub(super) fn tool_use_list(placed: Vec<PlacedToolUse>) -> Vec<ToolUse> {
-    placed.into_iter().map(|placed| placed.tool_use).collect()
-}
-
-/// The Subrun Requests of `placed` in the order of their calls, or `None` when there is none.
-pub(super) fn subrun_list(placed: Vec<PlacedSubrun>) -> Option<Vec<SubrunEntry>> {
-    (!placed.is_empty()).then(|| placed.into_iter().map(|placed| placed.entry).collect())
 }
 
 /// The first group: each read of the Run `run_id` that needs only the Run ID or the

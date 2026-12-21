@@ -39,10 +39,12 @@ fn with_subrun(
     state: contracts::SubrunStateInspect,
 ) -> contracts::GetAgentRunResponse {
     let mut run = answer(status);
-    run.subruns = Some(vec![contracts::SubrunEntryInspect {
-        subrun_id: SUBRUN_ID.to_owned(),
-        title: "A Subrun".to_owned(),
-        state,
+    run.timeline = Some(vec![contracts::RunTimelineItemInspect::Subrun {
+        subrun: contracts::SubrunEntryInspect {
+            subrun_id: SUBRUN_ID.to_owned(),
+            title: "A Subrun".to_owned(),
+            state,
+        },
     }]);
     run
 }

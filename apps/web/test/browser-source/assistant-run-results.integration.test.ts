@@ -7,7 +7,7 @@ import artifactFixture from "../../../../generated/golden-wire/storyos-public-re
 import { COPY_REFUSED_SENTENCE, answerCopyText } from "../../src/answer-actions.tsx";
 import { NO_RESULT_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { inActEnvironment, openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { inActEnvironment, openPanelHost, seedProseRequest, toolUseTimeline } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
@@ -48,14 +48,15 @@ const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
 // The Tool Uses of a settled turn are in a folded group above its first result (ADR 0143): one line for each done call of
 // each kind.
-const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 },
+const WITH_USES = { ...WITH_SKILLS, timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin",
+  matches: 2 },
   { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 1 },
   { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" },
   { kind: "memory_read", state: "done", title: "铜铃" },
   { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
   { kind: "skill_load", state: "done", skill: "internal-comms" },
   { kind: "web_search", state: "done", query: "明代渡船", sources: [{ url: "https://example.org/boat", title: "渡船" }] },
-  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }] };
+  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }]) };
 const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
   "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
   "打开了网页「example.org、tide.example.net」"];
@@ -170,7 +171,8 @@ it.each([
 // A search by meaning that settled with the exact-term list only, because the embedding request gave no vector, has
 // the same entry (ADR 0119). The Agent got a result, so the turn shows the line in its fold and no error.
 it("shows the line of a search by meaning with no error, in the current turn and in a history turn", async () => {
-  const uses = { tool_uses: [{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？", passages: 1 }] };
+  const uses = { timeline: toolUseTimeline([{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？",
+    passages: 1 }]) };
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d44", [answer]), ...uses };
   const current = { ...completedRun("018f0000-0000-7001-8000-000000000d45", [answer]), ...uses };
   await inActEnvironment(async () => {
@@ -370,7 +372,7 @@ it("reads an earlier Run of a stored record from before the entry identity from 
 // the bubble of its Steering Input then shows at its place in the work.
 it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
   const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
-    author_message: "短一点。", input_snapshot_id: null, model_attempt_id: null };
+    author_message: "短一点。" };
   const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]),
     steering_inputs: [input] };
   const served = { ...completedRun(stored.run_id, [answer]),
@@ -590,8 +592,8 @@ it.each([
 
 // After the Run settles, the step of a read of an entry that the answer used is in the memory line (ADR 0131).
 it("folds no step line of a read of an entry that the answer used", async () => {
-  const reads = { tool_uses: [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
-    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }] };
+  const reads = { timeline: toolUseTimeline([{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: BELL },
+    { kind: "memory_read", state: "done", title: "林舟", memory_entry_id: LIN }]) };
   const run = { ...completedRun("018f0000-0000-7001-8000-000000000d6a", [used(BELL, "foreshadowing", "铜铃", 2),
     answer]), ...reads };
   await inActEnvironment(async () => {
@@ -613,9 +615,9 @@ it("copies each answer as the page shows it, with its results and no step, Skill
   async () => {
   // The author stopped the earlier Run after a change of a Memory entry and a Proposal settled.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d55", [change, proposal]), status: "cancelled",
-    decision: { kind: "absent" }, tool_uses: WITH_USES.tool_uses };
+    decision: { kind: "absent" }, timeline: WITH_USES.timeline };
   const current = { ...completedRun(ALL.run_id, [research, create, proposal, LIST_ANSWER]),
-    skill_uses: WITH_SKILLS.skill_uses, tool_uses: WITH_USES.tool_uses };
+    skill_uses: WITH_SKILLS.skill_uses, timeline: WITH_USES.timeline };
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current);
     try {
@@ -732,8 +734,8 @@ it("folds the steps of a settled Run into one line with their counts above its r
   // The model refused the earlier Run after one step: its sentence stays out of the fold, and it has no 复制.
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d58", []), status: "refused",
     decision: { kind: "execution_refused", capability: "destination_refused" },
-    tool_uses: [{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }] };
-  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), tool_uses: WITH_USES.tool_uses };
+    timeline: toolUseTimeline([{ kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" }]) };
+  const current = { ...completedRun("018f0000-0000-7001-8000-000000000d59", [answer]), timeline: WITH_USES.timeline };
   const noStep = completedRun("018f0000-0000-7001-8000-000000000d5a", [answer]);
   await inActEnvironment(async () => {
     const panel = await renderTurns(earlier, current, { result: REFUSED_SENTENCE });
@@ -787,7 +789,7 @@ it.each([
   ["was refused", { status: "refused", results: [], decision: { kind: "execution_refused",
     capability: "destination_refused" } }],
   ["was stopped after a search only", { status: "cancelled", results: [], decision: { kind: "absent" },
-    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }] }],
+    timeline: toolUseTimeline([{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 }]) }],
 ] as const)("gives the last turn whose Run %s no 复制, and shows the row of the earlier answer only at hover",
   async (name, fields) => {
     const earlier = completedRun("018f0000-0000-7001-8000-000000000d5f", [answer]);

@@ -9,7 +9,7 @@ import { test } from "vitest";
 import { listMemoryEntries, listResearchSources } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { stopStoryOSServer as stopRealServer, queryStoryOSPostgres as queryPostgres } from "../support/node-integration.ts";
 import { PROSE, TestServer, admitRun, createStory, drainLeftoverWork, freshNamespace, id, inspectRun, postRun,
-  prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, waitFor } from "../support/http-harness.ts";
+  prepare, runRequest, settleHeld, settleOnce, settleRun, startServer, timelineToolUses, waitFor } from "../support/http-harness.ts";
 import { fakeExaMcp } from "../support/research-journey-fakes.ts";
 
 const ADVISORY = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
@@ -133,7 +133,7 @@ test("the Run read of a Project gives only the Memory writes of its own Run, als
     const finishDecision = await queryPostgres(`SELECT decision_id::text FROM storyos.tool_calls
       WHERE run_id = '${usedRun.run_id}'::uuid AND function_name = 'finish'`);
     assert.deepEqual([usedRun.results?.filter((result) => result.kind === "memory_use"),
-      usedRun.tool_uses?.filter((use) => use.kind === "memory_read")], [
+      timelineToolUses(usedRun).filter((use) => use.kind === "memory_read")], [
       [{ kind: "memory_use", decision_id: finishDecision, memory_entry_id: entry?.memory_entry_id, entry_type: "other",
         title: "铜铃", sentence: "铜铃会再出现。", sentence_number: 1, current: true }],
       [{ kind: "memory_read", state: "done", title: "铜铃", memory_entry_id: entry?.memory_entry_id }],

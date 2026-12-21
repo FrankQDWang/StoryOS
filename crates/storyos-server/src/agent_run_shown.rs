@@ -21,15 +21,18 @@ pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::S
     })
 }
 
-/// No field when the Run has no Tool Use (ADR 0119).
-pub(super) fn tool_uses(uses: Option<Vec<ToolUse>>) -> Option<Vec<contracts::ToolUseInspect>> {
-    uses.filter(|uses| !uses.is_empty())
-        .map(|uses| uses.into_iter().map(tool_use).collect())
+/// The read that gives a Run Timeline. A Steering Input of the row of the Conversation read has
+/// only the fields that the panel shows (#2512).
+#[derive(Clone, Copy)]
+pub(super) enum TimelineRead {
+    Run,
+    ConversationRow,
 }
 
 /// No field when the Run has no item.
 pub(super) fn timeline(
     items: Option<Vec<RunTimelineItem>>,
+    read: TimelineRead,
 ) -> Option<Vec<contracts::RunTimelineItemInspect>> {
     let items: Vec<_> = (items?.into_iter())
         .map(|item| match item {
@@ -42,7 +45,7 @@ pub(super) fn timeline(
             },
             RunTimelineItem::SteeringInput(input) => {
                 contracts::RunTimelineItemInspect::SteeringInput {
-                    steering_input: steering_input(input),
+                    steering_input: steering_input(input, read),
                 }
             }
             RunTimelineItem::Subrun(entry) => contracts::RunTimelineItemInspect::Subrun {
@@ -154,19 +157,17 @@ pub(super) fn plan(steps: Option<Vec<PlanStep>>) -> Option<Vec<contracts::PlanSt
     })
 }
 
-pub(super) fn subruns(
-    entries: Option<Vec<SubrunEntry>>,
-) -> Option<Vec<contracts::SubrunEntryInspect>> {
-    entries.map(|entries| entries.into_iter().map(subrun).collect())
-}
-
-fn steering_input(input: AgentRunSteeringInspect) -> contracts::AgentRunSteeringInspect {
+fn steering_input(
+    input: AgentRunSteeringInspect,
+    read: TimelineRead,
+) -> contracts::AgentRunSteeringInspect {
+    let run_read = matches!(read, TimelineRead::Run);
     contracts::AgentRunSteeringInspect {
         steering_input_id: input.steering_input_id,
         input_position: input.input_position,
         author_message: input.author_message,
-        input_snapshot_id: input.input_snapshot_id,
-        model_attempt_id: input.model_attempt_id,
+        input_snapshot_id: input.input_snapshot_id.filter(|_| run_read),
+        model_attempt_id: input.model_attempt_id.filter(|_| run_read),
     }
 }
 

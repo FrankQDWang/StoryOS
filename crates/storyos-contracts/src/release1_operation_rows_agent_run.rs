@@ -547,8 +547,6 @@ const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
     ),
     Patch(Edit::MinItems(1), &["/properties/plan"]),
     Patch(Edit::MaxItems(12), &["/properties/plan"]),
-    Patch(Edit::MinItems(1), &["/properties/subruns"]),
-    Patch(Edit::MaxItems(4), &["/properties/subruns"]),
     Patch(UUID, &["/$defs/SubrunEntryInspect/properties/subrun_id"]),
     Patch(Edit::MinItems(1), &["/properties/timeline"]),
     Patch(

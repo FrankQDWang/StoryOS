@@ -5,7 +5,7 @@ import type { BrowserContext } from "playwright";
 import { expect } from "playwright/test";
 
 import { getSubrun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { USER_A, drainLeftoverWork, prepare, settleRun } from "./acceptance.ts";
+import { USER_A, drainLeftoverWork, prepare, settleRun, timelineSubruns } from "./acceptance.ts";
 import { startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
 import { send } from "./production-project-conversations-command.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
@@ -43,9 +43,10 @@ export async function verifyProductionSubrunJourney(context: BrowserContext): Pr
     const { runId } = await send(page, SCRIPT);
     const run = await settleRun(server.baseUrl, setup, runId);
     assert.equal(run.status, "completed");
-    assert.equal(run.subruns?.length, 1);
+    const subruns = timelineSubruns(run);
+    assert.equal(subruns.length, 1);
     const subrun = await getSubrun({ baseUrl: server.baseUrl, fetchImpl: setup.fetchImpl, projectId: setup.projectId,
-      subrunId: run.subruns[0]!.subrun_id });
+      subrunId: subruns[0]!.subrun_id });
     assert.ok(subrun.state === "completed" && subrun.answer !== undefined && subrun.answer.length > 0);
 
     // An event of the Run Watch brings the folded line of the ended Run, which opens to the Subrun line (ADR 0143).

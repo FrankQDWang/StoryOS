@@ -9,7 +9,7 @@ use crate::release1_agent_run::{
     AgentRunResultInspect, AgentRunStatus, OptionalDecisionInspect,
     OptionalUnknownCreateSuccessorInspect,
 };
-use crate::{PlanStepInspect, SkillUseInspect, SubrunEntryInspect, ToolUseInspect};
+use crate::{PlanStepInspect, SkillUseInspect};
 
 pub const LIST_PROJECT_CONVERSATIONS_REQUEST_SCHEMA_ID: &str =
     "storyos.query.project-conversations.request.v1";
@@ -136,13 +136,7 @@ pub struct ProjectConversationRun {
     pub skill_uses: Option<Vec<SkillUseInspect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub tool_uses: Option<Vec<ToolUseInspect>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub plan: Option<Vec<PlanStepInspect>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub subruns: Option<Vec<SubrunEntryInspect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,

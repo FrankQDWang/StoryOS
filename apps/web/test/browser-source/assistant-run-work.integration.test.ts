@@ -208,8 +208,10 @@ it.each([
     await expect.poll(groups).toEqual([{ line, live: false, open: "false", lines: null }]);
   });
 
-// A Run from before the Run Timeline has no list: its Tool Uses, then its Subruns, are one folded group with no time.
-it("shows the steps of a Run from before the Run Timeline as a folded group", async () => {
+// A record that this browser stored before the Run Timeline has the two lists of the Run read of that release and no
+// Run Timeline (#2512). Until the read of the Run again, its Tool Uses, then its Subruns, are one folded group with no
+// time. The fake read gives that record, because the panel shows each Run of an exchange from the same data.
+it("shows the steps of a stored Run from before the Run Timeline as a folded group", async () => {
   const { give } = await sendMessage();
   give({ status: "completed", decision: settled, results: [answer],
     tool_uses: [chapter(0x41).tool_use, keyword(0x42).tool_use],
