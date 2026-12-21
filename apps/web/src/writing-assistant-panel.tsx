@@ -44,7 +44,7 @@ import { shownSkillName } from "./skill-selection.ts";
 import type { ProjectReads } from "./project-reads.ts";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { SymbolButton } from "./symbol-button.tsx";
-import { ClockSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
+import { ClockSymbol, MoveDownSymbol, PlusSymbol, ReferenceSymbol, SkillSymbol } from "./ui-symbols.tsx";
 
 const RESULT_LOADING_SENTENCE = "正在读取结果…";
 
@@ -223,6 +223,9 @@ export function WritingAssistantPanel({
   // bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
   const follower = useRef<ReturnType<typeof followView>>(undefined);
+  // True while the view does not follow the end and the end is below it: the button 回到底部 shows (ADR 0148).
+  const [endBelow, setEndBelow] = useState(false);
+  const placeEnd = useRef(() => {});
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
@@ -237,7 +240,13 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
+    placeEnd.current = () => setEndBelow(view.getClientRects().length > 0 && !followNewest.current
+      && view.scrollHeight - view.scrollTop - view.clientHeight >= 2);
     const placePin = () => placeQuestionPin(view);
+    const scrolled = () => {
+      placePin();
+      placeEnd.current();
+    };
     // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
     const follow = followView(view, followNewest);
     follower.current = follow;
@@ -250,21 +259,21 @@ export function WritingAssistantPanel({
     const changedContent = () => {
       watch();
       if (!reveal(view) && followNewest.current) follow.toEnd(pacedTextMoves());
-      placePin();
+      scrolled();
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
     const changed = new MutationObserver((records) => {
       const pin = view.querySelector("[data-question-pin]");
       if (!records.every((record) => pin?.contains(record.target))) changedContent();
     });
-    view.addEventListener("scroll", placePin);
+    view.addEventListener("scroll", scrolled);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
     resized.observe(view);
     watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
-      view.removeEventListener("scroll", placePin);
+      view.removeEventListener("scroll", scrolled);
       follow.dispose();
       follower.current = undefined;
     };
@@ -284,6 +293,7 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+    placeEnd.current();
   }, [collapsed]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
@@ -666,6 +676,17 @@ export function WritingAssistantPanel({
             ? <p role="status">正在打开对话…</p> : null
             : status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
+        {endBelow ? <div className="assistant-to-end-place">
+          <SymbolButton className="assistant-to-end" name="回到底部" onClick={(event) => {
+            const focused = document.activeElement === event.currentTarget;
+            followNewest.current = true;
+            follower.current?.toEnd(true);
+            setEndBelow(false);
+            // The button goes, so the keyboard goes on in the message field.
+            if (focused) conversationView.current?.parentElement
+              ?.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')?.focus();
+          }}><MoveDownSymbol /></SymbolButton>
+        </div> : null}
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy}
           starting={sending || started} current={reference} run={run} regenerable={regenerable}

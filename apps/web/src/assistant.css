@@ -48,6 +48,9 @@
   overflow-anchor: none;
   padding-bottom: 56px;
 }
+/* The button 回到底部 floats over the conversation, 16 px above the composer and in the middle (ADR 0148). */
+.assistant-to-end-place { position: relative; z-index: 2; height: 0; }
+.assistant-to-end { position: absolute; bottom: 8px; left: 50%; display: grid; place-items: center; width: 28px; height: 28px; margin-left: -14px; padding: 0; border: 0; border-radius: var(--radius-round); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--muted); cursor: pointer; }
 
 .assistant-exchange {
   padding: 26px 28px 8px;
