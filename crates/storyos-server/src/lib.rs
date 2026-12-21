@@ -21,6 +21,10 @@ use uuid::Uuid;
 mod accept_proposal;
 mod acknowledgement_hold;
 mod agent_run_shown;
+#[cfg(unix)]
+mod agent_trace;
+#[cfg(unix)]
+pub use agent_trace::router_with_agent_trace;
 mod author_edit;
 mod author_edit_outcome;
 mod cancel_agent_run;

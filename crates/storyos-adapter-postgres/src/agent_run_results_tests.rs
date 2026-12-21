@@ -216,6 +216,41 @@ async fn a_run_cancelled_after_a_settled_write_gives_the_write() {
         .unwrap()
         .get(/*idx*/ 0);
 
+    let trace = async || {
+        let summary = store
+            .agent_trace_summary(&scope, &run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let task = summary.task;
+        (
+            summary.state,
+            task.assessment,
+            task.outcome,
+            task.evidence,
+            task.result_kinds,
+        )
+    };
+    let expected = |evidence| {
+        (
+            storyos_core::AgentRunStatus::Cancelled,
+            storyos_core::AgentTraceAssessment::Cancelled,
+            "cancelled",
+            evidence,
+            vec!["memory_write"],
+        )
+    };
+    assert_eq!(trace().await, expected("available"));
+    // Removing the Tool result does not remove the version that the Run read gives below.
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET result_text = NULL, result_digest = NULL, result_bytes = NULL
+              WHERE run_id = $1::text::uuid AND function_name = 'write_memory'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    assert_eq!(trace().await, expected("missing"));
     assert_eq!(
         (
             status.as_str(),

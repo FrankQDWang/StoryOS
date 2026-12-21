@@ -692,6 +692,42 @@ async fn each_background_run_sends_the_default_effort_of_its_registration() {
     let create = character("林舟", "林舟是渡口的船夫。");
     consolidate(&store, &admin, &scope, &source, &[create]).await;
     run_intent(&store, &admin, &scope).await;
+    let page = store
+        .agent_trace_candidates(&scope, crate::AgentTraceSelection::Page { after: None })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.len(), 4);
+    for run in page {
+        if run.kind == storyos_core::AgentRunKind::Author {
+            continue;
+        }
+        let calls = store
+            .agent_trace_calls(&scope, &run.run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        let task = calls.background.unwrap();
+        assert_eq!(
+            task.background_effect(calls.kind),
+            Some(match run.kind {
+                storyos_core::AgentRunKind::MemoryCapture => "memory_observations",
+                storyos_core::AgentRunKind::MemoryConsolidation => "memory_write",
+                storyos_core::AgentRunKind::IntentPass => "character_intent",
+                _ => unreachable!(),
+            })
+        );
+        assert!(calls.calls.iter().all(|call| call.tool.effect().is_none()));
+        let steps = store
+            .agent_trace_steps(&scope, &run.run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (steps.kind, steps.initial, steps.attempts.is_empty()),
+            (run.kind, false, false)
+        );
+    }
     let efforts = json_of(
         &admin,
         "SELECT jsonb_agg(jsonb_build_array(run.run_kind, run.reasoning_effort,

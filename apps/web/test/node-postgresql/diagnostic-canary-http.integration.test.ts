@@ -121,7 +121,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
     const editRequest: ApplyAuthorEditRequest = {
       command_schema: "storyos.command.apply-author-edit.request.v2",
       ...BINDING,
-      correlation_id: id("15"),
+      correlation_id: id("05"),
       editor_session_id: session.editor_session.editor_session_id,
       chapter_id: session.base_snapshot.chapter_id,
       expected_authoritative_revision_id: session.base_snapshot.authoritative_head_revision_id,
@@ -167,7 +167,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
     await stopRealServer(server);
   }
   const output = stderr();
-  assertNoCanary(output, [title, text, query, secret, applicationName, databaseUrl]);
+  assertNoCanary(output, [title, text, query, secret, applicationName, databaseUrl, id("05")]);
   const lines = diagnosticLines(output);
   assert.deepEqual(lines.filter((line) => !line.target.startsWith("storyos")), []);
   const requests = closedSpans(lines, "request_span");
@@ -182,7 +182,7 @@ test("the Diagnostic Projection of HTTP requests holds no author text and no sec
   assert.ok(requests.every((line) => typeof line.span?.status === "number"), output);
   // The Author Edit admits and settles in one span, and its exact retry replays the stored identifiers.
   const edits = closedSpans(lines, "admit_and_settle")
-    .filter((line) => line.span?.correlation_id === id("15"));
+    .filter((line) => line.span?.command_id === editCommandId);
   assert.deepEqual(
     edits.map((line) => [line.span?.outcome, line.span?.command_id]),
     [["authoritative_applied", editCommandId], ["replayed", editCommandId]],

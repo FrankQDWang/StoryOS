@@ -1,5 +1,6 @@
 //! The Model Gateway: the only owner of the dispatch order for model destination requests.
 
+use crate::diagnostics::RunReference;
 use crate::model_gateway_ports::{
     CommittedCancellation, ContractFaultObserver, ContractFaultPoint, CreatePurpose,
     DestinationRequest, DispatchRecord, GatewayClock, ModelDispatchStore, ModelProviderAdapter,
@@ -15,7 +16,7 @@ use crate::tool_gateway_ports::{
 };
 use crate::{
     ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, DiagnosticField, DiagnosticId,
-    EmbeddingDispatchStore, EmbeddingProviderAdapter,
+    ElapsedMicros, EmbeddingDispatchStore, EmbeddingProviderAdapter, SqlState,
 };
 
 /// Gets the next work, prepares, claims, exchanges with no open transaction, and records,
@@ -73,7 +74,9 @@ pub async fn complete_agent_run_with_destinations(
         store,
         adapter: embeddings,
     };
-    run(store, adapter, tools, &embeddings, observer, clock, claim).await
+    run(store, adapter, tools, &embeddings, observer, clock, claim)
+        .await
+        .map_err(|error| error.at_claim(claim, RunReference::RunOnly))
 }
 
 async fn run(
@@ -162,7 +165,9 @@ async fn run_subrun(
         store, adapter, tools, embeddings, observer, clock, &subrun,
     ));
     match renew_or_drop(store, clock, claim, subrun_work).await {
-        Some(result) => result.map(|_settled| ()),
+        Some(result) => result
+            .map(|_settled| ())
+            .map_err(|error| error.at_claim(&subrun, RunReference::RunOnly)),
         None => Err(CompleteAgentRunError::StaleFence),
     }
 }
@@ -184,12 +189,37 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
         run_id = DiagnosticId(&self.claim.run_id).diagnostic(),
         request_kind = RequestKind(&request).diagnostic(),
         adapter = request.route().adapter.kind().diagnostic(),
+        model_attempt_id = tracing::field::Empty,
+        elapsed_us = tracing::field::Empty,
+        outcome = tracing::field::Empty,
+        sql_state = tracing::field::Empty,
         observation = tracing::field::Empty,
         usage = tracing::field::Empty,
         input_tokens = tracing::field::Empty,
         output_tokens = tracing::field::Empty,
     ))]
     async fn dispatch(
+        &self,
+        request: DestinationRequest,
+    ) -> Result<Option<CommittedCancellation>, CompleteAgentRunError> {
+        let started = std::time::Instant::now();
+        if let RequestAttempt::Claimed(dispatch) = request.attempt() {
+            tracing::Span::current().record(
+                "model_attempt_id",
+                RunReference::Dispatched(dispatch).diagnostic(),
+            );
+        }
+        let result = self.send(request).await;
+        tracing::Span::current()
+            .record("elapsed_us", ElapsedMicros(started.elapsed()).diagnostic());
+        if let Err(error) = &result {
+            tracing::Span::current().record("outcome", error.diagnostic());
+            tracing::Span::current().record("sql_state", SqlState(error).diagnostic());
+        }
+        result
+    }
+
+    async fn send(
         &self,
         request: DestinationRequest,
     ) -> Result<Option<CommittedCancellation>, CompleteAgentRunError> {
@@ -212,7 +242,16 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                             request: &request,
                         },
                     )
-                    .await?;
+                    .await
+                    .map_err(|error| {
+                        let reference = RunReference::refused(&request);
+                        if matches!(request.attempt(), RequestAttempt::New) {
+                            tracing::Span::current()
+                                .record("model_attempt_id", reference.diagnostic());
+                        }
+                        error.at_claim(claim, reference)
+                    })?;
+                tracing::Span::current().record("outcome", "recorded");
                 return Ok(None);
             }
         };
@@ -224,15 +263,20 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                     .await?
                 else {
                     tracing::Span::current().record("observation", "work_changed");
+                    tracing::Span::current().record("outcome", "not_claimed");
                     return Ok(None);
                 };
+                tracing::Span::current().record(
+                    "model_attempt_id",
+                    RunReference::Dispatched(&dispatch).diagnostic(),
+                );
                 observer.reached(ContractFaultPoint::DispatchClaimed).await;
                 dispatch
             }
         };
         let mut sink = GatewaySink::new(store, observer, clock, claim, &dispatch);
         let exchange = adapter.exchange(prepared.prepared, &mut sink);
-        let observation = renew_while(store, clock, claim, exchange).await;
+        let observation = renew_while(store, clock, claim, &dispatch, exchange).await;
         record_observation(&observation);
         let cancellation = sink.finish().await;
         store
@@ -244,7 +288,9 @@ impl<S: ModelDispatchStore, A: ModelProviderAdapter, O: ContractFaultObserver, C
                     observation,
                 },
             )
-            .await?;
+            .await
+            .map_err(|error| error.at_claim(claim, RunReference::Dispatched(&dispatch)))?;
+        tracing::Span::current().record("outcome", "recorded");
         if let DestinationRequest::Create(create) = &request
             && create.purpose == CreatePurpose::CompactionSummary
         {

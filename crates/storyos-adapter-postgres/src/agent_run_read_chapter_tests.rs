@@ -160,6 +160,26 @@ async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now
         .await
         .unwrap();
 
+    // Equal arguments can give different Chapters. An earlier window cannot supply a match.
+    let trace = async |after| {
+        store
+            .agent_trace_evidence(&scope, &run_id, /*right*/ None, after)
+            .await
+            .unwrap()
+            .unwrap()
+            .views
+            .remove(0)
+            .calls
+            .calls
+    };
+    let all = trace(None).await;
+    assert_eq!(all[1].same_read_as, None);
+    assert_eq!(all[2].same_read_as.as_ref(), Some(&all[0].tool_call_id));
+    assert_eq!(all[3].same_read_as.as_ref(), Some(&all[1].tool_call_id));
+    let next = trace(Some(0)).await;
+    assert_eq!(next[0].tool_call_id, all[2].tool_call_id);
+    assert!(next.iter().all(|call| call.same_read_as.is_none()));
+
     let new_head = read_head(&admin, &chapter_a).await;
     let fog_head = read_head(&admin, &fog).await;
     assert_ne!(new_head, first_head);
@@ -186,6 +206,36 @@ async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now
             ]
         ])
     );
+
+    // One decision can have more matching reads than the explanation can show.
+    let message = format!("SCRIPT:read_chapter {}", ["1"; 17].join(","));
+    let many = admitted(
+        &store,
+        &scope,
+        &chapter_a,
+        "170",
+        &message,
+        ConversationSelection::New,
+    )
+    .await;
+    complete(&store, &admin, &scope, &many).await;
+    let page = store
+        .agent_trace_evidence(&scope, &many, /*right*/ None, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap()
+        .views
+        .remove(0)
+        .calls;
+    assert_eq!(page.calls.len(), 16);
+    assert_eq!(page.next.as_ref(), Some(&page.calls[15].tool_call_id));
+    let rest = store
+        .agent_trace_calls(&scope, &many, page.next.as_deref())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rest.calls[0].call_position, 16);
+    assert!(rest.calls[0].same_read_as.is_none());
 }
 
 #[tokio::test]
@@ -253,6 +303,20 @@ async fn a_full_input_after_an_expired_reference_sends_each_read_output_again() 
     let run_id = admitted(&store, &scope, &chapter_a, "178", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
+    let page = store
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [_, rejected, rebuilt] = page.attempts.as_slice() else {
+        panic!("expected a full request after the rejection");
+    };
+    assert_eq!(
+        (rejected.role.as_str(), rebuilt.position, rebuilt.rebuilt),
+        ("rejected_create", 1, Some(true))
+    );
+    assert_eq!(rebuilt.rebuilt_after.as_ref(), Some(&rejected.attempt_id));
+
     let revision = read_head(&admin, &chapter_a).await;
     let text = read_text(1, ("Chapter A", &chapter_a, &revision), &["Rain."]);
     let read = json!([
@@ -276,6 +340,31 @@ async fn a_full_input_after_an_expired_reference_sends_each_read_output_again() 
             [["data_only", "ok"]],
             [["manuscript_read_result", ids[0], "exact_required"]]
         ])
+    );
+
+    // A rejection at the same position is insufficient without its binding.
+    admin
+        .execute(
+            "UPDATE storyos.model_attempts
+                SET payload = payload #- '{continuation,prior_continuation_binding_id}'
+              WHERE model_attempt_id = $1::text::uuid",
+            &[&rejected.attempt_id],
+        )
+        .await
+        .unwrap();
+    let gap = store
+        .agent_trace_steps(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let unlinked = gap
+        .attempts
+        .iter()
+        .find(|item| item.attempt_id == rebuilt.attempt_id)
+        .unwrap();
+    assert_eq!(
+        (unlinked.rebuilt, unlinked.rebuilt_after.as_ref()),
+        (None, None)
     );
 }
 

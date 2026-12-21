@@ -82,4 +82,95 @@ async fn the_retrieved_response_replaces_a_stream_call_that_the_finish_rule_keep
         )
     );
     assert_eq!(served.await.unwrap().len(), count);
+
+    let last = store
+        .agent_trace_steps(&scope, &run_id, Some(22))
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, retrieval] = last.attempts.as_slice() else {
+        panic!("expected the original and its Retrieve")
+    };
+    let read = async |id: &str| {
+        store
+            .agent_trace_item(&scope, &run_id, id, crate::AgentTraceItem::OutputText(1))
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+    };
+    let both = async || {
+        (
+            read(&original.attempt_id).await,
+            read(&retrieval.attempt_id).await,
+        )
+    };
+    assert_eq!(
+        both().await,
+        (
+            Some("Mara waits.".to_owned()),
+            Some("Mara waits.".to_owned())
+        )
+    );
+    // The same selected text is on both Attempts. Neither copy can bypass a restriction.
+    for attempt in [original, retrieval] {
+        admin.execute("UPDATE storyos.model_attempts SET payload = payload || '{\"covered_copy_restricted\":true}'
+            WHERE model_attempt_id = $1::text::uuid", &[&attempt.attempt_id]).await.unwrap();
+        assert_eq!(both().await, (None, None));
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = payload - 'covered_copy_restricted'
+            WHERE model_attempt_id = $1::text::uuid",
+                &[&attempt.attempt_id],
+            )
+            .await
+            .unwrap();
+    }
+    for (attempt, damage) in [
+        (original, "payload - 'wire'"),
+        (retrieval, "payload - 'wire'"),
+        (
+            retrieval,
+            "jsonb_set(payload, '{original_model_attempt_id}', to_jsonb(gen_random_uuid()))",
+        ),
+        (retrieval, "payload #- '{items,1,text}'"),
+        (retrieval, "'null'::jsonb"),
+    ] {
+        let old: String = admin
+            .query_one(
+                "SELECT payload::text FROM storyos.model_attempts
+            WHERE model_attempt_id = $1::text::uuid",
+                &[&attempt.attempt_id],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        admin
+            .execute(
+                &format!(
+                    "UPDATE storyos.model_attempts SET payload = {damage}
+            WHERE model_attempt_id = $1::text::uuid"
+                ),
+                &[&attempt.attempt_id],
+            )
+            .await
+            .unwrap();
+        assert_eq!(both().await, (None, None));
+        admin
+            .execute(
+                "UPDATE storyos.model_attempts SET payload = $2::text::jsonb
+            WHERE model_attempt_id = $1::text::uuid",
+                &[&attempt.attempt_id, &old],
+            )
+            .await
+            .unwrap();
+    }
+    admin
+        .execute(
+            "DELETE FROM storyos.model_attempts WHERE model_attempt_id = $1::text::uuid",
+            &[&retrieval.attempt_id],
+        )
+        .await
+        .unwrap();
+    assert!(read(&original.attempt_id).await.is_none());
 }

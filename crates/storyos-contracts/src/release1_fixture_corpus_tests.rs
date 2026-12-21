@@ -21,9 +21,7 @@ const PREVIOUSLY_OMITTED_OPERATIONS: [&str; 6] = [
 
 #[test]
 fn fixture_corpus_digest_covers_every_golden_wire_fixture() {
-    let generated = super::generated_files()
-        .into_iter()
-        .collect::<BTreeMap<_, _>>();
+    let generated = super::tests::all_generated_files();
     let digest_paths = fixture_files(&release1_protocol_profile())
         .into_iter()
         .map(|(path, _)| path)
@@ -45,7 +43,7 @@ fn fixture_corpus_digest_covers_every_golden_wire_fixture() {
     let published = published.as_str();
     assert_ne!(published, INCOMPLETE_FIXTURE_CORPUS_DIGEST);
 
-    let reconstructed = reconstruct_fixture_corpus_digest(&generated, &digest_paths, published);
+    let reconstructed = reconstruct_fixture_corpus_digest(generated, &digest_paths, published);
     assert_eq!(reconstructed, published);
 
     for operation_id in PREVIOUSLY_OMITTED_OPERATIONS {

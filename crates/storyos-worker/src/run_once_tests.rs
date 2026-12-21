@@ -69,6 +69,9 @@ struct RaceStore {
 struct Work {
     /// The due schedule rows of background Memory work.
     schedule_rows: u64,
+    command_waiting: bool,
+    next_run_result: Option<Result<CompleteAgentRun, CompleteAgentRunError>>,
+    wait_after_vector: bool,
     /// The text of the one Chapter with index work, and the passages with a row.
     index: Option<(ChapterPassageSource, Vec<PassageVectorKey>)>,
     index_claimed: bool,
@@ -97,6 +100,9 @@ impl Default for Work {
     fn default() -> Self {
         Self {
             schedule_rows: 1,
+            command_waiting: false,
+            next_run_result: None,
+            wait_after_vector: false,
             index: None,
             index_claimed: false,
             index_reads: 0,
@@ -181,10 +187,17 @@ impl ArchiveExportWorkStore for RaceStore {
 }
 
 impl AgentRunWorkStore for RaceStore {
+    async fn background_work(&self) -> Result<BackgroundWork, ProjectReadError> {
+        Ok(BackgroundWork::for_command_lock_wait(
+            self.work.lock().unwrap().command_waiting,
+        ))
+    }
+
     async fn claim_next_agent_run(
         &self,
         _adapters: &[ModelAdapter],
-    ) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
+    ) -> Result<storyos_application::AgentRunClaim, ProjectReadError> {
+        let background = self.background_work().await?;
         let mut failures = self.claim_failures.lock().unwrap();
         if *failures > 0 {
             *failures -= 1;
@@ -192,11 +205,17 @@ impl AgentRunWorkStore for RaceStore {
         }
         let mut runs = self.runs.lock().unwrap();
         if *runs == 0 {
-            return Ok(None);
+            return Ok(storyos_application::AgentRunClaim {
+                run: None,
+                background,
+            });
         }
         *runs -= 1;
         self.work.lock().unwrap().record("agent_run");
-        Ok(Some(claim()))
+        Ok(storyos_application::AgentRunClaim {
+            run: Some(claim()),
+            background,
+        })
     }
 }
 
@@ -374,6 +393,7 @@ impl PassageIndexWorkStore for RaceStore {
     ) -> Result<bool, ProjectReadError> {
         let mut work = self.work.lock().unwrap();
         work.index.as_mut().unwrap().1.push(row.key.clone());
+        work.command_waiting |= work.wait_after_vector;
         Ok(true)
     }
 
@@ -417,6 +437,9 @@ impl ModelDispatchStore for RaceStore {
         if *failures > 0 {
             *failures -= 1;
             return Err((self.completion_failure)());
+        }
+        if let Some(result) = self.work.lock().unwrap().next_run_result.take() {
+            return result.map(NextDispatchWork::Settled);
         }
         self.settled.lock().unwrap().push(claim.clone());
         Ok(NextDispatchWork::Settled(CompleteAgentRun::Settled))
@@ -591,7 +614,7 @@ async fn the_loop_claims_the_schedule_row_and_a_ready_agent_run_before_the_index
     let store = index_store(1);
     // The destination of the Worker inside the Server process.
     let destination = fake_destination();
-    let mut index = None;
+    let mut index = Background::default();
     let mut turns = Vec::new();
     for _ in 0..6 {
         turns.push(step(&store, &destination, &mut index).await);
@@ -698,7 +721,7 @@ async fn an_idle_turn_reads_once_and_makes_no_claim_of_the_index_work() {
         tools: storyos_application::NoToolDestination,
         embeddings: NoEmbeddings,
     };
-    let mut index = None;
+    let mut index = Background::default();
     let reads_and_claims = |store: &RaceStore| {
         let work = store.work.lock().unwrap();
         (work.index_reads, work.index_claim_calls)
@@ -877,3 +900,6 @@ async fn with_no_listener_connection_the_worker_turns_each_30_seconds() {
         (true, seconds([0, 30, 60, 90]))
     );
 }
+
+#[path = "background_tests.rs"]
+mod background_tests;

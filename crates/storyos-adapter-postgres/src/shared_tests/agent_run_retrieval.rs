@@ -112,6 +112,11 @@ pub(crate) fn stored(reference: &str, status: &str) -> String {
     let body = format!(
         r#"{{"id":"{reference}","status":"{status}","output":[{{"id":"msg_01","type":"message","role":"assistant","status":"{status}","content":[{{"type":"output_text","text":"{ADVISORY}"}}]}}],"usage":{{"input_tokens":40,"output_tokens":12}}}}"#
     );
+    http_reply(&body)
+}
+
+/// One complete HTTP response with a JSON body.
+pub(crate) fn http_reply(body: &str) -> String {
     format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()

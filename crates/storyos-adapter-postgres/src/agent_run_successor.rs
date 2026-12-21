@@ -341,7 +341,7 @@ pub(crate) async fn load_unknown_create_successor(
     }))
 }
 
-/// The selected Decision of the successor at `decision_position`, the shown position.
+/// The selected successor at the shown position, without `evidence` or `wire.serialized_payload`.
 pub(crate) async fn load_successor_selection(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -350,7 +350,7 @@ pub(crate) async fn load_successor_selection(
 ) -> Result<Option<SuccessorSelection>, storyos_application::CreateAgentRunError> {
     let Some(row) = client
         .query_opt(
-            "SELECT continuation_binding_id::text, (payload - 'evidence')::text
+            "SELECT continuation_binding_id::text, (payload - 'evidence' #- '{wire,serialized_payload}')::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid

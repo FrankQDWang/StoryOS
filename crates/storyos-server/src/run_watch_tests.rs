@@ -23,6 +23,15 @@ fn answer(status: contracts::AgentRunStatus) -> contracts::GetAgentRunResponse {
     answer
 }
 
+fn preview(text: &str) -> contracts::GetAgentRunResponse {
+    let mut run = answer(contracts::AgentRunStatus::Claimed);
+    run.run_preview = Some(contracts::RunPreviewInspect {
+        answer_text: Some(text.to_owned()),
+        change_texts: None,
+    });
+    run
+}
+
 /// A Run that shows one Subrun with `state`.
 fn with_subrun(
     status: contracts::AgentRunStatus,
@@ -452,14 +461,16 @@ async fn watch(
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_signal_with_a_changed_run_answer_gives_one_event_at_once() {
-    let (queued, claimed) = (
-        answer(contracts::AgentRunStatus::Queued),
-        answer(contracts::AgentRunStatus::Claimed),
-    );
+async fn a_signal_gives_the_new_preview_at_once_while_the_run_stays_claimed() {
+    let queued = answer(contracts::AgentRunStatus::Queued);
+    let claimed = answer(contracts::AgentRunStatus::Claimed);
+    let progress = preview("Rain");
     let settled = answer(contracts::AgentRunStatus::Completed);
-    let sent = watch(&[&queued, &claimed, &settled], &[], &[5]).await;
-    assert_eq!(sent, [(0, queued), (5, claimed), (20, settled)]);
+    let sent = watch(&[&queued, &claimed, &progress, &settled], &[], &[5, 10]).await;
+    assert_eq!(
+        sent,
+        [(0, queued), (5, claimed), (10, progress), (25, settled)]
+    );
 }
 
 /// ADR 0112: the watch is registered before the read of the open, so a write that commits
@@ -581,24 +592,25 @@ async fn a_completed_listen_gives_an_examination() {
     assert_eq!(sent, [(0, queued), (5, claimed), (20, settled)]);
 }
 
-/// With no listener connection, the signals of the Server end, and the quiet read stays.
+/// A missed wake must not hide progress until the Run ends.
 #[tokio::test(start_paused = true)]
 async fn with_no_listener_connection_a_watch_gets_the_event_of_the_quiet_read() {
-    let works = answer(contracts::AgentRunStatus::Claimed);
+    let works = preview("Rain");
+    let progress = preview("Rain fell.");
     let settled = answer(contracts::AgentRunStatus::Completed);
     let watches = Arc::new(RunWatches::default());
     let (_, closed) = mpsc::channel::<storyos_adapter_postgres::WakeSignal>(/*buffer*/ 1);
     signal_run_watches(Arc::clone(&watches), closed).await;
     let (events, record) = open_in(
         &watches,
-        oks(&[&works, &settled]),
+        oks(&[&works, &progress, &settled]),
         Vec::new(),
         Duration::ZERO,
         None,
     )
     .await;
     let sent = signalled(opened(events), &watches, &[], record.origin).await;
-    assert_eq!(sent, [(0, works), (15, settled)]);
+    assert_eq!(sent, [(0, works), (15, progress), (30, settled)]);
 }
 
 /// The signal has no Project, so it reaches the watch of each Project. The watch of the second

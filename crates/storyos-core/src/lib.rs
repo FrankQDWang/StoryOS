@@ -4,6 +4,7 @@ mod accept_proposal;
 mod accepted_chapter;
 mod agent_run_control;
 mod agent_run_kind;
+mod agent_trace;
 mod append_proposal_generation_batch;
 mod apply_memory_operations;
 mod archive_path;
@@ -132,6 +133,10 @@ pub use agent_run_control::{
 };
 pub use agent_run_kind::{
     AgentRunKind, MEMORY_CAPTURE_MAX_RUN_STEPS, SUBRUN_MAX_RUN_STEPS, yields_to_author,
+};
+pub use agent_trace::{
+    AgentTraceAccess, AgentTraceAssessment, AgentTraceFacts, AgentTraceOutput, AgentTraceTask,
+    AgentTraceTool,
 };
 pub use append_proposal_generation_batch::{
     AppendProposalGenerationBatch, AppendProposalGenerationBatchConflict,

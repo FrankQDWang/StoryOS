@@ -5,7 +5,7 @@
 
 use crate::statement_cache::Client;
 use storyos_application::{
-    DiagnosticField as _, DiagnosticId, ProjectCommandEnvelope, ProjectCommandError,
+    CommandCorrelation, DiagnosticField as _, ProjectCommandEnvelope, ProjectCommandError,
 };
 
 use super::admission::insert_admission;
@@ -58,7 +58,7 @@ enum AdmittedState {
     project_id = envelope.project_scope.project_id.diagnostic(),
     command_id = tracing::field::Empty,
     author_command_admission_id = tracing::field::Empty,
-    correlation_id = DiagnosticId(&envelope.correlation_id).diagnostic(),
+    correlation_id = CommandCorrelation::from(envelope).diagnostic(),
     outcome = tracing::field::Empty,
 ))]
 pub(crate) async fn admit_and_settle<C: AdmittedCommand>(
@@ -128,7 +128,7 @@ impl<C: AdmittedCommand> FirstUse for Admit<'_, C> {
     project_id = envelope.project_scope.project_id.diagnostic(),
     command_id = tracing::field::Empty,
     author_command_admission_id = tracing::field::Empty,
-    correlation_id = DiagnosticId(&envelope.correlation_id).diagnostic(),
+    correlation_id = CommandCorrelation::from(envelope).diagnostic(),
     outcome = tracing::field::Empty,
 ))]
 pub(crate) async fn settle_admitted_command<C: AdmittedCommand>(
@@ -209,7 +209,7 @@ async fn settle_admitted_steps<C: AdmittedCommand>(
     project_id = envelope.project_scope.project_id.diagnostic(),
     command_id = tracing::field::Empty,
     author_command_admission_id = tracing::field::Empty,
-    correlation_id = DiagnosticId(&envelope.correlation_id).diagnostic(),
+    correlation_id = CommandCorrelation::from(envelope).diagnostic(),
     outcome = tracing::field::Empty,
 ))]
 pub(crate) async fn replay_settled<C: ProjectCommand>(

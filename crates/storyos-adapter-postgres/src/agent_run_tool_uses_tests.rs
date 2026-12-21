@@ -264,7 +264,7 @@ async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read(
         .iter()
         .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
         .collect();
-    let selected = super::stored_calls(&admin, &scope, &run_id, &revisions).await;
+    let selected = super::shown_calls(&admin, &scope, &run_id).await;
     let selected: Vec<(String, Option<String>)> = (selected.unwrap().into_iter())
         .map(|call| (call.tool_spec_revision, call.result_text))
         .collect();

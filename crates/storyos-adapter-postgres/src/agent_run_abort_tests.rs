@@ -55,7 +55,9 @@ impl ModelProviderAdapter for CancelledStream<'_> {
         if retrieve {
             return Observation::Terminal(ModelResponse {
                 state: storyos_core::StreamItemState::Complete,
-                items: Vec::new(),
+                items: vec![crate::shared_tests::agent_run_finish_rule::text_item(
+                    "Late answer.",
+                )],
                 usage: ModelUsage::Reported {
                     input_tokens: 40,
                     output_tokens: 12,
@@ -155,5 +157,103 @@ async fn a_refused_abort_keeps_the_fenced_retrieval_of_the_late_result() {
             Some("reported".to_owned()),
             Some("decision,retrieval".to_owned()),
         )
+    );
+    let page = store
+        .agent_trace_steps(&claim.project_scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, late] = page.attempts.as_slice() else {
+        panic!("expected the original and its Retrieve")
+    };
+    assert_eq!(
+        (
+            page.state,
+            original.retrieval.as_deref(),
+            late.related_attempt_id.as_ref(),
+            late.output.items,
+            original.usage,
+            late.usage
+        ),
+        (
+            storyos_core::AgentRunStatus::Cancelled,
+            Some("evidence_only"),
+            Some(&original.attempt_id),
+            Some(1),
+            ModelUsage::Reported {
+                input_tokens: 40,
+                output_tokens: 12
+            },
+            ModelUsage::Unknown
+        )
+    );
+    let item = store
+        .agent_trace_item(
+            &claim.project_scope,
+            &run_id,
+            &late.attempt_id,
+            crate::AgentTraceItem::OutputText(0),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(item.content.is_none());
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn failure_to_record_an_unsupported_abort_identifies_the_cancelled_attempt() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _, run_id) = queued_run(
+        &store,
+        "bd8",
+        DeploymentDestination::VolcengineAgentPlan {
+            qualification_authorization: None,
+        },
+    )
+    .await;
+    let adapter = CancelledStream {
+        admin: &admin,
+        run_id: run_id.clone(),
+        aborts: Mutex::default(),
+    };
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    admin
+        .batch_execute(&format!(
+            "CREATE FUNCTION storyos.fail_abort_record() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'Abort refusal write failed'; END $$;
+             CREATE TRIGGER fail_abort_record BEFORE UPDATE OF payload ON storyos.model_attempts
+               FOR EACH ROW WHEN (NEW.run_id = '{run_id}'::uuid AND NEW.payload ? 'model_attempt_cancellation')
+               EXECUTE FUNCTION storyos.fail_abort_record();"
+        ))
+        .await
+        .unwrap();
+    let failed =
+        complete_agent_run(&store, &adapter, &NoContractFaults, &RuntimeClock, &claim).await;
+    admin
+        .batch_execute(
+            "DROP TRIGGER fail_abort_record ON storyos.model_attempts;
+             DROP FUNCTION storyos.fail_abort_record();",
+        )
+        .await
+        .unwrap();
+    let error = failed.expect_err("the refusal write failed");
+    let (run, attempt) = storyos_application::failed_run_ids(&error);
+    let original = admin
+        .query_one(
+            "SELECT model_attempt_id::text FROM storyos.model_attempts
+              WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .get::<_, String>(0);
+    complete_agent_run(&store, &adapter, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    assert_eq!(
+        (run.map(|id| id.0), attempt.map(|id| id.0)),
+        (Some(run_id.as_str()), Some(original.as_str()))
     );
 }

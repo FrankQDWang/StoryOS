@@ -1,13 +1,14 @@
 //! The waits of the Conversation read, its shown data, and the error of a failed read of the data
 //! of one Run (ADR 0115).
 
-use storyos_adapter_fake_destination::{START_SUBRUN_SCRIPT, UPDATE_PLAN_SCRIPT};
+use storyos_adapter_fake_destination::{LOAD_REASON, START_SUBRUN_SCRIPT, UPDATE_PLAN_SCRIPT};
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, AgentRunShown, ConversationSelection,
     EditorSessionStore, ProjectConversationReader, ProjectScope, StoredConversationRuns,
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::DeploymentDestination::HostFakeToolLoop;
+use storyos_core::{SkillUse, ToolUse, ToolUseState};
 use tokio_postgres::error::SqlState;
 
 use crate::PostgresProjectReader;
@@ -19,6 +20,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::{admitted, head};
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_agent_run_skill::{fixture, set};
+use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, conversation, queued_run_offering};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
@@ -158,8 +160,8 @@ async fn the_read_of_a_conversation_with_2_runs_and_with_8_runs_waits_6_times() 
 }
 
 /// A Conversation with a Run of each kind of shown data: a Proposal with its ToolCalls, a Skill
-/// that the author selected, a manuscript search, a plan, and a Subrun. Each Run of the
-/// Conversation read has the shown data of its Run read.
+/// that the author selected, a Skill load and a refusal, manuscript calls, a plan and a Subrun.
+/// Each Run of the Conversation read has the shown data of its Run read.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_read() {
@@ -171,12 +173,23 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     let conversation_id = conversation(&admin, &first).await;
     let (_, block) = head(&admin, &chapter_id).await;
     let skill = fixture("dialogue-style-guide");
-    let selected = (set(vec![skill.clone()]), vec![skill.reference()]);
+    let selected = (
+        set(vec![skill.clone(), fixture("internal-comms")]),
+        vec![skill.reference()],
+    );
     let proposal = format!("{REVISE} SCRIPT:propose_block {block}");
     let admissions = [
         ("f11", proposal.as_str(), Default::default()),
-        ("f12", "Help with this passage.", selected),
-        ("f13", "SCRIPT:search_manuscript Lin", Default::default()),
+        (
+            "f12",
+            "SCRIPT:load_skill internal-comms,no-such-skill",
+            selected,
+        ),
+        (
+            "f13",
+            "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1\nSCRIPT:search_manuscript Fog",
+            Default::default(),
+        ),
         ("f14", UPDATE_PLAN_SCRIPT, Default::default()),
         ("f15", START_SUBRUN_SCRIPT, Default::default()),
     ];
@@ -211,7 +224,59 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     let shown = (read.newest_first.into_iter())
         .map(|run| (run.run_id, run.shown))
         .collect::<Vec<_>>();
-    // The Runs whose shown data has a Proposal, a Skill, a manuscript use, a plan, and a Subrun.
+    // Both reads use the same ToolCalls. Check the names and order independently.
+    let loads = json_of(
+        &admin,
+        "SELECT jsonb_agg(jsonb_build_array(arguments ->> 'skill', state)
+                           ORDER BY decision_position, call_position)::text
+           FROM storyos.tool_calls
+          WHERE run_id = $1::text::uuid AND function_name = 'load_skill'",
+        &[&runs[2]],
+    )
+    .await;
+    assert_eq!(
+        loads,
+        serde_json::json!([["internal-comms", "settled"], ["no-such-skill", "refused"]])
+    );
+    let shown_for = |at: usize| &shown.iter().find(|(id, _)| id == &runs[at]).unwrap().1;
+    assert_eq!(
+        shown_for(2).skill_uses,
+        [
+            SkillUse::AuthorSelected {
+                name: "dialogue-style-guide".to_owned()
+            },
+            SkillUse::AgentSelected {
+                name: "internal-comms".to_owned(),
+                reason: LOAD_REASON.to_owned()
+            },
+        ]
+    );
+    let done = ToolUseState::Done;
+    assert_eq!(
+        shown_for(2).tool_uses,
+        [ToolUse::SkillLoad {
+            state: done,
+            skill: "internal-comms".to_owned()
+        }]
+    );
+    let search = |query: &str| ToolUse::KeywordSearch {
+        state: done,
+        query: query.to_owned(),
+        matches: Some(0),
+    };
+    assert_eq!(
+        shown_for(3).tool_uses,
+        [
+            search("Lin"),
+            ToolUse::ChapterRead {
+                state: done,
+                number: 1,
+                read: Some((chapter_id, "Chapter A".to_owned()))
+            },
+            search("Fog"),
+        ]
+    );
+    // The Runs with a Proposal, a Skill, a Tool Use, a plan, and a Subrun.
     let with = |has: fn(&AgentRunShown) -> bool| {
         (shown.iter())
             .filter(|(_, run)| has(run))
@@ -235,7 +300,13 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
         (shown, kinds),
         (
             run_reads(&store, &scope, &runs).await,
-            [1, 2, 3, 4, 5].map(|at| vec![runs[at].clone()]),
+            [
+                vec![runs[1].clone()],
+                vec![runs[2].clone()],
+                vec![runs[3].clone(), runs[2].clone()],
+                vec![runs[4].clone()],
+                vec![runs[5].clone()],
+            ],
         )
     );
 }

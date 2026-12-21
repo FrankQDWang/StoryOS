@@ -23,6 +23,24 @@ use crate::update_project_assistance::read_assistance_record;
 
 use super::*;
 
+#[path = "agent_trace.rs"]
+mod agent_trace;
+pub use agent_trace::{AgentTraceCandidate, AgentTraceSelection, AgentTraceSummary};
+#[path = "agent_trace_calls.rs"]
+mod agent_trace_calls;
+pub use agent_trace_calls::{AgentTraceCall, AgentTraceCalls};
+#[path = "agent_trace_evidence.rs"]
+mod agent_trace_evidence;
+pub use agent_trace_evidence::{AgentTraceEvidence, AgentTraceView};
+#[path = "agent_trace_item.rs"]
+mod agent_trace_item;
+pub use agent_trace_item::{AgentTraceContent, AgentTraceItem};
+#[path = "agent_trace_progress.rs"]
+mod agent_trace_progress;
+pub use agent_trace_progress::AgentTraceProgress;
+#[path = "agent_trace_steps.rs"]
+mod agent_trace_steps;
+pub use agent_trace_steps::{AgentTraceAttempt, AgentTraceSteps};
 #[path = "create_agent_run_assembled.rs"]
 mod assembled;
 #[path = "create_agent_run_context.rs"]

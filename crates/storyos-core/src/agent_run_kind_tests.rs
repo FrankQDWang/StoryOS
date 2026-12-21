@@ -177,8 +177,7 @@ fn each_kind_has_its_run_step_limit_and_its_last_run_step_rule() {
     );
 }
 
-/// Only background work gives its claim back, only between two RunSteps, and only when a Run of
-/// the author is queued. A Subrun works inside the claim of its parent, so it does not give way.
+/// A Subrun works inside the claim of its parent, so it does not give way.
 #[test]
 fn a_background_run_gives_way_to_a_queued_run_of_the_author_between_two_run_steps() {
     assert_eq!(

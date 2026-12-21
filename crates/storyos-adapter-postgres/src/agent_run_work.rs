@@ -1,77 +1,21 @@
 use storyos_application::{
-    AgentRunWorkStore, ClaimedAgentRun, CommittedCancellation, CompleteAgentRun,
-    CompleteAgentRunError, DestinationRequest, DispatchClaim, ProjectId, ProjectReadError,
-    ProjectScope, RequestAttempt, UserId,
+    ClaimedAgentRun, CommittedCancellation, CompleteAgentRun, CompleteAgentRunError,
+    DestinationRequest, DispatchClaim, RequestAttempt,
 };
 use storyos_core::{
     AgentRunKind, AgentRunStatus, AssistanceAvailability, AttemptPhase, AttemptRecordFacts,
-    BudgetBounds, CreateAdmission as CoreCreateAdmission, CreateAdmissionFacts, ModelAdapter,
-    RouteFacts, RunWorkFacts, RunWorkPhase, RuntimeQualification, run_work_phase,
+    BudgetBounds, CreateAdmission as CoreCreateAdmission, CreateAdmissionFacts, RouteFacts,
+    RunWorkFacts, RunWorkPhase, RuntimeQualification, run_work_phase,
 };
 
 use crate::agent_run_create_dispatch::PriorContext;
 use crate::model_attempt_record::ModelAttemptRecord;
 
-use super::*;
 use crate::update_project_assistance::read_assistance_record;
 
-impl AgentRunWorkStore for PostgresProjectReader {
-    async fn claim_next_agent_run(
-        &self,
-        adapters: &[ModelAdapter],
-    ) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
-        self.require_release1_storage_activation_proof()
-            .await
-            .map_err(ProjectReadError::unavailable)?;
-        let mut client = self.connect().await?;
-        let transaction = client.transaction().await.map_err(read_error)?;
-        crate::export_work::set_worker_scope(&transaction).await?;
-        let lease_seconds = i64::try_from(self.readable_export_lease_ttl.as_secs())
-            .map_err(ProjectReadError::unavailable)?;
-        let model_kinds = adapters
-            .iter()
-            .map(|adapter| adapter.kind())
-            .collect::<Vec<_>>();
-        let claimed = claim_agent_run_row(&transaction, lease_seconds, &model_kinds).await?;
-        if let Some(claim) = &claimed {
-            end_subrun_claims(&transaction, claim).await?;
-        }
-        transaction.commit().await.map_err(read_error)?;
-        Ok(claimed)
-    }
-}
-
-/// A new claim of a parent Run moves the fence of each of its claimed Subruns in its Project scope.
-/// Thus the Subrun work of an earlier claim of the parent stops (ADR 0103).
-async fn end_subrun_claims(
-    transaction: &crate::statement_cache::Transaction<'_>,
-    claim: &ClaimedAgentRun,
-) -> Result<(), ProjectReadError> {
-    let scope = &claim.project_scope;
-    transaction
-        .execute(
-            "SELECT set_config('storyos.scope_mode', '', true),
-                    set_config('storyos.user_id', $1, true),
-                    set_config('storyos.owner_user_id', $1, true),
-                    set_config('storyos.project_id', $2, true)",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map_err(read_error)?;
-    transaction
-        .execute(
-            "UPDATE storyos.agent_runs AS subrun
-                SET claim_generation = subrun.claim_generation + 1,
-                    fence_token = subrun.claim_generation + 1
-               FROM storyos.subrun_requests AS request
-              WHERE request.parent_run_id = $1::text::uuid
-                AND subrun.run_id = request.subrun_run_id AND subrun.status = 'claimed'",
-            &[&claim.run_id],
-        )
-        .await
-        .map(|_| ())
-        .map_err(read_error)
-}
+#[path = "agent_run_phase_lock.rs"]
+mod phase_lock;
+pub(crate) use phase_lock::{load_run_phase, lock_stream_run};
 
 pub(crate) enum WorkPhase {
     Done(CompleteAgentRun),
@@ -80,80 +24,9 @@ pub(crate) enum WorkPhase {
     Abort(CommittedCancellation),
     /// The durable Decision has unresolved ToolCalls for the Tool Gateway.
     ToolCalls,
-    /// A background Run is between two RunSteps at this position, before the request of the
-    /// next RunStep. It gives its claim back when a Run of the author is queued.
+    /// This background Run has no Attempt at this position. It can give its claim back
+    /// before a new request, also at position zero.
     BetweenSteps(u64),
-}
-
-/// Claims the next AgentRun whose Model Registration binds one of `model_kinds`. The Worker claims
-/// only a Run of a dispatched kind or a cancelled Run with a wake-up, and a Run of the author
-/// before background work, so ordinary writing does not wait for a capture (ADR 0094).
-async fn claim_agent_run_row(
-    transaction: &crate::statement_cache::Transaction<'_>,
-    lease_seconds: i64,
-    model_kinds: &[&str],
-) -> Result<Option<ClaimedAgentRun>, ProjectReadError> {
-    let run_kinds = AgentRunKind::DISPATCHED.map(AgentRunKind::name);
-    let claimed = transaction
-        .query_opt(
-            "WITH next_work AS (
-               SELECT run.owner_user_id, run.project_id, run.run_id
-                 FROM storyos.agent_runs AS run
-                 JOIN storyos.model_registration_revisions AS registration
-                   ON registration.model_registration_revision = run.model_registration_revision
-                WHERE registration.model_kind = ANY($2::text[])
-                  -- The Worker selects a cancelled Subrun only for the duties of a cancelled
-                  -- Run (ADR 0103).
-                  AND (run.run_kind = ANY($3::text[]) OR run.status = 'cancelled')
-                  AND (run.status = 'queued'
-                   OR (
-                     run.status = 'claimed'
-                     AND run.claim_generation > 0
-                     AND run.lease_expires_at IS NOT NULL
-                     AND run.lease_expires_at <= clock_timestamp()
-                   )
-                   OR (
-                     run.status = 'cancelled'
-                     AND run.wakeup_pending
-                     AND (run.lease_expires_at IS NULL
-                          OR run.lease_expires_at <= clock_timestamp())
-                   ))
-                ORDER BY run.status = 'cancelled', run.run_kind <> $4, run.run_id
-                FOR UPDATE OF run SKIP LOCKED
-                LIMIT 1
-             )
-             UPDATE storyos.agent_runs AS run
-                SET claim_generation = run.claim_generation + 1,
-                    fence_token = run.claim_generation + 1,
-                    lease_expires_at = clock_timestamp()
-                      + ($1::bigint * interval '1 second'),
-                    wakeup_pending = run.status = 'cancelled' AND run.wakeup_pending,
-                    status = CASE WHEN run.status = 'cancelled' THEN 'cancelled' ELSE 'claimed' END
-               FROM next_work
-              WHERE run.owner_user_id = next_work.owner_user_id
-                AND run.project_id = next_work.project_id
-                AND run.run_id = next_work.run_id
-          RETURNING run.owner_user_id::text,
-                    run.project_id::text,
-                    run.run_id::text,
-                    run.fence_token",
-            &[
-                &lease_seconds,
-                &model_kinds,
-                &run_kinds.as_slice(),
-                &AgentRunKind::Author.name(),
-            ],
-        )
-        .await
-        .map_err(read_error)?;
-    Ok(claimed.map(|row| ClaimedAgentRun {
-        project_scope: ProjectScope::new(
-            UserId::new(row.get::<_, String>(0)),
-            ProjectId::new(row.get::<_, String>(1)),
-        ),
-        run_id: row.get(2),
-        fence_token: row.get(3),
-    }))
 }
 
 pub(crate) struct RunPhaseRow {
@@ -212,143 +85,6 @@ impl RunPhaseRow {
             "queued" | "completed" | "waiting" | "refused" | "paused" | "cancelled"
         )
     }
-}
-
-/// Locks the fenced AgentRun row with its active decision Context Assembly and Model Attempt.
-/// When a compaction committed the Context Assembly of the later request, that one is active.
-/// The claim of a Subrun is valid only while the claim of its parent Run has its lease. Thus a
-/// pause, a cancellation, or a lost lease of the parent stops the Subrun work, and the stopped
-/// work records no response. A cancelled Subrun keeps its claim for the duties of a cancelled Run
-/// (ADR 0103).
-pub(crate) async fn load_run_phase(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-) -> Result<RunPhaseRow, CompleteAgentRunError> {
-    let Some(row) = client
-        .query_opt(
-            // The current author message is the one `author_instruction` item that is not an
-            // earlier author message of a later request (ADR 0093) and not a message of
-            // an earlier turn (ADR 0102).
-            "SELECT run.status, COALESCE((SELECT item->>'content' FROM jsonb_array_elements(assembly.payload->'selected') AS item WHERE item->>'source_class'='author_instruction'
-                      AND NOT COALESCE(assembly.payload #> '{operation_requirement,earlier_author_messages}', '[]') @> jsonb_build_array(jsonb_build_object('message_id', item->'source_version'))
-                      AND NOT COALESCE(assembly.payload #> '{operation_requirement,earlier_turns,sources}', '[]') @> jsonb_build_array(jsonb_build_object('message_id', item->'source_version'))),run.author_message,'') AS author_message,
-                    run.run_kind,
-                    run.chapter_id::text AS chapter_id, run.conversation_id::text AS conversation_id,
-                    assembly.sufficiency, assembly.context_assembly_manifest_id::text AS assembly_manifest_id,
-                    assembly.destination_context_manifest_id::text AS destination_manifest_id,
-                    attempt.model_attempt_id::text AS attempt_id, attempt.decision_id::text AS decision_id,
-                    attempt.continuation_binding_id::text AS continuation_id,
-                    attempt.payload::text AS attempt_payload,
-                    run.active_decision_position::text AS decision_position,
-                    assembly.payload::text AS assembly_payload,
-                    run.model_registration_revision::text AS model_registration_revision,
-                    run.project_model_use_binding_revision::text AS binding_revision,
-                    EXISTS (
-                      SELECT 1
-                        FROM storyos.model_registration_revisions AS registration
-                        JOIN storyos.model_registration_heads AS head
-                          ON head.model_kind = registration.model_kind
-                       WHERE registration.model_registration_revision =
-                               run.model_registration_revision
-                         AND head.model_registration_revision = run.model_registration_revision
-                    ) AS registration_current,
-                    binding.budget_bounds,
-                    run.owner_user_id::text AS owner_user_id, run.project_id::text AS project_id,
-                    destination_grant.grant_id::text AS grant_id, destination_grant.grant_scope,
-                    destination_grant.processing_destination_identity::text AS grant_identity,
-                    binding.processing_destination_identity::text AS binding_identity,
-                    assembly.manifest_role = 'later_request' AS later_request
-               FROM storyos.agent_runs AS run
-               LEFT JOIN storyos.project_external_use_binding_revisions AS binding
-                 ON (binding.owner_user_id, binding.project_id,
-                     binding.project_model_use_binding_revision) =
-                    (run.owner_user_id, run.project_id, run.project_model_use_binding_revision)
-               LEFT JOIN storyos.project_destination_grants AS destination_grant
-                 ON (destination_grant.owner_user_id, destination_grant.project_id,
-                     destination_grant.grant_id) =
-                    (run.owner_user_id, run.project_id, run.grant_id)
-                AND destination_grant.grant_id = binding.grant_id
-               JOIN LATERAL (
-                 SELECT * FROM storyos.context_assembly_manifests AS active
-                  WHERE (active.owner_user_id, active.project_id, active.run_id) =
-                        (run.owner_user_id, run.project_id, run.run_id)
-                    AND active.manifest_role IN ('decision', 'later_request')
-                    AND active.decision_position = run.active_decision_position
-                    AND NOT (active.manifest_role = 'later_request' AND EXISTS (
-                      SELECT 1 FROM storyos.active_context_compactions AS refused
-                       WHERE (refused.owner_user_id, refused.project_id, refused.run_id) =
-                             (run.owner_user_id, run.project_id, run.run_id)
-                         AND refused.decision_position = run.active_decision_position
-                         AND refused.install_state = 'refused'))
-                  ORDER BY active.manifest_role = 'later_request' DESC
-                  LIMIT 1
-               ) AS assembly ON true
-               LEFT JOIN storyos.model_attempts AS attempt
-                 ON (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
-                    (run.owner_user_id, run.project_id, run.run_id)
-                AND attempt.attempt_role = 'decision' AND attempt.decision_position=run.active_decision_position
-              WHERE run.owner_user_id = $1::text::uuid
-                AND run.project_id = $2::text::uuid
-                AND run.run_id = $3::text::uuid
-                AND run.fence_token = $4
-                AND (run.run_kind <> 'subrun' OR run.status = 'cancelled' OR EXISTS (
-                  SELECT 1 FROM storyos.subrun_requests AS request
-                    JOIN storyos.agent_runs AS parent
-                      ON (parent.owner_user_id, parent.project_id, parent.run_id) =
-                         (request.owner_user_id, request.project_id, request.parent_run_id)
-                   WHERE (request.owner_user_id, request.project_id, request.subrun_run_id) =
-                         (run.owner_user_id, run.project_id, run.run_id)
-                     AND parent.status = 'claimed'
-                     AND parent.lease_expires_at > clock_timestamp()))
-              FOR UPDATE OF run",
-            &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
-                &claim.run_id,
-                &claim.fence_token,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?
-    else {
-        return Err(CompleteAgentRunError::StaleFence);
-    };
-    let assembly_payload: String = row.get("assembly_payload");
-    Ok(RunPhaseRow {
-        status: row.get("status"),
-        kind: AgentRunKind::parse(row.get("run_kind")).ok_or_else(|| {
-            CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(
-                "The Run kind is unknown",
-            )))
-        })?,
-        author_message: row.get("author_message"),
-        chapter_id: row.get("chapter_id"),
-        conversation_id: row.get("conversation_id"),
-        sufficiency: row.get("sufficiency"),
-        assembly_manifest_id: row.get("assembly_manifest_id"),
-        destination_manifest_id: row.get("destination_manifest_id"),
-        attempt_id: row.get("attempt_id"),
-        decision_id: row.get("decision_id"),
-        continuation_id: row.get("continuation_id"),
-        attempt_payload: row.get("attempt_payload"),
-        decision_position: row.get("decision_position"),
-        model_registration_revision: row.get("model_registration_revision"),
-        binding_revision: row.get("binding_revision"),
-        registration_current: row.get("registration_current"),
-        budget_bounds: row.get("budget_bounds"),
-        owner_user_id: row.get("owner_user_id"),
-        project_id: row.get("project_id"),
-        grant_id: row.get("grant_id"),
-        grant_scope: row.get("grant_scope"),
-        grant_identity: row.get("grant_identity"),
-        binding_identity: row.get("binding_identity"),
-        later_request: row.get("later_request"),
-        disclosure_request: serde_json::from_str(&assembly_payload)
-            .ok()
-            .as_ref()
-            .and_then(storyos_core::decode_assembly_record),
-        assembly_payload,
-    })
 }
 
 pub(crate) enum CreateAdmission {
@@ -457,7 +193,7 @@ pub(crate) struct ClaimedRunPhase {
 }
 
 /// Locks the fenced Run and selects its work phase. `checked_step`: the RunStep position at which
-/// the claim already checked the queue of the author.
+/// the claim already checked for work of the author.
 pub(crate) async fn load_work_phase(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -668,6 +404,11 @@ pub(crate) async fn update_run(
         )
         .await
         .map_err(complete_unavailable)?;
+    // Only a Worker that gives back its claim writes "queued". Its decision
+    // transaction released the row lock before this update.
+    if status == "queued" && updated == 0 {
+        return Err(CompleteAgentRunError::StaleFence);
+    }
     // A capture or a pass that the Run ends before an output call settled gets its outcome in the
     // same transaction (ADR 0094, ADR 0101). A stale fence changes nothing.
     if updated == 1 {

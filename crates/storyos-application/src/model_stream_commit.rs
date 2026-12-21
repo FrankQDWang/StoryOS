@@ -2,15 +2,18 @@
 //! commit keeps them for the next commit in place of a stop.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use storyos_core::NativeStreamItem;
 
+use crate::diagnostics::RunReference;
 use crate::model_gateway_ports::{
     CommittedCancellation, ContractFaultObserver, ContractFaultPoint, DispatchClaim, GatewayClock,
     ModelDispatchStore, ModelStreamSink, ResponseReference, StreamControl, StreamStop,
 };
-use crate::{ClaimedAgentRun, CompleteAgentRunError, DiagnosticField, SqlState};
+use crate::{
+    ClaimedAgentRun, CompleteAgentRunError, DiagnosticField, DiagnosticId, ElapsedMicros, SqlState,
+};
 
 /// The transactions of one commit before the sink defers its events to the next commit.
 const COMMIT_ATTEMPTS: u32 = 3;
@@ -26,7 +29,7 @@ pub(crate) struct GatewaySink<'a, S, O, C> {
     claim: &'a ClaimedAgentRun,
     dispatch: &'a DispatchClaim,
     cancellation: Option<CommittedCancellation>,
-    /// The events and the reference that are not durable yet, in stream order.
+    /// A deferred batch must survive the return to the caller.
     pending: Vec<NativeStreamItem>,
     pending_reference: Option<ResponseReference>,
     deferred: u64,
@@ -61,7 +64,10 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         if self.pending.is_empty() && self.pending_reference.is_none() {
             return self.cancellation;
         }
-        match self.commit_pending().await {
+        match self
+            .try_commit(&self.pending, self.pending_reference.as_ref())
+            .await
+        {
             Ok(None) => {
                 self.observer
                     .reached(ContractFaultPoint::StreamCommitted)
@@ -69,7 +75,7 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
             }
             Ok(Some(StreamStop::StaleFence)) => {}
             Ok(Some(StreamStop::Cancelled(cancellation))) => self.cancellation = Some(cancellation),
-            Err(error) => append_failed(&error),
+            Err((error, elapsed)) => append_failed(self.claim, self.dispatch, &error, elapsed),
         }
         self.cancellation
     }
@@ -79,23 +85,41 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         events: &[NativeStreamItem],
         reference: Option<&ResponseReference>,
     ) -> StreamControl {
-        self.pending.extend_from_slice(events);
-        if let Some(reference) = reference {
-            self.pending_reference = Some(reference.clone());
-        }
-        let stop = match self.commit_pending().await {
+        // The caller keeps the batch through immediate retries. The store needs
+        // one ordered slice when earlier events also wait for a commit.
+        let batch = if self.pending.is_empty() {
+            events
+        } else {
+            self.pending.extend_from_slice(events);
+            &self.pending
+        };
+        let result = self
+            .try_commit(batch, reference.or(self.pending_reference.as_ref()))
+            .await;
+        let stop = match result {
             Ok(None) => {
+                self.pending.clear();
+                self.pending_reference = None;
                 self.deferred = 0;
                 self.observer
                     .reached(ContractFaultPoint::StreamCommitted)
                     .await;
                 return StreamControl::Continue;
             }
-            Err(error @ CompleteAgentRunError::Contended(_))
+            Err((error @ CompleteAgentRunError::Contended(_), elapsed))
                 if self.deferred < DEFERRED_COMMITS =>
             {
+                if self.pending.is_empty() {
+                    self.pending.extend_from_slice(events);
+                }
+                if let Some(reference) = reference {
+                    self.pending_reference = Some(reference.clone());
+                }
                 self.deferred += 1;
                 tracing::warn!(
+                    run_id = DiagnosticId(&self.claim.run_id).diagnostic(),
+                    model_attempt_id = RunReference::Dispatched(self.dispatch).diagnostic(),
+                    elapsed_us = ElapsedMicros(elapsed).diagnostic(),
                     reason = error.diagnostic(),
                     sql_state = SqlState(&error).diagnostic(),
                     "Model Stream Event append deferred"
@@ -103,8 +127,8 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
                 return StreamControl::Continue;
             }
             Ok(Some(stop)) => Some(stop),
-            Err(error) => {
-                append_failed(&error);
+            Err((error, elapsed)) => {
+                append_failed(self.claim, self.dispatch, &error, elapsed);
                 None
             }
         };
@@ -117,31 +141,25 @@ impl<'a, S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock>
         StreamControl::Stop
     }
 
-    /// Commits all pending values in one transaction. A contended transaction runs again, after a
-    /// delay, until the attempts end.
-    async fn commit_pending(&mut self) -> Result<Option<StreamStop>, CompleteAgentRunError> {
+    /// One commit includes its immediate retries and their waits, up to success or failure.
+    async fn try_commit(
+        &self,
+        events: &[NativeStreamItem],
+        reference: Option<&ResponseReference>,
+    ) -> Result<Option<StreamStop>, (CompleteAgentRunError, Duration)> {
+        let started = Instant::now();
         let mut attempt = 1;
         loop {
             match self
                 .store
-                .append_model_stream_events(
-                    self.claim,
-                    self.dispatch,
-                    &self.pending,
-                    self.pending_reference.as_ref(),
-                )
+                .append_model_stream_events(self.claim, self.dispatch, events, reference)
                 .await
             {
-                Ok(None) => {
-                    self.pending.clear();
-                    self.pending_reference = None;
-                    return Ok(None);
-                }
                 Err(CompleteAgentRunError::Contended(_)) if attempt < COMMIT_ATTEMPTS => {
                     self.clock.wait(self.retry_delay(attempt)).await;
                     attempt += 1;
                 }
-                result => return result,
+                result => return result.map_err(|error| (error, started.elapsed())),
             }
         }
     }
@@ -167,8 +185,16 @@ impl<S: ModelDispatchStore, O: ContractFaultObserver, C: GatewayClock> ModelStre
     }
 }
 
-fn append_failed(error: &CompleteAgentRunError) {
+fn append_failed(
+    claim: &ClaimedAgentRun,
+    dispatch: &DispatchClaim,
+    error: &CompleteAgentRunError,
+    elapsed: Duration,
+) {
     tracing::warn!(
+        run_id = DiagnosticId(&claim.run_id).diagnostic(),
+        model_attempt_id = RunReference::Dispatched(dispatch).diagnostic(),
+        elapsed_us = ElapsedMicros(elapsed).diagnostic(),
         reason = error.diagnostic(),
         sql_state = SqlState(error).diagnostic(),
         "Model Stream Event append failed"

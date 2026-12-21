@@ -86,21 +86,38 @@ pub(super) async fn steer_agent_run(
         .steer_agent_run(&admitted.envelope, &admitted.input)
         .await
         .map_err(|error| match error {
-            RefusableCommandError::RefusedBeforeAdmission(refusal) => control_refusal(refusal),
+            RefusableCommandError::RefusedBeforeAdmission(refusal) => {
+                // These checks follow the scoped Run and Conversation checks.
+                if matches!(
+                    refusal,
+                    AgentRunControlRefusal::InputLimit | AgentRunControlRefusal::ReferenceLimit
+                ) {
+                    request_span::record_control_run(&admitted.envelope, &admitted.input.run_id);
+                }
+                control_refusal(refusal)
+            }
             RefusableCommandError::Command(error) => STEER_AGENT_RUN.problem(error),
         })?;
     let result = settlement.outcome.receipt_result();
     let effect = match (settlement.outcome, settlement.zero_authority_effect) {
         (TransitionOutcome::NoEffect(_), Some(retained)) => {
+            request_span::record_control_run(&admitted.envelope, &retained.run_id);
             contracts::SteerAgentRunEffect::Retained {
                 run_id: retained.run_id,
                 steering_input_id: retained.steering_input_id,
                 input_position: retained.input_position.to_string(),
             }
         }
-        (TransitionOutcome::Conflicted(reason), _) => contracts::SteerAgentRunEffect::Conflicted {
-            reason: contract_reason(&reason)?,
-        },
+        (TransitionOutcome::Conflicted(reason), _) => {
+            request_span::record_control_conflict(
+                &admitted.envelope,
+                &settlement.ids.command_id,
+                &admitted.input.run_id,
+            );
+            contracts::SteerAgentRunEffect::Conflicted {
+                reason: contract_reason(&reason)?,
+            }
+        }
         (TransitionOutcome::NoEffect(_), None) => {
             return Err(STEER_AGENT_RUN.problem(ProjectCommandError::Unavailable(
                 "a retained steering input has no effect".into(),

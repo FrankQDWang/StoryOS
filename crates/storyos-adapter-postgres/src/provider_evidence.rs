@@ -3,6 +3,9 @@
 
 use storyos_application::{AttemptCache, CacheSetting, CacheUse};
 
+/// The Host fake route has no Provider that can report usage.
+pub(crate) const FAKE_REPORT: &str = "host_fake_no_provider_usage";
+
 /// The report of a real Attempt before its exchange settles.
 pub(crate) const PENDING_REPORT: &str = "provider_usage_pending";
 

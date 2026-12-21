@@ -264,6 +264,67 @@ async fn the_record_of_a_subrun_answers_only_for_a_subrun_of_the_project() {
         ),
         (true, None, None, None)
     );
+
+    assert!(
+        store
+            .agent_trace_calls(&other, &subrun, /*after*/ None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // A Host Tool Registration of a previous release can still own a Subrun.
+    let earlier = uuid::Uuid::now_v7().to_string();
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET tool_registration_revision = $2::text::uuid
+          WHERE run_id = $1::text::uuid AND function_name = 'start_subrun'",
+            &[&run_id, &earlier],
+        )
+        .await
+        .unwrap();
+    let parent_calls = async || {
+        store
+            .agent_trace_calls(&scope, &run_id, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert!(parent_calls().await.calls[0].subrun_id.is_none());
+    admin.execute(
+        "UPDATE storyos.model_attempts SET payload = jsonb_set(payload, '{step_snapshot,tool_exposure,tools}',
+            replace((payload #> '{step_snapshot,tool_exposure,tools}')::text, $2, $3)::jsonb)
+          WHERE run_id = $1::text::uuid AND decision_position = 0 AND attempt_role = 'decision'",
+        &[&run_id, &storyos_core::HOST_TOOL_REGISTRATION.revision, &earlier],
+    ).await.unwrap();
+    let parent = parent_calls().await;
+    assert_eq!(parent.calls[0].subrun_id.as_ref(), Some(&subrun));
+    let child = store
+        .agent_trace_calls(&scope, &subrun, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        child.parent_tool_call_id.as_ref(),
+        Some(&parent.calls[0].tool_call_id)
+    );
+    // A Subrun Request must name the parent of its own ToolCall.
+    admin.execute(
+        "UPDATE storyos.subrun_requests SET parent_run_id = $2::text::uuid WHERE subrun_run_id = $1::text::uuid",
+        &[&subrun, &background],
+    ).await.unwrap();
+    let page = store
+        .agent_trace_calls(&scope, &run_id, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(page.calls.iter().all(|call| call.subrun_id.is_none()));
+    assert!(
+        store
+            .agent_trace_calls(&scope, &subrun, /*after*/ None)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 /// Item 2 of #1836: on the Agent Plan Registration, a text that the Subrun writes among its
@@ -325,7 +386,8 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
 
 /// #2174: a text entry of a Subrun is the text of the model, also when the record keeps it in
 /// its escaped form. The response of the Subrun has a text with a backslash and U+0000, and a
-/// `read_chapter` call.
+/// `read_chapter` call. A Retrieve supplies the response of this Subrun without a Conversation.
+/// A private read gives only the text on the original Attempt while the parent call is valid.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
@@ -334,11 +396,12 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
     let model_text = "先读\\第一章\0。";
     let text = json!({"id": "msg_01", "type": "message", "role": "assistant",
         "status": "completed", "content": [{"type": "output_text", "text": model_text}]});
-    let mut subrun = vec![response(
-        "resp_913_read",
-        Reference::Kept,
-        &[text, read_call("call_read")],
-    )];
+    let body = json!({"id": "resp_913_read", "status": "completed",
+        "output": [text, read_call("call_read")], "usage": {"input_tokens": 40, "output_tokens": 12}});
+    let mut subrun = vec![
+        crate::shared_tests::agent_run_retrieval::broken_stream("resp_913_read"),
+        crate::shared_tests::agent_run_retrieval::http_reply(&body.to_string()),
+    ];
     subrun.push(subrun_finish_stream("resp_913_subrun"));
     let (scope, run_id, served) = plan_parent(&store, &admin, "913", subrun).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
@@ -348,13 +411,65 @@ async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
     let subrun = subruns(&admin, &run_id).await.remove(0);
     let record = record(&store, &scope, &subrun).await.unwrap();
 
+    let page = store
+        .agent_trace_steps(&scope, &subrun, /*after*/ None)
+        .await
+        .unwrap()
+        .unwrap();
+    let [original, retrieval, ..] = page.attempts.as_slice() else {
+        panic!("expected a Create and its Retrieve")
+    };
+    assert_eq!(original.retrieval.as_deref(), Some("settled"));
+    let private = async |attempt: &crate::AgentTraceAttempt, item| {
+        store
+            .agent_trace_item(&scope, &subrun, &attempt.attempt_id, item)
+            .await
+            .unwrap()
+    };
+    assert!(
+        private(retrieval, crate::AgentTraceItem::OutputText(0))
+            .await
+            .is_none()
+    );
+    assert_eq!(
+        private(original, crate::AgentTraceItem::OutputText(0))
+            .await
+            .unwrap()
+            .content
+            .as_deref(),
+        Some(model_text)
+    );
+    assert!(
+        private(original, crate::AgentTraceItem::OutputText(1))
+            .await
+            .is_none()
+    );
+    assert!(
+        private(original, crate::AgentTraceItem::OutputSummary(0))
+            .await
+            .is_none()
+    );
+    admin
+        .execute(
+            "UPDATE storyos.tool_calls SET tool_registration_revision = gen_random_uuid()
+          WHERE run_id = $1::text::uuid AND function_name = 'start_subrun'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    assert!(
+        private(original, crate::AgentTraceItem::OutputText(0))
+            .await
+            .is_none()
+    );
+
     assert_eq!(
         (record.steps[0].clone(), served.await.unwrap().len()),
         (
             SubrunStep::Text {
                 text: model_text.to_owned(),
             },
-            4,
+            5,
         )
     );
 }

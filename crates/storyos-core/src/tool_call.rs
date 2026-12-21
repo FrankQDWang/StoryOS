@@ -89,10 +89,10 @@ pub struct ValidatedToolCall {
     pub intake: ToolIntake,
 }
 
-impl ValidatedToolCall {
-    /// The validated typed arguments: only the fields of the intake, in their typed form.
+impl ToolIntake {
+    /// The stored form of the validated arguments, including the defaults of the ToolSpec.
     pub fn arguments(&self) -> Value {
-        match &self.intake {
+        match self {
             ToolIntake::WebSearch {
                 query,
                 result_count,
@@ -143,6 +143,13 @@ impl ValidatedToolCall {
                 json!({ "title": title, "brief": brief })
             }
         }
+    }
+}
+
+impl ValidatedToolCall {
+    /// The arguments that the Host stores after validation.
+    pub fn arguments(&self) -> Value {
+        self.intake.arguments()
     }
 
     /// The digest of the validated arguments.
@@ -288,14 +295,27 @@ pub struct RefusedToolCall {
 impl RefusedToolCall {
     /// The arguments text as a JSON string. The store cannot keep U+0000, so U+FFFD replaces it.
     pub fn arguments(&self) -> Value {
-        Value::String(self.arguments_text.replace('\0', "\u{fffd}"))
+        Value::String(Self::stored_text(&self.arguments_text))
+    }
+
+    /// The stored text and the digest of the original text must identify the same refused arguments.
+    pub fn matches_stored_text(original: &str, stored: &str, digest: &str) -> bool {
+        Self::stored_text(original) == stored && Self::digest_text(original) == digest
+    }
+
+    fn stored_text(text: &str) -> String {
+        text.replace('\0', "\u{fffd}")
     }
 
     /// The digest of the exact arguments text.
     pub fn argument_digest(&self) -> String {
+        Self::digest_text(&self.arguments_text)
+    }
+
+    fn digest_text(text: &str) -> String {
         format!(
             "sha256:{}",
-            crate::project_archive::hex_sha256(self.arguments_text.as_bytes())
+            crate::project_archive::hex_sha256(text.as_bytes())
         )
     }
 }

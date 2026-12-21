@@ -16,8 +16,10 @@ use storyos_core::{
 use crate::shared_tests::agent_run_finish_rule::{
     calls, complete, conversation_of, steps, tool_loop_run,
 };
+use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, settle};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_steer_agent_run::{STEER_AGENT_RUN, steering};
+use crate::shared_tests::command_sequence_support::{issued, stores};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run_offering};
 
@@ -62,6 +64,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Help with this passage.",
             json!([["tool_request", required]]),
             json!([answer]),
+            None,
         ),
         // Criterion 3: a `propose_edit` response, then the `finish` response.
         (
@@ -69,6 +72,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Revise these passages in the narrator voice. SCRIPT:propose_alone",
             json!([["tool_request", required], ["tool_request", required]]),
             json!(["proposal", answer]),
+            None,
         ),
         // Criterion 4: a `propose_edit` call and a `finish` call in one response.
         (
@@ -76,6 +80,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "Revise these passages in the narrator voice.",
             json!([["tool_request", required]]),
             json!(["proposal", answer]),
+            Some(("result_recorded", "available")),
         ),
         // Criterion 6: an empty answer.
         (
@@ -83,6 +88,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "SCRIPT:empty_final_answer",
             json!([["tool_request", required]]),
             json!([]),
+            Some(("unknown", "missing")),
         ),
         // Criterion 7: a text with no function call, then the `finish` response.
         (
@@ -90,9 +96,10 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
             "SCRIPT:text_first",
             json!([[null, required], ["tool_request", required]]),
             json!([answer]),
+            None,
         ),
     ];
-    for (prefixes, message, expected_steps, expected_results) in cases {
+    for (prefixes, message, expected_steps, expected_results, damaged_answer) in cases {
         let (scope, _, _, run_id) =
             tool_loop_run(&store, &admin, prefixes, message, None, false).await;
         let steps = steps(&admin, &run_id).await;
@@ -119,6 +126,26 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
         for pair in steps.windows(2) {
             assert_eq!((&pair[1][3], pair[0][2].is_string()), (&pair[0][2], true));
         }
+        // Missing finish evidence is different from a known end with no answer. An earlier
+        // Proposal still has its own record.
+        let Some(expected) = damaged_answer else {
+            continue;
+        };
+        admin
+            .execute(
+                "UPDATE storyos.tool_calls SET arguments = arguments - 'answer'
+              WHERE run_id = $1::text::uuid AND function_name = 'finish'",
+                &[&run_id],
+            )
+            .await
+            .unwrap();
+        let task = store
+            .agent_trace_summary(&scope, &run_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .task;
+        assert_eq!((task.outcome, task.evidence), expected);
     }
 }
 
@@ -166,42 +193,122 @@ async fn the_next_run_of_the_conversation_continues_from_the_response_with_the_f
 async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The destination lost the reference of the response with the `finish` call of the second
-    // Run.
-    let message = "Help with this passage. SCRIPT:reference-expires";
-    let (scope, chapter_id, _, _) =
-        tool_loop_run(&store, &admin, ["8f1", "8f2"], message, None, true).await;
-    let third = Admission {
-        message: "SCRIPT:text_first",
-        conversation: conversation_of("8f1"),
-        ..Default::default()
-    }
-    .admit(&store, &scope, &chapter_id, "8f3")
-    .await;
-    complete(&store, &admin, &scope, &third).await;
+    for ([a, b, c], suffix, request, rejected_at) in [
+        (["8f4", "8f5", "8f6"], 0x8f6f, 2, 0),
+        (["8f1", "8f2", "8f3"], 0x8f3f, 1, 1),
+    ] {
+        // The destination lost the reference of the finish response of the second Run.
+        let message = "Help with this passage. SCRIPT:reference-expires";
+        let (scope, chapter_id, first, second) =
+            tool_loop_run(&store, &admin, [a, b], message, None, true).await;
+        let third = Admission {
+            message: "SCRIPT:text_first",
+            conversation: conversation_of(a),
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, c)
+        .await;
+        // Steering can precede the rejection or come between the rejection and the new dispatch.
+        let input = steering(&admin, &third, /*characters*/ 1).await;
+        let mut calls = vec![issued(&store, &scope, suffix, &STEER_AGENT_RUN, input).await];
+        if request == 2 {
+            // A second retained input must wait for the first input to get its request.
+            let next = steering(&admin, &third, /*characters*/ 2).await;
+            calls.push(issued(&store, &scope, suffix - 1, &STEER_AGENT_RUN, next).await);
+        }
+        let author = AuthorAt::new(
+            &store,
+            Moment::BeforeRequest(request),
+            AuthorAction::Steer(calls),
+        );
+        settle(&store, &admin, &scope, &third, &author)
+            .await
+            .unwrap();
 
-    // The rebuild opens the first RunStep, whose response is a text. The second RunStep
-    // continues from that RunStep.
-    let record = store
-        .read_agent_run(&scope, &third, &AgentRunReadSelection::Current)
-        .await
-        .unwrap()
-        .unwrap();
-    let recoveries: Vec<String> = admin
-        .query(
-            "SELECT disposition FROM storyos.context_reference_recoveries
-              WHERE successor_run_id = $1::text::uuid",
-            &[&third],
-        )
-        .await
-        .unwrap()
-        .iter()
-        .map(|row| row.get(0))
-        .collect();
-    assert_eq!(
-        (record.status, recoveries, steps(&admin, &third).await.len()),
-        (AgentRunStatus::Completed, vec!["rebuilt".to_owned()], 2)
-    );
+        // The first full request rebuilds the reference. The next request continues its response.
+        let record = store
+            .read_agent_run(&scope, &third, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.steering_inputs.len(), request);
+        let trace = async || {
+            store
+                .agent_trace_steps(&scope, &third, /*after*/ None)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let page = trace().await;
+        let [rejected, rebuilt, later] = page.attempts.as_slice() else {
+            panic!("expected the full input and a continuation");
+        };
+        let prior = store
+            .agent_trace_steps(&scope, &second, /*after*/ None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                rejected.position,
+                rebuilt.position,
+                rebuilt.prior_run_id.as_ref(),
+                rebuilt.prior_attempt_id.as_ref(),
+                rebuilt.rebuilt_after.as_ref(),
+                rebuilt.rebuilt,
+                later.rebuilt
+            ),
+            (
+                rejected_at,
+                1,
+                Some(&second),
+                Some(&prior.attempts[0].attempt_id),
+                Some(&rejected.attempt_id),
+                Some(true),
+                None
+            )
+        );
+        let recoveries: Vec<String> = admin
+            .query(
+                "SELECT disposition FROM storyos.context_reference_recoveries
+                  WHERE successor_run_id = $1::text::uuid",
+                &[&third],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(
+            (record.status, recoveries, steps(&admin, &third).await.len()),
+            (AgentRunStatus::Completed, vec!["rebuilt".to_owned()], 2)
+        );
+        // The recovery alone can name another valid response in this Conversation.
+        admin
+            .execute(
+                "UPDATE storyos.context_reference_recoveries
+                    SET predecessor_run_id = other.run_id,
+                        predecessor_model_attempt_id = other.model_attempt_id,
+                        predecessor_continuation_binding_id = other.continuation_binding_id
+                   FROM storyos.model_attempts AS other
+                  WHERE other.run_id = $1::text::uuid AND other.attempt_role = 'decision'
+                    AND successor_run_id = $2::text::uuid",
+                &[&first, &third],
+            )
+            .await
+            .unwrap();
+        let damaged = trace().await;
+        let attempt = &damaged.attempts[1];
+        assert_eq!(
+            (
+                attempt.prior_run_id.as_ref(),
+                attempt.prior_attempt_id.as_ref(),
+                attempt.rebuilt,
+                attempt.rebuilt_after.as_ref()
+            ),
+            (None, None, None, None)
+        );
+    }
 }
 
 /// The function output of the call `call_id` that the request of RunStep 1 sent.
@@ -467,6 +574,48 @@ async fn a_recovered_response_of_the_last_run_step_executes_no_call() {
             other => panic!("{message}: {other:?}"),
         };
 
+        if quiet {
+            let trace = async || {
+                let summary = store
+                    .agent_trace_summary(&scope, &run_id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                (summary.state, summary.task.outcome, summary.task.evidence)
+            };
+            let completed = AgentRunStatus::Completed;
+            assert_eq!(trace().await, (completed, "no_result", "available"));
+            if retrieved {
+                admin
+                    .execute(
+                        "UPDATE storyos.model_attempts SET continuation_binding_id = NULL
+                          WHERE run_id = $1::text::uuid AND decision_position = $2::text::numeric",
+                        &[
+                            &run_id,
+                            &(storyos_core::AgentRunKind::Author.max_run_steps() - 1).to_string(),
+                        ],
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(trace().await, (completed, "unknown", "missing"));
+            } else {
+                // Give an earlier settled call the identity of a Tool with a missing result link.
+                for spec in [
+                    storyos_core::PROPOSE_EDIT_TOOL_SPEC,
+                    storyos_core::SUBMIT_RESEARCH_TOOL_SPEC,
+                ] {
+                    admin
+                        .execute(
+                            "UPDATE storyos.tool_calls SET function_name = $2, tool_spec_revision = $3
+                              WHERE run_id = $1::text::uuid AND decision_position = 0 AND state = 'settled'",
+                            &[&run_id, &spec.operation.function_name(), &spec.revision],
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(trace().await, (completed, "unknown", "missing"));
+                }
+            }
+        }
         // The `finish` call of the recovered response of RunStep 24 has no ToolCall, and no
         // RunStep 25 opens. A response with no text completes the Run with no result.
         assert_eq!(
