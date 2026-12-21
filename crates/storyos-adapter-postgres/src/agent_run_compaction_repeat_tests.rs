@@ -10,7 +10,7 @@ use storyos_core::{
 };
 
 use crate::shared_tests::agent_run_compaction_summary::{
-    BLANK_TEXT, ChangingFake, finish_events, near_threshold, refused_finish_events,
+    ChangingFake, SPACE_TEXT, finish_events, near_threshold, refused_finish_events,
     second_run_on_agent_plan, second_run_on_agent_plan_after, streamed, with_usage,
 };
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
@@ -478,13 +478,14 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
 async fn the_request_after_a_response_with_no_function_call_counts_only_the_host_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The response of RunStep 0 with no text reports 810,000 tokens, 2,646 below the threshold of 812,646. The
-    // author message of about 4,800 tokens would go above it, and the Host sentence does not.
+    // The response of RunStep 0 with no text reports 810,000 tokens, 2,646 below the threshold of
+    // 812,646. The author message of about 4,800 tokens would go above it, and the Host sentence
+    // does not.
     let message = "Help again. ".repeat(/*n*/ 400);
     let replies = vec![
         finish_events("resp_finish"),
         with_usage(
-            streamed("resp_text", BLANK_TEXT),
+            streamed("resp_text", SPACE_TEXT),
             /*input*/ 809_900,
             /*output*/ 100,
         ),

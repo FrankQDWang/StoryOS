@@ -30,18 +30,18 @@ impl ToolChoice {
     }
 }
 
-/// The two facts of the Host sentence after a response of a Run of the author or of a Subrun
-/// with no function call and no final answer. They say nothing about what the author sees (ADR
-/// 0142).
+/// The two facts of the Host sentence after a response of a Run of the author with no function
+/// call and no final answer. They say nothing about what the author sees (ADR 0142).
 macro_rules! no_answer_facts {
     () => {
         "Your last response had no function call and no answer"
     };
 }
 
-/// The one input of a request of a Run of the author or of a Subrun after a response of its Run
-/// with no function call and no final answer, after the current input when that input replaced the
-/// earlier input (ADR 0110, ADR 0142).
+/// The one input of a request of a Run of the author after a response of its Run with no function
+/// call and no final answer, after the current input when that input replaced the earlier input
+/// (ADR 0110, ADR 0142). A Subrun and a background Run name no prior response, so they get no Host
+/// sentence: each of their requests sends the full input again.
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_answer_facts!(),
     ": call a Tool, or give the complete final answer as text or in the argument answer of finish."
@@ -50,24 +50,6 @@ pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that
 /// request give the one action that is left (ADR 0110).
 pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_answer_facts!(), ".");
-
-/// The two facts of the Host sentence after a response of a background Run with no function call.
-macro_rules! background_no_function_call_facts {
-    () => {
-        "Your last response had no function call, and the author does not see its text"
-    };
-}
-
-/// The one input of a request of a background Run after a response of its Run with no function
-/// call (ADR 0110).
-pub const BACKGROUND_NO_FUNCTION_CALL_INPUT: &str = concat!(
-    background_no_function_call_facts!(),
-    ": call a Tool, or call finish with the complete final answer."
-);
-
-/// The Host sentence of the last RunStep of a background Run: only the two facts (ADR 0110).
-pub const BACKGROUND_NO_FUNCTION_CALL_FACTS: &str =
-    concat!(background_no_function_call_facts!(), ".");
 
 /// The output of a call other than `finish` in the response with the `finish` call that ended
 /// an earlier Run, in the first request of the next Run that names that response (ADR 0111).
@@ -99,6 +81,9 @@ pub struct RunStepPlace {
     /// The one operation that the Host executes in the last RunStep: the output Tool of a
     /// background Run. `None` when the Host executes no call of the last RunStep.
     pub last_step_operation: Option<ToolOperation>,
+    /// Whether the Run ends at a `finish` call or at a text: a Run of the author and a Subrun
+    /// (ADR 0111, ADR 0142). `AgentRunKind::ends_at_finish` gives it.
+    pub ends_at_finish: bool,
 }
 
 /// What the sentence near the limit of one decision request says (ADR 0103).
@@ -110,6 +95,20 @@ pub enum StepLimitNotice {
 }
 
 impl RunStepPlace {
+    /// The rule that the finish rule applies to a response at this place. A background Run
+    /// requires its output call also in its last RunStep, so the rule reads each of its RunSteps
+    /// as a background RunStep (ADR 0111).
+    pub fn finish_rule_limit(self) -> FinishRuleLimit {
+        match (
+            self.ends_at_finish,
+            RunStepLimit::within(self.max_run_steps, self.decision_position),
+        ) {
+            (false, _) => FinishRuleLimit::Background,
+            (true, RunStepLimit::Open) => FinishRuleLimit::Open,
+            (true, RunStepLimit::Last) => FinishRuleLimit::Last,
+        }
+    }
+
     /// The sentence near the limit of the decision request at this place. Only the last 4
     /// RunSteps of a Run with more than 2 RunSteps have one.
     pub fn notice(self) -> Option<StepLimitNotice> {
@@ -135,7 +134,7 @@ impl RunStepPlace {
 }
 
 /// The rule that `apply_finish_rule` applies to a response, from the kind of its Run and the place
-/// of its RunStep. `AgentRunKind::finish_rule_limit` gives it.
+/// of its RunStep. `RunStepPlace::finish_rule_limit` gives it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FinishRuleLimit {
     /// A RunStep before the last of a Run that ends at its `finish` call.
@@ -207,7 +206,7 @@ pub struct StepCall {
 /// The text of the messages of a response: each text of its message items that is not empty, in
 /// item order, with a blank line between two texts. The Run Preview shows this text, so a final
 /// answer from it is the text that the author saw while it grew (ADR 0142).
-pub fn message_text(items: &[NativeStreamItem]) -> String {
+pub(crate) fn message_text(items: &[NativeStreamItem]) -> String {
     (items.iter())
         .filter(|item| item.role == StreamItemRole::Assistant)
         .filter_map(|item| item.text.as_deref())

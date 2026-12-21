@@ -282,21 +282,22 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
         .unwrap()
         .split("\n\n")
         .collect();
-    let answer = "Your work on the author request ends in one of two ways. Call finish, and put \
-         the complete final answer to the author in its argument answer. Or write the complete \
-         final answer as text in a response with no function call: such a response always ends \
-         the work, so write it only when it is the complete final answer. A question that you \
-         must ask the author is also a final answer. In each text for the author, use plain \
-         words: do not use the name of a function, the identifier of a Skill, a block_id, an id \
-         of a Memory entry, or another internal name. When you cannot do a thing that the author \
-         asked, say so in plain words. When StoryOS accepted a propose_edit call for \
-         this author request, the answer is short: say in one or two sentences what you changed \
-         and why. Do not repeat the candidate text, because the author sees that text in the \
-         suggestion. In the argument used_memory, list each Memory entry whose text you used for \
-         the answer or for the proposed change. For each entry, give its id and exactly one \
-         sentence of its text: the sentence that you used most, copied exactly from its first \
-         character to its end mark (。, ！, or ？). Do not give two or more sentences. When you used \
-         no Memory entry, give an empty list.";
+    let answer = "End your work on the author request with a call of finish, and put the \
+         complete final \
+         answer to the author in its argument answer. Only finish gives the list used_memory. A \
+         response with a text and no function call also ends the work, and its text is the final \
+         answer: write such a text only as the complete final answer. A question that you must \
+         ask the author is also a final answer. In each text that you write, use plain words: do \
+         not use the name of a function, the identifier of a Skill, a block_id, an id of a Memory \
+         entry, or another internal name. When you cannot do a thing that you were asked, say so \
+         in plain words. When StoryOS accepted a propose_edit call for this author request, the \
+         answer is short: say in one or two sentences what you changed and why. Do not repeat the \
+         candidate text, because the author sees that text in the suggestion. In the argument \
+         used_memory, list each Memory entry whose text you used for the answer or for the \
+         proposed change. For each entry, give its id and exactly one sentence of its text: the \
+         sentence that you used most, copied exactly from its first character to its end mark (。, \
+         ！, or ？). Do not give two or more sentences. When you used no Memory entry, give an \
+         empty list.";
 
     assert_eq!(
         (
@@ -308,8 +309,8 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
         (
             "storyos.volcengine-agent-plan.responses.create.v22",
             &json!(
-                "Ends your work on the request and gives your complete final answer. Only this \
-                 answer is given: the text that you write outside it is not."
+                "Ends your work on the request and gives your complete final answer in the \
+                 argument answer. A text that you write beside a function call is not given."
             ),
             &json!({
                 "type": "object",

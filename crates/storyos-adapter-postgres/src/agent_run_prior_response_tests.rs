@@ -711,6 +711,7 @@ fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
     let response = |function_request: bool| super::PriorResponse {
         decision_id: None,
         function_request,
+        final_answer: false,
         calls: vec![
             call("call_notes", "look_up_notes"),
             call("call_finish", "finish"),
@@ -790,9 +791,10 @@ async fn answered_calls(admin: &crate::statement_cache::Client, run_id: &str) ->
 }
 
 /// Issue 2176: a function call item is only in the stream, and the response that settles the
-/// Attempt has only a blank text. The settlement moves the item to `unconfirmed_stream_items`, and the next
-/// request answers no call of it. The settling response is the terminal response, the response of
-/// the original-result retrieval after the stream broke, or the response of a successor.
+/// Attempt has only a blank text. The settlement moves the item to `unconfirmed_stream_items`, and
+/// the next request answers no call of it. The settling response is the terminal response, the
+/// response of the original-result retrieval after the stream broke, or the response of a
+/// successor.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_request_answers_no_function_call_that_only_the_stream_has() {

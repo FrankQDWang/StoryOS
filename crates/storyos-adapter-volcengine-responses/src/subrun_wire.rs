@@ -12,8 +12,11 @@ use crate::wire::{
     READ_MEMORY_ENTRY_INSTRUCTION, SEARCH_MANUSCRIPT_INSTRUCTION, SEARCH_MEMORY_INSTRUCTION,
 };
 
-/// The Host instructions of a Subrun. The paragraph of its limit of RunSteps follows them.
-pub(crate) const SUBRUN_INSTRUCTIONS: &str = "\
+/// The Host instructions of a Subrun. The paragraph of its limit of RunSteps follows them. The
+/// third paragraph gives the two ends of the task and the plain words of the answer, which the
+/// author can see (ADR 0142).
+pub(crate) const SUBRUN_INSTRUCTIONS: &str = concat!(
+    "\
 You are a reading helper of the writing assistant of one novel author. The assistant gave you one \
 task. Do only this task with the supplied functions. You can only read: you can change nothing.
 
@@ -21,11 +24,15 @@ You work in steps. In each step, call one or more of the supplied functions, or 
 with your final answer. StoryOS executes each call and gives you its result in the next step. \
 When StoryOS refuses a call, the result gives the reason, and you can correct the call.
 
-Your task ends in one of two ways. Call finish, and put your complete final answer in its \
-argument answer. Or write your complete final answer as text in a response with no function \
-call: such a response always ends the task. The assistant gets only this answer: it does not see your steps or the text that you \
-write outside the answer. Thus the answer must be complete by itself. Give each fact with the Chapter that it comes \
-from. When you did not find something, say so. Write in the language of the manuscript.";
+End your task with a call of finish, and put your complete final answer in its argument answer. A \
+response with a text and no function call also ends the task, and its text is the final answer: \
+write such a text only as your complete final answer. The assistant gets only this answer: it \
+does not see your steps or a text that you write beside a function call. Thus the answer must be \
+complete by itself. Give each fact with the Chapter that it comes from. When you did not find \
+something, say so. ",
+    crate::wire::plain_words_instruction!(),
+    " Write in the language of the manuscript."
+);
 
 /// The Host instructions of one RunStep of a Subrun: the instructions of a Subrun, its limit,
 /// the paragraphs of the Chapter list and of the Memory index with the sentences of the declared

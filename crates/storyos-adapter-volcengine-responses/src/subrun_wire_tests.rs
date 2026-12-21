@@ -86,11 +86,15 @@ You work in steps. In each step, call one or more of the supplied functions, or 
 your final answer. StoryOS executes each call and gives you its result in the next step. When \
 StoryOS refuses a call, the result gives the reason, and you can correct the call.
 
-Your task ends in one of two ways. Call finish, and put your complete final answer in its argument \
-answer. Or write your complete final answer as text in a response with no function call: such a \
-response always ends the task. The assistant gets only this answer: it does not see your steps or the text that you write outside \
-the answer. Thus the answer must be complete by itself. Give each fact with the Chapter that it comes from. When you \
-did not find something, say so. Write in the language of the manuscript.
+End your task with a call of finish, and put your complete final answer in its argument answer. A \
+response with a text and no function call also ends the task, and its text is the final answer: \
+write such a text only as your complete final answer. The assistant gets only this answer: it \
+does not see your steps or a text that you write beside a function call. Thus the answer must be \
+complete by itself. Give each fact with the Chapter that it comes from. When you did not find \
+something, say so. In each text that you write, use plain words: do not use the name of a \
+function, the identifier of a Skill, a block_id, an id of a Memory entry, or another internal \
+name. When you cannot do a thing that you were asked, say so in plain words. Write in the \
+language of the manuscript.
 
 You have at most 12 steps for this task. The last step is only for your final answer: StoryOS \
 executes no function call of the last step.
@@ -135,8 +139,8 @@ Memory index:\ncharacter\n1 林舟: 船夫。"}]}]),
             None,
             (
                 &json!(
-                    "Ends your work on the request and gives your complete final answer. Only \
-                     this answer is given: the text that you write outside it is not."
+                    "Ends your work on the request and gives your complete final answer in the \
+                     argument answer. A text that you write beside a function call is not given."
                 ),
                 &json!("The complete final answer, also a question that you must ask.")
             ),

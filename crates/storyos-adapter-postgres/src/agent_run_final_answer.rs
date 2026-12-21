@@ -1,5 +1,6 @@
-//! The final answer of a Run at its active RunStep (ADR 0111): the argument `answer` of the
-//! `finish` call that counted, or the text of the `advisory` Decision of the last RunStep. Each
+//! The final answer of a Run at its active RunStep (ADR 0111, ADR 0142): the argument `answer` of
+//! the `finish` call that counted, or the text of the `advisory` Decision of a response with no
+//! function call: a text before the last RunStep, or the text of the last RunStep. Each
 //! reader of the final answer reads it from `final_answer_rows` or `counted_finish_rows`, so the
 //! two sources, the selection of one `finish` call, and the blank rule stay in one place.
 
@@ -58,9 +59,9 @@ macro_rules! counted_finish_rows {
 pub(crate) use counted_finish_rows;
 
 /// The rows `(model_attempt_id, text)` of the final answer of the Run with the alias `$run` at
-/// its active RunStep: the text of the selected `advisory` Decision of the last RunStep, or the
-/// answer of the `finish` call that counted when that answer is not blank. A blank answer gives
-/// no row, as a last RunStep with no text gives no Decision.
+/// its active RunStep: the text of the selected `advisory` Decision of a response with no function
+/// call, or the answer of the `finish` call that counted when that answer is not blank. A blank
+/// answer gives no row, as a response with no text gives no Decision.
 macro_rules! final_answer_rows {
     ($run:literal) => {
         concat!(

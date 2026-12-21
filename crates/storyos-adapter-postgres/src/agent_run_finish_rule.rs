@@ -72,9 +72,9 @@ pub(crate) fn recovered_outcome(
     Ok(rule)
 }
 
-/// Binds the settled response of a text with no function call as the prior response of the next
-/// RunStep, and opens that RunStep. The model reads its own text when it continues.
-pub(crate) async fn open_after_text(
+/// Binds the settled response with no function call and no final answer as the prior response of
+/// the next RunStep, and opens that RunStep (ADR 0142).
+pub(crate) async fn open_after_no_answer(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     run: &RunPhaseRow,

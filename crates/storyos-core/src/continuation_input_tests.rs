@@ -307,42 +307,53 @@ fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_com
     }
 }
 
-/// ADR 0142: after a response of its own Run with no function call, a request of a Run of the
-/// author or of a Subrun sends the Host sentence that says nothing about what the author sees. A
-/// background Run keeps its Host sentence (ADR 0110). A response of an earlier Run with no
+/// ADR 0142: only a request of a Run of the author names a prior response, because only such a
+/// Run has a Conversation. After a response of its own Run with no function call and no final
+/// answer, the request sends the Host sentence, which says nothing about what the author sees. A
+/// response of its own Run that settled as the final answer ended the Run, and a Steering Input
+/// opened the Run again: the request sends no Host sentence. A response of an earlier Run with no
 /// function call ended that Run, so it gets no Host sentence.
 #[test]
-fn the_host_sentence_after_a_response_with_no_function_call_follows_the_kind_of_the_run() {
+fn the_host_sentence_follows_the_prior_response_of_a_request_of_a_run_of_the_author() {
     use crate::{AgentRunKind, PriorResponseCalls};
-    let sentence = |of_claimed_run, kind: AgentRunKind, last: bool| {
-        let position = match last {
-            true => kind.run_step_place(0).max_run_steps - 1,
-            false => 0,
-        };
-        PriorResponseCalls::of(of_claimed_run, 0, kind.run_step_place(position)).host_sentence()
+    let last = AgentRunKind::Author.max_run_steps() - 1;
+    let sentence = |of_claimed_run, final_answer, position| {
+        let place = AgentRunKind::Author.run_step_place(position);
+        PriorResponseCalls::of(of_claimed_run, 0, final_answer, place).host_sentence()
     };
-    let author_open = "Your last response had no function call and no answer: call a Tool, or give \
-                       the complete final answer as text or in the argument answer of finish.";
-    let author_last = "Your last response had no function call and no answer.";
-    let background_open = "Your last response had no function call, and the author does not see \
-                           its text: call a Tool, or call finish with the complete final answer.";
-    let background_last =
-        "Your last response had no function call, and the author does not see its text.";
-    for kind in AgentRunKind::ALL {
-        let [open, last] = match kind.ends_at_finish() {
-            true => [author_open, author_last],
-            false => [background_open, background_last],
-        };
-        // A Run with one RunStep has no RunStep before its last.
-        let open = match kind.run_step_place(0).max_run_steps {
-            1 => last,
-            _ => open,
-        };
+    let cases = [
+        ("open", true, false, 1, Some(crate::NO_FUNCTION_CALL_INPUT)),
+        (
+            "last",
+            true,
+            false,
+            last,
+            Some(crate::NO_FUNCTION_CALL_FACTS),
+        ),
+        ("steering after a text answer", true, true, 1, None),
+        (
+            "steering after a text answer at the last RunStep",
+            true,
+            true,
+            last,
+            None,
+        ),
+        ("earlier Run", false, false, 0, None),
+        ("earlier Run that ended at a text", false, true, 0, None),
+    ];
+    for (case, of_claimed_run, final_answer, position, expected) in cases {
         assert_eq!(
-            [false, true].map(|last| sentence(true, kind, last)),
-            [Some(open), Some(last)],
-            "{kind:?}"
+            sentence(of_claimed_run, final_answer, position),
+            expected,
+            "{case}"
         );
-        assert_eq!(sentence(false, kind, false), None, "{kind:?}");
     }
+    assert_eq!(
+        [crate::NO_FUNCTION_CALL_INPUT, crate::NO_FUNCTION_CALL_FACTS],
+        [
+            "Your last response had no function call and no answer: call a Tool, or give the \
+             complete final answer as text or in the argument answer of finish.",
+            "Your last response had no function call and no answer.",
+        ]
+    );
 }

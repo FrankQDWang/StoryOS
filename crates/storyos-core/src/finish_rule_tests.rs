@@ -319,10 +319,10 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
     }
 }
 
-/// One complete assistant item with `text` and `refusal`.
-fn message(text: Option<&str>, refusal: Option<&str>) -> NativeStreamItem {
+/// One complete assistant item `item_id` with `text` and `refusal`.
+fn message(item_id: &str, text: Option<&str>, refusal: Option<&str>) -> NativeStreamItem {
     NativeStreamItem {
-        item_id: "msg_1".to_owned(),
+        item_id: item_id.to_owned(),
         role: StreamItemRole::Assistant,
         state: StreamItemState::Complete,
         text: text.map(str::to_owned),
@@ -360,18 +360,18 @@ fn a_complete_text_with_no_function_call_ends_a_run_of_the_author_and_a_subrun()
     };
     // Two texts with an empty text between them, as the route can stream them.
     let texts = [
-        message(Some("First part."), None),
-        message(Some(""), None),
-        message(Some("Second part."), None),
+        message("msg_1", Some("First part."), None),
+        message("msg_2", Some(""), None),
+        message("msg_3", Some("Second part."), None),
     ];
     let preview = crate::RunPreview::of_items(&texts).and_then(|preview| preview.answer_text);
     assert_eq!(preview.as_deref(), Some("First part.\n\nSecond part."));
     let no_answer: [Vec<NativeStreamItem>; 5] = [
         vec![],
-        vec![message(None, None)],
-        vec![message(Some(" \u{a0}\n"), None)],
-        vec![message(Some("I cannot."), Some("refused"))],
-        vec![message(Some("Keep\0it."), None)],
+        vec![message("msg_1", None, None)],
+        vec![message("msg_1", Some(" \u{a0}\n"), None)],
+        vec![message("msg_1", Some("I cannot."), Some("refused"))],
+        vec![message("msg_1", Some("Keep\0it."), None)],
     ];
     for kind in [crate::AgentRunKind::Author, crate::AgentRunKind::Subrun] {
         assert_eq!(
