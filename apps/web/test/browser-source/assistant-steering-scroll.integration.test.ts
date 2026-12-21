@@ -38,7 +38,6 @@ const runRead = (runId: string, message: string) => ({ ...agentRunFixture, proje
   status: "completed", decision: advisory(answerTo(message)) });
 // A kept answer of the current Run that is higher than the panel.
 const LONG_ANSWER = Array.from({ length: 16 }, (_, at) => `保留的第${at + 1}行`).join("\n");
-/** The status line of a retained steering input. */
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
 const style = document.createElement("style");

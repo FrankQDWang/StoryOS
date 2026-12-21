@@ -81,8 +81,8 @@ export function workingStep(group: WorkGroup): WorkStep | undefined {
 type TimelinePart = WorkStep | { kind: "input"; input: AgentRunSteeringInspect };
 
 /**
- * The steps and the Steering Inputs of the Run Timeline of `run`. A record with no list (a read before the list) gives
- * its Tool Uses, then its Subruns.
+ * The steps and the Steering Inputs of the Run Timeline of `run`. A stored record with no list (a read before the list)
+ * gives its Tool Uses, then its Subruns, and no Steering Input, until the read of the Run again (`readOldRuns`).
  */
 function timelineParts(run: ShownRun): TimelinePart[] {
   if (run.timeline === undefined) {
@@ -102,8 +102,8 @@ function timelineParts(run: ShownRun): TimelinePart[] {
 
 /**
  * The parts of the work of `run` in the order of its Run Timeline: each group of the Tool Uses and the Subrun entries
- * between two Steering Inputs, and each Steering Input. After the Run settles, a group has only its done Tool Uses, and the read of an entry that the answer used
- * is in the memory line and not in a group (ADR 0131). The key of a group is the key of its first step before that
+ * between two Steering Inputs, and each Steering Input. After the Run settles, a group has only its done Tool Uses, and
+ * the read of an entry that the answer used is in the memory line and not in a group (ADR 0131). The key of a group is the key of its first step before that
  * filter, so a group keeps its key, and an open group stays open, when the Run settles.
  */
 export function workParts(run: ShownRun): WorkPart[] {

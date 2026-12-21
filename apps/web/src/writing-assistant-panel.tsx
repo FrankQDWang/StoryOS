@@ -102,13 +102,15 @@ function ReferenceLabels({ labels, skills, catalog }: {
 }
 
 /** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
-function AuthorMessage({ text, labels, skills, catalog }: {
+function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   text: string;
+  /** A steering input in the work of its Run, with the spaces of a part of the work. */
+  work?: boolean;
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
   catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
-  return <div className="assistant-author">
+  return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
     <p className="assistant-author-message" data-question="">{text}</p>
   </div>;
@@ -120,7 +122,7 @@ function AuthorMessage({ text, labels, skills, catalog }: {
  */
 const steeringBubble = (guidance: readonly GuidanceReferences[] | undefined) => (input: AgentRunSteeringInspect) =>
   <div data-steering-input={input.steering_input_id}>
-    <AuthorMessage text={input.author_message}
+    <AuthorMessage text={input.author_message} work
       labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
   </div>;
 
@@ -224,8 +226,10 @@ export function WritingAssistantPanel({
     // A collapsed panel has no layout, so the input waits until the panel opens.
     if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
-    // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
+    // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom, at once:
+    // a change before the scroll event, as the labels of the input, does not move the view to the end.
     view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - PIN_TOP;
+    followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2;
     return true;
   };
   useLayoutEffect(() => {

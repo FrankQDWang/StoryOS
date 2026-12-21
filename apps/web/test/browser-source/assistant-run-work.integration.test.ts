@@ -1,8 +1,10 @@
 import { beforeEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { PIN_TOP } from "../../src/question-pin.tsx";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { CHAPTER } from "./scenario.ts";
-import { RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { P, RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 
 // ADR 0143: the panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
 // works, and after the end the time of the work on the last folded line. Each test sends a message in the workspace,
@@ -256,18 +258,52 @@ it("keeps a Steering Input at the place of its send, during the work, after the 
     expect({ sentence, unexpected: workspace.server.unexpected }).toEqual({ sentence: null, unexpected: [] });
   });
 
-// A Run that ended before a RunStep read the input keeps the input at the end of the work, after the folded line with
-// the time of the work.
-it("keeps a Steering Input that no RunStep read at the end of the work of an ended Run", async () => {
+// A Run that the author stopped, or that the Server refused, before a RunStep read the input keeps the input at the end
+// of the work, after the folded line with the time of the work. A completed Run reads each retained input first: the
+// Server opens it again for the input (agent_run_dispatch.rs `advance_steering`).
+it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read at the end of the work of a %s Run",
+  async (status) => {
   const { workspace, give } = await sendMessage();
   give({ timeline: [chapter(0x61)] });
   await expect.poll(work).toEqual(["读了 1 章", "正在处理…"]);
   await send("短一点。");
   await expect.poll(() => workspace.server.requests.filter((name) => name.endsWith("/steering-inputs")).length)
     .toBe(1);
-  give({ status: "completed", decision: settled, results: [answer], ended_at: endedAfter(42) });
+  give({ status, ended_at: endedAfter(42) });
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
   await workspace.reload();
 
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章", "「短一点。」"]);
+});
+
+// The panel follows the end of a long text. The bubble of an input with a Selection Reference is in the work before
+// the reply, so the reply moves the view to the bubble. The labels of the input come then, and the view stays.
+it("keeps the view at a Steering Input with a label whose bubble showed before the reply", async () => {
+  const { workspace, give } = await sendMessage();
+  give({ timeline: [chapter(0x71)], run_preview: { answer_text: Array(60).fill("林舟在渡口等船。").join("\n\n") } });
+  const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
+  const atBottom = () => view().scrollHeight - view().scrollTop - view().clientHeight < 2;
+  await expect.poll(() => atBottom() && view().scrollHeight > 2 * view().clientHeight).toBe(true);
+  const text = workspace.editor().querySelector("p")!.firstChild!;
+  focusManuscriptEnd(workspace.editor(), window);
+  workspace.editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+  getSelection()!.setBaseAndExtent(text, 0, text, 2);
+  document.dispatchEvent(new Event("selectionchange"));
+  await expect.poll(() => workspace.root.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
+  workspace.root.querySelector<HTMLButtonElement>("[data-add-selection-reference]")!.click();
+  await expect.poll(() => workspace.root.querySelectorAll("[data-selection-reference-label]").length).toBe(1);
+  const steer = `POST ${P}/agent-runs/${RUN}/steering-inputs`;
+  workspace.server.holdAnswer(steer);
+  await send("短一点。");
+  await expect.poll(() => workspace.server.isHeld(steer)).toBe(true);
+  give({});
+  await expect.poll(() => document.querySelector("[data-steering-input]") !== null).toBe(true);
+  workspace.server.release(steer);
+  await expect.poll(() => document.querySelector("[data-steering-input] [data-sent-reference-label]") !== null)
+    .toBe(true);
+  await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+  const place = document.querySelector("[data-steering-input]")!.getBoundingClientRect().top
+    - view().getBoundingClientRect().top;
+
+  expect({ place: Math.round(place), bottom: atBottom() }).toEqual({ place: PIN_TOP, bottom: false });
 });

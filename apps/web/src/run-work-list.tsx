@@ -99,9 +99,8 @@ function Group({ group, label, live, open, onToggle, onSubrun }: {
  * The work of a Run (ADR 0143): the groups of its Run Timeline and each Steering Input at its place, in their order. A
  * group with a step that works is the live line. With `processing`, the line `正在处理…` follows the parts when no step
  * works. Each other group is one folded line with its counts, and after the end the last group starts with the time of
- * the work. Each group is closed
- * when it shows, and a click opens and closes it at each time. The fold changes only the `hidden` attribute of its list,
- * so the panel does not take it as new content.
+ * the work. Each group is closed when it shows, and a click opens and closes it at each time. The fold changes only the
+ * `hidden` attribute of its list, so the panel does not take it as new content.
  */
 export function RunWorkList({ run, processing = false, context, answers, input }: {
   run: ShownRun;

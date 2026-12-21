@@ -261,20 +261,22 @@ function retain(kind: "cancel" | "pause" | "guidance", references: readonly Chap
     pause_agent_run_input: intent.request.cancel_agent_run_input } });
 }
 
-// The request of a retained control is frozen with its references and its key, so it needs no save.
+// The request of a retained control is frozen with its references and its key, so it needs no save. After its reply,
+// the panel has sent the one request, shows the run control again or not, and shows the status line. A steering input
+// has no status line (#2501), and the control of its Run comes back.
+const STOPPED = { routes: ["cancel"], control: false, status: "任务已取消。" };
+const STEERED = { routes: ["steering-inputs"], control: true, status: null };
 it.each([
-  ["a stop", "not ready", "cancel", [], "任务已取消。"],
-  ["a steering input with no Selection Reference", "not ready", "guidance", [], null],
-  ["a steering input with a Selection Reference", "not ready", "guidance", [reference], null],
-  ["a steering input with a Selection Reference", "saving", "guidance", [reference], null],
+  ["a stop", "not ready", "cancel", [], STOPPED],
+  ["a steering input with no Selection Reference", "not ready", "guidance", [], STEERED],
+  ["a steering input with a Selection Reference", "not ready", "guidance", [reference], STEERED],
+  ["a steering input with a Selection Reference", "saving", "guidance", [reference], STEERED],
 ] as const)("tries %s of an earlier page at once after the load, one time, while the page is %s",
-  async (_, save, kind, references, answer) => {
+  async (_, save, kind, references, replied) => {
     retain(kind, references);
     const panel = await openPanel(save);
-    // The control of a steering input comes back after its reply, with no sentence (#2501).
-    await expect.poll(() => kind === "cancel" ? panel.status()
-      : [panel.routes(), panel.shown() !== null, panel.status()])
-      .toEqual(kind === "cancel" ? answer : [["steering-inputs"], true, answer]);
+    await expect.poll(() => ({ routes: panel.routes(), control: panel.shown() !== null, status: panel.status() }))
+      .toEqual(replied);
     await panel.render("saving");
     await panel.render("saved");
     if (kind === "cancel") {

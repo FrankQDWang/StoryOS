@@ -64,16 +64,18 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
       kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
       title: number === 1 ? "Chapter A" : "Fog" } });
     const subrun = (state: string) => ({ kind: "subrun", subrun: { ...settled.subruns?.[0], state } });
-    const steering = (read: boolean) => ({ kind: "steering_input", steering_input: { steering_input_id: steeringId,
-      input_position: "1", author_message: "Keep the fog.", input_snapshot_id: read ? snapshot : null,
-      model_attempt_id: read ? attempt : null } });
+    /** The Steering Input as an item of the Run Timeline, with the RunStep that read it, or with no reader. */
+    type Reader = { snapshot: string | undefined; attempt: string | undefined } | "unread";
+    const steering = (reader: Reader) => ({ kind: "steering_input", steering_input: { steering_input_id: steeringId,
+      input_position: "1", author_message: "Keep the fog.", input_snapshot_id: reader === "unread" ? null : reader.snapshot,
+      model_attempt_id: reader === "unread" ? null : reader.attempt } });
     assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1])], ["completed", ["0", "1"]]);
     // While the Subrun works, the read after it has not started, and the input that no RunStep read is the last item.
-    assert.deepEqual([working.status, working.timeline], ["claimed", [subrun("working"), steering(false)]]);
+    assert.deepEqual([working.status, working.timeline], ["claimed", [subrun("working"), steering("unread")]]);
     assert.equal(working.ended_at, undefined);
     // The input comes before the read of RunStep 1, which read it.
     assert.deepEqual(settled.timeline,
-      [subrun("completed"), read(0, 1), steering(true), read(1, 2)]);
+      [subrun("completed"), read(0, 1), steering({ snapshot, attempt }), read(1, 2)]);
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
     // The Conversation read gives the same list and times for the Run, so a turn keeps its form at a reload.
