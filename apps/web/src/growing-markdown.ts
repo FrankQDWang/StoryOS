@@ -84,17 +84,15 @@ function canChange(source: string, at: number): boolean {
 
 /**
  * The place in `source` from which the paragraph at `start`, the last block, can still change into a table. The last
- * line, or the line before a last line that can still be a delimiter row, can become the head of a table: the line
- * ending before it goes, and the white space before the first `|` of a first line goes (GFM).
+ * line with a `|`, or such a line before a last line that can still be a delimiter row, can become the head of a
+ * table, and the white space before its first `|` then goes (GFM). A line with no `|` is no head.
  */
 export function tableHold(source: string, start: number): number {
-  const lines: string[] = source.slice(start).split("\n");
+  const lines = source.slice(start).split("\n");
   let head = lines.length - 1;
   if (head > 0 && /^[ \t>|:-]*$/.test(lines[head]!) && lines[head - 1]!.includes("|")) head -= 1;
-  if (head > 0) {
-    const before = lines.slice(0, head - 1).join("\n").length + (head > 1 ? 1 : 0);
-    return start + before + lines[head - 1]!.replace(/[ \t]+$/, "").replace(/\\$/, "").length;
-  }
-  const bar = lines[0]!.indexOf("|");
-  return bar < 0 ? Infinity : start + lines[0]!.slice(0, bar).replace(/[ \t]+$/, "").length;
+  const bar = lines[head]!.indexOf("|");
+  if (bar < 0) return Infinity;
+  const lineStart = lines.slice(0, head).reduce((length, line) => length + line.length + 1, start);
+  return lineStart + lines[head]!.slice(0, bar).replace(/[ \t]+$/, "").length;
 }
