@@ -1,0 +1,1062 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>StoryOS 样张 13：任务过程的显示</title><style>/* ===== apps/web/src/ui-base.css (unchanged) ===== */
+/* The base values of the Web Client (docs/design/ui-standards.md, "Base values"). No other file has a raw colour,
+   radius, text size, shadow, or font family; scripts/verify-web-source-guards.sh refuses one. */
+:root {
+  --ink: #23221e;
+  --ink-soft: #3f3d38;
+  --muted: #77756e;
+  --faint: #aaa7a0;
+  --line: #ece9e5;
+  --line-strong: #dfdcd7;
+  --canvas: #fbfbfa;
+  --tree-panel: #f7f6f5;
+  --assistant-panel: #f9f8f7;
+  --surface: #ffffff;
+  --fill: #f0eeea;
+  --fill-strong: #e9e6e1;
+  --mark: #f1e6c8;
+  --selection: #e6ddcf;
+  --accent: #c6623f;
+  --accent-hover: #b55635;
+  --scrim: rgba(35, 34, 30, .2);
+
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-14: 14px;
+  --radius-16: 16px;
+  --radius-round: 50%;
+  /* The state marks of 9 px. */
+  --radius-mark: 2px;
+
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-17: 17px;
+  --text-20: 20px;
+  --text-manuscript: 16.5px;
+  --text-manuscript-heading: 18px;
+  --text-chapter-title: clamp(27px, 2.1vw, 32px);
+
+  /* The system font gives the Latin letters and the digits of the interface. */
+  --font-ui: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-serif: "Noto Serif SC", "Songti SC", serif;
+
+  --shadow-low: 0 1px 2px rgba(54, 51, 46, .04), 0 3px 10px rgba(54, 51, 46, .05);
+  --shadow-menu: 0 0 0 1px rgba(54, 51, 46, .09), 0 2px 5px rgba(54, 51, 46, .04), 0 10px 28px rgba(54, 51, 46, .11);
+  --shadow-card: 0 0 0 1px rgba(54, 51, 46, .07), 0 4px 12px rgba(54, 51, 46, .06), 0 24px 64px rgba(54, 51, 46, .18);
+}
+
+* { box-sizing: border-box; }
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: var(--text-13);
+  min-width: 1000px;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: var(--font-ui);
+}
+
+button,
+textarea,
+input { font: inherit; }
+
+button:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+
+/* The one disabled look of a control, with its symbols. It is important, so that no rule of a surface changes it. */
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button),
+:is(button, a):is(:disabled, [aria-disabled="true"]):not(.export-button) * { color: var(--faint) !important; cursor: default !important; }
+
+/* ===== apps/web/src/scroll.css (unchanged) ===== */
+/* The common part "Soft edge" (docs/design/ui-standards.md, "Scroll"): 4 px in the ground colour while more follows. */
+.soft-edge { overscroll-behavior: contain; scroll-timeline: --soft-edge block; }
+.soft-edge::after { content: ""; position: sticky; bottom: 0; display: block; height: 4px; margin-top: -4px; background: linear-gradient(to bottom, transparent, var(--surface)); opacity: 0; pointer-events: none; animation: soft-edge-more linear both; animation-timeline: --soft-edge; }
+.soft-edge:is(.tree-list, .tree-search-matches)::after { background: linear-gradient(to bottom, transparent, var(--tree-panel)); }
+.soft-edge:is(.assistant-conversation, .subrun-drawer)::after { background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
+/* The fade at the bottom of the list shows over each row, also over a Volume row that stays at the top. */
+.soft-edge.export-list::after { z-index: 2; background: linear-gradient(to bottom, transparent, var(--assistant-panel)); }
+.arrival-notice .soft-edge::after { background: linear-gradient(to bottom, transparent, var(--fill)); }
+@keyframes soft-edge-more { from, 99% { opacity: 1; } to { opacity: 0; } }
+
+/* ===== apps/web/src/workspace.css (unchanged) ===== */
+:root {
+  --assistant-header-height: 40px;
+  --assistant-rail-width: 44px;
+  --assistant-panel-width: clamp(340px, 27.1vw, 404px);
+  --tree-width: clamp(220px, 17.5vw, 268px);
+}
+
+.workspace {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: var(--tree-width) minmax(480px, 1fr) var(--assistant-panel-width);
+  position: relative;
+  background: var(--canvas);
+}
+
+.workspace.agent-is-collapsed {
+  grid-template-columns: var(--tree-width) minmax(560px, 1fr) var(--assistant-rail-width);
+}
+
+.tree-panel,
+.agent-panel,
+.editor-panel {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A divider has a grab area of 11 px on the side of the column with no scrollbar: the tree divider in the manuscript,
+   and the assistant divider in the assistant. Its line covers the edge of the column. */
+.column-divider {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.column-divider[data-column-divider="tree"] { left: calc(var(--tree-width) - 1px); }
+.column-divider[data-column-divider="assistant"] { right: calc(var(--assistant-panel-width) - 11px); }
+.column-divider::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: transparent;
+  transition: background .12s .06s;
+}
+.column-divider:hover::after,
+.column-divider:focus-visible::after,
+.column-divider[data-dragging]::after { background: var(--ink); }
+.column-divider[data-dragging]::after { transition: none; }
+.column-divider[data-moves="right"] { cursor: e-resize; }
+.column-divider[data-moves="left"] { cursor: w-resize; }
+.column-divider[data-moves="none"] { cursor: default; }
+.column-dragging,
+.column-dragging * { user-select: none; }
+
+/* ===== apps/web/src/tree.css (unchanged) ===== */
+.tree-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--tree-panel);
+  border-right: 1px solid var(--line);
+}
+
+.tree-panel nav[aria-label="稿件目录"] {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.tree-panel nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A new row before the answer has the look of the row after it (ADR 0123). */
+.tree-panel :is(button[data-chapter-id], li[data-new-chapter] > button) {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px 0 58px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--muted);
+  font-family: var(--font-serif);
+  font-size: var(--text-13);
+  cursor: pointer;
+  /* A long title is on one line, and the ⋯ of the row keeps its place. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-panel button[data-chapter-id]:hover { color: var(--ink-soft); }
+
+.tree-panel button[data-chapter-id][aria-current="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tree-panel li[data-volume-expanded="false"] > ul { display: none; }
+
+.tree-footer { display: flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-top: 1px solid var(--line); }
+
+.inline-chapter-creation { padding: 3px 0 3px 22px; }
+.inline-chapter-creation input { box-sizing: border-box; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); font: inherit; background: transparent; }
+.inline-chapter-creation [data-create-chapter-error] { font-size: var(--text-12); margin: 4px 0; }
+li[data-chapter-id] { position: relative; }
+
+/* The top row: the Project title with its menu, then the search symbol and the plus symbol. */
+.tree-top { flex: none; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 40px; padding: 0 9px 0 13px; border-bottom: 1px solid var(--line); }
+.tree-top-plus, .tree-top-parts { display: contents; }
+.tree-top-parts[hidden] { display: none; }
+.project-heading { flex: 1; min-width: 0; display: flex; align-items: center; }
+.project-heading h1 { flex: 1; min-width: 0; display: flex; margin: 0; font-size: inherit; }
+.tree-top [data-project-menu] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink); font: 600 var(--text-14) var(--font-serif); cursor: pointer; }
+.tree-top [data-project-menu] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-top [data-project-menu] > svg { flex: none; color: var(--muted); }
+.tree-top :is([data-project-menu], .symbol-button):is(:hover, [aria-expanded="true"]) { background: var(--fill); }
+.project-heading form { flex: 1; min-width: 0; }
+.tree-top-parts > [data-rename-error] { order: 1; flex-basis: 100%; margin: 0 0 8px; padding: 0 8px; font-size: var(--text-12); }
+.tree-top .symbol-button > svg { width: 15px; height: 15px; }
+:where(.tree-panel) button:not(.symbol-button) { color: inherit; }
+/* The arrival notice in the tree keeps the colour of the tree for its buttons, as before the split of the CSS. */
+.tree-panel .editor-recovery button { color: inherit; }
+[data-volume-expand] { display: inline-grid; place-items: center; border: 0; background: transparent; padding: 3px; color: var(--muted); cursor: pointer; }
+/* The arrow of a Volume points down while the Volume is open. */
+[data-volume-expand]:not([aria-expanded="false"]) > svg { rotate: 90deg; }
+
+.volume-row { display: flex; align-items: center; min-height: 40px; padding: 0 11px 0 23px; }
+.volume-row-actions { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; }
+[data-volume-title] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--text-13) var(--font-serif); }
+.tree-panel :is(li[data-chapter-id], li[data-new-chapter]) { min-height: 40px; display: flex; align-items: center; flex-wrap: wrap; padding-right: 11px; border-left: 2px solid transparent; }
+.tree-panel li[data-chapter-id]:has([aria-current="true"]) { background: var(--fill); border-left-color: var(--ink); }
+
+[data-create-chapter-menu], [data-chapter-menu] { opacity: 0; }
+:is(.volume-row, li[data-chapter-id]):hover :is([data-create-chapter-menu], [data-chapter-menu]), :is([data-create-chapter-menu], [data-chapter-menu]):is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+/* The row of an open menu stays marked. */
+/* The fill of a hovered row and of a row with an open menu is on the whole row, with its ⋯. */
+.tree-panel :is(li[data-chapter-id]:hover, li[data-chapter-id][data-menu-open], .volume-row:has(> [data-menu-open])) { background: var(--fill); }
+.tree-panel :is([data-rename-volume], [data-rename-chapter]) { flex: 1; min-width: 0; }
+.tree-panel [data-rename-chapter] { padding-left: 54px; }
+.tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-6); background: var(--canvas); font: var(--text-13) var(--font-serif); }
+.inline-volume-creation { padding: 6px 20px 6px 42px; }
+.tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: var(--text-12); }
+/* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
+.tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter]) { margin-left: auto; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: var(--text-12); }
+
+/* 8 px stay free above the foot of the tree. */
+.tree-panel nav > ul { overflow: auto; min-height: 0; margin-bottom: 8px; padding-top: 18px; scrollbar-width: thin; scrollbar-gutter: stable; }
+.tree-panel nav > ul > li { margin-bottom: 10px; }
+
+/* The search: its field takes the top row, and its matches take the place of the tree. */
+.tree-panel nav[hidden] { display: none; }
+.tree-search-symbol { flex: none; display: grid; margin: 0 8px; color: var(--muted); }
+.tree-top:has([name="manuscript-search-query"]:focus) .tree-search-symbol { color: var(--ink); }
+.tree-top [name="manuscript-search-query"] { flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: var(--text-13) var(--font-ui); }
+.tree-top [name="manuscript-search-query"]::placeholder { color: var(--faint); }
+/* 8 px stay free above the foot of the tree. */
+.tree-search-place { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 8px; }
+.tree-search-matches { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 4px; scrollbar-width: thin; font-family: var(--font-ui); }
+.tree-search-matches > p { margin: 0; padding: 12px 14px 2px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.tree-search-matches [data-search-heading] { display: flex; gap: 8px; margin: 14px 0 4px; padding: 0 14px; color: var(--ink); font: 600 var(--text-13) var(--font-serif); line-height: 20px; }
+.tree-search-matches [data-search-heading] [data-search-chapter] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-search-matches [data-search-heading] small { flex: none; margin-left: auto; color: var(--muted); font: var(--text-12) var(--font-ui); line-height: 20px; }
+.tree-search-matches [data-search-match] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; box-sizing: border-box; width: 100%; margin: 0; padding: 0 14px; border: 0; border-block: 6px solid transparent; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); font: var(--text-13) var(--font-ui); line-height: 20px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.tree-search-matches [data-search-match]:hover { background: var(--fill); }
+.tree-search-matches [data-search-match][aria-selected="true"] { background: var(--fill); }
+.tree-search-matches [data-search-text] { white-space: pre-wrap; }
+.tree-search-matches mark { border-radius: var(--radius-4); background: var(--mark); color: var(--ink); }
+
+/* ===== apps/web/src/manuscript.css (unchanged) ===== */
+.editor-panel { display: flex; flex-direction: column; overflow: auto; background: var(--canvas); }
+
+.editor-panel h2,
+.manuscript-notice,
+.editor-status,
+.manuscript-editor {
+  width: min(100%, 850px);
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 84px;
+  padding-right: 66px;
+  box-sizing: border-box;
+}
+
+.editor-panel h2 {
+  margin-top: 91px;
+  margin-bottom: 38px;
+  font-family: var(--font-serif);
+  font-size: var(--text-chapter-title);
+  font-weight: 600;
+}
+
+
+/* The sentence above the manuscript has the free place above the title, so the title stays when it comes or goes. */
+.manuscript-notice { flex: none; min-height: 91px; padding-top: 28px; padding-bottom: 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.manuscript-notice > p { margin: 0; }
+.manuscript-notice + h2 { margin-top: 0; }
+
+/* The editor fills the panel, so that a click below the last block reaches it. */
+.manuscript-editor-frame {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.manuscript-editor {
+  display: block;
+  flex: 1 0 auto;
+  padding-bottom: 48px;
+  border: 0;
+  resize: none;
+  background: transparent;
+  white-space: pre-wrap;
+  outline: none;
+  font-family: var(--font-serif);
+  font-size: var(--text-manuscript);
+  line-height: 2;
+}
+
+.manuscript-editor p {
+  margin: 0;
+}
+
+/* A 小标题 of the manuscript. */
+.manuscript-editor h1 { font-size: var(--text-manuscript-heading); }
+
+.manuscript-editor ::selection { background: var(--selection); }
+
+/* A first-line indent of two characters and a gap of half a line. */
+.manuscript-editor > p {
+  margin-bottom: 1em;
+}
+
+.manuscript-editor > p,
+.manuscript-editor .block-proposal-text {
+  text-indent: 2em;
+}
+
+/*
+ * A paragraph shows its own first line, or the default of the Project when it has none (ADR 0126). A candidate shows the
+ * first line of its target Block, and a candidate of a small heading has none.
+ */
+.manuscript-editor > p[data-first-line="flush"],
+.manuscript-editor[data-paragraph-first-line="flush"] > p:not([data-first-line="indented"]),
+.manuscript-editor .block-proposal:is([data-first-line="flush"], [data-first-line="none"]) .block-proposal-text,
+.manuscript-editor[data-paragraph-first-line="flush"] .block-proposal:not([data-first-line]) .block-proposal-text {
+  text-indent: 0;
+}
+
+.manuscript-editor .block-proposal {
+  margin: 0 0 1em;
+  color: var(--ink);
+  cursor: default;
+  user-select: text;
+}
+
+.manuscript-editor .block-proposal-text {
+  position: relative;
+  margin: 0 -37px 0 -33px;
+  padding: 12px 33px 13px;
+  min-height: 1.9em;
+  background: var(--fill);
+  white-space: pre-wrap;
+  outline: none;
+  cursor: text;
+}
+
+.manuscript-editor .block-proposal-text::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--faint);
+}
+
+.manuscript-editor [data-proposal-focused="true"] .block-proposal-text::before {
+  background: var(--muted);
+}
+
+.manuscript-editor .proposal-change-mark {
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+  cursor: default;
+}
+
+/* The tick shows 2 px of its 8 px. All of the 8 px are its pointer target. */
+.manuscript-editor .proposal-change-tick {
+  display: inline-block;
+  height: 0.95em;
+  padding: 0 3px;
+  vertical-align: -2px;
+  cursor: default;
+}
+
+.manuscript-editor .proposal-change-tick-line {
+  display: block;
+  width: 2px;
+  height: 100%;
+  background: var(--muted);
+}
+
+.manuscript-editor .proposal-change-pair:not(.proposal-change-tick) {
+  background: var(--selection);
+}
+
+.manuscript-editor .proposal-change-pair > .proposal-change-tick-line {
+  outline: 3px solid var(--selection);
+}
+
+/* A removal Operation: its Block stays in grey with a strike-through, and its card has no candidate (ADR 0116). */
+.manuscript-editor .block-proposal-removal-target {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.manuscript-editor .block-proposal-removal .block-proposal-text {
+  display: none;
+}
+
+/* A removal card has no candidate area, so the card has the line and the focus mark of a candidate. */
+.manuscript-editor .block-proposal-removal {
+  position: relative;
+}
+
+.manuscript-editor .block-proposal-removal::before {
+  content: "";
+  position: absolute;
+  left: -33px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--faint);
+}
+
+.manuscript-editor .block-proposal-removal[data-proposal-focused="true"]::before {
+  background: var(--muted);
+}
+
+.manuscript-editor .block-proposal-removal-sentence,
+.manuscript-editor .block-proposal-explanation {
+  margin: 0;
+  font-size: var(--text-14);
+}
+
+.manuscript-editor .block-proposal-explanation {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.manuscript-editor .block-proposal-earlier-base {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--text-13);
+}
+
+.proposal-actions {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 9px 0 0;
+  margin-left: -16px;
+  min-height: 40px;
+}
+
+/* The reason of a refused input (ADR 0125) is in the row of the actions, so it does not move the text. */
+.proposal-actions .block-proposal-input-refused {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-12);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* The status of the editor for a screen reader only. */
+.editor-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.block-proposal-unavailable, [data-proposal-decision] {
+  width: min(100%, 850px);
+  margin: 0 auto 20px;
+  padding: 0 66px 0 84px;
+  box-sizing: border-box;
+  color: var(--muted);
+  font-size: var(--text-13);
+}
+
+.editor-status { position: sticky; bottom: 0; margin-top: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; background: var(--canvas); color: var(--muted); font-size: var(--text-12); }
+.editor-status [data-manuscript-statistics] { margin-left: auto; order: 3; }
+/* The element of the save state has a size also with no text, so that a wait for its state sees it. */
+.editor-status [data-save-state] { display: inline-block; min-width: 1px; min-height: 1lh; }
+.editor-status small { font-size: inherit; }
+
+.editor-recovery {
+  width: min(calc(100% - 118px), 732px);
+  box-sizing: border-box;
+  margin: 18px auto 0;
+  border-left: 1px solid var(--faint);
+  background: var(--fill);
+  padding: 20px 24px 18px 28px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  font-size: var(--text-12);
+  line-height: 1.75;
+}
+.editor-recovery-heading { display: grid; gap: 7px; }
+.editor-recovery-heading > span, .editor-recovery-copy > span { color: var(--muted); font-size: var(--text-12); }
+.editor-recovery-heading h2 {
+  width: auto;
+  padding: 0;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-17);
+  line-height: 1.55;
+  font-weight: 600;
+  color: var(--ink);
+}
+.editor-recovery-heading p { margin: 0; color: var(--muted); }
+.editor-recovery-copy { margin-top: 17px; border-top: 1px solid var(--line); padding-top: 14px; }
+.editor-recovery pre {
+  margin: 10px 0 16px;
+  white-space: pre-wrap;
+  font-family: var(--font-serif);
+  font-size: var(--text-14);
+  line-height: 1.95;
+  letter-spacing: .025em;
+  color: var(--ink);
+}
+.editor-recovery button {
+  margin: 8px 18px 0 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: var(--text-12);
+}
+.editor-recovery button:hover:not(:disabled) { border-bottom-color: var(--muted); color: var(--ink); }
+.arrival-notice { flex: none; margin-bottom: 18px; }
+.arrival-notice h3 { margin: 0; font-family: var(--font-serif); font-size: var(--text-17); line-height: 1.55; font-weight: 600; color: var(--ink); }
+.arrival-notice pre { max-height: 12em; overflow-y: auto; }
+
+.manuscript-editor .block-proposal button, .block-proposal-unavailable button, [data-proposal-decision] button { border: 0; background: transparent; display: inline-flex; align-items: center; gap: 7px; padding: 5px 4px; color: var(--muted); cursor: pointer; font: var(--text-12) var(--font-ui); }
+.manuscript-editor .block-proposal button:hover:not(:disabled), .block-proposal-unavailable button:hover:not(:disabled), [data-proposal-decision] button:hover:not(:disabled) { color: var(--ink); }
+
+/* The short lines of the paragraphs stay at the right edge while the manuscript scrolls. */
+.paragraph-rail {
+  order: -1;
+  position: sticky;
+  z-index: 15;
+  top: 0;
+  height: 0;
+  flex: none;
+}
+.paragraph-rail-place {
+  position: absolute;
+  top: 38vh;
+  right: 12px;
+  transform: translateY(-38%);
+}
+.paragraph-rail-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 8px 6px 8px 10px;
+  cursor: pointer;
+}
+.paragraph-rail-lines span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 18px;
+  height: 11px;
+}
+.paragraph-rail-lines span::before {
+  content: "";
+  width: 10px;
+  height: 2px;
+  border-radius: var(--radius-mark);
+  background: var(--line-strong);
+  transition: background .12s;
+}
+.paragraph-rail-lines span[data-heading]::before { width: 16px; background: var(--faint); }
+.paragraph-rail-lines span[data-current]::before { background: var(--ink); }
+.paragraph-rail-card {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  width: 232px;
+  max-height: min(372px, 100vh - 120px);
+  padding: 6px;
+  overflow: auto;
+  border-radius: var(--radius-12);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  scrollbar-width: thin;
+  font-family: var(--font-ui);
+  font-size: var(--text-13);
+}
+.paragraph-rail-card button {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px 0 20px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.paragraph-rail-card button[data-heading] { padding-left: 10px; color: var(--ink); font-weight: 600; }
+.paragraph-rail-card button:hover { background: var(--fill); }
+.paragraph-rail-card button[aria-current] { color: var(--ink); background: var(--fill); }
+
+/* The common part "Landing mark". Two names, so that a second jump to the same Block starts the fade again. */
+.manuscript-editor .landing-mark { border-radius: var(--radius-6); }
+/* The text of a candidate has its own fill, so the mark is on that text, and not on the card. */
+.manuscript-editor :is(.landing-mark-0:not(.block-proposal), .landing-mark-0.block-proposal-removal, .landing-mark-0 .block-proposal-text) { animation: landing-mark-0 1.8s ease-out; }
+.manuscript-editor :is(.landing-mark-1:not(.block-proposal), .landing-mark-1.block-proposal-removal, .landing-mark-1 .block-proposal-text) { animation: landing-mark-1 1.8s ease-out; }
+/* The fade ends at the own colour of the target, so a candidate gets its fill back. */
+@keyframes landing-mark-0 { from { background-color: var(--mark); } }
+@keyframes landing-mark-1 { from { background-color: var(--mark); } }
+
+/* The scrollbar of the manuscript is a thumb of 4 px that shows while the pointer is in the editor or while it scrolls. */
+.editor-panel::-webkit-scrollbar { width: 10px; }
+.editor-panel::-webkit-scrollbar-track { background: transparent; }
+.editor-panel::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-6);
+  background: transparent;
+  background-clip: padding-box;
+}
+.editor-panel:hover::-webkit-scrollbar-thumb,
+.editor-panel[data-scrolling]::-webkit-scrollbar-thumb { background-color: var(--line-strong); }
+.editor-panel::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
+
+/* ===== apps/web/src/assistant.css (unchanged) ===== */
+.workspace.agent-is-collapsed .agent-panel { width: var(--assistant-rail-width); }
+
+.agent-panel {
+  height: 100%;
+  overflow: hidden;
+  background: var(--assistant-panel);
+  border-left: 1px solid var(--line);
+}
+
+.assistant-body {
+  display: grid;
+  grid-template-rows: var(--assistant-header-height) minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.assistant-body[hidden] { display: none; }
+
+/* One row: the title, then 新对话 and 历史对话 at the right, before the place of the panel symbol. */
+.agent-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 40px 0 29px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-serif);
+}
+
+.agent-header .symbol-button:first-of-type { margin-left: auto; }
+
+/* The menu of 历史对话: the label is cut, and the time stays at the right before the check. */
+[data-assistant-conversation-list] .menu-label { flex: 0 1 auto; }
+[data-assistant-conversation-list] .menu-row small { flex: none; margin-left: auto; padding-left: 16px; }
+[data-assistant-conversation-list] .menu-row > svg:last-child:not(:first-child) { margin-left: 0; }
+
+.assistant-conversation > [role="status"] { padding: 0 28px; }
+
+.assistant-status {
+  padding: 24px 28px;
+  color: var(--muted);
+  font-size: var(--text-13);
+  line-height: 1.7;
+}
+
+.assistant-conversation {
+  min-height: 0;
+  overflow: auto;
+}
+
+.assistant-exchange {
+  padding: 26px 28px 8px;
+  font: var(--text-13)/1.9 var(--font-ui);
+  color: var(--ink-soft);
+}
+
+/* A message of the author: its labels, then the bubble at the right, which is as wide as its text. */
+.assistant-author { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 22px; }
+.assistant-author-message, .assistant-question-pin p {
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--radius-12);
+  background: var(--fill);
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* The question at the top (question-pin.tsx): a copy of the bubble of at most 3 lines on a band of the panel colour,
+   then 8 px of the band and a soft edge of 4 px. The band starts 1 px above the view, so a scroll of a part of a pixel
+   shows no line above it. The band takes a press. The bubble has the padding, and its text has the
+   cut, so no fourth line shows in the padding. */
+.assistant-question-pin { position: sticky; z-index: 1; top: 0; height: 0; }
+.assistant-question-pin[hidden] { display: none; }
+.assistant-question-pin > div { position: absolute; top: -1px; right: 0; left: 0; padding: 11px 28px 8px; background: var(--assistant-panel); color: var(--ink-soft); font: var(--text-13)/1.9 var(--font-ui); }
+.assistant-question-pin > div::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); }
+.assistant-question-pin p { width: fit-content; margin-left: auto; }
+.assistant-question-pin span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+
+.assistant-result { margin: 0; white-space: pre-wrap; }
+/* The change texts that the model writes while the Run works. The dashed border tells that they are not a Proposal. */
+.assistant-run-preview-changes { margin: 12px 0 0; }
+.assistant-run-preview-changes > p { margin: 0 0 6px; color: var(--muted); }
+.assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed var(--faint); border-radius: var(--radius-6); }
+.assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
+.assistant-run-preview-change-box p + p { margin-top: 8px; }
+.assistant-plan { margin: 0 0 18px; padding: 0; list-style: none; }
+.assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
+.assistant-plan-mark {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--radius-round);
+}
+.assistant-plan li[data-plan-step-status="in_progress"] .assistant-plan-mark { border-radius: var(--radius-mark); transform: rotate(45deg); }
+.assistant-plan li[data-plan-step-status="completed"] .assistant-plan-mark { background: var(--muted); }
+.assistant-plan li[data-plan-step-status="completed"] > span:last-child { color: var(--faint); text-decoration: line-through; }
+/* A Subrun card: line 1 has the state, and line 2 has the title. The mark of each state has its own shape. */
+.assistant-subruns { display: grid; gap: 8px; margin: 0 0 18px; }
+.assistant-exchange .assistant-subruns button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-8);
+  color: var(--ink-soft);
+  text-align: left;
+}
+.assistant-subrun-mark { width: 9px; height: 9px; border: 1.5px solid var(--muted); border-radius: var(--radius-round); }
+.assistant-subruns [data-subrun-state="working"] .assistant-subrun-mark { border-radius: var(--radius-mark); transform: rotate(45deg); }
+.assistant-subruns [data-subrun-state="completed"] .assistant-subrun-mark { background: var(--muted); }
+.assistant-subruns [data-subrun-state="no_result"] .assistant-subrun-mark { border-style: dashed; }
+.assistant-subruns [data-subrun-state="stopped"] .assistant-subrun-mark { border-radius: 0; }
+.assistant-subrun-title {
+  grid-column: 2;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The drawer covers the assistant panel from the right side, and the dim layer covers the rest of the window. */
+.subrun-drawer-layer { position: fixed; inset: 0; z-index: 60; background: var(--scrim); }
+.subrun-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 61;
+  width: var(--assistant-panel-width);
+  overflow: auto;
+  padding: 0 28px 28px;
+  background: var(--assistant-panel);
+  border-left: 1px solid var(--line);
+  color: var(--ink-soft);
+  font: var(--text-13)/1.9 var(--font-ui);
+}
+.subrun-drawer header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.subrun-drawer h2 { margin: 0; font: var(--text-14)/1.6 var(--font-serif); }
+.subrun-drawer header p { margin: 0; color: var(--muted); font-size: var(--text-12); }
+.subrun-drawer header button {
+  margin-left: auto;
+  border: 0;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.subrun-drawer h3 { margin: 22px 0 6px; color: var(--muted); font-size: var(--text-12); font-weight: 500; }
+.subrun-drawer p { margin: 0 0 6px; }
+.subrun-drawer-text { white-space: pre-wrap; }
+.subrun-drawer-line { color: var(--muted); }
+.assistant-exchange button { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
+
+/* The steps of a settled Run: one line 做了 N 步 above its first result, which opens the list (tool-use-list.tsx). */
+.assistant-steps { margin: 0 -8px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.assistant-exchange .assistant-steps > button { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--radius-8); }
+.assistant-exchange .assistant-steps > button:hover { background: var(--fill); }
+.assistant-steps svg { color: var(--faint); transition: transform 140ms; }
+.assistant-steps [aria-expanded="true"] svg { transform: rotate(90deg); }
+.assistant-steps ul { margin: 0; padding: 0 8px; list-style: none; }
+.assistant-steps li { padding: 3px 0; }
+
+/* The memory line of an answer (memory-line.tsx): one grey line below the answer, above 复制 and the time. A line of
+   the list starts below the text of the count. An entry that does not exist has no link. */
+.memory-line { margin: 10px -8px 0; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.memory-line :is(button, [data-memory-line-entry]) { display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 100%; padding: 4px 8px; border-radius: var(--radius-8); text-align: left; }
+.memory-line li > :is(button, [data-memory-line-entry]) { width: 100%; gap: 0; padding-left: 30px; white-space: nowrap; }
+.assistant-exchange .memory-line button:hover { background: var(--fill); color: var(--ink-soft); }
+.memory-line svg { flex: none; color: var(--faint); transition: transform 140ms; }
+.memory-line [aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
+.memory-line-sum > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memory-line ul { margin: 0; padding: 0; list-style: none; }
+.memory-line-verb { flex: none; width: 44px; }
+.memory-line span[data-memory-line-entry]:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+.memory-line-gap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.memory-line-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.memory-line-title { color: var(--ink-soft); }
+/* The sentence of a used entry, at the left of the panel at hover and at keyboard focus (ADR 0131). */
+.memory-line-sentence { position: fixed; z-index: 70; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 10; overflow-wrap: anywhere; box-sizing: border-box; max-width: 300px; padding: 8px 12px; border-radius: var(--radius-12); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink-soft); font-size: var(--text-12); line-height: 20px; pointer-events: none; }
+
+/* The row of a turn: 复制, 重新生成, 从这里分出新对话, the version switch, and the time. The row of the last turn of the
+   shown path shows, and the row of an earlier turn shows at hover or focus. The sentence of a refused copy keeps it
+   visible. */
+.answer-actions { display: flex; align-items: center; gap: 2px; min-height: 28px; margin: 6px 0 0 -7px; color: var(--muted); font-size: var(--text-12); opacity: 0; transition: opacity 120ms; }
+.answer-actions time { margin-left: 6px; white-space: nowrap; }
+.answer-actions [role="status"] { margin-left: 6px; }
+/* The line below the turns that a branch has from its original, with a hairline at each side (ADR 0140). */
+.assistant-branch-line { display: flex; align-items: center; gap: 10px; margin: 6px 28px 0; color: var(--faint); font-size: var(--text-12); line-height: 18px; white-space: nowrap; }
+.assistant-branch-line::before, .assistant-branch-line::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.assistant-branch-line button { padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.assistant-branch-line button:hover:not(:disabled) { color: var(--ink); }
+.assistant-branch-line button:disabled { color: var(--faint); cursor: default; }
+/* The counter of the versions, with tabular figures, between its arrows of 20 px. */
+.answer-versions { display: flex; align-items: center; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.answer-versions .symbol-button { width: 20px; }
+.answer-actions:is([data-newest], [data-copy-refused], :focus-within), .assistant-exchange:hover .answer-actions { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .assistant-steps svg, .memory-line svg, .answer-actions { transition: none; } }
+.proposal-locations { margin-top: 22px; }
+.proposal-locations p { margin: 0 0 21px; }
+.proposal-location { display: block; width: 100%; text-align: left; }
+.location-title { display: block; color: var(--ink-soft); line-height: 1.8; }
+.location-title > svg { float: right; margin-top: 6px; color: var(--faint); }
+.proposal-location:hover .location-title { text-decoration: underline; text-underline-offset: 4px; }
+.location-reason { display: block; margin-top: 3px; color: var(--muted); font-size: var(--text-12); }
+
+/* The panel symbol, a symbol button of 28 px, in the middle of the rail of the collapsed panel. */
+.assistant-toggle {
+  position: absolute;
+  z-index: 2;
+  top: calc((var(--assistant-header-height) - 28px) / 2);
+  right: calc((var(--assistant-rail-width) - 28px) / 2);
+}
+
+/* The references of a sent message (ADR 0062). */
+.assistant-reference-labels { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; max-width: 85%; margin: 0 0 4px; padding: 0 2px 0 0; list-style: none; }
+.assistant-reference-labels li { display: flex; align-items: center; min-width: 0; max-width: 100%; height: 20px; color: var(--muted); font-size: var(--text-12); line-height: 20px; }
+.assistant-reference-labels li > svg { flex: none; margin-right: 5px; }
+.assistant-reference-labels li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== apps/web/src/export.css (unchanged) ===== */
+/* 导出稿件 and its card (docs/design/ui-standards.md, "Export card"). */
+.tree-footer .export-entry { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); cursor: pointer; }
+.export-entry svg { color: var(--muted); }
+.tree-footer .export-entry:hover, .tree-footer .export-entry[aria-expanded="true"] { background: var(--fill); }
+.export-card { position: relative; width: 420px; }
+/* The top of the card stays at its place when the list opens. `manuscript-readable-export.tsx` gives its top. */
+.workspace-card-layer[open]:has(> .export-card) { place-items: start center; }
+/* The content box is 10 px wider at each side than the title, so the fill of a choice has room in it and the mark of a
+   choice is below the title. */
+.export-card > .workspace-card-content { margin: 0 -10px; }
+.export-card-note { margin: 4px 10px 18px; color: var(--muted); }
+.export-choice { position: relative; display: flex; align-items: center; height: 40px; padding: 0 10px; border-radius: var(--radius-8); cursor: pointer; }
+.export-choice:hover { background: var(--fill); }
+.export-choice input { position: absolute; opacity: 0; pointer-events: none; }
+.export-choice-mark { flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-right: 10px; border: 1.5px solid var(--faint); border-radius: var(--radius-round); background: var(--surface); }
+.export-choice input:checked + .export-choice-mark { border: 5px solid var(--ink); }
+.export-choice input:focus-visible + .export-choice-mark { outline: 2px solid var(--muted); outline-offset: 2px; }
+.export-choice-name { color: var(--ink); }
+.export-choice small { margin-left: auto; color: var(--muted); font-size: var(--text-12); }
+.export-card .workspace-card-foot p { flex: 1; min-width: 0; margin: 0; color: var(--ink); }
+.export-card .workspace-card-foot p[data-export-count] { color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.export-card .workspace-card-foot button { height: 34px; padding: 0 16px; }
+/* 导出 keeps its colour while it shows 正在导出…. */
+.export-card .workspace-card-foot .export-button { min-width: 76px; background: var(--accent); color: var(--surface); }
+.export-card .workspace-card-foot .export-button:not([aria-disabled="true"]):hover { background: var(--accent-hover); }
+/* With nothing selected, 导出 is grey and does nothing. */
+.export-card .workspace-card-foot .export-button[data-export-empty] { background: var(--fill); color: var(--faint); cursor: default; }
+/* The list of 选择卷和章: a Volume row stays at the top while its Chapters scroll. */
+.export-list { max-height: min(252px, 100vh - 306px); margin: 6px 10px 0; padding: 0 5px 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-8); background: var(--assistant-panel); scrollbar-width: thin; }
+.export-row { display: flex; align-items: center; padding-right: 10px; border-radius: var(--radius-8); scroll-margin: 40px; }
+.export-row:hover { background: var(--fill); }
+/* The Volume row shows whole at the top of the list, with a band edge of 4 px below it ("Scroll"). The list has no
+   padding at the top, so no text shows above the row. */
+.export-volume-row { position: sticky; top: 0; z-index: 1; background: var(--assistant-panel); }
+.export-volume-row::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 4px; background: linear-gradient(var(--assistant-panel), transparent); pointer-events: none; }
+.export-chapter-row { padding-left: 50px; }
+.export-fold { display: grid; flex: none; place-items: center; width: 26px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+/* The focus ring is inside the button: the list has no padding at the top, and its edge cuts a ring outside the top
+   Volume row. */
+.export-fold:focus-visible { outline: 2px solid var(--muted); outline-offset: -2px; }
+.export-fold svg { transition: rotate .12s; }
+.export-fold[aria-expanded="true"] svg { rotate: 90deg; }
+.export-check { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; height: 32px; cursor: pointer; }
+.export-check input { position: absolute; opacity: 0; pointer-events: none; }
+.export-check-mark { display: grid; flex: none; place-items: center; box-sizing: border-box; width: 16px; height: 16px; margin-right: 9px; border: 1.5px solid var(--faint); border-radius: var(--radius-4); background: var(--surface); color: var(--surface); }
+.export-check input:is(:checked, :indeterminate) + .export-check-mark { border-color: var(--ink); background: var(--ink); }
+.export-check input:focus-visible + .export-check-mark { outline: 2px solid var(--muted); outline-offset: 2px; }
+.export-check-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-volume-row .export-check-name { color: var(--ink); }
+.export-volume-row small { flex: none; margin-left: auto; padding-left: 8px; color: var(--muted); font-size: var(--text-12); }
+
+/* ===== apps/web/src/symbol-button.css (unchanged) ===== */
+/* The symbol button (docs/design/ui-standards.md, "Button, symbol, and symbol button"). */
+.symbol-button { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--muted); cursor: pointer; }
+.symbol-button:is(:hover, [aria-haspopup][aria-expanded="true"]):not(:disabled) { background: var(--fill); color: var(--ink); }
+
+/* The send button of the composer and of the card of selected text (docs/design/ui-standards.md, "Composer"). The
+   focus line is inside the button, because the place of the composer clips its content while it moves. */
+.send-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: var(--accent); color: var(--surface); cursor: pointer; }
+.send-button:hover { background: var(--accent-hover); }
+.send-button:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
+
+/* The name of a control at hover. It is above a menu. */
+.hover-name { position: fixed; z-index: 80; padding: 3px 8px; border-radius: var(--radius-6); background: var(--ink-soft); color: var(--surface); font-family: var(--font-ui); font-size: var(--text-12); line-height: 18px; white-space: nowrap; pointer-events: none; }
+
+/* ===== apps/web/src/assistant-answer.css (unchanged) ===== */
+/* The blocks of an answer of the model. A line feed in a block is a line break. */
+.assistant-answer { white-space: pre-wrap; }
+/* `:where` keeps the reset below the gap rule. */
+.assistant-answer :where(p, ul, ol, blockquote) { margin: 0; }
+.assistant-answer > * + *, .assistant-answer blockquote > * + * { margin-top: 0.6em; }
+.assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; }
+.assistant-answer blockquote {
+  padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted);
+}
+
+/* ===== apps/web/src/assistant-composer.css (unchanged) ===== */
+.composer-dock { position: relative; padding: 8px 20px 14px; background: var(--assistant-panel); }
+.composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
+.composer:focus-within { border-color: var(--faint); }
+.composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: var(--ink-soft); font-size: var(--text-13); line-height: 1.6; }
+/* The focus shows on the border of the composer. This rule is stronger than the focus outline of ui-base.css, so
+   the order of the style sheets does not matter. */
+.composer textarea:focus-visible { outline: 0; }
+.composer textarea::placeholder { color: var(--faint); }
+
+/* At most 3.5 rows of labels show: the half row and the soft edge tell that the others scroll. */
+.composer-references { display: flex; flex-wrap: wrap; gap: 6px; max-height: calc(10px + 3.5 * 24px + 3 * 6px); margin: 0; padding: 10px 10px 0; overflow-y: auto; list-style: none; }
+.composer-references.soft-edge::after { flex: 0 0 100%; }
+.composer-references li { display: flex; align-items: center; gap: 3px; box-sizing: border-box; max-width: 100%; height: 24px; padding: 0 1px 0 7px; border: 1px solid var(--line); border-radius: var(--radius-6); background: var(--fill); color: var(--ink-soft); font-size: var(--text-12); }
+.composer-references li > svg { flex: none; color: var(--muted); }
+.composer-references .reference-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-references .reference-heading { display: inline-block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.composer-references button { display: grid; flex: none; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-4); background: transparent; color: var(--muted); }
+.composer-references button:hover { background: var(--fill-strong); color: var(--ink); }
+
+.composer-controls { display: flex; align-items: center; justify-content: flex-end; min-height: 28px; padding: 2px 8px 8px; }
+.composer-controls .choice-button { display: block; min-width: 0; height: 28px; margin: 0; padding: 0 8px; overflow: hidden; border: 0; border-radius: var(--radius-8); background: transparent; color: var(--ink-soft); font-size: var(--text-13); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.composer-controls .choice-button:hover, .composer-controls .choice-button[aria-expanded="true"] { background: var(--fill); }
+.choice-effort { color: var(--muted); }
+/* The place of the send button: 28 px and a gap of 8 px while it is open, else nothing. */
+.composer-actions { display: flex; flex: none; justify-content: flex-end; width: 0; margin-left: 0; overflow: hidden; transition: width 160ms ease, margin-left 160ms ease; }
+.composer-actions[data-open="true"] { width: 28px; margin-left: 8px; }
+@media (prefers-reduced-motion: reduce) { .composer-actions { transition: none; } }
+.composer-controls .stop-button { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-8); background: transparent; cursor: pointer; }
+.composer-controls .stop-button:hover { background: var(--fill); }
+/* The place clips its content while it moves, so the focus line is inside the button. */
+.composer-controls .stop-button:focus-visible { outline-offset: -2px; }
+.stop-square { width: 12px; height: 12px; border-radius: var(--radius-4); background: var(--ink); }
+
+
+/* ===== Page of the sample only (not product) ===== */
+html, body { height: auto; }
+body { padding: 36px 40px 64px; }
+.page-title { margin: 0 0 6px; font: 600 var(--text-20)/1.5 var(--font-serif); color: var(--ink); }
+.page-lead { margin: 0 0 30px; color: var(--muted); font-size: var(--text-13); line-height: 1.7; }
+.cap { display: flex; align-items: baseline; gap: 14px; margin: 0 0 10px; font-size: var(--text-13); line-height: 22px; color: var(--muted); }
+.cap b { flex: none; color: var(--ink); font: 600 var(--text-14)/22px var(--font-serif); }
+.cap em { flex: none; padding: 0 8px; border-radius: var(--radius-12); background: var(--fill); color: var(--muted); font-style: normal; font-size: var(--text-12); }
+.frame { position: relative; width: 1360px; margin: 0 0 44px; border: 1px solid var(--line-strong); border-radius: var(--radius-12); overflow: hidden; }
+.frame .editor-panel, .frame .tree-panel nav > ul { overflow: hidden; }
+/* The product places the lines of the paragraphs by the window height (38vh). The sample has no window. */
+.frame .paragraph-rail-place { top: 240px; transform: none; }
+.new-list { width: 1360px; margin: 8px 0 0; padding: 22px 28px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-12); background: var(--surface); box-sizing: border-box; }
+.new-list h2 { margin: 0 0 4px; font: 600 var(--text-17)/1.6 var(--font-serif); color: var(--ink); }
+.new-list > p { margin: 0 0 10px; color: var(--muted); font-size: var(--text-12); }
+.new-list ol { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+.new-list li { display: grid; grid-template-columns: 28px 160px minmax(0, 1fr); padding: 7px 0; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: var(--text-13); line-height: 20px; counter-increment: n; }
+.new-list li::before { content: counter(n); color: var(--faint); font-variant-numeric: tabular-nums; }
+.new-list li b { font-weight: 600; color: var(--ink); }
+.new-list li span { color: var(--ink-soft); }
+
+/* ===== NEW parts of this sample (each one is in the list at the end of the page) ===== */
+/* 1. A sentence of the assistant between the steps: the text of an answer, one step quieter. */
+.work-say { margin: 0 0 4px; color: var(--muted); }
+/* 2. The symbol of a step: a box of 14 px in the faint colour, before the text. */
+.assistant-steps li, .work-live { display: flex; align-items: center; gap: 6px; }
+.work-symbol { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--faint); }
+.assistant-steps .work-symbol svg { transform: none; transition: none; }
+.work-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 3. The one line of the step in work, with a soft shimmer. It has the values of the line 做了 N 步. */
+.work-live { margin: 0 -8px 8px; padding: 4px 8px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+.work-live .work-text { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 38%, var(--faint) 50%, var(--muted) 62%, var(--muted) 100%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: work-shimmer 1.8s linear infinite; animation-delay: -1.05s; }
+@keyframes work-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .work-live .work-text { animation: none; background: none; color: inherit; } }
+/* 4. A step that opens (a web search): the fold arrow after its text, and its sources as small chips below it. */
+.assistant-steps li.work-step-opens { display: block; padding: 0; }
+.assistant-exchange .assistant-steps li button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 0; text-align: left; }
+.work-sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 3px 0 7px; padding: 0 0 0 20px !important; list-style: none; }
+.assistant-steps .work-sources li { box-sizing: border-box; gap: 0; max-width: 100%; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: var(--radius-6); background: var(--fill); color: var(--ink-soft); white-space: nowrap; }
+.work-sources li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.work-sources li span::before { content: " · "; white-space: pre; color: var(--faint); }
+/* 5. A subtask as a line of the list: the 9 px mark of today, its title, and its state at the right. */
+.work-subtask { width: 100%; }
+.work-subtask .assistant-subrun-mark { box-sizing: border-box; border-color: var(--faint); }
+.work-subtask[data-subrun-state="completed"] .assistant-subrun-mark { background: var(--faint); }
+.work-subtask[data-subrun-state="working"] .assistant-subrun-mark { border-radius: var(--radius-mark); transform: rotate(45deg); }
+.work-state { flex: none; margin-left: auto; padding-left: 12px; color: var(--faint); }
+/* 6. A message of the author in the middle of the work: the bubble of the standard, at its place in time. */
+.assistant-author.work-author { margin: 12px 0 18px; }
+/* 7. An answer: a table, a term as code, and a link. */
+.assistant-answer table { width: 100%; border-collapse: collapse; white-space: normal; line-height: 20px; }
+.assistant-answer th { padding: 0 12px 5px 0; border-bottom: 1px solid var(--line-strong); color: var(--muted); font-size: var(--text-12); font-weight: 400; text-align: left; white-space: nowrap; }
+.assistant-answer td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.assistant-answer :is(th, td):last-child { padding-right: 0; }
+.assistant-answer tr:last-child td { border-bottom: 0; }
+.assistant-answer code { padding: 2px 5px; border-radius: var(--radius-4); background: var(--fill); font-family: var(--font-ui); font-size: var(--text-12); }
+.assistant-answer a { color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+/* 8. The button back to the newest text: a round symbol button above the composer. */
+.to-bottom { position: absolute; top: -36px; left: 50%; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 0 0 -14px; padding: 0; border: 0; border-radius: var(--radius-round); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--muted); cursor: pointer; }
+</style><body><h1 class="page-title">样张 13　写作助手：任务过程怎么显示</h1><p class="page-lead">七张图从上到下：第 0 张是今天的产品，第 1 到 4 张是新的画法（结束状态有 4a、4b 两种，请选一种），第 5 张是一个要你单独决定的新按钮。每张都是真实的工作区和真实的样式，窗口宽 1440 时写作助手这一栏就是这个宽度。最下面列出我加的、规范里还没有的东西，你可以逐条拒绝。</p><p class="cap"><b>0　现在（对照）</b><em>今天</em><span>今天产品的样子：中途消息紧贴在问题下面；步骤是一列圆点；下面一句“正在处理…”；子任务是一张带框的卡片；对话末尾再加一句“要求已收到，将用于当前任务。”</span></p><div class="frame" id="frame-0" style="height:740px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-0"><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><div class="assistant-author"><p class="assistant-author-message">船资以第 2 章为准。</p></div><ul class="assistant-skill-uses" aria-label="助手的步骤"><li>用了技能「核对前后矛盾」</li><li>读了「第三章　渡口」</li><li>读了「第二章　夜雨」</li><li>在全书中搜索了「船资」（5 处）</li><li>查看了记忆「夜里摆渡的规矩」</li><li>网上搜索了「宋代 渡船 船资 几文」</li><li>打开了网页「zh.wikipedia.org」</li><li>正在网上搜索「江南 古渡口 地名」</li></ul><p data-assistant-run-status>正在处理…</p><div class="assistant-subruns"><button type="button" data-subrun-state="completed"><span class="assistant-subrun-mark" aria-hidden="true"></span><span class="assistant-subrun-state">已通读前文</span><span class="assistant-subrun-title">核对时间线</span></button></div></section><p role="status">要求已收到，将用于当前任务。</p></div><div class="composer-dock"><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="true"><button type="button" class="symbol-button stop-button" aria-label="停止"><span class="stop-square" aria-hidden="true"></span></button></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><p class="cap"><b>1　新：刚开始</b><em>新</em><span>助手先说一句要做什么，下面只有一行正在做的步骤，前面有符号，文字有一道缓慢扫过的微光。别处不再有“正在处理…”。</span></p><div class="frame" id="frame-1" style="height:560px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-1"><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><p class="work-say">我先读第 3 章，再核对渡口和船资两处设定。</p><p class="work-live"><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">正在读第 3 章…</span></p></section></div><div class="composer-dock"><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="true"><button type="button" class="symbol-button stop-button" aria-label="停止"><span class="stop-square" aria-hidden="true"></span></button></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><p class="cap"><b>2　新：进行中，中途发了消息</b><em>新</em><span>做完的步骤折成一行；中途消息放在它发出的那个时间点，样子和问题一样；不再有“要求已收到”那句话。</span></p><div class="frame" id="frame-2" style="height:560px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-2"><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><p class="work-say">我先读第 3 章，再核对渡口和船资两处设定。</p><div class="assistant-steps"><button type="button" aria-expanded="false">读了 2 章 · 搜索了 2 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div><p class="work-say">设定里没有写渡口的名字，我上网查一下同类地名的写法。</p><div class="assistant-author work-author"><p class="assistant-author-message">船资以第 2 章为准。</p></div><p class="work-live"><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M2.3 8h11.4M8 2.3c-1.7 1.5-2.5 3.4-2.5 5.7s.8 4.2 2.5 5.7c1.7-1.5 2.5-3.4 2.5-5.7S9.7 3.8 8 2.3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">正在网上搜索「江南 古渡口 地名」…</span></p></section></div><div class="composer-dock"><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="true"><button type="button" class="symbol-button stop-button" aria-label="停止"><span class="stop-square" aria-hidden="true"></span></button></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><p class="cap"><b>3　新：展开一组步骤</b><em>新</em><span>和上一张同一时刻，点开了折起的那一行：每一步一行，前面是种类的符号；网上搜索那一步可以再点开看来源；子任务也是一行。</span></p><div class="frame" id="frame-3" style="height:760px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-3"><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><p class="work-say">我先读第 3 章，再核对渡口和船资两处设定。</p><div class="assistant-steps"><button type="button" aria-expanded="true">读了 2 章 · 搜索了 2 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><ul aria-label="助手的步骤"><li><span class="work-symbol"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor"/></svg></span><span class="work-text">用了技能「核对前后矛盾」</span></li><li><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">读了「第三章　渡口」</span></li><li><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">读了「第二章　夜雨」</span></li><li><span class="work-symbol"><svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">在全书中搜索了「船资」（5 处）</span></li><li><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">查看了记忆「夜里摆渡的规矩」</span></li><li class="work-step-opens"><button type="button" aria-expanded="true"><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M2.3 8h11.4M8 2.3c-1.7 1.5-2.5 3.4-2.5 5.7s.8 4.2 2.5 5.7c1.7-1.5 2.5-3.4 2.5-5.7S9.7 3.8 8 2.3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">网上搜索了「宋代 渡船 船资 几文」</span><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><ul class="work-sources" aria-label="来源"><li>维基百科<span>渡口</span></li><li>知乎<span>宋代渡船的船资</span></li><li>国学网<span>宋代的津渡</span></li><li>中华典藏<span>梦粱录</span></li></ul></li><li><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="11" height="9" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M2.5 6.5h11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">打开了网页「zh.wikipedia.org」</span></li><li class="work-step-opens"><button type="button" class="work-subtask" data-subrun-state="completed"><span class="work-symbol"><span class="assistant-subrun-mark"></span></span><span class="work-text">子任务：核对时间线</span><span class="work-state">已完成</span></button></li></ul></div><p class="work-say">设定里没有写渡口的名字，我上网查一下同类地名的写法。</p><div class="assistant-author work-author"><p class="assistant-author-message">船资以第 2 章为准。</p></div><p class="work-live"><span class="work-symbol"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M2.3 8h11.4M8 2.3c-1.7 1.5-2.5 3.4-2.5 5.7s.8 4.2 2.5 5.7c1.7-1.5 2.5-3.4 2.5-5.7S9.7 3.8 8 2.3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></span><span class="work-text">正在网上搜索「江南 古渡口 地名」…</span></p></section></div><div class="composer-dock"><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="true"><button type="button" class="symbol-button stop-button" aria-label="停止"><span class="stop-square" aria-hidden="true"></span></button></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><p class="cap"><b>4a　新：结束，中途消息留在发出时的位置</b><em>建议</em><span>建议用这一种：气泡不动，它前面和后面的过程各折成一行，后一行带总用时，代替“做了 N 步”；点开后那几句话和步骤都还在。答案里有小标题、加粗、代码、链接和表格。</span></p><div class="frame" id="frame-4a" style="height:780px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-4a"><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><div class="assistant-steps"><button type="button" aria-expanded="false">读了 2 章 · 搜索了 2 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div><div class="assistant-author work-author"><p class="assistant-author-message">船资以第 2 章为准。</p></div><div class="assistant-steps"><button type="button" aria-expanded="false">用时 1 分 12 秒 · 搜索了 1 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div><div class="assistant-result assistant-answer"><p><strong>核对结果</strong></p><p>第 3 章有<strong>两处</strong>和前文对不上。船资：第 2 章写的是三文，这一章老人开口要五文，按你说的以第 2 章为准。渡口的名字：第 2 章写过一次 <code>青枫渡</code>，这一章只叫“渡头”，记忆里也没有记。江南的渡口多用“渡”“津”“埠”收尾，可以看<a href="#">古渡口地名的由来</a>。</p><table><thead><tr><th>位置</th><th>现在的写法</th><th>建议</th></tr></thead><tbody><tr><td>第 2 章第 4 段</td><td>船资三文</td><td>不改</td></tr><tr><td>第 3 章第 6 段</td><td>船资五文</td><td>改成三文</td></tr><tr><td>第 3 章第 8 段</td><td>“渡头”</td><td>改成青枫渡</td></tr></tbody></table></div><div class="memory-line"><button type="button" class="memory-line-sum"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><span>已记住：其他 · 渡口叫青枫渡，船资三文</span></button></div><div class="answer-actions" data-newest><button type="button" class="symbol-button" aria-label="复制"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10.5 5.5V4.3a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="重新生成"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M13 8a5 5 0 1 1-1.5-3.6L13 5.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M13 2.8v3.1H9.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="从这里分出新对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 13.5V9.3M8 9.3L3.6 4.9M8 9.3l4.4-4.4M3.5 7.8V4.8h3M12.5 7.8V4.8h-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><time>刚刚</time></div></section></div><div class="composer-dock"><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="false"></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><p class="cap"><b>4b　新：结束，中途消息回到问题下面</b><em>另一种</em><span>和 4a 只差一处：中途消息移到问题下面（和今天一样），整个过程只折成一行“用时…”。少一行，但气泡在任务结束时会换位置。</span></p><div class="frame" id="frame-4b" style="height:720px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-4b"><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><div class="assistant-author"><p class="assistant-author-message">船资以第 2 章为准。</p></div><div class="assistant-steps"><button type="button" aria-expanded="false">用时 1 分 12 秒 · 读了 2 章 · 搜索了 3 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div><div class="assistant-result assistant-answer"><p><strong>核对结果</strong></p><p>第 3 章有<strong>两处</strong>和前文对不上。船资：第 2 章写的是三文，这一章老人开口要五文，按你说的以第 2 章为准。渡口的名字：第 2 章写过一次 <code>青枫渡</code>，这一章只叫“渡头”，记忆里也没有记。江南的渡口多用“渡”“津”“埠”收尾，可以看<a href="#">古渡口地名的由来</a>。</p><table><thead><tr><th>位置</th><th>现在的写法</th><th>建议</th></tr></thead><tbody><tr><td>第 2 章第 4 段</td><td>船资三文</td><td>不改</td></tr><tr><td>第 3 章第 6 段</td><td>船资五文</td><td>改成三文</td></tr><tr><td>第 3 章第 8 段</td><td>“渡头”</td><td>改成青枫渡</td></tr></tbody></table></div><div class="memory-line"><button type="button" class="memory-line-sum"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><span>已记住：其他 · 渡口叫青枫渡，船资三文</span></button></div><div class="answer-actions" data-newest><button type="button" class="symbol-button" aria-label="复制"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10.5 5.5V4.3a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="重新生成"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M13 8a5 5 0 1 1-1.5-3.6L13 5.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M13 2.8v3.1H9.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="从这里分出新对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 13.5V9.3M8 9.3L3.6 4.9M8 9.3l4.4-4.4M3.5 7.8V4.8h3M12.5 7.8V4.8h-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><time>刚刚</time></div></section></div><div class="composer-dock"><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="false"></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><p class="cap"><b>5　另一个决定：回到底部按钮</b><em>要你单独决定</em><span>这是你没有要求过的新控件，要或不要请单独决定：答案还在出字时你往上翻，输入框上方出现一个“↓”，点一下回到最新的位置。</span></p><div class="frame" id="frame-5" style="height:620px"><div class="workspace"><aside class="tree-panel"><div class="tree-top"><div class="tree-top-parts"><div class="project-heading"><h1><button type="button" data-project-menu aria-haspopup="menu"><span>夜渡</span><svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></h1></div><button type="button" class="symbol-button" aria-label="搜索稿件"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="m12 12 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><span class="tree-top-plus"><button type="button" class="symbol-button" aria-label="新建"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></span></div></div><nav aria-label="稿件目录"><ul class="tree-list"><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷一　雨季</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第一章　客船</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第二章　夜雨</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title aria-current="true">第三章　渡口</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第四章　对岸</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li><li data-volume-expanded="true"><div class="volume-row"><button type="button" data-volume-expand aria-expanded="true"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><div class="volume-row-actions"><span data-volume-title>卷二　旧账</span><button type="button" class="symbol-button" aria-label="卷菜单" data-create-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></div></div><ul><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第五章　船资</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第六章　灯</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li><li data-chapter-id="c"><button type="button" data-chapter-id="c" data-chapter-title>第七章　无名的人</button><button type="button" class="symbol-button" aria-label="章菜单" data-chapter-menu><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></svg></button></li></ul></li></ul></nav><div class="tree-footer"><a class="symbol-button" aria-label="项目设置"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></a><button type="button" class="export-entry"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 2.5v7.6M5 7.3l3 3 3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>导出稿件</button></div></aside><section class="editor-panel"><div class="paragraph-rail"><div class="paragraph-rail-place"><div class="paragraph-rail-lines" aria-hidden="true"><span></span><span data-current></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span data-heading></span><span></span><span></span><span></span><span></span></div></div></div><div class="manuscript-notice"></div><h2>第三章　渡口</h2><div class="manuscript-editor-frame"><div class="manuscript-editor"><p>雨是傍晚落下来的，到了入夜，江面上已经分不清哪里是水，哪里是天。</p><p>沈砚在渡口的草棚下站了半个时辰。棚檐漏雨，他把包袱换到另一只肩上，袖口还是湿了一截。</p><p>摆渡的老人蹲在船尾，拿一只破瓢往外舀水，舀一下，停一下，像是在数什么。</p><p>“过江？”老人没有抬头。</p><p>“过江。”</p><p>“五文，先付。”</p><p>沈砚摸出铜钱，一枚一枚数在船板上。数到第三枚的时候，对岸亮了一盏灯，又很快灭了。</p><p>老人朝那边看了一眼，把瓢扣在船底。“渡头今晚不太平，”他说，“客官要是不急，等天亮再走。”</p><p>沈砚没有答话，抬脚上了船。船身往下一沉，缆绳在木桩上磨出一声长响。</p><h1>江心</h1><p>船到江心，雨忽然小了。老人把竹篙横过来，任船顺着水走。</p><p>“客官是头一回走这条水路？”</p><p>沈砚看着对岸。那盏灯没有再亮，可他知道有人站在那里，和他一样，一动不动地等着。</p><p>“不是头一回。”他说，“上一回，是别人替我付的船钱。”</p></div></div><div class="editor-status"><section data-manuscript-statistics><span>本章 1286 字</span></section></div></section><aside class="agent-panel"><div class="assistant-body"><header class="agent-header"><strong>写作助手</strong><button type="button" class="symbol-button" aria-label="新对话"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><button type="button" class="symbol-button" aria-label="历史对话"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M8 4.8V8l2.2 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></header><div class="assistant-conversation soft-edge" id="conversation-5"><div class="assistant-question-pin" aria-hidden="true"><div><p><span>船资以第 2 章为准。</span></p></div></div><section class="assistant-exchange"><div class="assistant-author"><p class="assistant-author-message">帮我核对第 3 章：渡口的名字和船资，跟前面写的对得上吗？</p></div><p class="work-say">我先读第 3 章，再核对渡口和船资两处设定。</p><div class="assistant-steps"><button type="button" aria-expanded="false">读了 2 章 · 搜索了 2 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div><p class="work-say">设定里没有写渡口的名字，我上网查一下同类地名的写法。</p><div class="assistant-author work-author"><p class="assistant-author-message">船资以第 2 章为准。</p></div><div class="assistant-steps"><button type="button" aria-expanded="false">搜索了 1 次<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div><div class="assistant-result assistant-answer" id="streaming"><p><strong>核对结果</strong></p><p>第 3 章有<strong>两处</strong>和前文对不上。船资：第 2 章写的是三文，这一章老人开口要五文，按你说的以第 2 章为准。渡口的名字：第 2 章写过一次 <code>青枫渡</code>，这一章只叫“渡头”，记忆里也没有记。江南的渡口多用“渡”“津”“埠”收尾，可以看<a href="#">古渡口地名的由来</a>。</p><table><thead><tr><th>位置</th><th>现在的写法</th><th>建议</th></tr></thead><tbody><tr><td>第 2 章第 4 段</td><td>船资三文</td><td>不改</td></tr><tr><td>第 3 章第 6 段</td><td>船资五文</td><td>改成三文</td></tr><tr><td>第 3 章第 8 段</td><td>“渡头”</td><td>改成青枫渡</td></tr></tbody></table><p>另外有两处不算矛盾，但读起来容易让人以为是：</p><ol><li>第 2 章说“雨下了三天”，这一章说“雨是傍晚落下来的”。如果是同一场雨，这里要改；如果是停过又下，最好补半句。</li><li>老人在第 2 章是“撑篙的”，这一章蹲在船尾舀水，篙放在哪里没有交代，到“江心”那一段才出现。</li></ol><p>时间线我另外核对了一遍：沈砚从客船下来到上渡船，前后是同一天的傍晚到入夜，没有问题。对岸的灯在第 4 章才有交代，这一章先不解释是对的。</p><p>如果你同意，我可以把第 6 段和第 8 段的改法直接给出来，你在正文里</p></div></section></div><div class="composer-dock"><button type="button" class="to-bottom" aria-label="回到底部"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button><form class="composer"><textarea name="assistant-message" rows="2" aria-label="给写作助手的消息" placeholder="给写作助手发消息…"></textarea><div class="composer-controls"><button type="button" class="choice-button" aria-haspopup="menu" aria-expanded="false">豆包 Seed 2.1 Pro <span class="choice-effort">中</span></button><div class="composer-actions" data-open="true"><button type="button" class="symbol-button stop-button" aria-label="停止"><span class="stop-square" aria-hidden="true"></span></button></div></div></form></div></div></aside><button type="button" class="symbol-button assistant-toggle" aria-label="收起写作助手"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path d="M10 3v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></button></div></div><section class="new-list"><h2>我加的、规范里还没有的东西</h2><p>每一条都可以单独拒绝。其余的颜色、字号、圆角、间距、气泡、操作行、记忆行、输入框都是规范里现成的。</p><ol><li><b>步骤前的符号</b><span>14 px 的线条符号，颜色 --faint。读章（书页）、搜索稿件和记忆（放大镜）、查看记忆（书签）、技能（火花）是产品已有的符号；网上搜索（地球）和打开网页（窗口）是新画的两个。</span></li><li><b>正在做的那一行和微光</b><span>只显示一行正在做的步骤，12 px 灰字；文字颜色在 --muted 和 --faint 之间缓慢扫过，1.8 秒一轮，系统设了“减少动态效果”时不动。原来的“正在处理…”去掉。</span></li><li><b>步骤之间的话</b><span>助手在动手前说的一句，13 px，颜色 --muted，比答案（--ink-soft）浅一级；结束后收进“用时…”那一行里。</span></li><li><b>一组步骤折成一行的写法</b><span>“读了 N 章 · 搜索了 N 次”：只数读章和搜索（稿件、记忆、网上的搜索合在一起数）；一组里两样都没有时写“做了 N 步”。样子沿用现在“做了 N 步”那一行。</span></li><li><b>结束后的一行</b><span>“用时 1 分 12 秒 · 读了 2 章 · 搜索了 3 次”，代替“做了 N 步”。“用时”是新的说法，产品以前没有显示过任务花的时间。</span></li><li><b>来源小牌</b><span>网上搜索那一步可以再点开，下面列出来源：网站名 · 短标题，点一下打开网页。样子照输入框上方的引用小牌（24 px 高、--fill 底、圆角 6、12 px 字），过长的标题截断。</span></li><li><b>子任务改成一行</b><span>现在是带框的卡片；改成和步骤同样的一行，右边写状态（进行中 / 已完成），前面的标记沿用现在的 9 px 圆点（颜色改成和符号一样的 --faint），点一下仍然打开子任务的抽屉。</span></li><li><b>中途消息的位置</b><span>任务进行中，气泡放在发出的时间点（上 12 px、下 18 px 的间距是新的），不再显示“要求已收到，将用于当前任务。”结束后有两种画法：4a（建议）气泡留在原处，前后的过程各折成一行，后一行带总用时；4b 气泡回到问题下面，过程只折成一行。</span></li><li><b>答案里的表格</b><span>没有外框，行与行之间一条 --line 细线；表头 12 px、--muted，下面一条 --line-strong 细线。现在的产品把表格显示成原文字符。</span></li><li><b>答案里的代码</b><span>行内代码是一个小底块：--fill 底、圆角 4、12 px 字。规范里没有等宽字体，这里用的是界面字体。</span></li><li><b>答案里的链接</b><span>字色不变，加一条 --muted 的下划线（和“原对话”的下划线一样）。强调色仍然只给发送按钮。</span></li><li><b>回到底部按钮</b><span>28 px 的圆形按钮，--surface 底、菜单的阴影，箭头用“下移”的符号；在输入框上方 16 px、居中，浮在对话文字上面。这是第 5 张图里那个要单独决定的控件。</span></li></ol></section><script>(function(){var c=document.getElementById("conversation-5"),a=document.getElementById("streaming");c.scrollTop=a.offsetTop-c.offsetTop+106;})();</script></body></html>

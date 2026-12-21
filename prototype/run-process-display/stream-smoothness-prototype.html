@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>回答文字流式显示：现在 与 新做法</title>
+<style>
+/* Base values copied from apps/web/src/ui-base.css. */
+:root {
+  --ink: #23221e; --ink-soft: #3f3d38; --muted: #77756e; --faint: #aaa7a0;
+  --line: #ece9e5; --line-strong: #dfdcd7; --canvas: #fbfbfa; --assistant-panel: #f9f8f7;
+  --surface: #ffffff; --fill: #f0eeea;
+  --text-12: 12px; --text-13: 13px; --text-14: 14px;
+  --font-ui: -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-serif: "Noto Serif SC", "Songti SC", serif;
+  /* workspace.css: clamp(340px, 27.1vw, 404px). The sample uses the widest panel. */
+  --assistant-panel-width: 404px;
+  /* Prototype value: the free space below the newest line of the new column. */
+  --bottom-reserve: 56px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-size: var(--text-13); color: var(--ink); background: var(--canvas); font-family: var(--font-ui); }
+
+.bar { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.bar button, .bar select { height: 28px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.bar label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+
+.stage { display: flex; justify-content: center; gap: 48px; padding: 18px 24px 24px; }
+.column h2 { margin: 0; font: var(--text-14)/1.6 var(--font-serif); }
+.column > p { margin: 0 0 10px; color: var(--muted); font-size: var(--text-12); line-height: 18px; }
+
+/* The panel and its conversation view: assistant.css. */
+.agent-panel { width: var(--assistant-panel-width); height: 620px; overflow: hidden; background: var(--assistant-panel);
+  border: 1px solid var(--line); }
+.assistant-conversation { height: 100%; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.assistant-exchange { padding: 26px 28px 8px; font: var(--text-13)/1.9 var(--font-ui); color: var(--ink-soft); }
+.assistant-author { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 22px; }
+.assistant-author-message { max-width: 85%; margin: 0; padding: 8px 14px; border-radius: 12px; background: var(--fill);
+  line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+
+/* The answer: assistant-answer.css. */
+.assistant-answer { white-space: pre-wrap; }
+.assistant-answer :where(p, ul, ol, blockquote) { margin: 0; }
+.assistant-answer > * + * { margin-top: 0.6em; }
+.assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; }
+
+/* ---- New column only ---- */
+/* The browser must not move the view by itself: the follower owns scrollTop. */
+[data-column="new"] .assistant-conversation { overflow-anchor: none; }
+[data-column="new"] .assistant-exchange { padding-bottom: var(--bottom-reserve); }
+/* Prototype value: the product shows inline code as its source text today. `line-height: 1` keeps the line height. */
+[data-column="new"] code { padding: 1px 4px; border-radius: 4px; background: var(--fill);
+  font: var(--text-12)/1 ui-monospace, "SF Mono", Menlo, monospace; }
+/* The fade of new ink. Opacity only: an inline box takes no transform, and an inline-block changes the line breaks. */
+.ink { animation: ink-in var(--fade-ms, 180ms) ease-out both; }
+@keyframes ink-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ink { animation: none; } }
+
+#measure { display: none; margin: 0 24px 24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); font: 12px/1.7 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+.is-measure #measure { display: block; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="replay" type="button">重播</button>
+  <label>到达间隔
+    <select id="interval">
+      <option value="500">500 毫秒（现在）</option>
+      <option value="250">250 毫秒</option>
+      <option value="100">100 毫秒</option>
+    </select>
+  </label>
+</div>
+
+<div class="stage">
+  <section class="column" data-column="today">
+    <h2>现在</h2>
+    <p>每批到达就整段替换，视图直接跳到底</p>
+    <div class="agent-panel"><div class="assistant-conversation"><div class="assistant-exchange">
+      <div class="assistant-author"><p class="assistant-author-message">这一章我总觉得节奏不对，帮我看看问题在哪，怎么改？</p></div>
+      <div class="assistant-answer"></div>
+    </div></div></div>
+  </section>
+  <section class="column" data-column="new">
+    <h2>新做法</h2>
+    <p>先缓冲，再逐字放出并淡入，视图平滑跟随</p>
+    <div class="agent-panel"><div class="assistant-conversation"><div class="assistant-exchange">
+      <div class="assistant-author"><p class="assistant-author-message">这一章我总觉得节奏不对，帮我看看问题在哪，怎么改？</p></div>
+      <div class="assistant-answer"></div>
+    </div></div></div>
+  </section>
+</div>
+<pre id="measure"></pre>
+
+<script>
+"use strict";
+
+/* =====================================================================================================================
+   SECTION 1 — Markdown while streaming (prototype stand-in for the parser of the product)
+
+   It reads the source text one time, from left to right, and makes display tokens. The token list only grows, so text
+   that shows never changes its form later:
+   - a mark opens at once (bold, italic, code), and the text after it has the style before the closing mark arrives;
+   - the characters of a mark are never tokens, so a raw `**` or backtick never shows;
+   - a tail that can still become a mark (a lone `*`, a `-` at the start of a line) waits for the next characters.
+   Token: { t: "block", kind: "p" | "li", list: "ul" | "ol", start } or { t: "ch", c, s } with the style bits
+   1 = bold, 2 = code, 4 = italic.
+   ================================================================================================================== */
+class MarkTokenizer {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.tokens = []; this.buf = ""; this.seen = 0;
+    this.lineStart = true; this.blank = true; this.open = false;
+    this.bold = false; this.em = false; this.code = false; this.heading = false;
+  }
+
+  /** `fullText` is the complete source text so far. */
+  push(fullText) { this.buf += fullText.slice(this.seen); this.seen = fullText.length; this.run(false); }
+
+  /** The stream ended: each tail that waited shows as it is. */
+  finish() { this.run(true); }
+
+  emit(c) {
+    this.tokens.push({ t: "ch", c, s: (this.bold || this.heading ? 1 : 0) | (this.code ? 2 : 0) | (this.em ? 4 : 0) });
+  }
+
+  run(final) {
+    for (;;) {
+      const b = this.buf;
+      if (b === "") return;
+      if (this.lineStart) {
+        const blankLine = /^[ \t]*\n/.exec(b);
+        if (blankLine) {
+          this.blank = true; this.bold = this.em = this.code = this.heading = false;
+          this.buf = b.slice(blankLine[0].length);
+          continue;
+        }
+        // The start of the line can still become a list marker, a heading mark, or a blank line.
+        if (!final && /^ {0,3}(?:[-*+] *|\d{1,9}(?:[.)] *)?|#{1,6} *)?$/.test(b)) return;
+        let m;
+        if ((m = /^ {0,3}(?:[-*+]|(\d{1,9})[.)]) +/.exec(b))) {
+          this.bold = this.em = this.code = false;
+          this.tokens.push({ t: "block", kind: "li", list: m[1] ? "ol" : "ul", start: m[1] ? Number(m[1]) : 1 });
+          this.buf = b.slice(m[0].length);
+        } else if ((m = /^ {0,3}#{1,6} +/.exec(b))) {
+          this.tokens.push({ t: "block", kind: "p" });
+          this.heading = true;
+          this.buf = b.slice(m[0].length);
+        } else if (this.blank || !this.open) {
+          this.tokens.push({ t: "block", kind: "p" });
+        } else {
+          this.emit("\n"); // A line feed in a block is a line break.
+        }
+        this.lineStart = false; this.blank = false; this.open = true;
+        continue;
+      }
+      const c = b[0];
+      if (c === "\n") { this.lineStart = true; this.heading = false; this.buf = b.slice(1); continue; }
+      if (this.code) { if (c === "`") this.code = false; else this.emit(c); this.buf = b.slice(1); continue; }
+      if (c === "`") { this.code = true; this.buf = b.slice(1); continue; }
+      if (c === "\\") {
+        if (b.length < 2 && !final) return;
+        this.emit(b.length > 1 && /[!-/:-@[-`{-~]/.test(b[1]) ? b[1] : c);
+        this.buf = b.slice(b.length > 1 && /[!-/:-@[-`{-~]/.test(b[1]) ? 2 : 1);
+        continue;
+      }
+      if (c === "*") {
+        if (b.length < 2 && !final) return;
+        if (b[1] === "*") {
+          if (this.bold) { this.bold = false; this.buf = b.slice(2); continue; }
+          if (b.length < 3 && !final) return;
+          if (b.length > 2 && !/\s/.test(b[2])) { this.bold = true; this.buf = b.slice(2); continue; }
+          this.emit("*"); this.emit("*"); this.buf = b.slice(2);
+          continue;
+        }
+        if (this.em) this.em = false;
+        else if (b.length > 1 && !/\s/.test(b[1])) this.em = true;
+        else this.emit("*");
+        this.buf = b.slice(1);
+        continue;
+      }
+      this.emit(c);
+      this.buf = b.slice(1);
+    }
+  }
+}
+
+/* =====================================================================================================================
+   SECTION 2 — Pacing + fade + follow (no framework; this is the part to port into a React component)
+
+   Input: a token list that only grows (Section 1), a scroll view, and the host element of the answer.
+   One requestAnimationFrame loop does three steps in each frame:
+   1. paceStep      how many tokens leave the buffer in this frame (the rate follows the backlog);
+   2. InkWriter     appends them as short spans that fade in, and merges each span into plain text after the fade;
+   3. ScrollFollower moves scrollTop to the bottom with a critically damped spring while the reader is at the bottom.
+   `prefers-reduced-motion`: no span and no fade, and the view goes to the bottom at once. The pacing stays.
+   ================================================================================================================== */
+const SMOOTH = {
+  targetDelayMs: 500,   // the backlog that the pacer keeps, as time: rate = backlog / targetDelay
+  minRate: 10,          // characters per second while the backlog is not empty
+  maxRate: 300,         // characters per second (5 for each frame at 60 fps)
+  rampMs: 150,          // the rate goes up with this time constant; it goes down at once, so the buffer never runs dry
+  drainMs: 400,         // after the end of the stream, the backlog is out in this time
+  catchUpChars: 400,    // a backlog above this shows at once, with no fade
+  fadeMs: 180,          // the fade of one span
+  maxFadingSpans: 40,   // the limit of the number of spans in the DOM
+  followSmoothMs: 220,  // the smooth time of the scroll spring
+  resumeWithinPx: 24,   // the reader is "at the bottom" again inside this distance
+};
+
+/** Step 1. `state` = { rate, budget, drainRate }. Returns the number of tokens to release in a frame of `dt` seconds. */
+function paceStep(state, backlog, dt, c) {
+  if (backlog <= 0) { state.rate = 0; state.budget = Math.min(state.budget, 0.99); return 0; }
+  const wanted = Math.min(c.maxRate, Math.max(c.minRate, backlog / (c.targetDelayMs / 1000)));
+  const risen = c.rampMs > 0 ? state.rate + (wanted - state.rate) * (1 - Math.exp(-dt * 1000 / c.rampMs)) : wanted;
+  state.rate = Math.max(Math.min(wanted, risen), c.minRate, state.drainRate);
+  state.budget += state.rate * dt; // A part of a character stays for the next frame.
+  const count = Math.min(backlog, Math.floor(state.budget));
+  state.budget -= count;
+  return count;
+}
+
+/** Step 2. The DOM of the answer. It only appends: a line that shows keeps its form. */
+class InkWriter {
+  constructor(host, c, reduced) { this.host = host; this.c = c; this.reduced = reduced; this.probe = null; this.reset(); }
+
+  reset() {
+    this.host.textContent = "";
+    this.fading = []; this.block = null; this.box = null; this.style = -1; this.pendingBlock = null; this.inList = false;
+  }
+
+  /** Appends `tokens[from..to)`. `plain` appends with no fade. */
+  write(tokens, from, to, now, plain) {
+    let run = "", runStyle = -1;
+    const flush = () => { if (run !== "") { this.append(run, runStyle, now, plain || this.reduced); run = ""; } };
+    for (let at = from; at < to; at++) {
+      const token = tokens[at];
+      // A block element starts with its first character, so no empty paragraph shows.
+      if (token.t === "block") { flush(); this.pendingBlock = token; continue; }
+      if (this.pendingBlock !== null) { this.openBlock(this.pendingBlock); this.pendingBlock = null; }
+      if (token.s !== runStyle) { flush(); runStyle = token.s; }
+      run += token.c;
+    }
+    flush();
+  }
+
+  openBlock(token) {
+    if (token.kind === "li") {
+      let list = this.host.lastElementChild;
+      if (!this.inList || list === null || list.localName !== token.list) {
+        list = this.host.appendChild(document.createElement(token.list));
+        if (token.list === "ol") list.start = token.start;
+      }
+      this.block = list.appendChild(document.createElement("li"));
+    } else {
+      this.block = this.host.appendChild(document.createElement("p"));
+    }
+    this.inList = token.kind === "li"; this.box = null; this.style = -1;
+  }
+
+  append(text, style, now, plain) {
+    if (this.box === null || style !== this.style) {
+      let box = this.block;
+      if (style & 1) box = box.appendChild(document.createElement("strong"));
+      if (style & 4) box = box.appendChild(document.createElement("em"));
+      if (style & 2) box = box.appendChild(document.createElement("code"));
+      this.box = box; this.style = style;
+    }
+    if (plain) {
+      const last = this.box.lastChild;
+      if (last !== null && last.nodeType === Node.TEXT_NODE) last.appendData(text);
+      else this.box.appendChild(document.createTextNode(text));
+      return;
+    }
+    const span = document.createElement("span");
+    span.className = "ink";
+    span.textContent = text;
+    this.box.appendChild(span);
+    this.fading.push({ span, at: now });
+  }
+
+  /** Merges each span whose fade ended into the text node before it. The DOM stays small. */
+  settle(now) {
+    const { fadeMs, maxFadingSpans } = this.c;
+    // One frame of margin: the animation of the span starts at the first paint after `at`.
+    while (this.fading.length > 0 && (now - this.fading[0].at >= fadeMs + 20 || this.fading.length > maxFadingSpans)) {
+      const { span } = this.fading.shift();
+      const before = this.probe !== null ? span.getClientRects()[0] : null;
+      const text = span.textContent, prev = span.previousSibling;
+      let node, start;
+      if (prev !== null && prev.nodeType === Node.TEXT_NODE) {
+        // The order is necessary: remove the span, then append. With the other order, Chrome 159 makes a full-width
+        // punctuation mark at the end of the text node half as wide, and the text after it moves by 6.5 px.
+        node = prev; start = prev.length; span.remove(); prev.appendData(text);
+      } else {
+        node = document.createTextNode(text); start = 0; span.replaceWith(node);
+      }
+      if (before) this.probe(before, node, start, start + text.length);
+    }
+  }
+}
+
+/** Step 3. The view follows the bottom while the reader is there. A scroll up of the reader stops it. */
+class ScrollFollower {
+  constructor(view, c, reduced) {
+    this.view = view; this.c = c; this.reduced = reduced;
+    view.addEventListener("wheel", (event) => { if (event.deltaY < 0) this.following = false; }, { passive: true });
+    view.addEventListener("scroll", () => this.moved(), { passive: true });
+    this.reset();
+  }
+
+  reset() { this.view.scrollTop = 0; this.pos = 0; this.vel = 0; this.lastSet = 0; this.following = true; this.atRest = true; }
+
+  /** A scroll event. A position that the follower did not set is a move of the reader. */
+  moved() {
+    const top = this.view.scrollTop;
+    if (Math.abs(top - this.lastSet) < 1) return;
+    const toBottom = this.view.scrollHeight - this.view.clientHeight - top;
+    if (top < this.lastSet) this.following = toBottom < 2;
+    else if (toBottom < this.c.resumeWithinPx) this.following = true;
+    this.pos = top; this.vel = 0; this.lastSet = top;
+  }
+
+  step(dt) {
+    if (!this.following) { this.atRest = true; return; }
+    const target = Math.max(0, this.view.scrollHeight - this.view.clientHeight);
+    if (this.reduced || target <= this.pos) {
+      this.pos = Math.min(this.pos, target); this.vel = 0;
+      if (this.reduced) this.pos = target;
+    } else {
+      // A critically damped spring (the SmoothDamp form): no jump at the start, no move past the target.
+      const omega = 2 / (this.c.followSmoothMs / 1000), x = omega * dt;
+      const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const change = this.pos - target, temp = (this.vel + omega * change) * dt;
+      this.vel = (this.vel - omega * temp) * decay;
+      this.pos = Math.min(target, target + (change + temp) * decay);
+      if (target - this.pos < 0.3 && Math.abs(this.vel) < 4) { this.pos = target; this.vel = 0; }
+    }
+    this.atRest = this.pos === target;
+    if (Math.abs(this.view.scrollTop - this.pos) >= 0.05) {
+      this.view.scrollTop = this.pos;
+      this.lastSet = this.view.scrollTop;
+    }
+  }
+}
+
+/** The loop. `tokenizer` gives `tokens`, `push(fullText)`, `finish()`, `reset()`. */
+class SmoothStream {
+  constructor(view, host, tokenizer, c = SMOOTH,
+    reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    this.c = c; this.marks = tokenizer;
+    this.ink = new InkWriter(host, c, reduced);
+    this.follow = new ScrollFollower(view, c, reduced);
+    this.frame = this.frame.bind(this);
+    this.raf = null;
+    this.reset();
+  }
+
+  reset() {
+    if (this.raf !== null) cancelAnimationFrame(this.raf);
+    this.raf = null; this.last = 0; this.released = 0; this.ended = false;
+    this.pace = { rate: 0, budget: 0, drainRate: 0 };
+    this.marks.reset(); this.ink.reset(); this.follow.reset();
+  }
+
+  /** An arrival: the complete text so far. */
+  push(fullText) { this.marks.push(fullText); this.wake(); }
+
+  /** The stream ended. */
+  end() {
+    this.marks.finish();
+    this.ended = true;
+    this.pace.drainRate = (this.marks.tokens.length - this.released) / (this.c.drainMs / 1000);
+    this.wake();
+  }
+
+  get idle() {
+    return this.released === this.marks.tokens.length && this.ink.fading.length === 0 && this.follow.atRest;
+  }
+
+  wake() { if (this.raf === null) { this.last = 0; this.raf = requestAnimationFrame(this.frame); } }
+
+  frame(now) {
+    const dt = this.last === 0 ? 1 / 60 : Math.min(now - this.last, 100) / 1000;
+    this.last = now;
+    const tokens = this.marks.tokens, c = this.c;
+    this.ink.settle(now);
+
+    let backlog = tokens.length - this.released;
+    if (backlog > c.catchUpChars) { // Far behind (a hidden tab, a long first text): no animation for the old part.
+      const to = tokens.length - c.catchUpChars;
+      this.ink.write(tokens, this.released, to, now, true);
+      this.released = to; backlog = c.catchUpChars;
+    }
+    const count = paceStep(this.pace, backlog, dt, c);
+    if (count > 0) {
+      // A cut can be at each character, also in a Latin word: Chrome shapes the text across spans of the same font,
+      // so a merge moves no text (measured, `?measure&sample=latin`).
+      this.ink.write(tokens, this.released, this.released + count, now, false);
+      this.released += count;
+    }
+    this.follow.step(dt);
+    this.raf = this.idle ? null : requestAnimationFrame(this.frame);
+  }
+}
+
+/* =====================================================================================================================
+   SECTION 3 — The column 「现在」: the behaviour of the product today
+   Each arrival replaces the whole answer and sets scrollTop = scrollHeight (writing-assistant-panel.tsx). A mark with
+   no closing pair shows as text. Inline code shows as its source text, with its backticks (answer-text.tsx).
+   ================================================================================================================== */
+function renderToday(source) {
+  const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const inline = (text) => escape(text).replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>");
+  let html = "";
+  for (const block of source.replace(/\s+$/, "").split(/\n{2,}/)) {
+    if (block === "") continue;
+    const lines = block.split("\n");
+    if (lines.every((line) => /^-( |$)/.test(line))) {
+      html += "<ul>" + lines.map((line) => `<li>${inline(line.slice(2))}</li>`).join("") + "</ul>";
+    } else {
+      html += `<p>${inline(block)}</p>`;
+    }
+  }
+  return html;
+}
+
+class TodayColumn {
+  constructor(view, host) { this.view = view; this.host = host; }
+  reset() { this.host.textContent = ""; this.view.scrollTop = 0; }
+  show(fullText) {
+    const follow = this.view.scrollHeight - this.view.scrollTop - this.view.clientHeight < 2;
+    this.host.innerHTML = renderToday(fullText);
+    if (follow) this.view.scrollTop = this.view.scrollHeight;
+  }
+}
+
+/* =====================================================================================================================
+   SECTION 4 — The simulated arrival, the controls, and the self-measure
+   ================================================================================================================== */
+const ANSWER = `这一章的问题不在文字，而在**信息给得太早**。开头三段就把林晚的身世、她和陈屿的旧怨、还有那封信的来历全部交代完了，读者还没来得及好奇，答案已经摆在面前。下面是我的具体建议。
+
+**一、把“那封信”往后挪**
+
+现在信在第二段就被拆开。建议让林晚先把它揣在口袋里，走完整条巷子，中间穿插两次想拆又忍住的动作。信的内容留到本章结尾，而且只露出第一行字。这样前面每一处环境描写都带着悬念，不再是单纯的铺垫。
+
+**二、对话里少解释，多回避**
+
+陈屿那句“你当年为什么不告而别”太直白，像是在替读者提问。真实的人在旧怨面前往往绕着走。可以改成他只问一句“吃过了吗”，然后是长久的沉默。读者会自己读出那句**没说出口的话**。
+
+改的时候可以按这个顺序来：
+
+- 先删掉开头第三段的身世回顾，把其中两句有画面的细节挪到巷子那一段
+- 再重写两人见面的对话，每人每次开口不超过二十个字
+- 最后通读全章，凡是出现“她想起”“原来”的句子，都问一遍能不能删
+
+**三、结尾收得太满**
+
+最后一段写林晚“终于明白了一切”，这句话把余味全收走了。不如停在一个动作上：她把信折好，放回口袋，抬头看见陈屿家的灯还亮着。写到这里就够了，明白不明白，留给下一章。
+
+另外有个小地方：正文里时间的写法不统一，前面是“三点一刻”，后面是 \`15:15\`，建议全章统一成汉字写法，和整体的叙述语气更贴。
+
+整体来说，这一章的底子很好，**人物的情绪是真的**，只是讲述的次序需要调整。按上面三步改完，篇幅大概会少两百字，但读起来会更紧。需要的话，我可以先按第一条把开头改一版给你看。`;
+
+// A test text for Latin letters (`?sample=latin`), for the limits of the span method. It is not a part of the sample.
+const LATIN = `The problem in this chapter is not the prose. It is that **the information arrives too early**. The first three paragraphs explain the past of Lin Wan, the old quarrel, and the origin of the letter, before the reader has any reason to be curious.
+
+- Move the letter to the end of the chapter and show only its first line
+- Rewrite the dialogue so that each speaker says fewer than twenty words
+- Read the full chapter again and remove each sentence that starts with \`she remembered\`
+
+Overall the chapter has a good base, and **the feelings of the characters are true**. After these three steps the chapter will be about two hundred words shorter, and it will read much tighter. AVAILABLE Type WAVE To fi fl Yo.`;
+
+const params = new URLSearchParams(location.search);
+const TEXT = params.get("sample") === "latin" ? LATIN : ANSWER;
+// For experiments: a constant of SMOOTH in the address replaces its value, for example `?targetDelayMs=600`.
+for (const key of Object.keys(SMOOTH)) if (params.has(key)) SMOOTH[key] = Number(params.get(key));
+document.documentElement.style.setProperty("--fade-ms", `${SMOOTH.fadeMs}ms`);
+
+function mulberry32(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * The arrivals: { at (ms), length }. The model writes 40 characters each second and writes nothing for 900 ms in the
+ * middle. A tick of the server at each interval sends the complete text so far, when it changed. The cut of each tick
+ * moves by a random part of the interval, so the size of a batch changes by about ±30 %.
+ */
+function makeArrivals(length, intervalMs) {
+  const rate = 40 / 1000, stallAt = Math.floor(length / 2), stallStart = stallAt / rate;
+  const stallMs = params.has("stallMs") ? Number(params.get("stallMs")) : 900; // `?stallMs=` is for experiments.
+  const written = (ms) => ms <= stallStart ? ms * rate : ms <= stallStart + stallMs ? stallAt
+    : stallAt + (ms - stallStart - stallMs) * rate;
+  const random = mulberry32(20261221);
+  const arrivals = [];
+  let sent = 0;
+  for (let tick = intervalMs; sent < length; tick += intervalMs) {
+    const cut = tick + (random() - 0.5) * 0.3 * intervalMs;
+    const now = Math.min(length, Math.floor(written(cut)));
+    if (now > sent) { arrivals.push({ at: tick, length: now }); sent = now; }
+  }
+  return arrivals;
+}
+
+const columnParts = (name) => {
+  const column = document.querySelector(`[data-column="${name}"]`);
+  return { view: column.querySelector(".assistant-conversation"), host: column.querySelector(".assistant-answer") };
+};
+const todayParts = columnParts("today"), newParts = columnParts("new");
+const today = new TodayColumn(todayParts.view, todayParts.host);
+const smooth = new SmoothStream(newParts.view, newParts.host, new MarkTokenizer(), SMOOTH,
+  params.has("reduce") || window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+const intervalSelect = document.querySelector("#interval");
+if (params.has("interval")) intervalSelect.value = params.get("interval");
+
+let timer = 0, feedDone = false;
+function play() {
+  clearTimeout(timer);
+  today.reset(); smooth.reset(); feedDone = false;
+  const arrivals = makeArrivals(TEXT.length, Number(intervalSelect.value));
+  const started = performance.now();
+  let next = 0;
+  const deliver = () => {
+    const text = TEXT.slice(0, arrivals[next].length);
+    today.show(text); smooth.push(text);
+    next += 1;
+    if (next === arrivals.length) { smooth.end(); feedDone = true; return; }
+    timer = setTimeout(deliver, Math.max(0, started + arrivals[next].at - performance.now()));
+  };
+  timer = setTimeout(deliver, arrivals[0].at);
+  if (params.has("measure")) measure(arrivals);
+}
+document.querySelector("#replay").addEventListener("click", play);
+intervalSelect.addEventListener("change", play);
+
+/** The self-measure (`?measure`): one sample of each column in each animation frame of the stream. */
+let measureRun = 0;
+function measure(arrivals) {
+  document.documentElement.classList.add("is-measure");
+  const out = document.querySelector("#measure");
+  out.textContent = "测量中…";
+  delete document.documentElement.dataset.measure;
+  const run = ++measureRun;
+  const column = (name, parts, raw) => ({ name, ...parts, raw, length: 0, top: 0, changes: [], first: -1, last: -1, maxAdded: 0,
+    jumps: 0, maxStep: 0, rawFrames: 0 });
+  // 「现在」 always shows the backticks of inline code, so only an open `**` counts there.
+  const columns = [column("现在", todayParts, /\*\*/), column("新做法", newParts, /\*\*|`/)];
+  const extra = { merges: 0, shifted: 0, maxShift: 0, maxSpans: 0, maxNodes: 0, dryFrames: 0, frameGaps: [], shiftedAt: [], maxLag: 0, clippedFrames: 0 };
+  const reserve = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bottom-reserve"));
+  smooth.ink.probe = (before, node, start, end) => {
+    const range = document.createRange();
+    range.setStart(node, start); range.setEnd(node, end);
+    const after = range.getClientRects()[0];
+    if (!after) return;
+    const shift = Math.max(Math.abs(after.left - before.left), Math.abs(after.top - before.top),
+      Math.abs(after.width - before.width));
+    extra.merges += 1; extra.maxShift = Math.max(extra.maxShift, shift);
+    if (shift > 0.5) {
+      extra.shifted += 1;
+      extra.shiftedAt.push(`${node.data.slice(Math.max(0, start - 2), start)}|${node.data.slice(start, end)} ${shift.toFixed(1)}`);
+    }
+  };
+  let frame = 0, lastTime = 0, doneAt = 0;
+  const quantile = (list, q) => list.length === 0 ? 0 : [...list].sort((a, b) => a - b)[Math.min(list.length - 1,
+    Math.floor(q * list.length))];
+  const sample = (now) => {
+    if (run !== measureRun) return;
+    if (lastTime !== 0) extra.frameGaps.push(now - lastTime);
+    lastTime = now; frame += 1;
+    for (const c of columns) {
+      const text = c.host.textContent, top = c.view.scrollTop;
+      if (text.length !== c.length) {
+        c.changes.push(now); c.maxAdded = Math.max(c.maxAdded, text.length - c.length);
+        if (c.first < 0) c.first = frame;
+        c.last = frame; c.length = text.length;
+      }
+      const step = Math.abs(top - c.top);
+      c.maxStep = Math.max(c.maxStep, step);
+      if (step > 40) c.jumps += 1;
+      c.top = top;
+      if (c.raw.test(text)) c.rawFrames += 1;
+    }
+    // The distance of the view from the bottom. Above the free space below the answer, the newest line is cut.
+    const lag = newParts.view.scrollHeight - newParts.view.clientHeight - newParts.view.scrollTop;
+    extra.maxLag = Math.max(extra.maxLag, lag);
+    if (lag > reserve) extra.clippedFrames += 1;
+    extra.maxSpans = Math.max(extra.maxSpans, smooth.ink.fading.length);
+    extra.maxNodes = Math.max(extra.maxNodes, newParts.host.getElementsByTagName("*").length);
+    if (!feedDone && columns[1].first >= 0 && smooth.released === smooth.marks.tokens.length) extra.dryFrames += 1;
+    if (feedDone && smooth.idle) { if (doneAt === 0) doneAt = now; if (now - doneAt > 300) return report(); }
+    requestAnimationFrame(sample);
+  };
+  const report = () => {
+    const gapsOf = (c) => c.changes.slice(1).map((time, at) => time - c.changes[at]);
+    const arrivalGaps = arrivals.slice(1).map((arrival, at) => arrival.at - arrivals[at].at);
+    const lines = [`到达：${arrivals.length} 批，间隔 ${intervalSelect.value} ms，最长一次等待 ${Math.max(...arrivalGaps)} ms；`
+      + `正文 ${TEXT.length} 个字符；帧间隔中位数 ${quantile(extra.frameGaps, 0.5).toFixed(1)} ms`];
+    const json = { interval: Number(intervalSelect.value), constants: SMOOTH, columns: {} };
+    for (const c of columns) {
+      const gaps = gapsOf(c), frames = c.last - c.first + 1;
+      const row = { framesWithNewTextPct: +(100 * c.changes.length / frames).toFixed(1),
+        gapMedianMs: +quantile(gaps, 0.5).toFixed(1), gapP90Ms: +quantile(gaps, 0.9).toFixed(1),
+        gapMaxMs: +Math.max(...gaps).toFixed(1), maxCharsInOneFrame: c.maxAdded, scrollJumpsOver40px: c.jumps,
+        maxScrollStepPx: +c.maxStep.toFixed(1), framesWithRawMark: c.rawFrames };
+      json.columns[c.name] = row;
+      lines.push(`${c.name}：有新字的帧 ${row.framesWithNewTextPct}%；两次变化的间隔 中位数 ${row.gapMedianMs} ms，`
+        + `90 分位 ${row.gapP90Ms} ms，最长 ${row.gapMaxMs} ms；一帧最多新增 ${row.maxCharsInOneFrame} 字；`
+        + `一帧滚动超过 40 px 的次数 ${row.scrollJumpsOver40px}（一帧最大滚动 ${row.maxScrollStepPx} px）；`
+        + `露出未完成标记的帧 ${row.framesWithRawMark}`);
+    }
+    json.newColumn = { merges: extra.merges, mergesThatMovedText: extra.shifted, maxMoveAtMergePx: +extra.maxShift.toFixed(2),
+      shiftedAt: extra.shiftedAt, maxFadingSpans: extra.maxSpans, maxElementsInAnswer: extra.maxNodes, framesWithEmptyBuffer: extra.dryFrames,
+      maxFollowLagPx: +extra.maxLag.toFixed(1), framesWithNewestLineCut: extra.clippedFrames };
+    lines.push(`新做法：合并 ${extra.merges} 次，其中文字移动超过 0.5 px 的 ${extra.shifted} 次（最大 ${extra.maxShift.toFixed(2)} px）；`
+      + `同时淡入的片段最多 ${extra.maxSpans} 个；回答内元素最多 ${extra.maxNodes} 个；缓冲放空的帧 ${extra.dryFrames}；`
+      + `视图离底部最远 ${extra.maxLag.toFixed(1)} px，最新一行被裁掉的帧 ${extra.clippedFrames}`);
+    out.textContent = lines.join("\n") + "\n" + JSON.stringify(json);
+    document.documentElement.dataset.measure = "done";
+    console.log(out.textContent);
+  };
+  requestAnimationFrame(sample);
+}
+
+play();
+</script>
+</body>
+</html>
