@@ -497,7 +497,7 @@ export type OptionalReferenceRecoveryInspect = { "kind": "absent" } | { "kind": 
 
 export type AgentRunStreamItemInspect = { item_id: string, role: string, state: string, phase: string, text: string | null, summary: string | null, call_id: string | null, arguments: string | null, refusal: string | null, };
 
-export type RunPreviewInspect = { answer_text?: string, change_texts?: Array<string>, };
+export type RunPreviewInspect = { answer_text?: string, change_texts?: Array<string>, work_note?: string, };
 
 export type AgentRunUsageInspect = { kind: string, };
 

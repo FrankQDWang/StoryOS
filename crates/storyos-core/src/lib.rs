@@ -116,6 +116,7 @@ mod update_project_assistance;
 mod update_project_instruction;
 mod update_volume;
 mod withdraw_proposal;
+mod work_note;
 mod write_memory;
 
 pub use accept_proposal::{
@@ -858,6 +859,7 @@ pub use propose_edit::{
 };
 mod run_preview;
 pub use run_preview::RunPreview;
+pub use work_note::{WORK_NOTE, work_note};
 mod selection_reference;
 pub use selection_reference::{
     AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,

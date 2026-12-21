@@ -1,7 +1,9 @@
 //! The Run and Conversation reads share one ordered list of ToolCalls per Run for
-//! Tool Uses, Skill Uses and the plan (ADRs 0119, 0089 and 0103).
+//! Tool Uses, Skill Uses, the plan, and the Work Notes (ADRs 0119, 0089, 0103, and 0144).
 
-use storyos_application::{CallPlace, CreateAgentRunError, PlacedToolUse, ProjectScope};
+use storyos_application::{
+    CallPlace, CreateAgentRunError, PlacedToolUse, PlacedWorkNote, ProjectScope,
+};
 use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
@@ -32,6 +34,22 @@ pub(crate) fn tool_uses(stored: &[StoredCall]) -> Vec<PlacedToolUse> {
                 },
                 tool_call_id: call.tool_call_id.clone(),
                 tool_use: storyos_core::tool_use(&call.manuscript_call())?,
+            })
+        })
+        .collect()
+}
+
+/// The Work Note of each call of `stored` that has one, with the place of the call (ADR 0144).
+pub(crate) fn work_notes(stored: &[StoredCall]) -> Vec<PlacedWorkNote> {
+    (stored.iter())
+        .filter_map(|call| {
+            Some(PlacedWorkNote {
+                place: CallPlace {
+                    decision_position: call.decision_position,
+                    call_position: call.call_position,
+                },
+                tool_call_id: call.tool_call_id.clone(),
+                text: storyos_core::work_note(&call.arguments)?.to_owned(),
             })
         })
         .collect()
@@ -75,8 +93,9 @@ impl StoredCall {
     }
 }
 
-/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, in the
-/// order of their RunSteps and calls. Each result is only its part that the rules read.
+/// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions` or with a Work
+/// Note, in the order of their RunSteps and calls. Each result is only its part that the rules
+/// read.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -101,7 +120,9 @@ pub(crate) async fn stored_calls(
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =
                     (call.owner_user_id, call.project_id, call.tool_call_id)
               WHERE call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
-                AND call.run_id = $3::text::uuid AND call.tool_spec_revision = ANY($4::text[])
+                AND call.run_id = $3::text::uuid
+                AND (call.tool_spec_revision = ANY($4::text[])
+                     OR jsonb_typeof(call.arguments -> 'note') = 'string')
               ORDER BY call.decision_position, call.call_position",
             &[
                 &scope.owner_user_id.as_ref(),

@@ -56,6 +56,7 @@ async fn only_a_request_of_a_run_of_the_author_declares_update_plan_with_its_par
                 "parameters": {
                     "type": "object",
                     "properties": {
+                        "note": crate::work_note_wire_tests::note(),
                         "steps": {
                             "type": "array",
                             "description": "The complete list of 1 to 12 steps, in their order.",
@@ -77,7 +78,7 @@ async fn only_a_request_of_a_run_of_the_author_declares_update_plan_with_its_par
                             }
                         }
                     },
-                    "required": ["steps"],
+                    "required": ["note", "steps"],
                     "additionalProperties": false
                 },
                 "strict": true
@@ -156,6 +157,7 @@ async fn only_a_request_of_a_run_of_the_author_declares_start_subrun_with_its_pa
                 "parameters": {
                     "type": "object",
                     "properties": {
+                        "note": crate::work_note_wire_tests::note(),
                         "title": {
                             "type": "string",
                             "description": "A short title of the task on one line, at most 40 \
@@ -166,7 +168,7 @@ async fn only_a_request_of_a_run_of_the_author_declares_start_subrun_with_its_pa
                             "description": "The complete task, at most 4000 characters."
                         }
                     },
-                    "required": ["title", "brief"],
+                    "required": ["note", "title", "brief"],
                     "additionalProperties": false
                 },
                 "strict": true

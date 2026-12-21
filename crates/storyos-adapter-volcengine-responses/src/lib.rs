@@ -317,7 +317,51 @@ fn with_reasoning_effort(body: &str, effort: &str) -> String {
             "reasoning".to_owned(),
             serde_json::json!({ "effort": effort }),
         );
-    storyos_core::canonical_json(&value)
+    body_text(&value)
+}
+
+/// The text of a request body: the canonical JSON form, except that the Work Note `note` is the
+/// first member of each `properties` object, so that the model writes the Work Note before the
+/// other arguments (ADR 0144). The digest and the stored body are this text.
+fn body_text(value: &serde_json::Value) -> String {
+    let mut text = String::new();
+    append_body_text(&mut text, value, false);
+    text
+}
+
+fn append_body_text(text: &mut String, value: &serde_json::Value, properties: bool) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            // The keys of a `serde_json::Map` are in the order of the canonical form.
+            let mut keys: Vec<&String> = fields.keys().collect();
+            if properties {
+                keys.sort_by_key(|key| key.as_str() != storyos_core::WORK_NOTE);
+            }
+            text.push('{');
+            for (index, key) in keys.into_iter().enumerate() {
+                if index > 0 {
+                    text.push(',');
+                }
+                text.push_str(&storyos_core::canonical_json(&serde_json::Value::from(
+                    key.as_str(),
+                )));
+                text.push(':');
+                append_body_text(text, &fields[key], key == "properties");
+            }
+            text.push('}');
+        }
+        serde_json::Value::Array(values) => {
+            text.push('[');
+            for (index, child) in values.iter().enumerate() {
+                if index > 0 {
+                    text.push(',');
+                }
+                append_body_text(text, child, false);
+            }
+            text.push(']');
+        }
+        other => text.push_str(&storyos_core::canonical_json(other)),
+    }
 }
 
 /// One GET of a stored response. A response that is not terminal yet is OutcomeUnknown. A
@@ -478,3 +522,7 @@ mod plan_wire_tests;
 #[cfg(test)]
 #[path = "reasoning_effort_wire_tests.rs"]
 mod reasoning_effort_wire_tests;
+
+#[cfg(test)]
+#[path = "work_note_wire_tests.rs"]
+mod work_note_wire_tests;

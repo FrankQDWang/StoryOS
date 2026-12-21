@@ -209,8 +209,8 @@ pub struct StoredPlanCall<'a> {
 /// plan.
 pub fn run_plan(calls: &[StoredPlanCall<'_>]) -> Option<Vec<PlanStep>> {
     calls.iter().rev().find_map(|call| match call.state {
-        ToolCallState::Settled => Arguments::deserialize(call.arguments)
-            .ok()
+        ToolCallState::Settled => (crate::work_note::without_note(call.arguments).ok())
+            .and_then(|arguments| Arguments::deserialize(arguments.as_ref()).ok())
             .map(|arguments| arguments.steps),
         ToolCallState::Pending
         | ToolCallState::Dispatched

@@ -17,6 +17,12 @@ pub(crate) fn started_answer(arguments: &str) -> Option<String> {
     started_texts(arguments, in_answer).pop()
 }
 
+/// The decoded text of the started Work Note `note` of the arguments of a call (ADR 0144), or
+/// `None` when the value has not started.
+pub(crate) fn started_note(arguments: &str) -> Option<String> {
+    started_texts(arguments, in_note).pop()
+}
+
 /// The decoded text of each started string value at a path that `target` accepts.
 fn started_texts(arguments: &str, target: fn(&[Frame]) -> bool) -> Vec<String> {
     let mut scan = Scan {
@@ -50,6 +56,11 @@ fn in_candidate_text(path: &[Frame]) -> bool {
 /// Whether the next string is the value of the top member `answer`.
 fn in_answer(path: &[Frame]) -> bool {
     matches!(path, [Frame::Object { key: Some(key), value: true }] if key == "answer")
+}
+
+/// Whether the next string is the value of the top member `note`.
+fn in_note(path: &[Frame]) -> bool {
+    matches!(path, [Frame::Object { key: Some(key), value: true }] if key == crate::WORK_NOTE)
 }
 
 enum Frame {

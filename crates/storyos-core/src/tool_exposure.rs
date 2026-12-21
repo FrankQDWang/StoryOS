@@ -183,6 +183,9 @@ pub struct ExposedTool {
     pub registration_id: &'static str,
     pub registration_revision: &'static str,
     pub spec: &'static ToolSpec,
+    /// Whether the declaration has the Work Note `note`: each Tool of a Run of the author other
+    /// than `finish` (ADR 0144).
+    pub work_note: bool,
 }
 
 /// The function declaration of one exposed Tool: provider-neutral data that the adapter
@@ -305,7 +308,7 @@ impl ExposedTool {
             properties.insert(field.name().to_owned(), field.schema());
             required.push(field.name());
         }
-        let parameters = match self.spec.operation {
+        let mut parameters = match self.spec.operation {
             ToolOperation::ProposeEdit => crate::propose_edit_parameters(),
             ToolOperation::SubmitResearch => crate::submit_research::parameters(),
             ToolOperation::ReadToolResult => crate::read_tool_result::parameters(),
@@ -345,6 +348,12 @@ impl ExposedTool {
                 "additionalProperties": false,
             }),
         };
+        if self.work_note {
+            parameters["properties"][crate::WORK_NOTE] = crate::work_note::declaration();
+            if let Some(required) = parameters["required"].as_array_mut() {
+                required.insert(0, Value::from(crate::WORK_NOTE));
+            }
+        }
         FunctionDeclaration {
             name: self.name,
             description: self.spec.operation.description(),
@@ -391,6 +400,8 @@ impl ToolExposure {
             return Self::empty();
         };
         let mut tools: Vec<ExposedTool> = Vec::new();
+        let author = matches!(facts.run_kind, AgentRunKind::Author);
+        let work_note = |spec: &ToolSpec| author && spec.operation != ToolOperation::Finish;
         // A background Run and a Subrun get no research Tool.
         let bound = match facts.run_kind {
             AgentRunKind::Author => facts.bound,
@@ -418,6 +429,7 @@ impl ToolExposure {
                     registration_id: research.id,
                     registration_revision: research.revision,
                     spec: tool.spec,
+                    work_note: work_note(tool.spec),
                 });
             }
         }
@@ -431,6 +443,7 @@ impl ToolExposure {
                     registration_id: host.id,
                     registration_revision: host.revision,
                     spec,
+                    work_note: work_note(spec),
                 }),
         );
         Self { tools }

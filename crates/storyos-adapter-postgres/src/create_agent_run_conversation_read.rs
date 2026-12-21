@@ -218,8 +218,12 @@ pub(super) async fn read(
     let newest_first = runs
         .into_iter()
         .map(|(head, steering_inputs, unknown_create_successor, shown)| {
-            let timeline =
-                super::read_groups::timeline(&shown.tool_uses, &shown.subruns, &steering_inputs)?;
+            let timeline = super::read_groups::timeline(
+                &shown.work_notes,
+                &shown.tool_uses,
+                &shown.subruns,
+                &steering_inputs,
+            )?;
             Ok(ProjectConversationRunItem {
                 run_id: head.run_id,
                 conversation_id: head.conversation_id,

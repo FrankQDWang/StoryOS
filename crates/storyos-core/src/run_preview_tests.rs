@@ -53,6 +53,7 @@ fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<R
     Some(RunPreview {
         answer_text: answer_text.map(str::to_owned),
         change_texts: change_texts.map(|texts| texts.iter().map(|&text| text.to_owned()).collect()),
+        work_note: None,
     })
 }
 
@@ -149,6 +150,48 @@ fn the_started_answer_of_the_first_finish_call_follows_the_messages() {
             ),
             preview(Some("Rain"), None),
         ]
+    );
+}
+
+/// ADR 0144: the started `note` of the newest function call is the Work Note, also before the
+/// other arguments and beside an answer text. A note of white space or null gives no Work Note.
+#[test]
+fn the_started_note_of_the_newest_call_gives_the_work_note() {
+    let note = |items: &[NativeStreamItem]| {
+        RunPreview::of_items(items).and_then(|preview| preview.work_note)
+    };
+    let read = |arguments| call("read_chapter", arguments);
+
+    assert_eq!(
+        [
+            note(&[read(r#"{"note":"先读第三"#)]),
+            note(&[read(r#"{"note":"先读第三章。","chapter":3}"#)]),
+            note(&[
+                read(r#"{"note":"先读第三章。","chapter":3}"#),
+                call("web_search", r#"{"note":"再查灯塔","query":"#),
+            ]),
+            note(&[
+                read(r#"{"note":"先读第三章。","chapter":3}"#),
+                call("web_search", r#"{"note":null,"query":"灯塔"}"#),
+            ]),
+            note(&[read(r#"{"note":" ","chapter":3}"#)]),
+            note(&[message("Rain"), read(r#"{"note":"先读"#)]),
+        ],
+        [
+            Some("先读第三".to_owned()),
+            Some("先读第三章。".to_owned()),
+            Some("再查灯塔".to_owned()),
+            None,
+            None,
+            Some("先读".to_owned()),
+        ]
+    );
+    assert_eq!(
+        RunPreview::of_items(&[message("Rain"), read(r#"{"note":"先读"#)]),
+        Some(RunPreview {
+            work_note: Some("先读".to_owned()),
+            ..preview(Some("Rain"), None).expect("a preview")
+        })
     );
 }
 

@@ -49,6 +49,7 @@ pub(crate) async fn load(
         RunPreview::of_items(&items).map(|preview| RunPreviewInspect {
             answer_text: preview.answer_text,
             change_texts: preview.change_texts,
+            work_note: preview.work_note,
         }),
     )
 }

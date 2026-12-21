@@ -234,6 +234,7 @@ pub(super) async fn load_agent_run(
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
         record.timeline = Some(super::read_groups::timeline(
+            &shown.work_notes,
             &shown.tool_uses,
             &shown.subruns,
             &record.steering_inputs,

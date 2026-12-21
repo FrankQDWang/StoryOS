@@ -91,7 +91,12 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             }]),
             unknown_create_successor: None,
             ended_at: Some("2026-12-07T09:31:12.000Z".to_owned()),
+            // The contract gives no Work Note before part 2 of #2505.
             timeline: vec![
+                RunTimelineItem::WorkNote {
+                    tool_call_id: TOOL_CALL.to_owned(),
+                    text: "先读第一章。".to_owned(),
+                },
                 RunTimelineItem::ToolUse {
                     tool_call_id: TOOL_CALL.to_owned(),
                     tool_use: ToolUse::ChapterRead {

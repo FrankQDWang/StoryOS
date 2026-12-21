@@ -343,6 +343,9 @@ impl ToolSpec {
     /// U+0080 to U+009F) does not fit: the store cannot keep U+0000 in a `jsonb` value, and a
     /// query or a URL is one line of text.
     pub fn intake(&self, arguments: &Value) -> Result<ToolIntake, IntakeRefusal> {
+        // The Work Note is not an argument of the Tool (ADR 0144).
+        let arguments = crate::work_note::without_note(arguments)?;
+        let arguments = arguments.as_ref();
         match self.operation {
             ToolOperation::WebSearch => {
                 let SearchArguments {

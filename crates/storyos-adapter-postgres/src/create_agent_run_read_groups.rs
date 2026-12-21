@@ -9,8 +9,8 @@
 use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
     AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect,
-    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, ProjectScope, ReferenceRecoveryInspect,
-    RunTimelineItem, SubrunEntry, UnknownCreateSuccessorInspect,
+    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, ProjectScope,
+    ReferenceRecoveryInspect, RunTimelineItem, SubrunEntry, UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
@@ -46,6 +46,7 @@ pub(super) struct ShownReads {
     pub(super) counted_answer: Option<tokio_postgres::Row>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
+    pub(super) work_notes: Vec<PlacedWorkNote>,
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
@@ -60,14 +61,16 @@ pub(super) struct Shown {
     pub(super) answer: Option<AgentRunResultInspect>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
+    pub(super) work_notes: Vec<PlacedWorkNote>,
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
 }
 
-/// The Run Timeline of `tool_uses`, `subruns`, and the Steering Inputs `inputs`. The Run read and
-/// the Conversation read give it.
+/// The Run Timeline of the Work Notes `notes`, `tool_uses`, `subruns`, and the Steering Inputs
+/// `inputs`. The Run read and the Conversation read give it.
 pub(super) fn timeline(
+    notes: &[PlacedWorkNote],
     tool_uses: &[PlacedToolUse],
     subruns: &[PlacedSubrun],
     inputs: &[AgentRunSteeringInspect],
@@ -84,7 +87,7 @@ pub(super) fn timeline(
         })
         .collect::<Result<Vec<_>, CreateAgentRunError>>()?;
     Ok(storyos_application::run_timeline(
-        tool_uses, subruns, &inputs,
+        notes, tool_uses, subruns, &inputs,
     ))
 }
 
@@ -226,6 +229,7 @@ pub(super) async fn shown_reads(
         counted_answer,
         call_results,
         skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
+        work_notes: crate::agent_run_tool_uses::work_notes(&calls),
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
         plan: crate::agent_run_tool_uses::plan(&calls),
         subruns,
@@ -271,6 +275,7 @@ pub(super) fn shown(
         answer,
         call_results,
         skill_uses: reads.skill_uses,
+        work_notes: reads.work_notes,
         tool_uses: reads.tool_uses,
         plan: reads.plan,
         subruns: reads.subruns,

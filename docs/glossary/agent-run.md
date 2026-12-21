@@ -109,12 +109,16 @@ An author control that immediately creates a Run Hold, prevents new work from st
 _Avoid_: Run Wait, process kill, Run Cancellation
 
 **Run Preview**:
-The provisional answer text of the Model Attempt that runs now, and the provisional `candidate_text` of each started change of its newest `propose_edit` call. The Run read gives it while a Run works, and the assistant panel shows it. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
+The provisional answer text of the Model Attempt that runs now, the provisional `candidate_text` of each started change of its newest `propose_edit` call, and the started Work Note of its newest call. The Run read gives it while a Run works, and the assistant panel shows it. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
 _Avoid_: Proposal, streamed Proposal generation, partial result
 
 **Run Timeline**:
-The work of one Run of the author as one list in time order, which the Run read gives: each Tool Use, Subrun Request, and Steering Input of the Run. The stored places of the RunSteps and of their calls give the order. A Steering Input comes before the items of the RunStep that read it, and a Steering Input that no RunStep read is the last item. It is a read only and has no table. The Conversation read gives the same list for each of its Runs, and the assistant panel shows the Tool Uses and the Subrun Requests between two Steering Inputs as one group ([ADR 0143](../adr/0143-show-the-work-of-a-run-as-groups-with-a-live-line-and-the-time-of-the-work.md)).
+The work of one Run of the author as one list in time order, which the Run read gives: each Work Note, Tool Use, Subrun Request, and Steering Input of the Run. The stored places of the RunSteps and of their calls give the order. A Steering Input comes before the items of the RunStep that read it, the Work Note of a call comes before the item of the call, and a Steering Input that no RunStep read is the last item. It is a read only and has no table. The Conversation read gives the same list for each of its Runs, and the assistant panel shows the Tool Uses and the Subrun Requests between two Steering Inputs as one group ([ADR 0143](../adr/0143-show-the-work-of-a-run-as-groups-with-a-live-line-and-the-time-of-the-work.md)).
 _Avoid_: Run event stream, transcript, step list, Agent Trace
+
+**Work Note**:
+One short sentence of the model for the author in the argument `note` of a Tool call of a Run of the author: what the next part of the work does. The model writes it at the first call of the work and at the first call of each new part. It is not an argument of the Tool, and no Tool effect reads it. The Run Timeline gives it before the item of its call, and the Run Preview gives the note of the call that the model writes now ([ADR 0144](../adr/0144-let-the-model-write-a-work-note-in-each-tool-call-of-a-run-of-the-author.md)).
+_Avoid_: thought, reasoning, commentary, narration
 
 **Run Watch**:
 The Run read in a form that stays open, so that the page shows the progress of a Run of the author with no timed read. It is a pushed query answer for display. It has no position, no cursor, and no replay, and it is not a part of the Project Activity Stream ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md)).
