@@ -1,4 +1,5 @@
 .composer-dock { position: relative; padding: 8px 20px 14px; background: var(--assistant-panel); }
+.assistant-to-end { position: absolute; top: -36px; left: 50%; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; margin-left: -14px; padding: 0; border: 0; border-radius: var(--radius-round); background: var(--surface); box-shadow: var(--shadow-menu); color: var(--muted); cursor: pointer; }
 .composer { margin: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-14); background: var(--surface); box-shadow: var(--shadow-low); overflow: hidden; }
 .composer:focus-within { border-color: var(--faint); }
 .composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: var(--ink-soft); font-size: var(--text-13); line-height: 1.6; }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry, SkillPackageReference }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -65,13 +65,15 @@ const sentReferences = (entries: readonly DraftReference[]) => ({ references: en
 type SendSource = { text: string; references: SentReferences; read: readonly string[]; card: boolean };
 
 export function AssistantComposer({ context, available, sending, starting = false, current, run, skills, model, chosen,
-  regenerable = false, focusRequest = 0, onEffort, onSend, onHold, onRunControl, onControlHeld, onStatus,
+  regenerable = false, focusRequest = 0, toEnd, onEffort, onSend, onHold, onRunControl, onControlHeld, onStatus,
   onGuidanceRetained, onReveal }: {
   context?: AssistantContext | undefined;
   /** True when the rules of the request record let a 重新生成 of the shown Run start now. */
   regenerable?: boolean;
   /** A count of the requests for the focus of the message field: each change gives it the focus. */
   focusRequest?: number;
+  /** The button 回到底部, which floats above the composer (ADR 0148). */
+  toEnd?: ReactNode;
   available: boolean;
   sending: boolean;
   /** True from a send of the panel until the read of its AgentRun. The place of the send button stays open for it. */
@@ -493,7 +495,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
       regenerable: regenerableRun, regenerate: (runId) => latestPort.current.regenerate(runId) });
     return () => publishComposerPort(scope, undefined);
   }, [scope?.owner_user_id, scope?.project_id, cardCanSend, offeredKey, regenerableRun]);
-  // After 从这里分出新对话, the field takes the focus.
+  // At each request of the panel, the field takes the focus.
   useLayoutEffect(() => {
     if (focusRequest > 0) focusField.current = true;
   }, [focusRequest]);
@@ -564,6 +566,7 @@ export function AssistantComposer({ context, available, sending, starting = fals
     chips.current.scrollTop += Math.max(0, box.bottom - list.bottom) - Math.max(0, list.top - box.top);
   }, [chipKeys.join(" ")]);
   return <div className="composer-dock">
+    {toEnd}
     {picker.list}
     {choice.menu}
     <form ref={composerBox} className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
