@@ -100,6 +100,7 @@ async fn a_finish_call_settles_in_process_and_ends_the_run_with_its_answer() {
                 "argument_digest":
                   "sha256:79f7849fd10b16d8a296078dec80148fd2ff23a08b3ab364147dcf7333500de5",
                 "state": "settled", "refusal": null, "destination_attempt_id": null,
+                "work_note": null,
                 "attempt": null, "effect_outcome": null, "result_text": "",
                 "result_digest": empty, "result_bytes": 0,
             }],

@@ -310,6 +310,7 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
         Some(RunPreviewInspect {
             answer_text: Some(answer.to_owned()),
             change_texts: changes.map(|texts| texts.into_iter().map(str::to_owned).collect()),
+            work_note: None,
         })
     };
     assert_eq!(

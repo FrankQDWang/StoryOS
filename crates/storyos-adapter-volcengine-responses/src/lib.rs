@@ -317,7 +317,22 @@ fn with_reasoning_effort(body: &str, effort: &str) -> String {
             "reasoning".to_owned(),
             serde_json::json!({ "effort": effort }),
         );
-    storyos_core::canonical_json(&value)
+    body_text(&value)
+}
+
+/// The text of a request body: the canonical JSON form, with the Work Note first in the
+/// properties of each Tool (ADR 0144). The digest and the stored body are this text.
+fn body_text(value: &serde_json::Value) -> String {
+    storyos_core::ordered_json(value, &work_note_first)
+}
+
+/// The member order of a request body: `note` is the first member of each `properties` object, so
+/// that the model writes the Work Note before the other arguments, and each other member keeps
+/// the canonical order.
+fn work_note_first(key_in_parent: Option<&str>, keys: &mut Vec<&String>) {
+    if key_in_parent == Some("properties") {
+        keys.sort_by_key(|key| key.as_str() != storyos_core::WORK_NOTE);
+    }
 }
 
 /// One GET of a stored response. A response that is not terminal yet is OutcomeUnknown. A
@@ -478,3 +493,7 @@ mod plan_wire_tests;
 #[cfg(test)]
 #[path = "reasoning_effort_wire_tests.rs"]
 mod reasoning_effort_wire_tests;
+
+#[cfg(test)]
+#[path = "work_note_wire_tests.rs"]
+mod work_note_wire_tests;

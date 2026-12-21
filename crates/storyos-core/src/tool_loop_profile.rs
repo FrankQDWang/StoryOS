@@ -23,9 +23,10 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// `answer` (ADR 0111), the `propose_edit` text of the removal of a block (ADR 0116), the
 /// text of the Blocks that a `propose_edit` call can change (ADR 0117), the list
 /// `used_memory` of the `finish` call of a Run of the author with its Host sentences (ADR 0131),
-/// and the two ends of a Run, the plain words of a text for the author, and the Host sentence
-/// after a response with no function call and no answer (ADR 0142).
-pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v22";
+/// the two ends of a Run, the plain words of a text for the author, and the Host sentence
+/// after a response with no function call and no answer (ADR 0142), and the Work Note `note`
+/// as the first argument of each Tool of a Run of the author other than `finish` (ADR 0144).
+pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v23";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
@@ -79,11 +80,11 @@ pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistratio
 };
 
 /// The current Agent Plan Registration: the qualified dated version `doubao-seed-2-1-pro-260915`
-/// with qualified function calling and the mapping `v22`. Nothing is pending, so the link
+/// with qualified function calling and the mapping `v23`. Nothing is pending, so the link
 /// authorizes no probe. A later provider version is a new Registration that the author approves
-/// (ADR 0059). It replaces `fa36` with the mapping `v21` (ADR 0142).
+/// (ADR 0059). It replaces `fa37` with the mapping `v22` (ADR 0144).
 pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa37",
+    revision: "018f0000-0000-7001-8000-00000000fa38",
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",

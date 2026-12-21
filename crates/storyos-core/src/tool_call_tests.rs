@@ -83,6 +83,7 @@ fn search_call(call_id: &str) -> ValidatedToolCall {
             query: "tide tables of 1890".to_owned(),
             result_count: None,
         },
+        work_note: None,
     }
 }
 
@@ -102,6 +103,7 @@ fn a_complete_exposed_batch_validates_in_item_order_with_its_typed_arguments() {
         intake: ToolIntake::WebFetch {
             urls: vec!["https://example.org/tides".to_owned()],
         },
+        work_note: None,
     };
 
     assert_eq!(
@@ -374,4 +376,108 @@ fn the_snapshot_record_decodes_to_the_pinned_exposure() {
             None
         )
     );
+}
+
+/// ADR 0144, the case table of the value of `note` by the kind of call: only a Tool that declared
+/// the Work Note takes `note`, and the validated arguments and their digest have no note. A Tool
+/// with no declaration, as `finish` and each Tool of a Subrun, refuses `note` as an unknown field.
+#[test]
+fn the_note_of_a_call_follows_the_declaration_in_the_step_snapshot() {
+    let snapshot = |run_kind| {
+        let exposure = ToolExposure::compute(&ExposureFacts {
+            run_kind,
+            ..exposure_facts(crate::AGENT_PLAN_REGISTRATION.revision)
+        });
+        ExposureSnapshot::decode(Some(&exposure.snapshot())).unwrap()
+    };
+    let host = crate::HOST_TOOL_REGISTRATION;
+    let current = [CurrentToolAuthority {
+        registration_id: host.id.to_owned(),
+        registration_revision: host.revision.to_owned(),
+        lifecycle: ToolRegistrationLifecycle::Active,
+    }];
+    // The Work Note and the arguments of a validated call, or the label of the refusal.
+    let result = |run_kind, name: &str, arguments: &str| {
+        let items = [call("fc_01", "call_01", name, arguments)];
+        let ToolCallBatch::Valid(calls) = validate_tool_call_batch(
+            StreamItemState::Complete,
+            &items,
+            &snapshot(run_kind),
+            &current,
+        ) else {
+            panic!("{name} {arguments}: the batch is not valid");
+        };
+        match calls.into_iter().next().unwrap() {
+            RequestedToolCall::Validated(call) => Ok((call.work_note.clone(), call.arguments())),
+            RequestedToolCall::Refused(call) => Err(call.refusal.label()),
+        }
+    };
+    // The arguments text with each value of `note`: absent, null, a text, only white space, not a
+    // string, and a text with U+0000.
+    let notes = [
+        "",
+        r#""note":null,"#,
+        r#""note":"先读第一章。","#,
+        r#""note":" ","#,
+        r#""note":3,"#,
+    ];
+    let with = |note: &str, rest: &str| format!("{{{note}{rest}}}");
+    let read = r#""chapter":1,"first_block":null,"last_block":null"#;
+    let finish = r#""answer":"Done.","used_memory":[]"#;
+    let author = crate::AgentRunKind::Author;
+    let subrun = crate::AgentRunKind::Subrun;
+    let read_arguments = json!({"chapter": 1, "first_block": null, "last_block": null});
+    let valid = |note: Option<&str>| Ok((note.map(str::to_owned), read_arguments.clone()));
+
+    assert_eq!(
+        notes.map(|note| result(author, "read_chapter", &with(note, read))),
+        [
+            valid(None),
+            valid(None),
+            valid(Some("先读第一章。")),
+            valid(None),
+            Err("intake_malformed"),
+        ]
+    );
+    assert_eq!(
+        result(author, "read_chapter", &with(r#""note":"a\u0000b","#, read)),
+        Err("unstorable_text")
+    );
+    for (kind, name, rest) in [(author, "finish", finish), (subrun, "read_chapter", read)] {
+        assert!(
+            result(kind, name, &with("", rest)).is_ok(),
+            "{kind:?} {name}"
+        );
+        for note in &notes[1..] {
+            assert_eq!(
+                result(kind, name, &with(note, rest)),
+                Err("intake_malformed"),
+                "{kind:?} {name} {note}"
+            );
+        }
+    }
+    // A call that fails its own validation is refused with its own refusal and keeps no note.
+    assert_eq!(
+        result(
+            author,
+            "search_manuscript",
+            &with(notes[2], r#""query":"""#)
+        ),
+        Err("intake_query")
+    );
+    // A Subrun and each background Run pin no Tool that takes the note.
+    for run_kind in [
+        subrun,
+        crate::AgentRunKind::MemoryCapture,
+        crate::AgentRunKind::MemoryConsolidation,
+        crate::AgentRunKind::IntentPass,
+    ] {
+        assert!(
+            snapshot(run_kind)
+                .tools
+                .iter()
+                .all(|tool| !tool.takes_work_note),
+            "{run_kind:?}"
+        );
+    }
 }

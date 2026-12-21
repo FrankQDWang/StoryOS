@@ -52,7 +52,7 @@ fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
             (
                 tools.iter().map(|tool| tool.name).collect::<Vec<_>>(),
                 tools[4].description,
-                &tools[4].parameters
+                &crate::shared_tests::without_work_note(tools[4].parameters.clone())
             ),
             (
                 vec![

@@ -237,6 +237,7 @@ async fn a_request_with_a_catalog_declares_the_skill_tools_with_strict_schemas()
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "note": crate::work_note_wire_tests::note(),
                     "skill": {
                         "type": "string",
                         "description": "The name of a Skill that this work has."
@@ -248,7 +249,7 @@ async fn a_request_with_a_catalog_declares_the_skill_tools_with_strict_schemas()
                                         parts."
                     }
                 },
-                "required": ["skill", "path"],
+                "required": ["note", "skill", "path"],
                 "additionalProperties": false
             },
             "strict": true
@@ -264,6 +265,7 @@ async fn a_request_with_a_catalog_declares_the_skill_tools_with_strict_schemas()
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "note": crate::work_note_wire_tests::note(),
                     "skill": {
                         "type": "string",
                         "description": "The name of one Skill of the section Skill catalog."
@@ -274,7 +276,7 @@ async fn a_request_with_a_catalog_declares_the_skill_tools_with_strict_schemas()
                                         author request."
                     }
                 },
-                "required": ["skill", "reason"],
+                "required": ["note", "skill", "reason"],
                 "additionalProperties": false
             },
             "strict": true
