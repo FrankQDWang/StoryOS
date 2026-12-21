@@ -308,6 +308,16 @@ async fn a_project_bound_to_the_quarantined_revision_binds_the_new_revision_at_i
         .unwrap();
     let names = exposed_names(&admin, &run_id).await;
 
+    // The revision has no Project scope, so the test puts it back before it ends.
+    admin
+        .execute(
+            "UPDATE storyos.tool_registration_revisions
+                SET lifecycle = 'active', quarantined_at = NULL, quarantine_differences = NULL
+              WHERE tool_registration_revision = $1::text::uuid",
+            &[&QUARANTINED.revision],
+        )
+        .await
+        .unwrap();
     assert_eq!(
         (
             quarantined,
