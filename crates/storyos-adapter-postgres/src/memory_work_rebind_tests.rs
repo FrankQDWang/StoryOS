@@ -509,7 +509,8 @@ async fn a_cancelled_run_of_the_author_makes_the_empty_row_of_its_conversation_d
 /// The newest capture of Conversation X failed, and its row is empty, as the claim that started
 /// the capture left it. A Run of the author in X that the author cancels completes nothing after
 /// the last Run that the capture read, so the row stays empty, and no capture starts again for the
-/// same messages.
+/// same messages. The test makes no global claim, because it does not make the rows of other
+/// Projects not due, as `make_due` does before the claims of the other tests.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_cancelled_run_of_the_author_leaves_the_row_of_a_failed_capture_empty() {
@@ -546,5 +547,4 @@ async fn a_cancelled_run_of_the_author_leaves_the_row_of_a_failed_capture_empty(
         .unwrap();
 
     assert_eq!(due(&admin, &x_id).await, Some(None));
-    assert!(store.claim_due_memory_work().await.unwrap().is_none());
 }
