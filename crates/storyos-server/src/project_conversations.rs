@@ -106,6 +106,7 @@ fn conversation_run(
         chapter_id: run.chapter_id,
         status: wire_agent_run_status(run.status),
         created_at: run.created_at,
+        ended_at: shown.ended_at,
         steering_inputs: (shown.steering_inputs.into_iter())
             .map(|input| contracts::ProjectConversationSteeringInput {
                 steering_input_id: input.steering_input_id,
@@ -118,6 +119,7 @@ fn conversation_run(
         tool_uses: super::agent_run_shown::tool_uses(Some(shown.tool_uses)),
         plan: super::agent_run_shown::plan(shown.plan),
         subruns: super::agent_run_shown::subruns(shown.subruns),
+        timeline: super::agent_run_shown::timeline(Some(shown.timeline)),
         unknown_create_successor: super::create_agent_run::inspect_unknown_create_successor(
             shown.unknown_create_successor.as_ref(),
         ),

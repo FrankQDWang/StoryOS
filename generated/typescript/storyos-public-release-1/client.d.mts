@@ -535,7 +535,7 @@ export type GetProjectConversationRequest = { through_run_id?: string | null, };
 
 export type ProjectConversationSteeringInput = { steering_input_id: string, author_message: string, };
 
-export type ProjectConversationRun = { run_id: string, conversation_id: string, versions?: Array<string>, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, steering_inputs: Array<ProjectConversationSteeringInput>, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, tool_uses?: Array<ToolUseInspect>, plan?: Array<PlanStepInspect>, subruns?: Array<SubrunEntryInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
+export type ProjectConversationRun = { run_id: string, conversation_id: string, versions?: Array<string>, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, ended_at?: string, steering_inputs: Array<ProjectConversationSteeringInput>, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, tool_uses?: Array<ToolUseInspect>, plan?: Array<PlanStepInspect>, subruns?: Array<SubrunEntryInspect>, timeline?: Array<RunTimelineItemInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
 
 export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, branched_from?: ConversationBranchPoint, };
 

@@ -202,7 +202,24 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     ),
     Patch(
         DATE_TIME,
-        &["/$defs/ProjectConversationRun/properties/created_at"],
+        &[
+            "/$defs/ProjectConversationRun/properties/created_at",
+            "/$defs/ProjectConversationRun/properties/ended_at",
+        ],
+    ),
+    // The Run Timeline has the forms of the Run read.
+    Patch(
+        Edit::MinItems(1),
+        &["/$defs/ProjectConversationRun/properties/timeline"],
+    ),
+    Patch(
+        UUID,
+        &[
+            "/$defs/RunTimelineItemInspect/oneOf/0/properties/tool_call_id",
+            "/$defs/AgentRunSteeringInspect/properties/input_snapshot_id",
+            "/$defs/AgentRunSteeringInspect/properties/model_attempt_id",
+            "/$defs/AgentRunSteeringInspect/properties/steering_input_id",
+        ],
     ),
     Patch(
         Edit::MinLength(1),

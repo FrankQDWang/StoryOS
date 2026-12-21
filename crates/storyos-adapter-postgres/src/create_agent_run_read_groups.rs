@@ -8,9 +8,9 @@
 
 use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
-    AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect, PlacedSubrun,
-    PlacedToolUse, ProjectScope, ReferenceRecoveryInspect, SubrunEntry,
-    UnknownCreateSuccessorInspect,
+    AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect,
+    PlacedSteeringInput, PlacedSubrun, PlacedToolUse, ProjectScope, ReferenceRecoveryInspect,
+    RunTimelineItem, SubrunEntry, UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
@@ -63,6 +63,29 @@ pub(super) struct Shown {
     pub(super) tool_uses: Vec<PlacedToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
+}
+
+/// The Run Timeline of `tool_uses`, `subruns`, and the Steering Inputs `inputs`. The Run read and
+/// the Conversation read give it.
+pub(super) fn timeline(
+    tool_uses: &[PlacedToolUse],
+    subruns: &[PlacedSubrun],
+    inputs: &[AgentRunSteeringInspect],
+) -> Result<Vec<RunTimelineItem>, CreateAgentRunError> {
+    let inputs = (inputs.iter())
+        .map(|input| {
+            Ok(PlacedSteeringInput {
+                input_position: input
+                    .input_position
+                    .parse()
+                    .map_err(super::agent_run_parse_error)?,
+                input: input.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, CreateAgentRunError>>()?;
+    Ok(storyos_application::run_timeline(
+        tool_uses, subruns, &inputs,
+    ))
 }
 
 /// The Tool Uses of `placed`, in the order of their calls.

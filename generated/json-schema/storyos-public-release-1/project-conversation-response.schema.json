@@ -182,6 +182,41 @@
       ],
       "type": "string"
     },
+    "AgentRunSteeringInspect": {
+      "additionalProperties": false,
+      "properties": {
+        "author_message": {
+          "type": "string"
+        },
+        "input_position": {
+          "type": "string"
+        },
+        "input_snapshot_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_attempt_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steering_input_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "steering_input_id",
+        "input_position",
+        "author_message"
+      ],
+      "type": "object"
+    },
     "ConversationBranchPoint": {
       "additionalProperties": false,
       "description": "The Run of another Conversation that the first Run of a branch comes after (ADR 0137).",
@@ -603,7 +638,7 @@
     },
     "ProjectConversationRun": {
       "additionalProperties": false,
-      "description": "One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`.\nThe other fields are the fields of the Run read that the panel shows for an exchange, with\ntheir values in the Run read (ADR 0115).",
+      "description": "One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`,\nwhich is the `started_at` of the Run read. The other fields are the fields of the Run read that\nthe panel shows for an exchange, with their values in the Run read (ADR 0115).",
       "properties": {
         "author_message": {
           "maxLength": 8000,
@@ -624,6 +659,13 @@
         },
         "decision": {
           "$ref": "#/$defs/OptionalDecisionInspect"
+        },
+        "ended_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "plan": {
           "items": {
@@ -669,6 +711,16 @@
             "$ref": "#/$defs/SubrunEntryInspect"
           },
           "maxItems": 4,
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "timeline": {
+          "items": {
+            "$ref": "#/$defs/RunTimelineItemInspect"
+          },
           "minItems": 1,
           "type": [
             "array",
@@ -914,6 +966,70 @@
           "required": [
             "kind",
             "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RunTimelineItemInspect": {
+      "description": "One item of the Run Timeline. The `kind` tag names the item, so a later kind, for example a\nWork Note before the Tool Use of its call, is one more variant.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One Tool Use. `tool_call_id` is the ToolCall that the research source read of the Run also\ngives for each source of that call.",
+          "properties": {
+            "kind": {
+              "const": "tool_use",
+              "type": "string"
+            },
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "tool_use": {
+              "$ref": "#/$defs/ToolUseInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "tool_call_id",
+            "tool_use"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Steering Input of the Run.",
+          "properties": {
+            "kind": {
+              "const": "steering_input",
+              "type": "string"
+            },
+            "steering_input": {
+              "$ref": "#/$defs/AgentRunSteeringInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "steering_input"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Subrun Request of the Run.",
+          "properties": {
+            "kind": {
+              "const": "subrun",
+              "type": "string"
+            },
+            "subrun": {
+              "$ref": "#/$defs/SubrunEntryInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "subrun"
           ],
           "type": "object"
         }
