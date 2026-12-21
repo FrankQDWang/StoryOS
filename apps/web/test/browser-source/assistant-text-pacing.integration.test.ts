@@ -347,8 +347,8 @@ it("shows a list item and a table row only when the shown text reached them", as
   const third = sampled.find((frame) => frame.rows === 10)!;
   const row = answer()!.querySelector("tbody tr")!.getBoundingClientRect().height;
 
-  // The items and the rows come one by one, with no empty one. The answer is as high as its shown rows: with 10 rows,
-  // it is lower than the complete answer by the height of 20 rows, and its height does not go down.
+  // The items and the rows come one by one, with no empty one. The height of the answer is that of its shown rows:
+  // with 10 rows, it is lower than the complete answer by the height of 20 rows, and its height does not go down.
   expect({ items: counts("items") >= 10, rows: counts("rows") >= 25, empty: Math.max(...sampled.map((frame) => frame.empty)),
     lower: Math.round((last.height - third.height) / row),
     grows: sampled.every((frame, at) => at === 0 || frame.height >= sampled[at - 1]!.height),
