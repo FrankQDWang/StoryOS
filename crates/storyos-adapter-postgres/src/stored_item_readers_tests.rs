@@ -335,10 +335,8 @@ fn reader_2_the_run_preview_undoes_the_escape_and_keeps_a_lone_backslash() {
     assert_eq!(items[0].text.as_deref(), Some(MODEL_TEXT));
     assert_eq!(items[0].arguments.as_deref(), Some(MODEL_TEXT));
     assert_eq!(items[0].name.as_deref(), Some(MODEL_TEXT));
-    assert_eq!(
-        items[0].call_id, None,
-        "the Run Preview reads no call identifier"
-    );
+    // The Run Preview compares the call identifier with the stored calls of the attempt.
+    assert_eq!(items[0].call_id.as_deref(), Some(MODEL_TEXT));
     // A damaged escaped form: a backslash before another character stays one backslash.
     let damaged = with(
         with(message(), "text", json!("a\\x\\\\y")),

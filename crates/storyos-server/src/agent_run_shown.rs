@@ -32,25 +32,25 @@ pub(super) fn timeline(
     items: Option<Vec<RunTimelineItem>>,
 ) -> Option<Vec<contracts::RunTimelineItemInspect>> {
     let items: Vec<_> = (items?.into_iter())
-        .filter_map(|item| match item {
+        .map(|item| match item {
             RunTimelineItem::ToolUse {
                 tool_call_id,
                 tool_use: used,
-            } => Some(contracts::RunTimelineItemInspect::ToolUse {
+            } => contracts::RunTimelineItemInspect::ToolUse {
                 tool_call_id,
                 tool_use: tool_use(used),
-            }),
+            },
             RunTimelineItem::SteeringInput(input) => {
-                Some(contracts::RunTimelineItemInspect::SteeringInput {
+                contracts::RunTimelineItemInspect::SteeringInput {
                     steering_input: steering_input(input),
-                })
+                }
             }
-            RunTimelineItem::Subrun(entry) => Some(contracts::RunTimelineItemInspect::Subrun {
+            RunTimelineItem::Subrun(entry) => contracts::RunTimelineItemInspect::Subrun {
                 subrun: subrun(entry),
-            }),
-            // The contract has no Work Note yet. Part 2 of #2505 adds its kind with the panel and
-            // removes this arm.
-            RunTimelineItem::WorkNote { .. } => None,
+            },
+            RunTimelineItem::WorkNote { tool_call_id, text } => {
+                contracts::RunTimelineItemInspect::WorkNote { tool_call_id, text }
+            }
         })
         .collect();
     (!items.is_empty()).then_some(items)

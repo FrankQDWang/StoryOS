@@ -11,7 +11,8 @@ use crate::model_attempt_items::{ItemText, StoredRole};
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
 /// The Run Preview of the successor attempt of `decision_position`, else of its decision attempt.
-/// `None` when no text is there.
+/// `None` when no text is there. The statement goes after the read of the stored calls of the Run,
+/// so a call that this read finds stored is in the Run Timeline of the same Run read.
 pub(crate) async fn load(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -20,14 +21,19 @@ pub(crate) async fn load(
 ) -> Result<Option<RunPreviewInspect>, CreateAgentRunError> {
     let row = client
         .query_opt(
-            "SELECT (payload->'items')::text
-               FROM storyos.model_attempts
-              WHERE owner_user_id = $1::text::uuid
-                AND project_id = $2::text::uuid
-                AND run_id = $3::text::uuid
-                AND decision_position = $4::text::numeric
-                AND attempt_role IN ('decision', 'successor')
-              ORDER BY attempt_role = 'successor' DESC
+            "SELECT (attempt.payload->'items')::text,
+                    ARRAY(SELECT call.call_id
+                            FROM storyos.tool_calls AS call
+                           WHERE call.owner_user_id = attempt.owner_user_id
+                             AND call.project_id = attempt.project_id
+                             AND call.model_attempt_id = attempt.model_attempt_id)
+               FROM storyos.model_attempts AS attempt
+              WHERE attempt.owner_user_id = $1::text::uuid
+                AND attempt.project_id = $2::text::uuid
+                AND attempt.run_id = $3::text::uuid
+                AND attempt.decision_position = $4::text::numeric
+                AND attempt.attempt_role IN ('decision', 'successor')
+              ORDER BY attempt.attempt_role = 'successor' DESC
               LIMIT 1",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -38,6 +44,7 @@ pub(crate) async fn load(
         )
         .await
         .map_err(agent_run_database_error)?;
+    let stored_calls: Vec<String> = (row.as_ref()).map(|row| row.get(1)).unwrap_or_default();
     let items: Option<Value> = row
         .and_then(|row| row.get::<_, Option<String>>(0))
         .as_deref()
@@ -46,7 +53,7 @@ pub(crate) async fn load(
         .map_err(agent_run_parse_error)?;
     let items = preview_items(items.as_ref());
     Ok(
-        RunPreview::of_items(&items).map(|preview| RunPreviewInspect {
+        RunPreview::of_attempt(&items, &stored_calls).map(|preview| RunPreviewInspect {
             answer_text: preview.answer_text,
             change_texts: preview.change_texts,
             work_note: preview.work_note,
@@ -69,7 +76,7 @@ pub(crate) fn preview_items(items: Option<&Value>) -> Vec<NativeStreamItem> {
                 state: StreamItemState::Provisional,
                 text: text(item.text),
                 summary: None,
-                call_id: None,
+                call_id: text(item.call_id),
                 arguments: text(item.arguments),
                 refusal: None,
                 native_type: text(item.native_type),
