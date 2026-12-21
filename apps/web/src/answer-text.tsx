@@ -6,6 +6,9 @@ import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { Fragment, useMemo, type ReactNode } from "react";
 import { webAddressSyntax } from "./answer-address.ts";
+import { growingSource } from "./growing-markdown.ts";
+import { usePacedText } from "./paced-text.ts";
+import type { InkBatch } from "./text-pacing.ts";
 // The style sheet of the answer. Vite puts its rules in the style sheet of the build.
 import "./assistant-answer.css";
 
@@ -15,29 +18,36 @@ import "./assistant-answer.css";
  * (GFM). A CommonMark parser reads the text. The CJK extension lets bold and italic end at Chinese punctuation, as in
  * `**注意：**内容`. This makes React elements only, so HTML in an answer shows as text. Each other node (a code block,
  * an image, HTML, a link to another address) shows as its text. `current` marks the result of the current turn.
+ * With `pace`, the text grows while a Run works: its characters show at the pace of `usePacedText` and fade in, and
+ * the incomplete marks at its end do not show (ADR 0145). `pace.key` is the Run, and `pace.ended` is true when the
+ * text does not grow more.
  */
-export function AnswerText({ text, className, current = false }: { text: string; className: string;
-  current?: boolean }) {
-  const shown = useMemo(() => {
-    // A CR line end is a line feed, so that no CR shows as a space in the text.
-    const source = text.replace(/\r\n?/g, "\n");
+export function AnswerText({ text, className, current = false, pace }: { text: string; className: string;
+  current?: boolean; pace?: { key: string; ended: boolean } | undefined }) {
+  // A CR line end is a line feed, so that no CR shows as a space in the text.
+  const shown = usePacedText(pace?.key, text.replace(/\r\n?/g, "\n"), pace?.ended ?? true);
+  const parsed = useMemo(() => {
+    const source = shown.growing ? growingSource(shown.text) : shown.text;
     const tree = fromMarkdown(source, {
       extensions: [gfmTable(), webAddressSyntax(), cjkFriendlyExtension()],
       mdastExtensions: [gfmTableFromMarkdown()],
     });
-    return children(tree, { source, lines: source.split("\n"), around: [] }, true);
-  }, [text]);
+    return { tree, source };
+  }, [shown.text, shown.growing]);
+  const paced = pace !== undefined;
+  const blocks = useMemo(() => children(parsed.tree, { source: parsed.source, lines: parsed.source.split("\n"),
+    around: [], ...paced ? { ink: shown.batches } : {} }, true), [parsed, shown.batches, paced]);
   return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}
-    data-answer-part="">{shown}</div>;
+    data-answer-part="">{blocks}</div>;
 }
 
 /**
  * The source text and its lines, the steps that remove the marks of each quote and list around a node from a line, and
- * `inLink` inside the label of a link.
+ * `inLink` inside the label of a link, and `ink`, the releases that fade, in a text that grows.
  * A step removes the marks of one container, from the outer container to the inner container.
  */
 type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string>;
-  inLink?: true };
+  inLink?: true; ink?: readonly InkBatch[] };
 
 // The marks of one quote: up to three spaces, `>`, and one optional space. A lazy line has no marks.
 const quoteMarks = (line: string) => line.replace(/^ {0,3}> ?/, "");
@@ -89,9 +99,9 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
       </table></div>;
     }
     case "inlineCode":
-      return <code key={key}>{shown.value}</code>;
+      return <code key={key}>{inked(shown.value, shown, context)}</code>;
     case "text":
-      return shown.value;
+      return context.ink === undefined ? shown.value : <Fragment key={key}>{inked(shown.value, shown, context)}</Fragment>;
     case "break":
       return "\n";
   }
@@ -99,6 +109,41 @@ function node(shown: Nodes, context: Context, key: number, block: boolean, tight
 }
 
 const webAddress = /^https?:\/\//i;
+
+/**
+ * `value`, the text of `shown`, with each part of a release that fades in its own element. The text of a node can skip
+ * characters of the source (an escape, the indent of a line), so each character of the text goes with the next same
+ * character of the source of the node.
+ */
+function inked(value: string, shown: Nodes, context: Context): ReactNode[] {
+  const ink = context.ink;
+  const start = shown.position?.start.offset;
+  const end = shown.position?.end.offset;
+  if (ink === undefined || ink.length === 0 || start === undefined || end === undefined || end <= ink[0]!.start) {
+    return [value];
+  }
+  const parts: ReactNode[] = [];
+  let from = 0;
+  let batch = -1;
+  let at = start;
+  for (let index = 0; index <= value.length; index++) {
+    let next = batch;
+    if (index < value.length) {
+      while (at < end && context.source[at] !== value[index]) at += 1;
+      while (next + 1 < ink.length && ink[next + 1]!.start <= at) next += 1;
+      at += 1;
+    }
+    if (index === value.length || next !== batch) {
+      const part = value.slice(from, index);
+      if (part !== "") {
+        parts.push(batch === -1 ? part : <span key={ink[batch]!.start} className="answer-ink">{part}</span>);
+      }
+      from = index;
+      batch = next;
+    }
+  }
+  return parts;
+}
 
 
 /** `line` with the marks of the containers of `context` removed. */

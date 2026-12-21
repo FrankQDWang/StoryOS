@@ -1,10 +1,11 @@
 import { act, createElement } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
+import { pacedTextMoves } from "../../src/paced-text.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -81,6 +82,11 @@ function fakeServer(run: () => Promise<Response>) {
   };
 }
 
+/** Waits until each text that grows shows whole: the page paces it (ADR 0145). */
+async function textShown() {
+  await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
+}
+
 function seedRun() {
   seedProseRequest({
     scope, message: "Revise this passage: keep the voice.", chapterId: CHAPTER,
@@ -140,6 +146,7 @@ it.each([
     for (const event of reads.slice(1)) {
       await act(async () => { server.watch.last.send(event); });
       await server.settle();
+      await textShown();
       states.push(panelState());
     }
 

@@ -53,8 +53,11 @@ export function RunResultList({ run, results, context, history, tree, sourceChap
     {context !== undefined && !history ? <ResearchTurn context={context} run={run} history={history}>{children}</ResearchTurn>
       : null}
   </>;
+  // The last answer of the current turn continues the pacing of the text that grew while the Run worked (ADR 0145).
+  const paced = history ? -1 : shown.map((result) => result.kind).lastIndexOf("answer");
   return <>{shown.map((result, index) => <Fragment key={index}>
-    {result.kind === "answer" ? <AnswerText text={result.text} className="assistant-result" current={!history} />
+    {result.kind === "answer" ? <AnswerText text={result.text} className="assistant-result" current={!history}
+      pace={index === paced ? { key: run.run_id, ended: true } : undefined} />
       : <p className="assistant-result" data-assistant-result={history ? undefined : ""} data-answer-part="">
         {resultLine(result)}</p>}
     {index === 0 ? <SkillUseList run={run} /> : null}

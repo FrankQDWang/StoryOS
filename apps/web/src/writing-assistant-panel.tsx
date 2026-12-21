@@ -8,6 +8,8 @@ import type {
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { AnswerText } from "./answer-text.tsx";
+import { expectPacedText, pacedTextMoves } from "./paced-text.ts";
+import { followView } from "./view-follow.ts";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { branchable, pathTurns } from "./assistant-path.ts";
 import { keepCardText, useComposerPort } from "./composer-port.ts";
@@ -239,12 +241,9 @@ export function WritingAssistantPanel({
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
-    const atBottom = () => view.scrollHeight - view.scrollTop - view.clientHeight < 2;
     const placePin = () => placeQuestionPin(view);
-    const placed = () => {
-      followNewest.current = atBottom();
-      placePin();
-    };
+    // The follow sets `followNewest` from each move of the view. It follows a text that grows smoothly (ADR 0145).
+    const follower = followView(view, followNewest);
     // One observer of the view and of each part of its content: a change of a height that adds or removes no node,
     // as an open fold or a late read does, places the copy of the question again. It does not move the view.
     const resized = new ResizeObserver(placePin);
@@ -253,7 +252,7 @@ export function WritingAssistantPanel({
     };
     const follow = () => {
       watch();
-      if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+      if (!reveal(view) && followNewest.current) follower.toEnd(pacedTextMoves());
       placePin();
     };
     // The copy of the question at the top is not a part of the conversation, so its text moves no view.
@@ -261,14 +260,15 @@ export function WritingAssistantPanel({
       const pin = view.querySelector("[data-question-pin]");
       if (!records.every((record) => pin?.contains(record.target))) follow();
     });
-    view.addEventListener("scroll", placed);
+    view.addEventListener("scroll", placePin);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
     resized.observe(view);
     watch();
     return () => {
       changed.disconnect();
       resized.disconnect();
-      view.removeEventListener("scroll", placed);
+      view.removeEventListener("scroll", placePin);
+      follower.dispose();
     };
   }, []);
   // Each render can change the exchange at the top, so the copy of its question is placed again.
@@ -469,6 +469,9 @@ export function WritingAssistantPanel({
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
   const preview = run !== undefined && currentRun === run ? shownPreview(run) : undefined;
+  // The answer text that comes while the panel shows its Run is paced from its first character (ADR 0145).
+  const expectsText = run !== undefined && currentRun === run && !currentTerminal && preview?.answer === undefined;
+  useLayoutEffect(() => expectsText ? expectPacedText(run.run_id) : undefined, [expectsText, run?.run_id]);
   // The panel waits for the Run of the current turn: the live line shows (ADR 0143).
   const waiting = !currentTerminal && (shownOpening !== undefined || shownSend !== undefined || exitsLocked);
   const busy = sending || opening !== undefined;
@@ -625,13 +628,15 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
+                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current
+                    pace={currentTerminal ? { key: currentRun.run_id, ended: true } : undefined} />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
-                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
+                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
+                      pace={{ key: currentRun.run_id, ended: false }} />}
                   <RunPreviewChanges texts={preview?.changes ?? []} />
                   <SkillUseList run={currentRun} />
                   {context === undefined ? null
