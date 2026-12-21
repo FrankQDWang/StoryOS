@@ -163,6 +163,40 @@ it.each([
   }
 });
 
+it("shows inline code, a link, and a table in the answer text of the Run Preview", async () => {
+  seedRun();
+  const server = fakeServer(async () => jsonResponse(runRead("claimed", { run_preview: { answer_text:
+    "渡口叫 `青枫渡`，见[来源](https://example.org/a)。\n\n| 位置 | 建议 |\n| --- | --- |\n| 第 3 章 | 改成三文 |" } })));
+  const panel = openPanelHost();
+  try {
+    await act(async () => {
+      panel.root.render(createElement(WritingAssistantPanel, {
+        collapsed: false,
+        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl,
+          cryptoImpl: crypto },
+      }));
+    });
+    await server.settle();
+    const answer = panel.host.querySelector(".assistant-run-preview-answer")!;
+    const link = answer.querySelector("a");
+
+    expect({
+      code: answer.querySelector("code")?.textContent,
+      link: link === null ? null : [link.textContent, link.getAttribute("href"), link.target, link.rel],
+      table: [...answer.querySelectorAll("tr")].map((row) => [...row.children].map((cell) =>
+        `${cell.tagName.toLowerCase()} ${cell.textContent}`)),
+      unexpected: server.unexpected,
+    }).toEqual({
+      code: "青枫渡",
+      link: ["来源", "https://example.org/a", "_blank", "noopener noreferrer"],
+      table: [["th 位置", "th 建议"], ["td 第 3 章", "td 改成三文"]],
+      unexpected: [],
+    });
+  } finally {
+    await panel.close();
+  }
+});
+
 it("shows each Tool Use above the status line while the Run works, and its done calls in a closed fold above the "
   + "result after the Run settles",
   async () => {
