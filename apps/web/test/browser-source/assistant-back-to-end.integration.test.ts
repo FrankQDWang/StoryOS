@@ -270,20 +270,15 @@ it("shows no button in a collapsed panel, and shows it again when the panel open
   expect(loopErrors).toEqual([]);
 });
 
-it("gives no ResizeObserver loop message when the panel closes and opens with the copy of the question shown", async () => {
+it("gives no ResizeObserver loop message when the copy of the question first shows while the view follows", async () => {
+  const pin = () => document.querySelector<HTMLElement>("[data-question-pin]")!;
   const { give } = await sendMessage();
-  await showParagraphs(give, 24);
-  view().dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
-  view().scrollTop = view().scrollHeight / 2;
-  await expect.poll(() => document.querySelector<HTMLElement>("[data-question-pin]")?.hidden).toBe(false);
-  for (let round = 0; round < 3; round++) {
-    document.querySelector<HTMLButtonElement>('button[aria-label="收起写作助手"]')!.click();
-    await frames(3);
-    document.querySelector<HTMLButtonElement>('button[aria-label="展开写作助手"]')!.click();
-    await frames(3);
-  }
+  await showParagraphs(give, 6);
+  const before = pin().hidden;
+  // The question goes above the top while the text grows: the observer of the content places the copy.
+  await showParagraphs(give, 14);
 
-  expect(loopErrors).toEqual([]);
+  expect({ before, after: pin().hidden, loopErrors }).toEqual({ before: true, after: false, loopErrors: [] });
 });
 
 it("goes at a new message of the author after a move up, and the view shows the new message at the end", async () => {
