@@ -32,8 +32,8 @@ function run(runId: string, fields: object = {}) {
 }
 
 /** A completed Run with one steering input. */
-const steered = () => run(RUN, { steering_inputs: [{ steering_input_id: STEERING, input_position: "1",
-  author_message: STEER_TEXT, input_snapshot_id: null, model_attempt_id: null }] });
+const steered = () => run(RUN, { timeline: [{ kind: "steering_input", steering_input: { steering_input_id: STEERING,
+  input_position: "1", author_message: STEER_TEXT, input_snapshot_id: null, model_attempt_id: null } }] });
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {

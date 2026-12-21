@@ -700,12 +700,6 @@
         "status": {
           "$ref": "#/$defs/AgentRunStatus"
         },
-        "steering_inputs": {
-          "items": {
-            "$ref": "#/$defs/ProjectConversationSteeringInput"
-          },
-          "type": "array"
-        },
         "subruns": {
           "items": {
             "$ref": "#/$defs/SubrunEntryInspect"
@@ -757,29 +751,9 @@
         "chapter_id",
         "status",
         "created_at",
-        "steering_inputs",
         "decision",
         "results",
         "unknown_create_successor"
-      ],
-      "type": "object"
-    },
-    "ProjectConversationSteeringInput": {
-      "additionalProperties": false,
-      "description": "One steering input of a Run of a Project Conversation.",
-      "properties": {
-        "author_message": {
-          "minLength": 1,
-          "type": "string"
-        },
-        "steering_input_id": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      "required": [
-        "steering_input_id",
-        "author_message"
       ],
       "type": "object"
     },
@@ -1448,7 +1422,7 @@
       "type": "string"
     }
   },
-  "$id": "storyos.query.project-conversation.response.v2",
+  "$id": "storyos.query.project-conversation.response.v3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The Runs of one path of a Project Conversation, the oldest first.",
@@ -1485,7 +1459,7 @@
       "type": "array"
     },
     "schema_id": {
-      "const": "storyos.query.project-conversation.response.v2",
+      "const": "storyos.query.project-conversation.response.v3",
       "type": "string"
     }
   },

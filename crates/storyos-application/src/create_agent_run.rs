@@ -111,6 +111,8 @@ pub struct AgentRunRecord {
     pub started_at: String,
     /// The stored time of the settlement that ended the Run, as UTC text, when it has one.
     pub ended_at: Option<String>,
+    /// The Steering Inputs of the Run, from which the read builds its Run Timeline. The read of one Model Attempt has
+    /// none.
     pub steering_inputs: Vec<AgentRunSteeringInspect>,
     pub context: AgentRunContext,
     pub decision: AgentRunDecisionInspect,

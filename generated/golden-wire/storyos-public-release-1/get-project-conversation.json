@@ -30,11 +30,10 @@
       ],
       "run_id": "018f0000-0000-7001-8000-000000000d12",
       "status": "completed",
-      "steering_inputs": [],
       "unknown_create_successor": {
         "kind": "absent"
       }
     }
   ],
-  "schema_id": "storyos.query.project-conversation.response.v2"
+  "schema_id": "storyos.query.project-conversation.response.v3"
 }

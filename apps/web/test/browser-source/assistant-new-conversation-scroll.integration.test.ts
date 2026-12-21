@@ -108,7 +108,7 @@ async function openPanel({ stored, earlier = [], runs = [], held = [], saving: s
       conversation_id: A, completeness: "complete", runs: known.filter((run) => run.conversationId === A)
         // Each row has the shown data of the Run read of its Run (ADR 0115).
         .map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: "completed",
-          created_at: "2026-11-29T09:30:00.000Z", steering_inputs: [], decision: runRead(run).decision,
+          created_at: "2026-11-29T09:30:00.000Z", decision: runRead(run).decision,
           results: runRead(run).results,
           unknown_create_successor: { kind: "absent" } })) });
     for (const run of known) {

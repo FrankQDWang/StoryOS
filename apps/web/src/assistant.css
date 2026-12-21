@@ -54,6 +54,8 @@
 
 /* A message of the author: its labels, then the bubble at the right, which is as wide as its text. */
 .assistant-author { display: flex; flex-direction: column; align-items: flex-end; margin: 0 0 22px; }
+/* A steering input in the work of its Run (run-work-list.tsx): 12 px after the part before it, 18 px before the next. */
+.assistant-author.work-author { margin: 12px 0 18px; }
 .assistant-author-message, .assistant-question-pin p {
   max-width: 85%;
   margin: 0;

@@ -11,6 +11,7 @@ import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentR
   updateProjectAssistance } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { runStoryOSWorker, queryStoryOSPostgres, sessionFetch } from "./node-integration.ts";
+import { steeringInputs } from "./acceptance.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { openEmptyProjectPage } from "./empty-project.ts";
 
@@ -160,14 +161,14 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     const retained = await getAgentRun({ ...options, runId });
     assert.equal(retained.conversation_id, conversationId);
     assert.equal(retained.status, "queued");
-    assert.deepEqual(retained.steering_inputs.map(input => input.author_message), [guidance]);
+    assert.deepEqual(steeringInputs(retained).map(input => input.author_message), [guidance]);
     await runStoryOSWorker({ repositoryRoot, workerBinary, args: ["--once"] });
     const consumed = await getAgentRun({ ...options, runId });
     assert.equal(consumed.status, "completed");
     assert.ok(consumed.model_attempt.kind === "present");
     // The RunStep after the paused Model Attempt consumes the steering input. The default read shows the closing
     // RunStep (ADR 0091).
-    assert.equal(consumed.steering_inputs[0]?.model_attempt_id, await queryStoryOSPostgres(`SELECT model_attempt_id::text
+    assert.equal(steeringInputs(consumed)[0]?.model_attempt_id, await queryStoryOSPostgres(`SELECT model_attempt_id::text
       FROM storyos.model_attempts WHERE run_id = '${runId}'::uuid AND attempt_role = 'decision'
       ORDER BY model_attempt_id OFFSET 1 LIMIT 1;`));
     assert.equal(consumed.context.selected.find(item => item.source_class === "author_instruction")?.content,

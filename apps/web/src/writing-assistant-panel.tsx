@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyn
 
 import { getProjectAssistance, listSkills } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
+  AgentRunSteeringInspect, GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectScope,
   SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerActions, type VersionSwitch } from "./answer-actions.tsx";
@@ -102,35 +102,29 @@ function ReferenceLabels({ labels, skills, catalog }: {
 }
 
 /** One message of the author: its labels above the bubble (docs/design/ui-standards.md, "Writing assistant"). */
-function AuthorMessage({ text, labels, skills, catalog }: {
+function AuthorMessage({ text, labels, skills, catalog, work = false }: {
   text: string;
+  /** A steering input in the work of its Run, with the spaces of a part of the work. */
+  work?: boolean;
   labels: readonly string[] | undefined;
   skills?: readonly string[] | undefined;
   catalog?: readonly SkillCatalogEntry[] | undefined;
 }) {
-  return <div className="assistant-author">
+  return <div className={work ? "assistant-author work-author" : "assistant-author"}>
     <ReferenceLabels labels={labels} skills={skills} catalog={catalog} />
     <p className="assistant-author-message" data-question="">{text}</p>
   </div>;
 }
 
-/** The author messages of an exchange: the request, then each steering input. */
-function AuthorMessages({ message, labels, skills, catalog, run, guidance }: {
-  message: string;
-  labels: readonly string[] | undefined;
-  skills: readonly string[] | undefined;
-  catalog: readonly SkillCatalogEntry[] | undefined;
-  run: ShownRun | undefined;
-  guidance: readonly GuidanceReferences[] | undefined;
-}) {
-  return <>
-    <AuthorMessage text={message} labels={labels} skills={skills} catalog={catalog} />
-    {run?.steering_inputs?.map((input) => <div key={input.steering_input_id} data-steering-input={input.steering_input_id}>
-      <AuthorMessage text={input.author_message}
-        labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
-    </div>)}
-  </>;
-}
+/**
+ * The bubble of a Steering Input at its place in the work of its Run, with the labels that the page kept for it
+ * (docs/design/ui-standards.md, "Writing assistant").
+ */
+const steeringBubble = (guidance: readonly GuidanceReferences[] | undefined) => (input: AgentRunSteeringInspect) =>
+  <div data-steering-input={input.steering_input_id}>
+    <AuthorMessage text={input.author_message} work
+      labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
+  </div>;
 
 /** The timers of the page. A test fakes them at the time of the call, and can count them. */
 export const PAGE_TIMERS = {
@@ -232,8 +226,10 @@ export function WritingAssistantPanel({
     // A collapsed panel has no layout, so the input waits until the panel opens.
     if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
-    // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
+    // The browser stops at the bottom. The panel follows the end again only when the new place is the bottom, at once:
+    // a change before the scroll event, as the labels of the input, does not move the view to the end.
     view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top - PIN_TOP;
+    followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2;
     return true;
   };
   useLayoutEffect(() => {
@@ -500,8 +496,7 @@ export function WritingAssistantPanel({
   const cut = switchedAt === undefined || switchedAt < 0 ? undefined : switchedAt;
   const loadingTurn = (turn: Pick<CurrentExchange, "message" | "referenceLabels" | "skillNames" | "sentAt">,
     actions: VersionSwitch | undefined) => <>
-    <AuthorMessages message={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills}
-      run={undefined} guidance={undefined} />
+    <AuthorMessage text={turn.message} labels={turn.referenceLabels} skills={turn.skillNames} catalog={skills} />
     <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
     <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
   </>;
@@ -566,10 +561,11 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
               {index === cut ? loadingTurn(exchange, versionSwitch(exchange)) : <>
-              <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
-                skills={exchange.skillNames} catalog={skills} run={exchange.run} guidance={exchange.guidance} />
+              <AuthorMessage text={exchange.message} labels={exchange.referenceLabels}
+                skills={exchange.skillNames} catalog={skills} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
-              {exchange.run === undefined ? null : <RunWorkList run={exchange.run} context={context} />}
+              {exchange.run === undefined ? null
+                : <RunWorkList run={exchange.run} context={context} input={steeringBubble(exchange.guidance)} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
@@ -603,15 +599,15 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
-              <AuthorMessages message={current.message} labels={current.referenceLabels}
-                skills={current.skillNames} catalog={skills} run={currentRun} guidance={current.guidance} />
+              <AuthorMessage text={current.message} labels={current.referenceLabels}
+                skills={current.skillNames} catalog={skills} />
               {/* The plan is below the work while the Run works, and above it after the Run ends (ADR 0103). The
                 work keeps its place in the tree, so an open group and an open Subrun drawer stay at the end. */}
               {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
               {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
                 above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} answers={answers}
-                processing={waiting && !(textGrows && currentRun === run)} />}
+                processing={waiting && !(textGrows && currentRun === run)} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
@@ -676,9 +672,10 @@ export function WritingAssistantPanel({
           onReveal={onReveal}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
-            // reply or after it. The status line of the reply comes after it, so the panel shows it at that change.
+            // reply or after it: the panel shows it now when its bubble is in the work, else when the bubble comes.
             revealSteering.current = steeringInputId;
             requests?.retainGuidance(steeringInputId, labels, references);
+            if (conversationView.current !== null) reveal(conversationView.current);
           }}
           onStatus={(text) => requests?.setStatus(text)} />
       </div>

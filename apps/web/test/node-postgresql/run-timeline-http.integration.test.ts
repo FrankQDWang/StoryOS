@@ -25,6 +25,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
     const holds = mkdtempSync(join(tmpdir(), "storyos-2497-"));
     const hold = join(holds, "dispatch.hold");
     let working: GetAgentRunResponse;
+    let steeringId = "";
     try {
       writeFileSync(hold, "hold");
       const worker = settleHeld({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold, STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" });
@@ -33,7 +34,8 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
         command_schema: "storyos.command.steer-agent-run.request.v1", steer_agent_run_input: {
           conversation_id: conversationId, author_message: { text: "Keep the fog." }, ...story.binding() } },
         path: { runId } });
-      assert.equal(sent.response.effect.kind, "retained");
+      if (sent.response.effect.kind !== "retained") throw new Error("expected a retained input");
+      steeringId = sent.response.effect.steering_input_id;
       working = await inspectRun(story.baseUrl, story, runId);
       unlinkSync(hold);
       await worker;
@@ -50,23 +52,30 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
              || to_char(run.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
         FROM storyos.agent_runs AS run JOIN storyos.domain_receipts AS receipt USING (owner_user_id, project_id, receipt_id)
        WHERE run.run_id = '${runId}'::uuid`);
+    // The snapshot and the Model Attempt of RunStep 1, which read the input.
+    const [snapshot, attempt] = (await queryStoryOSPostgres(`
+      SELECT requirement.input_snapshot_id::text || ' ' || attempt.model_attempt_id::text
+        FROM storyos.operation_requirements AS requirement
+        JOIN storyos.model_attempts AS attempt USING (owner_user_id, project_id, run_id, decision_position)
+       WHERE requirement.run_id = '${runId}'::uuid AND requirement.requirement_role = 'primary'
+         AND requirement.decision_position = 1 AND attempt.attempt_role = 'decision'`)).split(" ");
 
     const read = (index: number, number: number) => ({ kind: "tool_use", tool_call_id: calls[index], tool_use: {
       kind: "chapter_read", state: "done", number, chapter_id: story.chapterIds[number - 1],
       title: number === 1 ? "Chapter A" : "Fog" } });
     const subrun = (state: string) => ({ kind: "subrun", subrun: { ...settled.subruns?.[0], state } });
-    const steering = (input: (typeof settled.steering_inputs)[number] | undefined) => ({ kind: "steering_input",
-      steering_input: input });
-    assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1]),
-      settled.steering_inputs.map((input) => [input.input_position, input.input_snapshot_id !== null])],
-      ["completed", ["0", "1"], [["1", true]]]);
+    /** The Steering Input as an item of the Run Timeline, with the RunStep that read it, or with no reader. */
+    type Reader = { snapshot: string | undefined; attempt: string | undefined } | "unread";
+    const steering = (reader: Reader) => ({ kind: "steering_input", steering_input: { steering_input_id: steeringId,
+      input_position: "1", author_message: "Keep the fog.", input_snapshot_id: reader === "unread" ? null : reader.snapshot,
+      model_attempt_id: reader === "unread" ? null : reader.attempt } });
+    assert.deepEqual([settled.status, reads.map((read) => read.split(":")[1])], ["completed", ["0", "1"]]);
     // While the Subrun works, the read after it has not started, and the input that no RunStep read is the last item.
-    assert.deepEqual([working.status, working.steering_inputs.map((input) => input.input_snapshot_id), working.timeline],
-      ["claimed", [null], [subrun("working"), steering(working.steering_inputs[0])]]);
+    assert.deepEqual([working.status, working.timeline], ["claimed", [subrun("working"), steering("unread")]]);
     assert.equal(working.ended_at, undefined);
     // The input comes before the read of RunStep 1, which read it.
     assert.deepEqual(settled.timeline,
-      [subrun("completed"), read(0, 1), steering(settled.steering_inputs[0]), read(1, 2)]);
+      [subrun("completed"), read(0, 1), steering({ snapshot, attempt }), read(1, 2)]);
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
     // The Conversation read gives the same list and times for the Run, so a turn keeps its form at a reload.

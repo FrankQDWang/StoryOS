@@ -146,7 +146,7 @@ pub(super) fn subruns(
     entries.map(|entries| entries.into_iter().map(subrun).collect())
 }
 
-pub(super) fn steering_input(input: AgentRunSteeringInspect) -> contracts::AgentRunSteeringInspect {
+fn steering_input(input: AgentRunSteeringInspect) -> contracts::AgentRunSteeringInspect {
     contracts::AgentRunSteeringInspect {
         steering_input_id: input.steering_input_id,
         input_position: input.input_position,
