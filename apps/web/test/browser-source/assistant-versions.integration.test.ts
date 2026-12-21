@@ -189,7 +189,7 @@ const pathOf = (...rows: object[]) => ({ ...conversationFixture, project_scope: 
 it("shows 重新生成 after 复制 only on the last turn, and the counter of a turn with two versions", async () => {
   const panel = await openPanel();
 
-  expect({ history: panel.row(panel.history()), current: panel.row(panel.current()) }).toEqual({
+  await expect.poll(() => ({ history: panel.row(panel.history()), current: panel.row(panel.current()) })).toEqual({
     history: { controls: ["复制", "从这里分出新对话"], counter: null },
     current: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
@@ -201,14 +201,14 @@ it("shows the counter with the arrows off, and no 重新生成 and no 从这里�
 
     await expect.poll(() => panel.row(panel.current())).toEqual({ controls: ["上一版 off", "下一版 off"],
       ...counted(2, 2) });
-    expect(panel.row(panel.history())).toEqual({ controls: ["复制"], counter: null });
+    await expect.poll(() => panel.row(panel.history())).toEqual({ controls: ["复制"], counter: null });
   });
 
 it("shows no 重新生成 when its press could not start, because the composer can neither send nor wait for the save",
   async () => {
     const panel = await openPanel(undefined, { canSubmit: false, waitsForSave: false });
 
-    expect(panel.row(panel.current())).toEqual({ controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"],
+    await expect.poll(() => panel.row(panel.current())).toEqual({ controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"],
       ...counted(2, 2) });
   });
 
@@ -240,8 +240,8 @@ it("sends 重新生成 with the shown effort, and shows the new version as a Run
     await expect.poll(() => panel.answers(panel.current())).toEqual(["Third answer."]);
     const input = panel.bodies.at(-1)?.create_agent_run_input as Record<string, unknown>;
 
-    expect({ atClick, conversation: input.conversation, effort: input.reasoning_effort,
-      message: input.author_message, row: panel.row(panel.current()) }).toEqual({
+    await expect.poll(() => ({ atClick, conversation: input.conversation, effort: input.reasoning_effort,
+      message: input.author_message, row: panel.row(panel.current()) })).toEqual({
       atClick: { answers: ["正在处理…"], row: { controls: ["上一版 off", "下一版 off"], ...counted(3, 3) } },
       conversation: { kind: "version", conversation_id: CONVERSATION, run_id: SECOND },
       effort: "low", message: undefined,
@@ -264,7 +264,7 @@ it.each([
   await expect.poll(panel.status).toBe(sentence);
   await expect.poll(() => panel.left(`GET ${P}/assistance`)).toBe(0);
 
-  expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) }).toEqual({
+  await expect.poll(() => ({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) })).toEqual({
     answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
@@ -284,7 +284,7 @@ it("searches the Run of a 重新生成 after an answer 503, and shows the earlie
   await expect.poll(panel.status).toBe(REGENERATE_FAILED);
   await expect.poll(() => panel.left(`GET ${P}/agent-runs/${SECOND}`)).toBe(0);
 
-  expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) }).toEqual({
+  await expect.poll(() => ({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) })).toEqual({
     answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
@@ -330,8 +330,8 @@ it("shows 正在读取结果… from the click of 上一版 until the read, then
     row(FIRST, "Second question.", "First answer.", [FIRST, SECOND]))));
   await expect.poll(() => panel.answers(panel.current())).toEqual(["First answer."]);
 
-  expect({ atClick, row: panel.row(panel.current()), history: panel.answers(panel.history()),
-    followed: panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id") }).toEqual({
+  await expect.poll(() => ({ atClick, row: panel.row(panel.current()), history: panel.answers(panel.history()),
+    followed: panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id") })).toEqual({
     atClick: { answers: ["正在读取结果…"], row: { controls: ["上一版 off", "下一版"], ...counted(1, 2) },
       history: ["Earlier answer."] },
     row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版 off", "下一版"], ...counted(1, 2) },
@@ -348,8 +348,8 @@ it("shows the turns after another version, and follows the Run of the last turn 
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Later answer."]);
   const version = panel.host.querySelector(`[data-assistant-history-run="${FIRST}"]`);
 
-  expect({ version: panel.row(version), current: panel.row(panel.current()),
-    followed: panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id") }).toEqual({
+  await expect.poll(() => ({ version: panel.row(version), current: panel.row(panel.current()),
+    followed: panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id") })).toEqual({
     version: { controls: ["复制", "从这里分出新对话", "上一版 off", "下一版"], ...counted(1, 2) },
     current: { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }, followed: LATER });
 });
@@ -361,7 +361,7 @@ it("keeps the shown version with its sentence when the read of another version f
   await panel.click(panel.current(), "上一版");
   await expect.poll(panel.status).toBe("无法切换到这个版本，请稍后再试。");
 
-  expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) }).toEqual({
+  await expect.poll(() => ({ answers: panel.answers(panel.current()), row: panel.row(panel.current()) })).toEqual({
     answers: ["Second answer."], row: { controls: ["复制", "重新生成", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) } });
 });
 
@@ -413,8 +413,8 @@ it("shows the earlier version with its sentence when the save that a held 重新
   await panel.render({ canSubmit: false, waitsForSave: false });
   await expect.poll(panel.status).toBe(REGENERATE_FAILED);
 
-  expect({ answers: panel.answers(panel.current()), row: panel.row(panel.current()), bodies: panel.bodies.length })
-    .toEqual({ answers: ["Second answer."], row: { controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) },
+  await expect.poll(() => ({ answers: panel.answers(panel.current()), row: panel.row(panel.current()),
+    bodies: panel.bodies.length })).toEqual({ answers: ["Second answer."], row: { controls: ["复制", "从这里分出新对话", "上一版", "下一版 off"], ...counted(2, 2) },
       bodies: 0 });
 });
 
@@ -637,8 +637,9 @@ it("sends the first message of the branch, shows the view again with the message
   const sent = panel.bodies.filter((body) => "create_agent_run_input" in body)
     .map((body) => (body.create_agent_run_input as { conversation: unknown }).conversation);
 
-  expect({ waiting, refused, sent, branch: { ...branchState(panel), rowShows: undefined, focused: undefined },
-    rows: [panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`), panel.current()].map(panel.row) })
+  await expect.poll(() => ({ waiting, refused, sent, branch: { ...branchState(panel), rowShows: undefined,
+    focused: undefined },
+    rows: [panel.host.querySelector(`[data-assistant-history-run="${SECOND}"]`), panel.current()].map(panel.row) }))
     .toEqual({
       // While the send waits, no turn has 从这里分出新对话, and 原对话 is off.
       waiting: { rows: [{ controls: ["复制"], counter: null }, { controls: ["复制"], counter: null }], origin: false },
@@ -806,8 +807,8 @@ it("opens a stored branch with its line, and 原对话 opens the newest path of 
   await userEvent.click(panel.host.querySelector<HTMLButtonElement>("[data-assistant-branch-origin]")!);
   await expect.poll(() => panel.answers(panel.current())).toEqual(["Newest answer."]);
 
-  expect({ stored, original: { ...branchState(panel), rowShows: undefined }, row: panel.row(panel.current()) })
-    .toEqual({
+  await expect.poll(() => ({ stored, original: { ...branchState(panel), rowShows: undefined },
+    row: panel.row(panel.current()) })).toEqual({
       stored: { turns: [EARLIER], current: ["Second answer."], line: { text: "分自原对话", after: EARLIER, origin: true },
         rowShows: undefined, focused: false, rows: [{ controls: ["复制", "从这里分出新对话"], counter: null },
           { controls: ["复制", "重新生成", "从这里分出新对话"], counter: null }] },

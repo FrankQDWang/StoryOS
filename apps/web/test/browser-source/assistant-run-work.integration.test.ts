@@ -1,10 +1,10 @@
 import { beforeEach, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
 import { PIN_TOP } from "../../src/question-pin.tsx";
 import { updateReducedMotion } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { CHAPTER } from "./scenario.ts";
-import { P, RUN, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { send, sendMessage as sendFirst, view } from "./assistant-workspace.ts";
 
 // ADR 0143: the panel shows the work of a Run as the groups of its Run Timeline, with the live line of the step that
 // works, and after the end the time of the work on the last folded line. Each test sends a message in the workspace,
@@ -49,35 +49,10 @@ const note = (key: number, text: string) => ({ kind: "work_note", tool_call_id: 
 
 /** Opens the workspace, sends one message, and gives the workspace when the panel shows the admitted Run `RUN`. */
 async function sendMessage(runIds: string[] = []) {
-  const workspace = await openWorkspace((server) => {
-    server.assistance = true;
-    server.acceptEdits = true;
-    server.sessionBases = true;
-    server.acceptRuns = true;
-    server.admitRuns = true;
-    server.runIds = runIds;
-  });
-  await send("请改第三章第一段。");
+  const sent = await sendFirst({ runIds, message: "请改第三章第一段。" });
   await expect.poll(() => document.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-run-id"))
     .toBe(RUN);
-  await expect.poll(() => workspace.server.watch.open).toBe(1);
-  return {
-    workspace,
-    /** Gives the read of `fields` as the next event of the Run Watch, and as the Run read of a later load. */
-    give(fields: object) {
-      const read = { ...workspace.server.run!, ...fields };
-      workspace.server.run = read;
-      workspace.server.watch.last.send(read);
-    },
-  };
-}
-
-async function send(text: string) {
-  const message = document.querySelector<HTMLTextAreaElement>('textarea[name="assistant-message"]')!;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(message, text);
-  message.dispatchEvent(new Event("input", { bubbles: true }));
-  message.focus();
-  await userEvent.keyboard("{Enter}");
+  return sent;
 }
 
 const turn = (selector = "[data-assistant-current-run]") => document.querySelector(selector);
@@ -274,7 +249,6 @@ it.each(["cancelled", "refused"])("keeps a Steering Input that no RunStep read a
 it("keeps the view at a Steering Input with a label whose bubble showed before the reply", async () => {
   const { workspace, give } = await sendMessage();
   give({ timeline: [chapter(0x71)], run_preview: { answer_text: Array(60).fill("林舟在渡口等船。").join("\n\n") } });
-  const view = () => document.querySelector<HTMLElement>(".assistant-conversation")!;
   const atBottom = () => view().scrollHeight - view().scrollTop - view().clientHeight < 2;
   await expect.poll(() => atBottom() && view().scrollHeight > 2 * view().clientHeight).toBe(true);
   const text = workspace.editor().querySelector("p")!.firstChild!;
@@ -395,7 +369,6 @@ it("keeps a chip of a long host and of a long address with no host in the panel 
   await expect.poll(() => searchLine() !== null).toBe(true);
   searchLine()!.click();
   await expect.poll(() => chips().length).toBe(2);
-  const view = document.querySelector<HTMLElement>(".assistant-conversation")!;
   const list = turn()!.querySelector(".work-sources")!.getBoundingClientRect();
   const shown = [...turn()!.querySelectorAll<HTMLElement>(".work-source")].map((chip) => ({
     inside: chip.getBoundingClientRect().right <= list.right,
@@ -404,7 +377,7 @@ it("keeps a chip of a long host and of a long address with no host in the panel 
   }));
 
   expect({ panel: document.querySelector<HTMLElement>("[data-writing-assistant]")!.getBoundingClientRect().width,
-    shown, sideways: view.scrollWidth > view.clientWidth })
+    shown, sideways: view().scrollWidth > view().clientWidth })
     .toEqual({ panel: 320, shown: [{ inside: true, cut: [true, true] }, { inside: true, cut: [true] }],
       sideways: false });
 });
@@ -477,15 +450,16 @@ it("shows the Work Note of the Run Preview until its call arrives, also when the
   async () => {
     const { workspace, give } = await sendMessage();
     const first = note(0x41, "我先读第 3 章。");
+    // `正在处理…` does not show while a note grows.
     give({ run_preview: { work_note: "我先读" } });
-    await expect.poll(work).toEqual(["我先读", "正在处理…"]);
+    await expect.poll(work).toEqual(["我先读"]);
     give({ run_preview: { work_note: first.text } });
-    await expect.poll(work).toEqual([first.text, "正在处理…"]);
+    await expect.poll(work).toEqual([first.text]);
     give({ run_preview: undefined, timeline: [first, chapter(0x41, "working")] });
     await expect.poll(work).toEqual([first.text, "正在读第 1 章…"]);
     // The model writes the same sentence for the next call.
     give({ run_preview: { work_note: first.text }, timeline: [first, chapter(0x41)] });
-    await expect.poll(work).toEqual([first.text, "读了 1 章", first.text, "正在处理…"]);
+    await expect.poll(work).toEqual([first.text, "读了 1 章", first.text]);
     // A read with no Run Preview, whose Run Timeline does not have the call yet, shows no note of an earlier read.
     give({ run_preview: undefined, timeline: [first, chapter(0x41)] });
     await expect.poll(work).toEqual([first.text, "读了 1 章", "正在处理…"]);
@@ -539,6 +513,57 @@ it("keeps an open web search of the second part open at the end", async () => {
   expect({ remounted: step() !== before, open: step().getAttribute("aria-expanded"),
     chips: turn()!.querySelector<HTMLElement>(".work-sources")!.hidden })
     .toEqual({ remounted: true, open: "true", chips: false });
+});
+
+it("keeps the focus on the line of the second group when the groups join at the end", async () => {
+  const { end } = await secondGroupOpen(keyword(0x53), "搜索了 1 次");
+  const line = (index: number) => turn()!.querySelectorAll<HTMLButtonElement>(".assistant-steps > button")[index]!;
+  const before = line(1);
+  before.focus();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章 · 搜索了 1 次");
+
+  expect({ removed: !before.isConnected, focus: document.activeElement === line(0) })
+    .toEqual({ removed: true, focus: true });
+});
+
+it("keeps the focus on a step with sources of the second group when the groups join at the end", async () => {
+  const { end } = await secondGroupOpen(searched(0x53, SOURCES), "搜索了 1 次");
+  const step = () => turn()!.querySelector<HTMLButtonElement>(".work-step-opens > button")!;
+  const before = step();
+  before.focus();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章 · 搜索了 1 次");
+
+  expect({ removed: !before.isConnected, focus: document.activeElement === step() })
+    .toEqual({ removed: true, focus: true });
+});
+
+it("keeps the focus on a link of a source of the second group when the groups join at the end", async () => {
+  const { end } = await secondGroupOpen(searched(0x53, SOURCES), "搜索了 1 次");
+  const step = () => turn()!.querySelector<HTMLButtonElement>(".work-step-opens > button")!;
+  step().click();
+  await expect.poll(() => step().getAttribute("aria-expanded")).toBe("true");
+  const link = () => turn()!.querySelectorAll<HTMLAnchorElement>(".work-sources a")[1]!;
+  const before = link();
+  before.focus();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章 · 搜索了 1 次");
+
+  expect({ removed: !before.isConnected, focus: document.activeElement === link(), href: link().href })
+    .toEqual({ removed: true, focus: true, href: before.href });
+});
+
+it("keeps the focus on the Subrun line of the second group when the groups join at the end", async () => {
+  const { end } = await secondGroupOpen(subrun(0x53, "completed"), "做了 1 步");
+  const line = () => turn()!.querySelector<HTMLButtonElement>("[data-assistant-subrun]")!;
+  const before = line();
+  before.focus();
+  end();
+  await expect.poll(() => groups()[0]?.line).toBe("用时 9 秒 · 读了 1 章");
+
+  expect({ removed: !before.isConnected, focus: document.activeElement === line() })
+    .toEqual({ removed: true, focus: true });
 });
 
 it("gives the focus to the Subrun line of the joined group when the drawer closes after the end", async () => {
