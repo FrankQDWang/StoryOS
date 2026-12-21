@@ -55,8 +55,8 @@ it("shows one line for each research call of a function request, an earlier call
       sources: [...host.querySelectorAll("[data-assistant-research-sources] li")].map(item => item.textContent),
       showsIdentifier: [RUN, DECISION].some(id => host.textContent?.includes(id) ?? false),
     }).toEqual({
-      result: "已联网搜索：tide tables of 1890\n已阅读：https://e.org/tides、https://e.org/port\n有一次联网检索没有完成。"
-        + "\n可能已联网搜索，但没有收到结果：port records\n可能已阅读，但没有收到结果：https://e.org/log",
+      // A settled call is a step of the Run Timeline, so it has no line here (issue 2524).
+      result: "有一次联网检索没有完成。\n可能已联网搜索，但没有收到结果：port records\n可能已阅读，但没有收到结果：https://e.org/log",
       sources: ["可能已联网搜索，但没有收到结果：harbour log of 1890"],
       showsIdentifier: false,
     });

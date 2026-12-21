@@ -371,8 +371,9 @@ it("reads an earlier Run of a stored record from before the entry identity from 
 
 // A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, its
 // Tool Uses and its Subruns in two lists, and its Steering Inputs in a list. The Server gives none of these lists. Until
-// the read of that Run answers, its Tool Uses, then its Subruns, are one folded group with no time. The page reads that
-// Run from the Server one time, and the turn then shows the Run Timeline of the Server.
+// the read of that Run answers, its Tool Uses, then its Subruns, are one folded group with no time, and its Steering
+// Inputs are at the end of the work (issue 2524). The page reads that Run from the Server one time, and the turn then
+// shows the Run Timeline of the Server.
 it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
   const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
     author_message: "短一点。" };
@@ -397,11 +398,12 @@ it("reads an earlier Run of a stored record from before the Run Timeline from th
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
       const work = () => [...history()?.querySelectorAll(".assistant-steps > button, [data-steering-input], "
         + "[data-assistant-tool-uses]:not([hidden]) > li .work-text") ?? []].map((part) => part.textContent);
-      await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次"]);
+      await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次", "短一点。"]);
       await act(async () => { history()!.querySelector<HTMLElement>(".assistant-steps > button")!.click(); });
-      expect(work()).toEqual(["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在全书中搜索了「Lin」（2 处）", "子任务：通读前五章"]);
+      expect(work()).toEqual(
+        ["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在全书中搜索了「Lin」（2 处）", "子任务：通读前五章", "短一点。"]);
       release();
-      await expect.poll(() => work()[1]).toBe("短一点。");
+      await expect.poll(() => work()[0]).toBe("读了 1 章");
       expect(work()).toEqual(["读了 1 章", "短一点。"]);
     } finally {
       release();

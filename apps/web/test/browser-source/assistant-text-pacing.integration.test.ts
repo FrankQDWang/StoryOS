@@ -238,11 +238,11 @@ it("paces the Work Note of the Run Preview, and continues it when its call comes
   const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
   const note = () => document.querySelector<HTMLElement>("[data-work-note]");
   const first = await firstShown(() => note()?.textContent ?? "", async () => {
-    give({ run_preview: { work_note: said } });
+    give({ run_preview: { work_notes: [said] } });
     await expect.poll(() => (note()?.textContent?.length ?? 0) > 3, { interval: 1 }).toBe(true);
   }, said.length);
   const busy = note()!.getAttribute("aria-busy");
-  give({ run_preview: { work_note: said.repeat(2) } });
+  give({ run_preview: { work_notes: [said.repeat(2)] } });
   await expect.poll(() => note()?.textContent?.length ?? 0, { interval: 1 }).toBeGreaterThan(said.length + 3);
   const preview = note()!;
   const before = preview.textContent!.length;
@@ -302,7 +302,7 @@ it("shows 正在处理… when a read brings no new text and the note shows whol
   const { give } = await sendMessage();
   const said = "我先读第 3 章，看林舟在渡口等船的那一段，再看船夫的话是不是太多了，然后决定从哪里开始改。";
   const note = () => document.querySelector<HTMLElement>("[data-work-note]")?.textContent ?? "";
-  give({ run_preview: { work_note: said } });
+  give({ run_preview: { work_notes: [said] } });
   await expect.poll(() => note().length > 3, { interval: 1 }).toBe(true);
   // The model writes its call: the reads give the same note, which still releases.
   const shownWhile: boolean[] = [];
@@ -313,7 +313,7 @@ it("shows 正在处理… when a read brings no new text and the note shows whol
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
-  give({ run_preview: { work_note: said } });
+  give({ run_preview: { work_notes: [said] } });
   await expect.poll(processing, { timeout: 5000 }).toBe(true);
   sampling = false;
 

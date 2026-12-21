@@ -613,10 +613,10 @@ export function WritingAssistantPanel({
                 skills={exchange.skillNames} catalog={skills} />
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
-                : <RunWorkList run={exchange.run} context={context} input={steeringBubble(exchange.guidance)} />}
+                : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
+                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
                   tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
                 : <>
                   {exchange.result === undefined ? null
@@ -625,7 +625,7 @@ export function WritingAssistantPanel({
                       : <p className="assistant-result"
                         data-answer-part={exchange.run !== undefined && answered(exchange.run) ? "" : undefined}>
                         {exchange.result}</p>}
-                  {exchange.run === undefined ? null : <SkillUseList run={exchange.run} />}
+                  {exchange.run === undefined ? null : <SkillUseList run={exchange.run} catalog={skills} />}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
                     : <ResearchTurn context={context} run={exchange.run} history />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
@@ -654,7 +654,7 @@ export function WritingAssistantPanel({
               {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
               {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
                 above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
-              {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} answers={answers}
+              {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
                 processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
@@ -666,11 +666,14 @@ export function WritingAssistantPanel({
                     {PROCESSING_WORDS}</span></p>}
               {currentRun === undefined || currentTerminal ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
-                ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
+                ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} catalog={skills}
+                  history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current
-                    pace={currentTerminal ? { key: currentRun.run_id, ended: true } : undefined} />
+                : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
+                    when the Run settles (issue 2524). */}
+                  {answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current
+                    pace={{ key: currentRun.run_id, ended: currentTerminal }} />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
@@ -679,7 +682,7 @@ export function WritingAssistantPanel({
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
                       pace={{ key: currentRun.run_id, ended: false }} />}
                   <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
-                  <SkillUseList run={currentRun} />
+                  <SkillUseList run={currentRun} catalog={skills} />
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
                   {currentRun.decision.kind !== "prose_change" ? null

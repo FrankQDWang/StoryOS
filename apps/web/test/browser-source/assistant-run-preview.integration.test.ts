@@ -150,7 +150,8 @@ it.each([
       states.push(panelState());
     }
 
-    const working = { status: "正在处理…", results: ["已联网搜索：tide tables"], answer: null, bold: null, changes: [] };
+    // The settled call of the tool request is a step of the Run Timeline, and it has no line of `decision.calls`.
+    const working = { status: "正在处理…", results: [], answer: null, bold: null, changes: [] };
     // No status line shows above a text that grows. A read with no text, or with empty text, keeps the text of the
     // earlier request, and the line `正在处理…` shows above that kept text (ADR 0143).
     const first = { ...working, status: null, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };

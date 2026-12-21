@@ -1,5 +1,5 @@
 /** The pacing of a text that grows while a Run works (ADR 0145): the constants of the stream prototype of #2495. */
-export const TEXT_PACING = {
+const TEXT_PACING = {
   // The interval of the Run reads: the rate releases the waiting characters in this time.
   targetDelayMs: 500,
   minRate: 10,
@@ -44,7 +44,7 @@ export function expectText(): Pacing {
 }
 
 /** The number of code points of `text` from `from` to `to`. */
-export function codePoints(text: string, from: number, to: number): number {
+function codePoints(text: string, from: number, to: number): number {
   let count = 0;
   for (let at = from; at < to; at += text.codePointAt(at)! > 0xffff ? 2 : 1) count += 1;
   return count;

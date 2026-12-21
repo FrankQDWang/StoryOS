@@ -127,7 +127,7 @@ export type ShownSend = Pick<RequestReference, "message" | "chapterId" | "conver
   | "referenceLabels" | "skillNames" | "sentAt" | "versions" | "versionOf" | "branchedFrom">;
 
 /** The Run of the current turn of a record: what the panel shows of it, and its Conversation. */
-export type RecordRun = ShownRun & Pick<GetAgentRunResponse, "conversation_id" | "run_preview">;
+export type RecordRun = ShownRun & Pick<GetAgentRunResponse, "conversation_id">;
 
 /** What the panel shows of the request record. */
 export type RequestSnapshot = {
