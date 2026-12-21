@@ -62,12 +62,13 @@ export function earlierVersion(version: RequestReference, correlationId: string)
 }
 
 /**
- * The versions whose candidates a 重新生成 hides from the click to its outcome (ADR 0139). After the outcome only the
- * editor hides them, until its Proposal read of the outcome answers; a record with an outcome hides nothing.
+ * The versions whose candidates a 重新生成 hides from the start of its send to its outcome (ADR 0139). A 重新生成 that
+ * waits for the save or for a decision hides nothing yet (#2425). After the outcome only the editor hides them, until
+ * its Proposal read of the outcome answers; a record with an outcome hides nothing.
  */
-export function replacedVersions({ reference, shownSend, exitsLocked }:
-  Pick<RequestSnapshot, "reference" | "shownSend" | "exitsLocked">): readonly string[] | undefined {
-  if (shownSend?.versionOf !== undefined) return shownSend.versions ?? [shownSend.versionOf];
+export function replacedVersions({ reference, shownSend, sending, exitsLocked }:
+  Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "exitsLocked">): readonly string[] | undefined {
+  if (shownSend?.versionOf !== undefined) return sending ? shownSend.versions ?? [shownSend.versionOf] : undefined;
   if (reference?.versionOf === undefined || reference.runId !== undefined || !exitsLocked) return undefined;
   return reference.versions ?? [reference.versionOf];
 }

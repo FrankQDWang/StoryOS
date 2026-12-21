@@ -172,6 +172,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   handle: { current: ProjectEditorHandle | undefined };
   /** The work that the page shows and the Server does not have (#2342). It lives longer than each editor part. */
   shownWork: ShownWork;
+  /** Reports a decision call from its start, and gives its end. It lives longer than each editor part (#2425). */
+  decisionCall: () => () => void;
   onStatus: (status: ProjectEditorStatus) => void;
   copies: ChapterCopies;
   /** The Arrival Input that a switch gives to the next editor part for its hand-over (ADR 0105). */
@@ -270,6 +272,17 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
   const [shownWork] = useState(createShownWork);
+  // The decision calls of the page that wait for their answer. A send waits for them as for the save (#2425).
+  const [decisions, setDecisions] = useState(0);
+  const decisionCall = useCallback(() => {
+    let open = true;
+    setDecisions((count) => count + 1);
+    return () => {
+      if (!open) return;
+      open = false;
+      setDecisions((count) => count - 1);
+    };
+  }, []);
   const changes = useTreeChanges(lastTreeRead, undefined, { shown: shownWork, read: () => { readTree(); } });
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
@@ -359,10 +372,10 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         chapterId: currentChapterId, tree: shownTree,
         // A message that starts a Run waits for a command of the settings card as for the automatic save, so that the
         // AgentRun gets the saved instruction and Memory. A failure of one of them ends the wait at once, also while
-        // the other one runs, and the message goes back to the input.
-        canSubmit: status.canSubmit && props.settingsControl.commands === "idle",
+        // the other one runs, and the message goes back to the input. A decision call waits in the same way.
+        canSubmit: status.canSubmit && props.settingsControl.commands === "idle" && decisions === 0,
         waitsForSave: props.settingsControl.commands !== "failed" && (status.waitsForSave
-          || (status.canSubmit && props.settingsControl.commands === "waiting")),
+          || (status.canSubmit && (props.settingsControl.commands === "waiting" || decisions > 0))),
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads, openMemoryEntry: props.settingsControl.openEntry,
       }}
       tree={(
@@ -413,6 +426,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         treeOpen={treeOpen}
         handle={editor}
         shownWork={shownWork}
+        decisionCall={decisionCall}
         copies={copies}
         handOverStore={handOverStore}
         caretStore={caretStore}
@@ -428,7 +442,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, onStatus, copies,
+  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, shownWork, decisionCall, onStatus,
+  copies,
   unsavedNotice, paragraphFirstLine, onProjectActivity,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, requestRecord,
 }: ProjectEditorViewProps) {
@@ -1414,6 +1429,7 @@ function ProjectEditorView({
               && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
           onDecisionEnd={copies.proposalsChanged}
           shownWork={shownWork}
+          decisionCall={decisionCall}
           challengeTimers={writingTimers}
           onAccepted={async (settled, accepted, removed) => {
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the

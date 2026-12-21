@@ -15,13 +15,16 @@ const scope = { owner_user_id: "owner", project_id: "project" };
 const turn = (fields: Partial<RequestReference>): RequestReference => ({ scope, message: "Help.", chapterId: "chapter",
   correlationId: "record", ...fields });
 const snapshot = (reference: RequestReference | undefined, exitsLocked = false,
-  shownSend?: RequestReference): Pick<RequestSnapshot, "reference" | "shownSend" | "exitsLocked"> =>
-  ({ reference, shownSend, exitsLocked });
+  shownSend?: RequestReference, sending = shownSend !== undefined)
+  : Pick<RequestSnapshot, "reference" | "shownSend" | "sending" | "exitsLocked"> =>
+  ({ reference, shownSend, sending, exitsLocked });
 
 it.each([
   ["no 重新生成", snapshot(turn({ runId: R1 })), undefined],
-  ["a 重新生成 from the click to the store of its record", snapshot(turn({ runId: R1 }), false,
+  ["a 重新生成 from the start of its send to the store of its record", snapshot(turn({ runId: R1 }), false,
     turn({ versions: [R1], versionOf: R1 })), [R1]],
+  ["a 重新生成 that waits for the save or for a decision (#2425)", snapshot(turn({ runId: R1 }), false,
+    turn({ versions: [R1], versionOf: R1 }), false), undefined],
   ["a stored 重新生成 with no answer", snapshot(turn({ versions: [R1, R2], versionOf: R2 }), true), [R1, R2]],
   ["the admission or the found Run", snapshot(turn({ runId: R3, versions: [R1, R2, R3], versionOf: R2 })), undefined],
   ["a 重新生成 whose Run the search did not find", snapshot(turn({ versions: [R1], versionOf: R1 }), false),
