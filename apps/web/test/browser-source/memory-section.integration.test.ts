@@ -650,6 +650,11 @@ async function openCharacters(entries: MemoryEntryInspect[], deletes: (Answer | 
   const events = await settingsPage(server.fetchImpl);
   document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
   await expect.poll(() => characters()?.checkVisibility()).toBe(true);
+  // The search field shows after the list read gives a character (character-section.tsx), and a test can then type
+  // into it.
+  if (entries.some((item) => item.entry_type === "character")) {
+    await expect.poll(() => document.querySelector("[data-character-search]")).not.toBeNull();
+  }
   return Object.assign(server, { events });
 }
 
