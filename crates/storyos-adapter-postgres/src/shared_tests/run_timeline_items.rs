@@ -1,5 +1,4 @@
-//! The Tool Uses and the Subrun entries of a Run Timeline, in its order. The Run read gives each
-//! one only there (#2512).
+//! The Tool Uses and the Subrun entries of a Run Timeline, in its order.
 
 use storyos_application::{RunTimelineItem, SubrunEntry};
 use storyos_core::ToolUse;

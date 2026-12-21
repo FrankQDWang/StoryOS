@@ -68,7 +68,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
     const subrun = (state: string) => ({ kind: "subrun", subrun: { ...timelineSubruns(settled)[0], state } });
     const note = { kind: "work_note", tool_call_id: calls[0], text: NOTE };
     /** The Steering Input as an item of the Run Timeline, with the RunStep that read it, or with no reader. An input
-     * that no RunStep read has no snapshot key and no Model Attempt key (#2512). */
+     * that no RunStep read has no snapshot key and no Model Attempt key. */
     type Reader = { snapshot: string | undefined; attempt: string | undefined } | "unread";
     const steering = (reader: Reader) => ({ kind: "steering_input", steering_input: { steering_input_id: steeringId,
       input_position: "1", author_message: "Keep the fog.",
@@ -85,7 +85,7 @@ test("the Run read gives the Run Timeline in the order of the RunSteps and the c
     assert.equal([settled.started_at, settled.ended_at].join(" "), times);
     assert.ok(Date.parse(settled.started_at) < Date.parse(settled.ended_at ?? ""));
     // The Conversation read gives the same list and times for the Run, so a turn keeps its form at a reload. Its
-    // Steering Input has no snapshot and no Model Attempt, because the panel reads neither (#2512).
+    // Steering Input has no snapshot and no Model Attempt, because the panel reads neither.
     const conversation = await getProjectConversation({ baseUrl: story.baseUrl, projectId: story.projectId,
       fetchImpl: story.fetchImpl, conversationId });
     const row = conversation.runs.find((item) => item.run_id === runId);

@@ -21,8 +21,8 @@ pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::S
     })
 }
 
-/// The read that gives a Run Timeline. A Steering Input of the row of the Conversation read has
-/// only the fields that the panel shows (#2512).
+/// The read that gives a Run Timeline. A Steering Input of the row of the Conversation read has no
+/// snapshot and no Model Attempt, because the panel reads neither.
 #[derive(Clone, Copy)]
 pub(super) enum TimelineRead {
     Run,

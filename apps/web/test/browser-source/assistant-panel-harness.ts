@@ -3,8 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { OWNER, PROJECT } from "./scenario.ts";
 
-/** The Run Timeline of `uses`: one Tool Use item for each, with a call ID from its index. The Run read gives each Tool
- * Use only there (#2512). */
+/** The Run Timeline of `uses`: one Tool Use item for each, with a call ID from its index. */
 export function toolUseTimeline(uses: readonly object[]) {
   return uses.map((tool_use, index) => ({ kind: "tool_use",
     tool_call_id: `018f0000-0000-7001-8000-0000000c${index.toString(16).padStart(4, "0")}`, tool_use }));

@@ -43,7 +43,8 @@ fn hybrid_search(question: &str, passages: u32) -> ToolUse {
 }
 
 /// The Tool Uses of the Run Timeline of the Run read of `run_id` in the Project Scope `scope`
-/// (`Some(None)` when it has none), or `None` when the read in that Scope has no Run.
+/// (`Some(None)` when the read has no Run Timeline), or `None` when the read in that Scope has no
+/// Run.
 async fn uses(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
@@ -54,9 +55,7 @@ async fn uses(
         .await
         .unwrap()
         .map(|run| {
-            (run.timeline.as_deref())
-                .map(crate::shared_tests::run_timeline_items::tool_uses)
-                .filter(|uses| !uses.is_empty())
+            (run.timeline.as_deref()).map(crate::shared_tests::run_timeline_items::tool_uses)
         })
 }
 
@@ -237,7 +236,7 @@ async fn the_run_read_names_each_question_of_a_hybrid_search_only_in_its_own_run
                 hybrid_search("谁在渡口等船？", 0),
                 hybrid_search(&rejected, 0),
             ])),
-            Some(None),
+            Some(Some(Vec::new())),
             Some(Some(vec![keyword_search("谁在渡口等船？", 0)])),
             None,
         )

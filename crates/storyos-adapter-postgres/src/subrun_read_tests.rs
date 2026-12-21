@@ -209,7 +209,7 @@ async fn the_reads_give_no_result_stopped_and_working_for_a_paused_parent() {
 /// refused `start_subrun` call gives no entry.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_with_no_subrun_request_has_no_field_subruns() {
+async fn a_run_with_no_subrun_request_has_no_subrun_entry() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (reader, reader_run) = parent(&store, &admin, "928", "929").await;

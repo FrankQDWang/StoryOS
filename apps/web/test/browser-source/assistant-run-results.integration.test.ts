@@ -81,7 +81,8 @@ const ARTIFACT_LINES = [
 
 /** Renders the panel for the stored request and returns its host, the opened Proposals, and a cleanup. */
 async function renderPanel(runs: readonly { run_id: string }[], stored: object,
-  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void) {
+  openMemoryEntry?: (link: HTMLElement, target: { memoryEntryId: string; character: boolean }) => void,
+  held?: { runId: string; released: Promise<void> }) {
   seedProseRequest({ scope, chapterId: CHAPTER,
     conversationId: CONVERSATION, ...stored });
   const watch = runWatchFake();
@@ -91,6 +92,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
     if (runs.some((item) => path.endsWith(`/agent-runs/${item.run_id}/watch`))) return watch.answer(init);
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     const run = runs.find(item => path.endsWith(`/agent-runs/${item.run_id}`));
+    if (run !== undefined && run.run_id === held?.runId) await held.released;
     if (run !== undefined) return jsonResponse(run);
     if (path.endsWith("/research-sources")) return jsonResponse({ code: "resource_unavailable" }, 404);
     if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
@@ -367,28 +369,42 @@ it("reads an earlier Run of a stored record from before the entry identity from 
   });
 });
 
-// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, and
-// its Steering Inputs in a list that the Server no longer gives. The page reads that Run from the Server one time, and
-// the bubble of its Steering Input then shows at its place in the work.
+// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, its
+// Tool Uses and its Subruns in two lists, and its Steering Inputs in a list. The Server gives none of these lists. Until
+// the read of that Run answers, its Tool Uses, then its Subruns, are one folded group with no time. The page reads that
+// Run from the Server one time, and the turn then shows the Run Timeline of the Server.
 it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
   const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
     author_message: "短一点。" };
+  const read = { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" };
+  const search = { kind: "keyword_search", state: "done", query: "Lin", matches: 2 };
+  const subrun = { subrun_id: "018f0000-0000-7001-8000-000000000d61", title: "通读前五章", state: "completed" };
   const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]),
-    steering_inputs: [input] };
-  const served = { ...completedRun(stored.run_id, [answer]),
-    timeline: [{ kind: "steering_input", steering_input: input }] };
+    tool_uses: [read, search], subruns: [subrun], steering_inputs: [input] };
+  const served = { ...completedRun(stored.run_id, [answer]), timeline: [
+    ...toolUseTimeline([read]), { kind: "steering_input", steering_input: input }] };
   const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [answer]);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
   await inActEnvironment(async () => {
     const panel = await renderPanel([served, current], { message: "再看一遍。",
       correlationId: "018f0000-0000-7001-8000-000000000d5d", idempotencyKey: "018f0000-0000-7001-8000-000000000d5e",
       snapshotId: "018f0000-0000-7001-8000-000000000d5f", runId: current.run_id,
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d60", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
-    () => undefined);
+    () => undefined, { runId: stored.run_id, released });
     try {
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
-      await expect.poll(() => history()?.querySelector("[data-steering-input]")?.textContent).toBe("短一点。");
+      const work = () => [...history()?.querySelectorAll(".assistant-steps > button, [data-steering-input], "
+        + "[data-assistant-tool-uses]:not([hidden]) > li .work-text") ?? []].map((part) => part.textContent);
+      await expect.poll(work).toEqual(["读了 1 章 · 搜索了 1 次"]);
+      await act(async () => { history()!.querySelector<HTMLElement>(".assistant-steps > button")!.click(); });
+      expect(work()).toEqual(["读了 1 章 · 搜索了 1 次", "读了「Fog」", "在全书中搜索了「Lin」（2 处）", "子任务：通读前五章"]);
+      release();
+      await expect.poll(() => work()[1]).toBe("短一点。");
+      expect(work()).toEqual(["读了 1 章", "短一点。"]);
     } finally {
+      release();
       await panel.remove();
     }
   });

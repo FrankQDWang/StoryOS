@@ -117,7 +117,7 @@ const TOOL_USE_KINDS: Record<ToolUseInspect["kind"], true> = {
 };
 const known = (use: ToolUseInspect) => Object.hasOwn(TOOL_USE_KINDS, use.kind);
 
-/** A record that this browser stored from a read before the Run Timeline. It has the two lists of that read (#2512). */
+/** A record that this browser stored from a read before the Run Timeline. It has the lists of that read. */
 type OldStoredRun = ShownRun & { tool_uses?: ToolUseInspect[]; subruns?: SubrunEntryInspect[] };
 
 /**

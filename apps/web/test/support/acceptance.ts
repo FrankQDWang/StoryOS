@@ -200,12 +200,12 @@ export function steeringInputs(run: GetAgentRunResponse) {
   return (run.timeline ?? []).flatMap((item) => item.kind === "steering_input" ? [item.steering_input] : []);
 }
 
-/** The Subrun entries of the Run Timeline of `run`, in their order. The Run read gives them only there (#2512). */
+/** The Subrun entries of the Run Timeline of `run`, in their order. */
 export function timelineSubruns(run: GetAgentRunResponse) {
   return (run.timeline ?? []).flatMap((item) => item.kind === "subrun" ? [item.subrun] : []);
 }
 
-/** The Tool Uses of the Run Timeline of `run`, in their order. The Run read gives them only there (#2512). */
+/** The Tool Uses of the Run Timeline of `run`, in their order. */
 export function timelineToolUses(run: GetAgentRunResponse) {
   return (run.timeline ?? []).flatMap((item) => item.kind === "tool_use" ? [item.tool_use] : []);
 }

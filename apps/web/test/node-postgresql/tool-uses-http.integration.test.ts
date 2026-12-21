@@ -40,8 +40,8 @@ test("the Run read of getAgentRun gives each Tool Use of the Run", async () => {
     assert.equal(exposed, "read_chapter search_manuscript");
     const fog = { kind: "chapter_read", state: "done", number: 2, chapter_id: story.chapterIds[1], title: "Fog" };
     assert.deepEqual(timelineToolUses(used), [{ kind: "keyword_search", state: "done", query: "Lin", matches: 0 }, fog, fog]);
-    // #2512: the Run Timeline is the one place of each Tool Use. A Run with no item and a read of one Model Attempt have
-    // no Run Timeline.
+    // The Run read gives no list of Tool Uses or of Subruns. A Run with no item and a read of one Model Attempt have no
+    // Run Timeline.
     assert.deepEqual([Object.hasOwn(used, "tool_uses"), Object.hasOwn(used, "subruns"), Object.hasOwn(plain, "timeline"),
       Object.hasOwn(first, "timeline")], [false, false, false, false]);
   } finally {

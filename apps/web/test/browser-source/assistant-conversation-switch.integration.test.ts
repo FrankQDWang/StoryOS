@@ -471,7 +471,7 @@ it("shows the groups and the time of the work of each row of an opened Conversat
   const read = { kind: "chapter_read", state: "done", number: 1, chapter_id: CHAPTER, title: "渡口" };
   const search = { kind: "web_search", state: "done", query: "明代渡船" };
   // A Steering Input that the second RunStep read: the Run Timeline puts it before the calls of that RunStep.
-  // The row gives no snapshot and no Model Attempt of the input (#2512).
+  // The row gives no snapshot and no Model Attempt of the input.
   const input = { steering_input_id: id("ec2"), input_position: "1", author_message: "Shorter, please." };
   const panel = await openPanel({ conversations: [A], shown: {
     [first]: { timeline: [{ kind: "tool_use", tool_call_id: id("ec4"), tool_use: read }] },

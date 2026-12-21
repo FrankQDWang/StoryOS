@@ -984,7 +984,8 @@ pub struct AgentRunSteeringInspect {
     pub input_position: String,
     pub author_message: String,
     // The Run read gives the snapshot and the Model Attempt of the RunStep that read the input,
-    // when one read it. The row of the Conversation read gives neither (#2512).
+    // when one read it. The row of the Conversation read gives neither, because the panel reads
+    // neither.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub input_snapshot_id: Option<String>,
@@ -1012,7 +1013,7 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ended_at: Option<String>,
-    // The Run Timeline, the one place of each Tool Use and each Subrun Request of the Run (#2512):
+    // Only the Run read has it: the Run Timeline. Each Tool Use and each Subrun Request of the Run
     // in the order of the RunStep and of the call, each Work Note before the item of its call,
     // each Steering Input before the items of the RunStep that read it, and each Steering Input
     // that no RunStep read at the end. No field when the Run has no item.

@@ -123,7 +123,7 @@ pub struct AgentRunRecord {
     /// The plan of the Run: the steps of its newest settled `update_plan` call (ADR 0103). Only the
     /// Run read has it, and a Run with no settled call has none.
     pub plan: Option<Vec<storyos_core::PlanStep>>,
-    /// The Run Timeline, the one place of each Tool Use and each Subrun Request of the Run (#2512).
+    /// The Run Timeline: each Work Note, Tool Use, Subrun Request, and Steering Input of the Run.
     /// Only the Run read has it.
     pub timeline: Option<Vec<crate::RunTimelineItem>>,
     /// The Run Preview (ADR 0109). Only the Run read of a Run that works has it.
