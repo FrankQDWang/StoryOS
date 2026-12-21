@@ -44,7 +44,7 @@ import { queryStoryOSPostgres as queryPostgres, sessionFetch as browserFetch, re
   stopStoryOSServer as stopRealServer } from "../support/node-integration.ts";
 import { canonicalValue } from "../../src/canonical-value.ts";
 import { zipStoreFiles } from "../support/archive.ts";
-import { BINDING, PROSE, USER_A, challenged, drainLeftoverWork, id, inspectRun, prepare, settleOnce,
+import { BINDING, PROSE, USER_A, challenged, drainLeftoverWork, id, inspectRun, prepare, settleOnce, steeringInputs,
 } from "../support/acceptance.ts";
 import { heldWorker, inspectFirstRunStep, postRun, problemCode, restartServer, runRequest, settleRun, startServer }
   from "../support/http-harness.ts";
@@ -466,7 +466,7 @@ test("guidance adds its distinct references to the Run up to eight references", 
         availability: { kind: "current" } }]);
     // The request that read the steering input sends its references. A later request with the same
     // input sends only its Tool outputs (ADR 0085).
-    const read = await inspectRun(started.baseUrl, setup, queued.run_id, run.steering_inputs[0]?.model_attempt_id ?? "");
+    const read = await inspectRun(started.baseUrl, setup, queued.run_id, steeringInputs(run)[0]?.model_attempt_id ?? "");
     const sent = read.evidence?.find((evidence) => evidence.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent content");
     assert.deepEqual(JSON.parse(sent.content).selection_references.map(({ selected_text }: { selected_text: string }) => selected_text),

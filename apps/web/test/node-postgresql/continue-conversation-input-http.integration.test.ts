@@ -19,7 +19,8 @@ import {
   sessionFetch as browserFetch,
 } from "../support/node-integration.ts";
 import { BINDING, USER_A, admitRun, attempt, challenged, drainLeftoverWork, id, inspectFirstRunStep,
-  inspectRun, prepare, produced, rewriteChapter, selected, settleOnce, serverForFile } from "../support/http-harness.ts";
+  inspectRun, prepare, produced, rewriteChapter, selected, settleOnce, serverForFile, steeringInputs,
+} from "../support/http-harness.ts";
 
 const started = serverForFile();
 
@@ -78,7 +79,7 @@ test.each([FIRST, "Compact active context between calls. SCRIPT:refuse look_up_n
   const queried = await inspectRun(started.baseUrl, prepared, runId);
   assert.equal(queried.status, "completed");
   assert.equal(queried.conversation_id, created.conversation_id);
-  assert.deepEqual(queried.steering_inputs.map((item) => [item.input_position, item.author_message, item.model_attempt_id !== null]),
+  assert.deepEqual(steeringInputs(queried).map((item) => [item.input_position, item.author_message, item.model_attempt_id !== null]),
     corrections.map((text, index) => [String(index + 1), text, true]));
   // A new Conversation has no prior response before the first decision request. The second RunStep
   // continues the prior response, so the compaction request compacts before it (ADR 0085).
@@ -87,7 +88,7 @@ test.each([FIRST, "Compact active context between calls. SCRIPT:refuse look_up_n
   // The tool loop fake records its whole wire request as the sent content (ADR 0091). The request
   // that read the steering inputs sends the message with them. A later request with the same input
   // sends only its Tool outputs (ADR 0085).
-  const reader = queried.steering_inputs.at(-1)?.model_attempt_id ?? "";
+  const reader = steeringInputs(queried).at(-1)?.model_attempt_id ?? "";
   const read = await inspectRun(started.baseUrl, prepared, runId, reader);
   const sent = read.evidence?.find((item) => item.kind === "sent_content");
   assert.deepEqual(sent && { ...sent, content: (JSON.parse(sent.content) as { author_message: string }).author_message }, {

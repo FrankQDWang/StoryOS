@@ -233,7 +233,6 @@ pub(super) async fn read(
                 status: head.status,
                 created_at: head.created_at,
                 shown: AgentRunShown {
-                    steering_inputs,
                     results: storyos_core::run_results(shown.call_results, shown.answer),
                     decision: shown.decision,
                     skill_uses: shown.skill_uses,

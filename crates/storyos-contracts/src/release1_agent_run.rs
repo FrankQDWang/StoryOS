@@ -14,7 +14,7 @@ pub const CREATE_AGENT_RUN_RESPONSE_SCHEMA_ID: &str =
     "storyos.command.create-agent-run.response.v2";
 pub const CREATE_AGENT_RUN_DIGEST_PROFILE: &str = "storyos.command.createAgentRun.jcs.v1";
 pub const GET_AGENT_RUN_REQUEST_SCHEMA_ID: &str = "storyos.query.agent-run.request.v2";
-pub const GET_AGENT_RUN_RESPONSE_SCHEMA_ID: &str = "storyos.query.agent-run.response.v3";
+pub const GET_AGENT_RUN_RESPONSE_SCHEMA_ID: &str = "storyos.query.agent-run.response.v4";
 
 pub(super) const CREATE_AGENT_RUN: QueryOperation = QueryOperation {
     operation_id: "createAgentRun",
@@ -997,7 +997,6 @@ pub struct GetAgentRunResponse {
     pub conversation_id: String,
     pub memory_settings_revision: String,
     pub captured_memory_settings: CapturedMemorySettingsInspect,
-    pub steering_inputs: Vec<AgentRunSteeringInspect>,
     pub run_id: String,
     pub status: AgentRunStatus,
     // The stored time of the Receipt of the Run: its start.

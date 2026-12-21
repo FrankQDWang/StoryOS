@@ -2950,7 +2950,7 @@
       "type": "string"
     }
   },
-  "$id": "storyos.query.agent-run.response.v3",
+  "$id": "storyos.query.agent-run.response.v4",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -3063,7 +3063,7 @@
       ]
     },
     "schema_id": {
-      "const": "storyos.query.agent-run.response.v3",
+      "const": "storyos.query.agent-run.response.v4",
       "type": "string"
     },
     "skill_uses": {
@@ -3081,12 +3081,6 @@
     },
     "status": {
       "$ref": "#/$defs/AgentRunStatus"
-    },
-    "steering_inputs": {
-      "items": {
-        "$ref": "#/$defs/AgentRunSteeringInspect"
-      },
-      "type": "array"
     },
     "subruns": {
       "items": {
@@ -3133,7 +3127,6 @@
     "conversation_id",
     "memory_settings_revision",
     "captured_memory_settings",
-    "steering_inputs",
     "run_id",
     "status",
     "started_at",

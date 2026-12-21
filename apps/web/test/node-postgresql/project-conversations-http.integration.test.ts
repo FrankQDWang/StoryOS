@@ -87,13 +87,12 @@ test("listProjectConversations and getProjectConversation give the Conversations
     // ADR 0143: the row has the end time and the Run Timeline of the Run read.
     const optional = { skill_uses: run.skill_uses, tool_uses: run.tool_uses, plan: run.plan,
       subruns: run.subruns, ended_at: run.ended_at, timeline: run.timeline };
-    return { steering_inputs: run.steering_inputs.map(({ steering_input_id, author_message }) =>
-      ({ steering_input_id, author_message })), decision: run.decision, results: run.results,
+    return { decision: run.decision, results: run.results,
     unknown_create_successor: run.unknown_create_successor,
     ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
   };
   assert.deepEqual({ ...conversation, correlation_id: "" }, {
-    schema_id: "storyos.query.project-conversation.response.v2",
+    schema_id: "storyos.query.project-conversation.response.v3",
     correlation_id: "",
     project_scope: { owner_user_id: USER_A, project_id: prepared.projectId },
     conversation_id: first.conversation_id,
@@ -114,7 +113,7 @@ test("listProjectConversations and getProjectConversation give the Conversations
   // fields are not there. It ended, so it has its end time.
   assert.match(secondRun.ended_at ?? "", DATE_TIME);
   assert.deepEqual(Object.keys(secondRun).sort(), ["author_message", "chapter_id", "conversation_id", "created_at",
-    "decision", "ended_at", "results", "run_id", "status", "steering_inputs", "unknown_create_successor"]);
+    "decision", "ended_at", "results", "run_id", "status", "unknown_create_successor"]);
   assert.deepEqual(otherRuns.map((run) => run.run_id), [other.effect.run_id]);
 
   // The read through the first Run gives the path through it, which ends at the newest Run. A Run of another

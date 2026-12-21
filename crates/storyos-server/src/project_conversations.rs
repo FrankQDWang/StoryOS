@@ -107,12 +107,6 @@ fn conversation_run(
         status: wire_agent_run_status(run.status),
         created_at: run.created_at,
         ended_at: shown.ended_at,
-        steering_inputs: (shown.steering_inputs.into_iter())
-            .map(|input| contracts::ProjectConversationSteeringInput {
-                steering_input_id: input.steering_input_id,
-                author_message: input.author_message,
-            })
-            .collect(),
         decision: super::create_agent_run::inspect_decision(&shown.decision),
         results: shown.results,
         skill_uses: super::agent_run_shown::skill_uses(Some(shown.skill_uses)),

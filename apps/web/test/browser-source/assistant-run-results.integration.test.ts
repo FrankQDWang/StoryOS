@@ -365,6 +365,33 @@ it("reads an earlier Run of a stored record from before the entry identity from 
   });
 });
 
+// A record of the browser from before the Run Timeline keeps an earlier Run with no start time, no Run Timeline, and
+// its Steering Inputs in a list that the Server no longer gives. The page reads that Run from the Server one time, and
+// the bubble of its Steering Input then shows at its place in the work.
+it("reads an earlier Run of a stored record from before the Run Timeline from the Server", async () => {
+  const input = { steering_input_id: "018f0000-0000-7001-8000-000000000d5a", input_position: 2,
+    author_message: "短一点。", input_snapshot_id: null, model_attempt_id: null };
+  const { started_at: _started, ...stored } = { ...completedRun("018f0000-0000-7001-8000-000000000d5b", [answer]),
+    steering_inputs: [input] };
+  const served = { ...completedRun(stored.run_id, [answer]),
+    timeline: [{ kind: "steering_input", steering_input: input }] };
+  const current = completedRun("018f0000-0000-7001-8000-000000000d5c", [answer]);
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([served, current], { message: "再看一遍。",
+      correlationId: "018f0000-0000-7001-8000-000000000d5d", idempotencyKey: "018f0000-0000-7001-8000-000000000d5e",
+      snapshotId: "018f0000-0000-7001-8000-000000000d5f", runId: current.run_id,
+      history: [{ requestId: "018f0000-0000-7001-8000-000000000d60", chapterId: CHAPTER, conversationId: CONVERSATION,
+        runId: stored.run_id, run: stored, message: "改成铜铃声。", status: "completed", result: ANSWER }] },
+    () => undefined);
+    try {
+      const history = () => panel.host.querySelector(`[data-assistant-history-run="${stored.run_id}"]`);
+      await expect.poll(() => history()?.querySelector("[data-steering-input]")?.textContent).toBe("短一点。");
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
 const LIST_ANSWER = { kind: "answer", decision_id: "018f0000-0000-7001-8000-000000000d28",
   text: "先看两处：\n\n- **开头**太快\n- 结尾\n\n3. 甲\n4. 乙" };
 // The text of the answer as the page shows it: no Markdown mark, and the marker of each list item.

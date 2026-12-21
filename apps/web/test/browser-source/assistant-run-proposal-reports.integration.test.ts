@@ -291,7 +291,7 @@ function fakeServer(earlier: readonly Proposal[] = EARLIER) {
     }
     if (name === `GET ${P}/agent-runs/${VERSION}` && server.version !== undefined) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: VERSION,
-        conversation_id: agentRunFixture.conversation_id, status: "completed", results: [], steering_inputs: [],
+        conversation_id: agentRunFixture.conversation_id, status: "completed", results: [],
         decision: { kind: "advisory", decision_id: id("093"), selected: true, text: "No change.",
           continuation: { kind: "absent" } } });
     }
