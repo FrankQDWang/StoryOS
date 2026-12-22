@@ -49,7 +49,8 @@ const place = () => view().getBoundingClientRect().bottom - plan()!.getBoundingC
 const lag = () => view().scrollHeight - view().clientHeight - view().scrollTop;
 /** Waits until the view is at the end. The spring can need more than a second for a long way. */
 const atEnd = () => expect.poll(() => lag() < 1, { timeout: 10_000 }).toBe(true);
-/** The free space below the last part of a conversation: 8 px of the turn and 56 px of the conversation. */
+/** The free space below the last part of a conversation: 8 px of the turn and 56 px of the conversation. The same space
+ *  is above the plan, so the spring of the follow has the same room for the text with a plan and with no plan. */
 const FREE = 64;
 
 /** True when a press on the newest part of `text` that shows above the plan goes to the text. */
@@ -73,15 +74,17 @@ function eachFrame(sample: () => void) {
 }
 
 it.each([
-  ["an answer text", ".assistant-answer", 18, (text: string) => ({ answer_text: text })],
+  ["an answer text", ".assistant-answer", FREE, (text: string) => ({ answer_text: text })],
   // The box of the change texts has 8 px and its border of 1 px below its text.
-  ["a change text", "[data-run-preview-change]", 27, (text: string) => ({ change_texts: [text] })],
+  ["a change text", "[data-run-preview-change]", FREE + 9, (text: string) => ({ change_texts: [text] })],
 ] as const)("keeps the plan at one place below %s that grows, with the text directly above it", async (_, selector, space, preview) => {
   const { give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
   // The work with its live line, then the plan.
   give({ plan: PLAN, timeline: [SEARCH], results: [] });
   await expect.poll(() => plan()?.children.length).toBe(3);
   const before = [...turn().children].map((part) => part.className);
+  const line = turn().querySelector(".assistant-work")!.lastElementChild!.getBoundingClientRect().bottom;
+  const room = Math.round(plan()!.getBoundingClientRect().top - line);
   give({ results: [proposal] });
   await expect.poll(() => turn().querySelector(".proposal-locations")).not.toBeNull();
 
@@ -93,7 +96,8 @@ it.each([
     last.push(turn().lastElementChild === plan());
     // The conversation is longer than the view, and the view follows it.
     if (view().scrollTop > 0) places.push(place());
-    if (view().scrollTop > 0 && text() !== null) pressed.push(takesPress(text()!));
+    // The first frames of a text have no character yet.
+    if (view().scrollTop > 0 && text()?.textContent) pressed.push(takesPress(text()!));
   });
   for (let length = 60; length < TEXT.length + 60; length += 60) {
     give({ run_preview: preview(TEXT.slice(0, length)) });
@@ -108,15 +112,15 @@ it.each([
   stop();
   const top = plan()!.getBoundingClientRect().top;
 
-  expect(before).toEqual(["assistant-author", "assistant-work", "assistant-plan"]);
+  expect({ before, room }).toEqual({ before: ["assistant-author", "assistant-work", "assistant-plan"], room: FREE });
   expect(last.every(Boolean)).toBe(true);
   expect({ sampled: places.length > 60, moved: places.filter((at) => Math.abs(at - FREE) > 1) })
     .toEqual({ sampled: true, moved: [] });
   // The plan takes no press from the text that shows, and a screen reader reads one list.
-  expect(pressed.every(Boolean)).toBe(true);
+  expect({ sampled: pressed.length > 60, free: pressed.every(Boolean) }).toEqual({ sampled: true, free: true });
   expect(page.getByRole("list").elements().filter((list) => list.textContent === PLAN.map((step) => step.text).join("")))
     .toEqual([plan()]);
-  // In rest, the text or its box is 18 px above the plan, and the parts are in the order of the ticket.
+  // In rest, the text or its box has the free space of the end of the conversation above the plan, and the parts are in the order of the ticket.
   expect(Math.round(top - text()!.getBoundingClientRect().bottom)).toBe(space);
   const parts = [".assistant-work", ".proposal-locations", selector, "[data-assistant-plan]"]
     .map((part) => turn().querySelector(part)!.getBoundingClientRect().top);
@@ -172,7 +176,7 @@ it("hides no part of a line behind the plan with reduced motion", async () => {
     await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段")).toBe(true);
     await frames(3);
     stop();
-    expect({ scrolled: view().scrollTop > 0, spaces: [...new Set(spaces)] }).toEqual({ scrolled: true, spaces: [18] });
+    expect({ scrolled: view().scrollTop > 0, spaces: [...new Set(spaces)] }).toEqual({ scrolled: true, spaces: [FREE] });
   } finally {
     await updateReducedMotion({ reducedMotion: "no-preference" });
   }

@@ -6,7 +6,8 @@ After a research Run on the personal instance, the turn showed the plan, a list 
 
 - Give the button the form of a button. Rejected by the author: the author types the request.
 - Keep the plan above the results after the end, as Stage 9 first did (ADR 0103). Rejected by the author: the plan tells what the assistant does now, and a reader of the answer does not need it.
-- Move the plan with the text while the spring of the follow is behind the end (ADR 0145). Rejected: the plan then jumps down and back at each new line, and in the recording of the author it has one place on the screen. So while the view follows the end, the plan stays at its place there, and the newest line comes up from behind it.
+- Move the plan with the text while the spring of the follow is behind the end (ADR 0145). Rejected: the plan then jumps down and back at each new line, and in the recording of the author it has one place on the screen. So while the view follows the end, the plan stays at its place there.
+- Put the plan 18 px below the text. Rejected: the text then has less room for the spring than with no plan, and at 100 characters each second its letters were behind the plan in 50 % of the frames. The plan has the free space of the end of the conversation above it, and in the measurement the letters are behind the plan in as many frames as they are below the end of the view with no plan.
 
 ## Consequences
 

@@ -91,10 +91,10 @@
 .assistant-run-preview-change-box p + p { margin-top: 8px; }
 /* The plan of a Run that works is the last part of its turn, above the row of a turn with more than one version (ADR
    0149). While the view follows the end, the two keep their places at the end, 64 px above the edge (8 px of the
-   exchange and 56 px of the conversation). The text that the spring still moves is behind the plan and behind the free
-   space below it. A sentence of the status is above that space. */
-.assistant-plan { margin: 18px 0 0; padding: 0; list-style: none; }
-.assistant-work + .assistant-plan { margin-top: 0; }
+   exchange and 56 px of the conversation). The top of the plan is the end of the view for the text, so the same 64 px
+   are above the plan, and the spring has the room that it has with no plan. A text that is still behind the end is
+   behind the plan and behind the free space below it. A sentence of the status is above that space. */
+.assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
 [data-follows-end] .assistant-plan { position: sticky; bottom: 8px; background: var(--assistant-panel); }
 [data-follows-end] .assistant-plan::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 64px; background: var(--assistant-panel); }
 /* The row is 28 px high, 6 px below the plan. */
