@@ -154,11 +154,15 @@ it("releases the text at a constant rate, follows it smoothly, shows no source m
     frameMedianMs: Math.round(quantile(pairs.map(({ frame, before }) => frame.at - before.at), 0.5) * 10) / 10,
   };
 
+  // The log of a failure has each number, and the frames around the largest step: the time, the length, and the place.
+  const largest = steps.indexOf(Math.max(...steps)) + 1;
+  const around = frames.slice(Math.max(0, largest - 5), largest + 4)
+    .map((frame) => [Math.round((frame.at - start) * 10) / 10, frame.text.length, Math.round(frame.top * 10) / 10]);
   expect({ chars: measure.maxCharsFor25Ms <= 3, moves: measure.maxViewMoveFor25Ms <= 40,
     marks: measure.framesNotAStartOfTheText,
     // The free space below the newest line is 56 px, so the newest line is not cut.
     cut: measure.maxLagPx <= 56, end: measure.endMs <= 400, busy: measure.busy, unexpected: workspace.server.unexpected,
-    measure }).toEqual({ chars: true, moves: true, marks: 0, cut: true, end: true, busy: [true, false], unexpected: [],
+    measure }, JSON.stringify({ measure, endAt: Math.round(endAt - start), around })).toEqual({ chars: true, moves: true, marks: 0, cut: true, end: true, busy: [true, false], unexpected: [],
     measure });
 });
 
