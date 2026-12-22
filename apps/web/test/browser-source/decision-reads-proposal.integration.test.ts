@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHANGED, CONDITION, ID, OTHER, OTHER_OPERATION, PARTS, REF, R2, R3, ROUTE, TEXT, part, press, withCards, type View }
+import { CHANGED, CONDITION, ID, OTHER, OTHER_OPERATION, PARTS, R2, R3, ROUTE, TEXT, part, press, withCards, type View }
   from "./card-button-harness.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
@@ -22,6 +22,8 @@ async function click(control: (typeof DECISIONS)[number]) {
   await press.mouse.down(control);
   await press.mouse.up();
 }
+const conflicted = (kind: string) => (proposal: Proposal): Proposal => Object.assign({}, proposal, {
+  condition_refs: [CONDITION], source_condition: { kind, [`${kind}_ref`]: CONDITION } });
 const isRead = (request: string) => request.startsWith("GET") && request.endsWith(`/proposals/${ID}`);
 
 beforeAll(async () => {
@@ -243,8 +245,7 @@ it("sends 撤回 when the page shows a text that the Server does not have, after
   await withCards("withdraw", async (view) => {
     await view.typeIn(view.fake.current().operations[0]!.operation_id, "!");
     await expect.poll(() => view.tab.failures.length).toBe(1);
-    const conflict = { condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } };
-    view.fake.change((proposal) => ({ ...proposal, ...conflict }) as unknown as Proposal);
+    view.fake.change(conflicted("proposal_recovery_conflict"));
     await view.readAgain();
     await expect.poll(view.button).not.toBeNull();
     expect(view.text()).toBe(`!${TEXT}`);
@@ -304,9 +305,7 @@ it.each([["not_eligible", "此次接受已被拒绝"], ["chapter_too_large", "�
   "shows only the sentence of a failed 复制 after a 接受 that the Server refused with %s", async (reason, earlier) => {
     await withCards("accept", async (view) => {
       // A Proposal Conflict permits 接受 and 复制.
-      const ref: string = "proposal_conflict_ref";
-      view.fake.change((proposal) => ({ ...proposal, condition_refs: [CONDITION],
-        source_condition: { kind: "proposal_conflict", [ref]: CONDITION } }) as unknown as Proposal);
+      view.fake.change(conflicted("proposal_conflict"));
       await view.readAgain();
       await expect.poll(() => view.button("copy")).not.toBeNull();
       await click("accept");
