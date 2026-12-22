@@ -572,6 +572,23 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   return true;
 }
 
+/**
+ * True while a button of a candidate card has the focus: the editor then takes no input, and the button acts as a button
+ * outside the manuscript (issue 2553). The target of the event does not tell it: with a selection in the text, the
+ * browser gives a paste and a cut to the selected text.
+ */
+export function cardButtonFocused(dom: HTMLElement): boolean {
+  const active = dom.ownerDocument.activeElement;
+  return active !== null && dom.contains(active) && active.closest(".proposal-actions button") !== null;
+}
+
+/** Keeps a paste, a cut, or a text input from the editor and from the text while a button of a card has the focus. */
+function keptFromText(view: EditorView, event: Event): boolean {
+  if (!cardButtonFocused(view.dom)) return false;
+  event.preventDefault();
+  return true;
+}
+
 /** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
 export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
@@ -637,7 +654,16 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       return true;
     },
     handleDOMEvents: {
+      // The browser keeps its action for a key on a button of a card, but ⌘A gives the focus to the text.
+      keydown: (view: EditorView, event: Event) => {
+        if (!cardButtonFocused(view.dom)) return false;
+        if (event instanceof KeyboardEvent && keydownHandler({ "Mod-a": () => true })(view, event)) event.preventDefault();
+        return true;
+      },
+      keypress: (view: EditorView) => cardButtonFocused(view.dom),
+      paste: keptFromText,
       beforeinput: (view: EditorView, event: Event) => {
+        if (keptFromText(view, event)) return true;
         if (!(event instanceof InputEvent) || event.isComposing) return false;
         const deletion = event.inputType.startsWith("delete");
         if (!deletion && event.inputType !== "insertText") return false;
@@ -678,6 +704,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         return true;
       },
       cut: (view: EditorView, event: Event) => {
+        if (keptFromText(view, event)) return true;
         if (!(event instanceof ClipboardEvent)) return false;
         event.preventDefault();
         const made = madeSelection(view);
