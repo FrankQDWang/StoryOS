@@ -67,8 +67,7 @@ const working = { decision: { kind: "absent" }, current: [FOLDED, "正在处理�
 const ROWS: readonly Row[] = [
   { name: "works", run: { status: "claimed", decision: working.decision }, current: working.current },
   { name: "is paused", run: { status: "paused", decision: working.decision }, current: working.current },
-  { name: "waits with a Decision", run: { status: "waiting", decision: request("settled") }, current: working.current,
-    history: [FOLDED, ...STEPS] },
+  { name: "waits with a Decision", run: { status: "waiting", decision: request("settled") }, current: working.current },
   { name: "completed with an Artifact and answer",
     run: { status: "completed", decision: advisory }, results: (runId) => [research(runId), answer, memory],
     current: [WORK, ...ARTIFACT, ANSWER, "已记住：伏笔 · 铜铃"], history: [WORK, ...ARTIFACT, ANSWER, "已记住：伏笔 · 铜铃"],
@@ -81,8 +80,9 @@ const ROWS: readonly Row[] = [
     text: DESTINATION_REFUSED_SENTENCE },
   { name: "was cancelled", run: { status: "cancelled", decision: { kind: "absent" } }, current: [WORK], history: [WORK] },
   { name: "stopped with no result", run: { status: "waiting", decision: { kind: "absent" } },
-    current: [WORK, NO_RESULT_SENTENCE], history: [WORK, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
+    current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
+    unknownCalls: [{ ...sourcesFixture.unknown_calls[0]!, decision_id: id(0xd02) }],
     current: [WORK, UNKNOWN_LINE, FAILED_LINE], history: [WORK, UNKNOWN_LINE, FAILED_LINE],
     text: `${UNKNOWN_LINE}\n${FAILED_LINE}` },
   // A history turn reads the calls of a Run only with its Research Artifact or its function request (issue 2530).
@@ -103,7 +103,8 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
   const timeline = toolUseTimeline(USES);
   const run = (runId: string) => ({ ...agentRunFixture, project_scope: scope, run_id: runId, ...row.run, plan: PLAN, timeline,
     results: row.results?.(runId) ?? [], started_at: "2026-11-10T03:00:00.000Z",
-    ...["claimed", "paused"].includes(row.run.status) ? {} : { ended_at: "2026-11-10T03:01:12.000Z" } });
+    // The Server gives the end time only for these statuses (0018_agent_run_ended_at.sql).
+    ...!["completed", "refused", "cancelled"].includes(row.run.status) ? {} : { ended_at: "2026-11-10T03:01:12.000Z" } });
   const { timeline: _, results: __, started_at: ___, ended_at: ____, ...old } = run(historyId) as Record<string, unknown>;
   const earlier = row.stored ? { ...old, tool_uses: USES } : run(historyId);
   const sources = { snapshots: [sourcesFixture.snapshots[0]!, { ...sourcesFixture.snapshots[0]!, title: null,
@@ -137,7 +138,7 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
   const expected = { current: [QUESTION, ...row.current], history: row.history && [EARLIER_QUESTION, ...row.history] };
   await expect.poll(shown).toEqual(expected);
   // The page has the pages that the Run read, and it still shows no line of them.
-  if (row.current[0] === WORK) await expect.poll(() => workspace.server.answered).toContain(sourcesRead(currentId));
+  if (row.history !== undefined) await expect.poll(() => workspace.server.answered).toContain(sourcesRead(currentId));
   await frames(3);
   expect(shown()).toEqual(expected);
   // The buttons of the turn are its folds, its memory line, and its row: none of them sends a message for the author.
