@@ -89,7 +89,12 @@
 .assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed var(--faint); border-radius: var(--radius-6); }
 .assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
 .assistant-run-preview-change-box p + p { margin-top: 8px; }
-.assistant-plan { margin: 0 0 18px; padding: 0; list-style: none; }
+/* The plan of a Run that works is the last part of its turn (ADR 0149). While the view follows the end, the plan stays at
+   its place at the end, 64 px above the edge (8 px of the exchange and 56 px of the conversation), and the text that
+   the spring still moves is behind it. */
+.assistant-plan { margin: 18px 0 0; padding: 0; list-style: none; }
+.assistant-work + .assistant-plan { margin-top: 0; }
+[data-follows-end] .assistant-plan { position: sticky; bottom: 8px; background: var(--assistant-panel); }
 .assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
 .assistant-plan-mark {
   flex: none;

@@ -246,6 +246,8 @@ export function WritingAssistantPanel({
     follower.current = follow;
     // The button shows while the follow is off and the end is below (ADR 0148).
     placeEnd.current = () => {
+      // With the follow on, the plan stays at the end of the view while the spring moves the text (ADR 0149).
+      view.toggleAttribute("data-follows-end", followNewest.current);
       const below = !followNewest.current && view.scrollHeight - view.scrollTop - view.clientHeight >= 2;
       if (!below && toEndButton.current !== null && document.activeElement === toEndButton.current) {
         setFieldFocus((requests) => requests + 1);
@@ -604,7 +606,6 @@ export function WritingAssistantPanel({
                 skills={exchange.skillNames} catalog={skills} />
               {exchange.run === undefined ? null
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
-              {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
                   tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
@@ -626,6 +627,7 @@ export function WritingAssistantPanel({
                   {exchange.run === undefined || !settledRun(exchange.run) ? null
                     : <MemoryLine results={exchange.run.results ?? []} onOpen={context?.openMemoryEntry} />}
                 </>}
+              {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {(exchange.run !== undefined && answered(exchange.run)) || versionSwitch(exchange) !== undefined
                 ? <AnswerActions key={exchange.runId} sentAt={exchange.sentAt} now={now} newest={false}
                   copyable={exchange.run !== undefined && answered(exchange.run)} versions={versionSwitch(exchange)}
@@ -652,7 +654,6 @@ export function WritingAssistantPanel({
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                   : <p className="work-live" data-assistant-run-status=""><span className="work-text">
                     {PROCESSING_WORDS}</span></p>}
-              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
               {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
                 Run works keeps its rows (issue 2530). */}
               {currentRun === undefined ? null : <>
@@ -688,6 +689,9 @@ export function WritingAssistantPanel({
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               </>}
+              {/* The plan is the last part of a turn whose Run works. The end of the Run puts the row in its place in
+                one render (ADR 0149). */}
+              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
               {/* The row of the last turn of the shown path always shows. */}
               {currentTerminal || versionSwitch(current) !== undefined
                 ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
