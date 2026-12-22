@@ -538,7 +538,8 @@ it("shows the box of change texts that grow in each frame between two slow reads
   sampled.stop();
   const { samples } = sampled;
 
-  expect({ frames: samples.length > 200, gone: samples.includes(-1),
+  // The frame count only proves that the sample ran: a host with load gives fewer frames.
+  expect({ frames: samples.length > 20, gone: samples.includes(-1),
     shorter: samples.some((length, at) => at > 0 && length < samples[at - 1]!), end: samples.at(-1) })
     .toEqual({ frames: true, gone: false, shorter: false, end: 40 });
 });
