@@ -10,9 +10,9 @@ import { captureDownloads } from "../support/download-capture.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import { AUTHOR_EDITS, CHALLENGE, CHAPTER_B, CHAPTER_C, CHAPTER_D, CHAPTER_E, P, PROPOSAL, READ_B, SWITCH, UNDO, openProposals, openWorkspace,
-  VOLUME, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+  VOLUME, suggestBlockEdit, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer, type AnswerWorkspace } from "./decision-answer-fixture.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // The export of the manuscript that the author sees at the click of 导出 (#2342): the Server fixes the exported version
 // at the command, so the command goes after the end of each work that the click shows. The card is a modal dialog, so
@@ -106,17 +106,8 @@ async function startExport() {
 const WAITING = { outcome: "waiting", button: "正在导出…", sentence: "" };
 
 const ACCEPT = `POST ${P}/proposals/${PROPOSAL}/acceptances`;
-const PROPOSAL_REVISION = "018f0000-0000-7001-8000-000000000474";
-/** The one open suggestion of Chapter A: a replacement of its Block. */
 function suggest(server: Server) {
-  server.lists[CHAPTER] = PROPOSAL_REVISION;
-  const proposal = proposalFixture.proposal;
-  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(forProject({ ...proposalFixture,
-    proposal: { ...proposal, proposal_id: PROPOSAL, revision_id: PROPOSAL_REVISION, chapter_id: CHAPTER,
-      manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
-      source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
-        decision_id: "018f0000-0000-7001-8000-000000000473" },
-      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })));
+  suggestBlockEdit(server);
   // The store of the Server is unavailable (`crates/storyos-server/src/command_admission.rs`), so the tab does not know
   // the result.
   server.routes.set(ACCEPT, () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",

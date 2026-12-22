@@ -6,7 +6,7 @@ import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import { chapterCharacterCount } from "./chapter-character-count.ts";
 import { useComposerPort, type ComposerPort } from "./composer-port.ts";
 import { followEditorPlace } from "./editor-place.ts";
-import { blockEdit, MAC, pageBlock, shownFirstLine, type BlockEditKind } from "./manuscript-tiptap-adapter.ts";
+import { blockEdit, cardButtonFocused, MAC, pageBlock, shownFirstLine, type BlockEditKind } from "./manuscript-tiptap-adapter.ts";
 import { markBlock } from "./marked-block.ts";
 import { Menu, type MenuGroup, type MenuRow } from "./menu.tsx";
 import { selectedEntries, type EditorReferenceSource } from "./selection-reference-control.tsx";
@@ -207,6 +207,7 @@ export function ParagraphHandle({ editor, editable, cardShown, source, tracked }
       hide();
     };
     const keys = (event: KeyboardEvent) => {
+      if (cardButtonFocused(dom)) return;
       if (event.key === "/" && (MAC ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         if (editor.view.composing || !editor.isEditable) return;

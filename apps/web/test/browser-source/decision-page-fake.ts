@@ -163,6 +163,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const unexpected: string[] = [];
   const events: string[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
+  /** The content of each Author Edit command that the fake applies. */
+  const edits: ApplyAuthorEditRequest[] = [];
   /** The key of each Challenge request that the fake answers. */
   const challengeKeys: string[] = [];
   /** Each request that the fake gets. */
@@ -231,6 +233,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
     const operations = current.operations.map((item) => item.operation_id === operation.operation_id
       ? { ...item, candidate_text: text } : item);
+    edits.push(body);
     setCurrent({ ...current, revision_id: revised, operations,
       candidate_text: operations[0]!.candidate_text });
     if (options.holdEdits === true) await new Promise<void>((resolve) => { holds.edits.push(resolve); });
@@ -423,7 +426,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, events, state, challengeKeys, requests, rejected: () => rejected,
+  return { fetchImpl, unexpected, commands, edits, events, state, challengeKeys, requests, rejected: () => rejected,
     /** The number of decision Challenges that wait for `release`. */
     held: () => holds.decisions.length,
     release: () => { for (const resolve of holds.decisions.splice(0)) resolve(); },

@@ -572,6 +572,23 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   return true;
 }
 
+// The focus decides, and not the target of the event: with a selection in the text, Chrome gives a paste and a cut to the
+// selected text.
+export function cardButtonFocused(dom: HTMLElement): boolean {
+  const active = dom.ownerDocument.activeElement;
+  return active !== null && dom.contains(active) && active.closest(".proposal-actions button") !== null;
+}
+
+// Author Undo and the two Redo keys are not an input of the text (ADR 0125).
+const undoKey = keydownHandler({ "Mod-z": () => true, "Shift-Mod-z": () => true, "Mod-y": () => true });
+const selectAllKey = keydownHandler({ "Mod-a": () => true });
+
+function keptFromText(view: EditorView, event: Event): boolean {
+  if (!cardButtonFocused(view.dom)) return false;
+  event.preventDefault();
+  return true;
+}
+
 /** `refuse` gets the Blocks with an open candidate that a refused input names (`refusedBlocks`). */
 export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]) => void) {
   return {
@@ -637,7 +654,16 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       return true;
     },
     handleDOMEvents: {
+      keydown: (view: EditorView, event: KeyboardEvent) => {
+        if (!cardButtonFocused(view.dom) || undoKey(view, event)) return false;
+        // The select-all of the browser can give the focus to the text.
+        if (selectAllKey(view, event)) event.preventDefault();
+        return true;
+      },
+      keypress: (view: EditorView) => cardButtonFocused(view.dom),
+      paste: keptFromText,
       beforeinput: (view: EditorView, event: Event) => {
+        if (keptFromText(view, event)) return true;
         if (!(event instanceof InputEvent) || event.isComposing) return false;
         const deletion = event.inputType.startsWith("delete");
         if (!deletion && event.inputType !== "insertText") return false;
@@ -678,6 +704,7 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
         return true;
       },
       cut: (view: EditorView, event: Event) => {
+        if (keptFromText(view, event)) return true;
         if (!(event instanceof ClipboardEvent)) return false;
         event.preventDefault();
         const made = madeSelection(view);
