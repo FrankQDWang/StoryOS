@@ -1624,6 +1624,105 @@ it("gives the first focus of an open with no failure to the selected item", asyn
   await expect.poll(() => [cardShown(), shownPanel(), focusedItem()]).toEqual([true, "instruction", "instruction"]);
 });
 
+// A failure changes the section of the open card after a source link that waited for the command. The focus goes where
+// a show of the card puts it when the change of the section hides the focused element, and else it stays.
+const WITH_CHARACTER = [...ENTRIES, character(5, "林舟")];
+/** Shows 人物, selects 林舟, and clicks the source link of the part 5 with the pointer: the link has the focus. */
+async function clickCharacterSource() {
+  document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
+  await expect.poll(shownPanel).toBe("characters");
+  await expect.poll(() => document.querySelector('[data-character-name="林舟"]')).not.toBeNull();
+  document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+  const link = () => document.querySelector<HTMLElement>('[data-character-entry="5"] a[data-memory-entry-origin]');
+  await expect.poll(() => link()?.checkVisibility()).toBe(true);
+  await userEvent.click(link()!);
+  await expect.poll(() => document.activeElement === link()).toBe(true);
+}
+
+it("gives the focus to 内容 when a failed 保存 changes the open card from 人物 to 记忆", async () => {
+  const answer = held();
+  try {
+    const card = await saveWaits(fakeServer([listed(WITH_CHARACTER), listed(WITH_CHARACTER)], [], [answer.answer])
+      .fetchImpl);
+    await clickCharacterSource();
+    answer.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => [shownPanel(), fields()?.notice, focused(), caret(), card.events])
+      .toEqual(["memory", UNKNOWN, "edit-text", [3, 3, 3], []]);
+  } finally {
+    answer.give(new TypeError("Failed to fetch"));
+  }
+});
+
+it("gives the focus to 内容 when a 保存 fails after a source link of another entry in 记忆", async () => {
+  const answer = held();
+  try {
+    const card = await saveWaits(fakeServer([listed(ENTRIES), listed(ENTRIES)], [], [answer.answer]).fetchImpl);
+    await choose(3);
+    await userEvent.click(document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!);
+    answer.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => [shownPanel(), fields()?.notice, focused(), caret(), card.events])
+      .toEqual(["memory", UNKNOWN, "edit-text", [3, 3, 3], []]);
+  } finally {
+    answer.give(new TypeError("Failed to fetch"));
+  }
+});
+
+it("keeps the focus on the item that the author clicked after the source link when the 保存 fails", async () => {
+  const answer = held();
+  try {
+    const card = await saveWaits(fakeServer([listed(WITH_CHARACTER), listed(WITH_CHARACTER)], [], [answer.answer])
+      .fetchImpl);
+    await clickCharacterSource();
+    await userEvent.click(document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!);
+    await expect.poll(() => [shownPanel(), focusedItem()]).toEqual(["instruction", "instruction"]);
+    answer.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => [shownPanel(), fields()?.notice, focusedItem(), card.events])
+      .toEqual(["memory", UNKNOWN, "instruction", []]);
+  } finally {
+    answer.give(new TypeError("Failed to fetch"));
+  }
+});
+
+it("gives the focus to the item 项目指令 when its failed save changes the open card from 记忆", async () => {
+  const save = held();
+  try {
+    const server = fakeServer([listed(ENTRIES)], [], [], { instructionSaves: [save.answer] });
+    const events = await settingsPage(server.fetchImpl);
+    document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
+    type("[data-project-instruction]", "Rule.");
+    document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")!.click();
+    await expect.poll(() => server.sent.filter((item) => item.path.endsWith("/instruction")).length).toBe(1);
+    document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+    await choose(3);
+    await userEvent.click(document.querySelector<HTMLElement>('[data-memory-entry="3"] a[data-memory-entry-origin]')!);
+    save.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => [shownPanel(), document.querySelector("[data-project-instruction-outcome]")?.textContent,
+      focusedItem(), events]).toEqual(["instruction", UNKNOWN, "instruction", []]);
+  } finally {
+    save.give(new TypeError("Failed to fetch"));
+  }
+});
+
+it("gives the focus to the item 记忆 when a failed delete changes the open card from 人物", async () => {
+  const reply = held();
+  try {
+    const server = fakeServer([listed(WITH_CHARACTER)], [reply.answer]);
+    const events = await settingsPage(server.fetchImpl);
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await remove(4);
+    await closeAndWait(shownCard!);
+    await deletesSent(server, 1);
+    shownCard!.open();
+    await expect.poll(cardShown).toBe(true);
+    await clickCharacterSource();
+    reply.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => [shownPanel(), actions(4), focusedItem(), events])
+      .toEqual(["memory", ["删除", "无法删除这条记忆，请稍后再试。"], "memory", ["close card"]]);
+  } finally {
+    reply.give(new TypeError("Failed to fetch"));
+  }
+});
+
 it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {
   const answer = held();
   const server = fakeServer([listed(ENTRIES)], [], [answer.answer]);

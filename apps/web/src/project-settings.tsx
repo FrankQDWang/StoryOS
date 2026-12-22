@@ -195,6 +195,8 @@ export function ProjectSettingsCard({
   const endDraft = useRef<() => void>(undefined);
   // The entry of the open fields of 记忆.
   const [fieldsEntry, setFieldsEntry] = useState<string>();
+  // A new number after a failure changed the section of the shown card.
+  const [sectionFocus, setSectionFocus] = useState(0);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -321,12 +323,20 @@ export function ProjectSettingsCard({
     if (failedAt !== undefined) {
       // An open after the close ended the close: the author reads the section of their choice.
       if (held.target.kind === "source" || !shown) setSection(failedAt);
+      if (held.target.kind === "source" && shown) setSectionFocus((count) => count + 1);
       if (held.target.kind === "close" && !shown) onShowAgain();
     } else if (held.target.kind === "source") {
       if (hasUnsaved) setLeaving(held.target);
       else open(held.target.source);
     }
   }, [held, commandWaits, saveFailures, bodyFailures, memory.failed, hasUnsaved]);
+  // A focus that the change of the section hid goes where a show of the card puts it.
+  useEffect(() => {
+    const card = body.current?.closest("dialog");
+    const focus = document.activeElement;
+    if (sectionFocus === 0 || card == null || (card.contains(focus) && focus?.checkVisibility() === true)) return;
+    card.querySelector<HTMLElement>("[data-card-focus]")?.focus();
+  }, [sectionFocus]);
   useEffect(() => {
     if (!hasUnsaved) return;
     dropped.current = false;
