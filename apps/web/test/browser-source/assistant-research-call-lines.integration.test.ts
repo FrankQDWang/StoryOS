@@ -4,6 +4,9 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
+import type {
+  AgentRunResultInspect, ProseChangeLocationInspect, ToolCallInspect, UnknownResearchCallInspect,
+} from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ShownRun } from "../../src/assistant-run-outcome.ts";
 import { resultText } from "../../src/assistant-request-record.ts";
 import { seedProseRequest } from "./assistant-panel-harness.ts";
@@ -25,23 +28,24 @@ const PROPOSAL_SENTENCE = "这次修改涉及 1 个章节、1 处文字，具体
 const SENTENCES = ["可能已联网搜索，但没有收到结果：harbour log of 1890", "可能已阅读，但没有收到结果：https://example.org/log",
   "有一次联网检索没有完成。", PROPOSAL_SENTENCE];
 const ANSWER = "High water was at 10.42.";
-const changeLocation = { chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
+const changeLocation: ProseChangeLocationInspect = { chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
   candidate_text: "The tide rose at ten.", explanation: "Keep the narrator voice.", current: null,
   outcome: { kind: "opened", proposal_id: PROPOSAL, operation_id: id(0xc99), revision_id: id(0xc9a),
     validation_receipt_id: id(0xc9b) } };
-const proposal = { kind: "proposal", decision_id: id(0xc9c), proposal_id: PROPOSAL, locations: [changeLocation] };
-const answer = { kind: "answer", decision_id: DECISION, text: ANSWER };
-const memory = { kind: "memory_write", decision_id: DECISION, action: "create", memory_entry_id: id(0xd61),
+const proposal: AgentRunResultInspect = { kind: "proposal", decision_id: id(0xc9c), proposal_id: PROPOSAL, locations: [changeLocation] };
+const answer: AgentRunResultInspect = { kind: "answer", decision_id: DECISION, text: ANSWER };
+const memory: AgentRunResultInspect = { kind: "memory_write", decision_id: DECISION, action: "create", memory_entry_id: id(0xd61),
   entry_type: "foreshadowing", title: "铜铃", current: true };
 
-const unknown = [{ kind: "search", query: "harbour log of 1890", outcome: "unknown" },
+const unknown: ToolCallInspect[] = [{ kind: "search", query: "harbour log of 1890", outcome: "unknown" },
   { kind: "page_read", urls: ["https://example.org/log"], outcome: "unknown" }];
-const unknown_calls = unknown.map((call, index) => ({ ...sourcesFixture.unknown_calls[0]!, call, decision_id: REQUEST,
-  tool_call_id: id(0xd90 + index) }));
+const unknown_calls = unknown.map((call, index): UnknownResearchCallInspect => ({ call, decision_id: REQUEST,
+  tool_call_id: id(0xd90 + index), late_result: false }));
 const artifactOf = (runId: string) => runId.replace(/.{4}$/u, (tail) => `9${tail.slice(1)}`);
 
 /** The Decisions of the read, by the last request of the Run. */
-const decisions = {
+const decisions: Record<"calls" | "later" | "answer" | "proposal" | "synthesis" | "refused" | "none",
+  ShownRun["decision"]> = {
   // The request of the calls is the last request.
   calls: { kind: "tool_request", decision_id: REQUEST,
     calls: [...unknown, { kind: "search", query: "tide table", outcome: "failed" }] },
@@ -51,19 +55,23 @@ const decisions = {
   proposal: { kind: "prose_change", decision_id: proposal.decision_id, selected: true, text: ANSWER, producer_input: "[]",
     locations: [changeLocation], continuation: { kind: "absent" }, authoritative: false,
     opened_proposal: { kind: "present", proposal_id: PROPOSAL } },
-  synthesis: { kind: "research_synthesis", decision_id: DECISION },
+  synthesis: { kind: "research_synthesis", decision_id: DECISION, selected: true, research_artifact_id: artifactFixture.artifact.research_artifact_id,
+    continuation: { kind: "absent" } },
   refused: { kind: "execution_refused", capability: "destination_refused" },
   none: { kind: "absent" },
 };
-type Result = typeof proposal | typeof answer | typeof memory | "artifact";
-type State = { status: "claimed" | "cancelled" | "completed" | "refused"; decision: keyof typeof decisions;
+type Result = AgentRunResultInspect | "artifact";
+type State = { status: ShownRun["status"]; decision: keyof typeof decisions;
   results?: Result[]; artifactRead?: "fails" };
 
-function runOf(runId: string, { status, decision, results = [] }: State) {
+function runOf(runId: string, { status, decision, results = [] }: State)
+  : Omit<typeof agentRunFixture, keyof ShownRun> & ShownRun {
   const artifact = { research_artifact_id: artifactOf(runId) };
+  const last = decisions[decision];
   return { ...agentRunFixture, project_scope: scope, run_id: runId, status, unknown_calls,
-    decision: { ...decisions[decision], ...decision === "synthesis" ? artifact : {} },
-    results: results.map((result) => result === "artifact"
+    unknown_create_successor: { kind: "absent" },
+    decision: last.kind === "research_synthesis" ? { ...last, ...artifact } : last,
+    results: results.map((result): AgentRunResultInspect => result === "artifact"
       ? { kind: "research_artifact", decision_id: DECISION, ...artifact } : result) };
 }
 
@@ -72,7 +80,7 @@ function runOf(runId: string, { status, decision, results = [] }: State) {
 async function openTurns(row: number, state: State) {
   const current = runOf(id(0x1a00 + 2 * row), state);
   // The result text that the page keeps for the history turn.
-  const result = resultText(current as unknown as ShownRun);
+  const result = resultText(current);
   const history = state.status === "claimed" ? undefined : runOf(id(0x1a01 + 2 * row), state);
   const runs = history === undefined ? [current] : [current, history];
   const sources = { snapshots: [], gaps: [], unknown_calls };
