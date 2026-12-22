@@ -113,7 +113,7 @@ it("shows the plan below the work and its live line while the Run works, and no 
   try {
     const status = shown.current()?.querySelector("[data-assistant-run-status]");
     const working = [shownPlan(shown.current()),
-      status?.closest("[data-assistant-work]")?.nextElementSibling?.hasAttribute("data-assistant-plan"),
+      status?.closest("[data-assistant-work]")?.nextElementSibling?.firstElementChild?.hasAttribute("data-assistant-plan"),
       shown.current()?.querySelectorAll("[data-assistant-plan] :is(a, button, input, [tabindex])").length];
     await shown.next();
     const ended = [shownPlan(shown.current()), shown.current()?.querySelector("[data-assistant-run-status]") ?? null,
