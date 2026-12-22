@@ -329,9 +329,25 @@ async fn a_held_block_of_the_current_chapter_gives_not_opened() {
     );
 }
 
-/// Issue 2527: a call changes a Block that an open candidate of an earlier Run holds, and a free
-/// Block. The Proposal opens for the free Block, and the result of the call tells the model which
-/// change did not open and why, with no block id.
+/// The result of the `propose_edit` call of `run_id`, and the reasons of the refused locations of
+/// its opening.
+async fn result_and_reasons(admin: &Client, run_id: &str) -> (Vec<Value>, Vec<Value>) {
+    let reasons = (admin.query(
+        "SELECT jsonb_path_query_array(payload, '$.proposed_edit.locations[*].outcome.reason')::text
+           FROM storyos.model_attempts WHERE run_id = $1::text::uuid AND payload ? 'proposed_edit'",
+        &[&run_id],
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).unwrap())
+    .collect();
+    (propose_edit_calls(admin, run_id).await, reasons)
+}
+
+/// Issue 2527: a call changes a free Block, then a Block that an open candidate of an earlier Run
+/// holds. The Proposal opens for the free Block, and the result of the call tells the model which
+/// change did not open and why, by its place in `changes` and with no block id.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_result_of_a_proposal_names_the_change_that_a_held_block_refused() {
@@ -341,31 +357,62 @@ async fn the_result_of_a_proposal_names_the_change_that_a_held_block_refused() {
     let a = fixture.blocks(&admin, &fixture.chapter_a).await;
     let first = (fixture.run(&store, "d62", &format!("SCRIPT:propose_block {}", a[0]))).await;
     complete(&store, &admin, &fixture.scope, &first).await;
-    let message = format!("SCRIPT:propose_block {} {}", a[0], a[1]);
+    let message = format!("SCRIPT:propose_block {} {}", a[1], a[0]);
     let second = fixture.run(&store, "d63", &message).await;
     complete(&store, &admin, &fixture.scope, &second).await;
-    let reasons: Vec<Value> = (admin.query(
-        "SELECT jsonb_path_query_array(payload, '$.proposed_edit.locations[*].outcome.reason')::text
-           FROM storyos.model_attempts WHERE run_id = $1::text::uuid AND payload ? 'proposed_edit'",
-        &[&second],
-    ))
-    .await
-    .unwrap()
-    .iter()
-    .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).unwrap())
-    .collect();
-    let refused = storyos_core::LocationRefusal::ConflictingReservation;
 
     assert_eq!(
-        (propose_edit_calls(&admin, &second).await, reasons),
+        result_and_reasons(&admin, &second).await,
         (
             vec![json!([
                 0,
                 "settled",
                 null,
-                storyos_core::opened_proposal_result(&[(1, Some(refused)), (2, None)])
+                "StoryOS opened the Proposal of change 1 of this call, and it waits for the decision \
+                 of the author. StoryOS did not open the other changes, and the author has no \
+                 suggestion for them: change 2 because the paragraph has an open change."
             ])],
             vec![json!(["conflicting_reservation"])]
+        )
+    );
+}
+
+/// Issue 2527, the group case: the author asks for a bundle, and the call changes a held Block
+/// and a free Block of Chapter A, and a Block of Fog. The group of Chapter A does not open, and the
+/// Proposal opens for Fog.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_bundle_of_one_chapter_does_not_open_when_one_of_its_changes_is_refused() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "d64", 0xd650).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let first = (fixture.run(&store, "d66", &format!("SCRIPT:propose_block {}", a[0]))).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let message = format!(
+        "SCRIPT:read_chapter 2\nChange them as a bundle.\nSCRIPT:propose_block {} {} {}:{}",
+        a[0], a[1], fixture.fog, fog[0]
+    );
+    let second = fixture.run(&store, "d67", &message).await;
+    complete(&store, &admin, &fixture.scope, &second).await;
+
+    assert_eq!(
+        result_and_reasons(&admin, &second).await,
+        (
+            vec![json!([
+                1,
+                "settled",
+                null,
+                "StoryOS opened the Proposal of change 3 of this call, and it waits for the decision \
+                 of the author. StoryOS did not open the other changes, and the author has no \
+                 suggestion for them: change 1 because the paragraph has an open change; change 2 \
+                 because a paragraph of its group did not open."
+            ])],
+            vec![json!([
+                "conflicting_reservation",
+                "group_precondition_failed"
+            ])]
         )
     );
 }

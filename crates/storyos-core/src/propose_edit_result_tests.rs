@@ -1,5 +1,14 @@
 use super::*;
-use crate::TOOL_RESULT_TEXT_MAX_BYTES;
+use LocationRefusal::*;
+
+const REFUSALS: [LocationRefusal; 6] = [
+    ConflictingReservation,
+    ChangedHead,
+    UnavailableTarget,
+    StaleCandidate,
+    GroupPreconditionFailed,
+    Other,
+];
 
 #[test]
 fn a_call_with_no_refused_change_gets_the_result_of_today() {
@@ -10,8 +19,21 @@ fn a_call_with_no_refused_change_gets_the_result_of_today() {
 }
 
 #[test]
+fn each_stored_reason_has_its_refusal() {
+    let reasons = [
+        "conflicting_reservation",
+        "changed_head",
+        "unavailable_target",
+        "stale_candidate",
+        "group_precondition_failed",
+        "wrong_scope",
+    ];
+
+    assert_eq!(reasons.map(LocationRefusal::of_reason), REFUSALS);
+}
+
+#[test]
 fn the_result_names_each_refused_change_by_its_place_grouped_by_reason() {
-    use LocationRefusal::*;
     let places = [
         (1, None),
         (2, Some(ChangedHead)),
@@ -23,26 +45,53 @@ fn the_result_names_each_refused_change_by_its_place_grouped_by_reason() {
 
     assert_eq!(
         opened_proposal_result(&places),
-        "StoryOS opened the Proposal of changes 1, 4, and 6 of this call, and the Proposal waits \
-         for the decision of the author. StoryOS did not open changes 3 and 5, because the \
-         paragraph has an open change that waits for the decision of the author. StoryOS did not \
-         open change 2, because the Chapter changed after this request read it. Do not say that \
-         these changes were made. In your answer, tell the author in plain words which changes \
-         StoryOS did not make and why. This Run cannot open another Proposal, so do not call \
-         propose_edit again."
+        "StoryOS opened the Proposal of changes 1, 4, and 6 of this call, and it waits for the \
+         decision of the author. StoryOS did not open the other changes, and the author has no \
+         suggestion for them: changes 3 and 5 because the paragraph has an open change; change 2 \
+         because the Chapter of the paragraph changed."
     );
 }
 
 #[test]
-fn the_result_of_many_refused_changes_stays_under_the_result_limit() {
-    let places: Vec<_> = (1..=2001)
-        .map(|place| {
-            (
-                place,
-                (place > 1).then_some(LocationRefusal::UnavailableTarget),
-            )
-        })
+fn a_result_longer_than_the_limit_gives_the_count_of_each_group() {
+    let places: Vec<_> = (1..=120)
+        .map(|place| (place, (place > 20).then_some(UnavailableTarget)))
         .collect();
 
-    assert!(opened_proposal_result(&places).len() < TOOL_RESULT_TEXT_MAX_BYTES / 16);
+    assert_eq!(
+        opened_proposal_result(&places),
+        "StoryOS opened the Proposal of 20 changes of this call, and it waits for the decision of \
+         the author. StoryOS did not open the other changes, and the author has no suggestion for \
+         them: 100 because the paragraph is not in its Chapter."
+    );
+}
+
+/// Each mix of the refusals, with few and with many changes, fits in the result limit of the
+/// ToolSpec of `propose_edit` (512 bytes).
+#[test]
+fn the_result_of_each_mix_of_refusals_fits_in_the_limit_of_the_tool_spec() {
+    let mut longest = 0;
+    for mix in 1..1_u32 << REFUSALS.len() {
+        let mixed: Vec<LocationRefusal> = (REFUSALS.iter().enumerate())
+            .filter(|(bit, _)| mix & (1 << bit) != 0)
+            .map(|(_, &refusal)| refusal)
+            .collect();
+        // The mix of all six reasons has the longest count form, also with 6 digits in each count.
+        let most = if mixed.len() == REFUSALS.len() {
+            600_001
+        } else {
+            2001
+        };
+        for count in [mixed.len() + 1, most] {
+            let places: Vec<_> = (1..=count)
+                .map(|place| (place, (place > 1).then(|| mixed[place % mixed.len()])))
+                .collect();
+            longest = longest.max(opened_proposal_result(&places).len());
+        }
+    }
+
+    assert!(
+        longest <= PROPOSE_EDIT_TOOL_SPEC.result_text_max_bytes,
+        "{longest}"
+    );
 }

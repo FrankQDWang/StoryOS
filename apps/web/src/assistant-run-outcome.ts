@@ -187,7 +187,7 @@ export function runNotes(run: ShownRun): { stored: number; texts: string[] } {
 /**
  * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
  * answer text, a change text, or a Work Note of its Run Preview at its place among the notes of the Run. A text that
- * `keptRun` keeps from an earlier read is not new, and a note that only went into the Run Timeline is not new.
+ * `keptRun` keeps from an earlier read (a decision) is not new, and a note that only went into the Run Timeline is not new.
  */
 export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
   if (settledRun(result)) return false;
@@ -222,10 +222,8 @@ export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, res
 
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no Decision yet, so while the Run
- * works, a read with no Decision keeps the Decision that the panel shows (ADR 0109). The texts of the Run Preview are
- * only those of `result` (issues 2524 and 2527): the Server gives the change texts until the read whose Decision shows
- * their Proposal, and none of a refused call, and it gives the answer text of a response only while it has no function
- * call.
+ * works, a read with no Decision keeps the Decision that the panel shows. The texts of the Run Preview are only those
+ * of `result`, by the rules of ADR 0109 (the change texts) and ADR 0142 (the answer text).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;

@@ -128,7 +128,7 @@ fn plan(name: &'static str) -> Planned {
 /// decision, a successor that is a closing request, a Retrieve of another reference, an Abort, a
 /// claimed attempt, or a route that is not current or has no endpoint, bounds, or credential
 /// reference (ADR 0097).
-fn request_name(request: &DestinationRequest) -> Option<&'static str> {
+pub(super) fn request_name(request: &DestinationRequest) -> Option<&'static str> {
     let (name, route, attempt) = match request {
         DestinationRequest::Create(create) if create.purpose == CreatePurpose::Decision => (
             match (create.successor_of.is_some(), create.tool_choice) {

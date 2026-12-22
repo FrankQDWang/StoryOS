@@ -1,14 +1,14 @@
 //! The change texts of the Run Preview in each read between the commits of a request with a
-//! `propose_edit` call (issue 2527). Test prefixes `e82`, `e84`, and `e86`.
+//! `propose_edit` call (issue 2527). Test prefixes `e82`, `e84`, `e86`, `e88`, and `e89`.
 
 use std::sync::Mutex;
 
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CacheUse,
-    DestinationRequest, DispatchRecord, ModelDispatchStore, ModelProviderAdapter, ModelResponse,
-    ModelStreamSink, ModelUsage, NextDispatchWork, NoContractFaults, Observation,
-    PreDispatchRefusal, PreparedRequest, ProjectScope, StreamControl, ToolDispatchStore,
-    WirePayloadProjection, complete_agent_run,
+    DestinationRequest, DispatchRecord, EditorSessionStore, ModelDispatchStore,
+    ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, NextDispatchWork,
+    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
+    StreamControl, ToolDispatchStore, WirePayloadProjection, complete_agent_run,
 };
 use storyos_core::{
     AGENT_PLAN_REGISTRATION, DeploymentDestination, ModelAdapter, NativeStreamItem,
@@ -18,8 +18,10 @@ use storyos_core::{
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{finish_item, propose_edit_item};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::chapter_list_context::replace_text;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
+use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 /// The kind of the Decision of one Run read, and the change texts of its Run Preview.
 type Read = (&'static str, Option<Vec<String>>);
@@ -32,8 +34,11 @@ const SECOND: &str = "Wind hit the roof.";
 enum Calls {
     /// One call that changes the declared target.
     Opens,
-    /// One call that changes a block that the Run did not get.
+    /// One call that changes a block that the Run did not get: the Decision refuses it.
     Refused,
+    /// One call that changes the declared target, and an Author Edit moves the head of its Chapter
+    /// after the Decision is stored: the open refuses it.
+    MovedHead,
     /// A call that changes the declared target, then a second call of the same response.
     Two,
 }
@@ -66,9 +71,9 @@ fn projection() -> WirePayloadProjection {
     }
 }
 
-/// The route of the request after the first one: it reads the Run in `prepare`, when the next
-/// attempt exists and has no item, and again after the first item of its `finish` response. Then
-/// the Run completes.
+/// The route of the request after the first one: it reads the Run when its exchange starts, when
+/// the next attempt exists and has no item, and again after the first item of its `finish`
+/// response. Then the Run completes. It answers only a request that the real route answers.
 struct LaterRequest<'a> {
     store: &'a PostgresProjectReader,
     scope: ProjectScope,
@@ -84,11 +89,9 @@ impl ModelProviderAdapter for LaterRequest<'_> {
         &self,
         request: &DestinationRequest,
     ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
-        let DestinationRequest::Create(_) = request else {
+        if super::tests::request_name(request).is_none() {
             return Err(PreDispatchRefusal::UnsupportedRequest);
-        };
-        let resolved = read(self.store, &self.scope, &self.run_id).await;
-        self.reads.lock().unwrap().push(resolved);
+        }
         Ok(PreparedRequest {
             projection: projection(),
             prepared: (),
@@ -96,6 +99,8 @@ impl ModelProviderAdapter for LaterRequest<'_> {
     }
 
     async fn exchange(&self, (): (), sink: &mut impl ModelStreamSink) -> Observation {
+        let next = read(self.store, &self.scope, &self.run_id).await;
+        self.reads.lock().unwrap().push(next);
         let item = finish_item("call_finish");
         let written = NativeStreamItem {
             state: StreamItemState::Provisional,
@@ -115,14 +120,22 @@ impl ModelProviderAdapter for LaterRequest<'_> {
 }
 
 /// The reads of a Run whose first response has `calls`: R1 while the first response streams, R2
-/// after the commit of its Decision, R3 after the commit of its calls, R4a when the next attempt
-/// exists, and R4 while the next request streams.
+/// after the commit of its Decision, R3 after the commit of its calls, R4a when the next exchange
+/// starts, and R4 while the next response streams.
 async fn reads_of_a_propose_edit_request(lead: &str, calls: Calls) -> [Read; 5] {
     let (store, admin) = stores().await;
     let destination = DeploymentDestination::VolcengineAgentPlan {
         qualification_authorization: None,
     };
     let (scope, _, run_id) = queued_run(&store, lead, destination).await;
+    // The Author Edit of the moved head needs an editor session, which opens before the claim.
+    let session = if let Calls::MovedHead = calls {
+        let request = open_session_request(&store, &scope, "e891").await;
+        store.create_editor_session(&request).await.unwrap();
+        Some(request.editor_session_id.as_ref().to_owned())
+    } else {
+        None
+    };
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let adapters = &[ModelAdapter::VolcengineAgentPlanResponses];
     let NextDispatchWork::Request(request) =
@@ -145,7 +158,9 @@ async fn reads_of_a_propose_edit_request(lead: &str, calls: Calls) -> [Read; 5] 
     };
     let target = create.declared_targets[0].block_id.clone();
     let items = match calls {
-        Calls::Opens => vec![propose_edit_item("call_edit", &change(&target, FIRST))],
+        Calls::Opens | Calls::MovedHead => {
+            vec![propose_edit_item("call_edit", &change(&target, FIRST))]
+        }
         Calls::Refused => vec![propose_edit_item(
             "call_edit",
             &change("00000000-0000-7000-8000-000000000000", FIRST),
@@ -187,6 +202,12 @@ async fn reads_of_a_propose_edit_request(lead: &str, calls: Calls) -> [Read; 5] 
         .await
         .unwrap();
     let stored = read(&store, &scope, &run_id).await;
+    if let Some(session) = &session {
+        let edit = (session.as_str(), 1, "e892");
+        let chapter = &create.declared_targets[0].chapter_id;
+        let edit = replace_text(&store, &admin, &scope, edit, chapter, (0, "Mist. ")).await;
+        store.apply_author_edit(&edit).await.unwrap();
+    }
     // A Host call has no remote work, so the first look runs each call of the Decision.
     assert!(store.next_tool_call(&claim).await.unwrap().is_none());
     let resolved = read(&store, &scope, &run_id).await;
@@ -227,8 +248,8 @@ async fn the_change_texts_stay_until_the_read_that_shows_their_proposal() {
     );
 }
 
-/// Case C: the change texts of a call that StoryOS refuses go in the read in which the refusal is
-/// stored.
+/// Case C at the Decision: the change texts of a call that the Decision refuses go in the read in
+/// which the Decision is stored.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_change_texts_of_a_refused_call_go_in_the_read_of_its_refusal() {
@@ -239,6 +260,25 @@ async fn the_change_texts_of_a_refused_call_go_in_the_read_of_its_refusal() {
         [
             ("absent", texts(FIRST)),
             ("tool_request", None),
+            ("tool_request", None),
+            ("absent", None),
+            ("absent", None),
+        ]
+    );
+}
+
+/// Case C at the open: the open refuses the call after its Decision is stored, so the change
+/// texts go in the read in which the refusal of the open is stored.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_change_texts_of_a_call_that_the_open_refuses_go_in_the_read_of_its_refusal() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+
+    assert_eq!(
+        reads_of_a_propose_edit_request("e88", Calls::MovedHead).await,
+        [
+            ("absent", texts(FIRST)),
+            ("tool_request", texts(FIRST)),
             ("tool_request", None),
             ("absent", None),
             ("absent", None),

@@ -8,7 +8,8 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunPreview {
     pub answer_text: Option<String>,
-    /// The text of each started `candidate_text` of the newest `propose_edit` call, in item order.
+    /// The text of each started `candidate_text` of one `propose_edit` call by the rule of ADR
+    /// 0109, in item order.
     pub change_texts: Option<Vec<String>>,
     /// The started Work Note of each function call that is not stored, in the order of the calls
     /// (ADR 0144, issue 2524). A call with no note gives none.

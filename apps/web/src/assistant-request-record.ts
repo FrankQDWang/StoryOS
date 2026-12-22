@@ -915,8 +915,8 @@ export function createAssistantRequestRecord({
    * them.
    */
   const applyAnswer = (result: GetAgentRunResponse, from: Mark): void => {
-    // Between two steps of a Run, a read has no decision and no text of the next step yet. A send and the open of a
-    // Conversation clear the shown Run, so the kept decision and text are always of this Run. A sentence of the
+    // Between two steps of a Run, a read has no decision of the next step yet. A send and the open of a Conversation
+    // clear the shown Run, so the kept decision is always of this Run. A sentence of the
     // follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
     const run = keptRun(state.run, result);
     // The read replaces the Run of a branch view, so no older copy stays.

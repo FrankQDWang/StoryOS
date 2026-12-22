@@ -104,10 +104,9 @@ it("shows the groups of one turn through its events, after a reload, and after t
     .toEqual({ noStep: { live: [null] }, working: null, order: ANSWER, unexpected: [] });
 });
 
-// No status line shows above a text that grows. At the next request of the Run, the panel keeps the change texts of the
-// earlier request (ADR 0109), and with no step that works, `正在处理…` shows above them. An answer text that the read
-// does not give is not an answer, so it goes (issue 2524).
-it("shows no line above a text that grows, and `正在处理…` above a kept text of an earlier request", async () => {
+// No status line shows above a text that grows. At the next request of the Run, the read has no text, so the texts of
+// the earlier request go (ADR 0109), and with no step that works, `正在处理…` shows.
+it("shows no line above a text that grows, and `正在处理…` when the next request has no text", async () => {
   const { give } = await sendMessage();
   give({ run_preview: { answer_text: "我先改第一句。", change_texts: ["雨停了。"] } });
   await expect.poll(() => turn()?.querySelector(".assistant-run-preview-answer")?.textContent).toBe("我先改第一句。");
@@ -117,7 +116,7 @@ it("shows no line above a text that grows, and `正在处理…` above a kept te
   await expect.poll(processing).toBe("正在处理…");
 
   expect([growing, turn()?.querySelector(".assistant-run-preview-answer")?.textContent ?? null,
-    turn()?.querySelector("[data-run-preview-change]")?.textContent]).toEqual([null, null, "雨停了。"]);
+    turn()?.querySelector("[data-run-preview-change]")?.textContent ?? null]).toEqual([null, null, null]);
 });
 
 // The key of a group comes from its first step before the filter of the end, so a group stays open when its first
