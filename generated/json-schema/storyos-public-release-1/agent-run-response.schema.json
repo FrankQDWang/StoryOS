@@ -2964,6 +2964,42 @@
             "urls"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `propose_edit` call. It is `done` only when it opened or revised a Proposal.",
+          "properties": {
+            "kind": {
+              "const": "change_proposal",
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `submit_research` call. It is `done` only when it recorded a Research Artifact.",
+          "properties": {
+            "kind": {
+              "const": "research_result",
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state"
+          ],
+          "type": "object"
         }
       ]
     },

@@ -280,14 +280,16 @@ it.each([
   await until(() => first.panel.host.textContent?.includes(text) === true);
   // The text of the event grows at the pace of the page (ADR 0145), and a text at the load shows at once.
   await act(async () => { await vi.waitUntil(() => !pacedTextMoves(), { timeout: 5_000, interval: 16 }); });
-  const fromEvent = first.panel.host.innerHTML;
+  // React gives each mount other identities for `useId`.
+  const shown = (panel: { host: HTMLElement }) => panel.host.innerHTML.replace(/_r_\w+_/gu, "_r_");
+  const fromEvent = shown(first.panel);
   await first.close();
   const byRead = fakeServer({ [RUN_READ]: [ok(body)] });
   const second = await mount(byRead);
 
   await until(() => second.panel.host.textContent?.includes(text) === true);
 
-  expect({ fromRead: second.panel.host.innerHTML, unexpected: [...byEvent.unexpected, ...byRead.unexpected] })
+  expect({ fromRead: shown(second.panel), unexpected: [...byEvent.unexpected, ...byRead.unexpected] })
     .toEqual({ fromRead: fromEvent, unexpected: [] });
 });
 

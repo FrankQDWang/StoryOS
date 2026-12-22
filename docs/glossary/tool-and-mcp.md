@@ -53,7 +53,7 @@ An Operational Record for one requested invocation of an exact Tool Registration
 _Avoid_: Tool result, Artifact, Approval, model message
 
 **Tool Use**:
-One line of the assistant panel for one `dispatched` or `settled` ToolCall of a Run that reads the manuscript or Agent Memory, loads a Skill, or uses a web Tool. It names the object of the call in product words, and when it is done it has the facts of its result, for example the title of a Chapter or the count of the matches, and never a result text ([ADR 0119](../adr/0119-show-each-tool-use-of-a-run-in-the-assistant-panel-while-it-works.md)).
+One line of the assistant panel for one `dispatched` or `settled` ToolCall of a Run that reads the manuscript or Agent Memory, loads a Skill, uses a web Tool, makes a Proposal (`propose_edit`), or records a Research Artifact (`submit_research`). It names the object of the call in product words, and when it is done it has the facts of its result, for example the title of a Chapter or the count of the matches, and never a result text ([ADR 0119](../adr/0119-show-each-tool-use-of-a-run-in-the-assistant-panel-while-it-works.md)).
 _Avoid_: step, RunStep, Run Event, manuscript use
 
 **Tool Result Continuation**:

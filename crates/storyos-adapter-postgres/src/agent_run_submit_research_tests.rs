@@ -6,7 +6,7 @@ use storyos_application::{
 };
 use storyos_core::{
     Citation, FINISH_DOES_NOT_COUNT_RESULT, RESEARCH_RECORDED_RESULT, ResearchClaim,
-    ResearchSynthesis, SubmitResearchRefusal, SynthesisRefusal,
+    ResearchSynthesis, SubmitResearchRefusal, SynthesisRefusal, ToolUse, ToolUseState,
 };
 
 use crate::shared_tests::agent_run_submit_research::research_project;
@@ -219,6 +219,8 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
     );
 }
 
+/// The Run Timeline has the step of a research result only for a call that recorded an Artifact,
+/// after the step of the web call before it (issue 2547).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
@@ -318,8 +320,20 @@ async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
     let mut want = Vec::new();
     for (prefix, message, text, facts) in cases {
         let run_id = project.settle(prefix, &message, text).await;
-        observed.push(project.facts(&run_id).await);
-        want.push(facts);
+        let recorded = facts["artifacts"].as_array().map_or(0, Vec::len);
+        observed.push((
+            project.facts(&run_id).await,
+            project.steps_after_the_web_call(&run_id).await,
+        ));
+        want.push((
+            facts,
+            vec![
+                ToolUse::ResearchResult {
+                    state: ToolUseState::Done
+                };
+                recorded
+            ],
+        ));
     }
 
     assert_eq!(observed, want);

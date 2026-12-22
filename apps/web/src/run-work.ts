@@ -66,6 +66,10 @@ function toolUseWords(use: ToolUseInspect): string {
       return working ? `正在网上搜索「${use.query}」` : `网上搜索了「${use.query}」`;
     case "web_fetch":
       return working ? `正在打开网页「${hosts(use.urls)}」` : `打开了网页「${hosts(use.urls)}」`;
+    case "change_proposal":
+      return working ? "正在写修改建议" : "写了修改建议";
+    case "research_result":
+      return working ? "正在整理研究结果" : "整理了研究结果";
   }
 }
 
@@ -113,7 +117,7 @@ type TimelinePart = WorkStep | WorkNote | { kind: "input"; input: AgentRunSteeri
 /** Each kind of Tool Use that this client shows. */
 const TOOL_USE_KINDS: Record<ToolUseInspect["kind"], true> = {
   chapter_read: true, keyword_search: true, hybrid_search: true, memory_read: true, memory_search: true,
-  skill_load: true, web_search: true, web_fetch: true,
+  skill_load: true, web_search: true, web_fetch: true, change_proposal: true, research_result: true,
 };
 const known = (use: ToolUseInspect) => Object.hasOwn(TOOL_USE_KINDS, use.kind);
 
