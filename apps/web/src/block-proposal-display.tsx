@@ -1188,7 +1188,8 @@ export function BlockProposalDisplay({
     // A click during a decision opens no wait: nothing would close that wait.
     if (busy()) return;
     const pending = pendingWithdrawals.includes(target.proposalId);
-    if (!pending && editorProps.writing?.hasIncompleteInput()) {
+    const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
+    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()) {
       notSent(target.proposalId, clickControl(target.proposalId), "请先完成当前输入。");
       return;
     }
@@ -1199,7 +1200,7 @@ export function BlockProposalDisplay({
         lastClicks.current.get(target.proposalId) ?? 0, displayed, call.wait, "withdrawEligible"),
       takeAway: (proposalId) => takeAway({ proposalId, revisionIds: revisionsAtClick(target), operationIds: "*" }),
       busy: busy(), displayedRevisionId: displayed?.revision_id,
-      eligible: projection?.withdrawEligible === true && !changedSincePress(target), sessionReady: sessionReady(),
+      eligible, sessionReady: sessionReady(),
     });
   };
   const retryWithdraw = (proposalId: string) => {

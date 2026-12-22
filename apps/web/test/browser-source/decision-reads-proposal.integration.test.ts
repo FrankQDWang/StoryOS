@@ -6,7 +6,7 @@ import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, openWorkspace, suggestBlockEdit, 
   from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
 import { accepted, rejected } from "./decision-page-fake.ts";
-import { SECOND_BLOCK, type Proposal } from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, unsaved, type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Part (b) of issue 2541: a click while the page does not have the current Proposal Revision shows its result at once,
@@ -34,13 +34,6 @@ async function clickThatReads(view: View, control: (typeof DECISIONS)[number]) {
   expect({ card: view.card(), decided: view.decided, challenges: view.fake.challengeKeys })
     .toEqual({ card: null, decided: [], challenges: [] });
   return () => view.fake.requests.slice(from).filter(isRead).length;
-}
-const views = new WeakMap<object, object>();
-/** The snapshot of a controller whose save did not end. */
-function unsaved<Snapshot extends { projection: object }>(snapshot: Snapshot): Snapshot {
-  const made = views.get(snapshot) ?? { ...snapshot, projection: { ...snapshot.projection, save_state: "saving" } };
-  views.set(snapshot, made);
-  return made as Snapshot;
 }
 /** No command went, and the card shows again with `sentence`. */
 async function notSent(view: View, sentence: string) {

@@ -190,3 +190,11 @@ export function journalTransactions(workspace: EditorReadyState) {
     },
   };
 }
+
+const views = new WeakMap<object, object>();
+/** The snapshot of a writing controller whose save did not end: the same object for the same snapshot. */
+export function unsaved<Snapshot extends { projection: object }>(snapshot: Snapshot): Snapshot {
+  const made = views.get(snapshot) ?? { ...snapshot, projection: { ...snapshot.projection, save_state: "saving" } };
+  views.set(snapshot, made);
+  return made as Snapshot;
+}

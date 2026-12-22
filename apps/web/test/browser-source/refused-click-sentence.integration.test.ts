@@ -9,7 +9,7 @@ import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
 import { COMMANDS, accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, openBlocksWorkspace, page, renderTab, stored, withActEnvironment,
-  type Proposal } from "./proposal-display-harness.ts";
+  unsaved, type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #2190: the status line of a Proposal shows the sentence of a refused decision click and of a failed copy. The
@@ -541,12 +541,14 @@ it.each([
   const first = candidateFor(workspace);
   const second = secondRecoveryConflict(workspace);
   // The fake decides only for its first Proposal: here the second Proposal, which gets the Withdrawal.
-  const transport = transportFor(workspace, second, [withdrawn({ kind: "resolved" })], [first], "503");
+  const transport = transportFor(workspace, second, [withdrawn({ kind: "resolved" })], [first]);
+  // A Withdrawal also waits for the save (#2541), so the save ends before it.
+  let saved = false;
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
-      await typeInParagraph(tab.host);
       await userEvent.click(await controlOf(tab.host, first, "接受"));
       await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
+      saved = true;
       transport.control.hold = "withdrawals";
       await scriptClick(await controlOf(tab.host, second, "撤回"));
       await expect.poll(() => transport.control.held.length).toBe(1);
@@ -560,7 +562,8 @@ it.each([
         unexpected: transport.unexpected }).toEqual({ during: SAVE, after: SAVE,
         calls: ["onAccepted false", "onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
         unexpected: [] });
-    });
+    }, (writing) => ({ writing: { ...writing,
+      snapshot: () => saved ? writing.snapshot() : unsaved(writing.snapshot()) } }));
   } finally {
     await test.close();
   }

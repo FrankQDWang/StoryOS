@@ -457,8 +457,8 @@ const recoveryConflict = (proposal: Proposal) => {
 };
 const WITHDRAW_READY = { ...READY, eligibility: "ineligible", accept: false, withdraw: true };
 
-it("keeps the Accept, Reject, and Withdraw controls unavailable while the list gives a newer head than the read of a "
-  + "Proposal", async () => {
+it("keeps the Accept, Reject, and Withdraw controls available while the list gives a newer head than the read of a "
+  + "Proposal (#2541)", async () => {
   const display = await openThree((server, [first]) => { server.store([recoveryConflict(first!)]); });
   const { server, proposals: [first, second, third] } = display;
   await expect.poll(() => [first, second, third].map((item) => display.suggestion(item!)))
@@ -474,13 +474,13 @@ it("keeps the Accept, Reject, and Withdraw controls unavailable while the list g
 
   await until(() => server.isHeld(server.read(third!)) && server.inFlight === 1);
   await act(async () => { await nextTask(); });
-  const waiting = [first, second].map((item) => display.suggestion(item!));
+  const waiting = [first, second, third].map((item) => display.suggestion(item!));
   server.release(server.read(third!));
   await expect.poll(() => [first!, second!, revised].map((item) => display.suggestion(item))).toEqual([WITHDRAW_READY,
     READY, READY]);
   await settled(server);
   expect({ waiting, requests: server.after(from), unexpected: server.unexpected }).toEqual({
-    waiting: [SHOWN_WITH_NO_CONTROLS, SHOWN_WITH_NO_CONTROLS], requests: [server.list, server.read(third!)].sort(),
+    waiting: [WITHDRAW_READY, READY, READY], requests: [server.list, server.read(third!)].sort(),
     unexpected: [] });
 });
 
