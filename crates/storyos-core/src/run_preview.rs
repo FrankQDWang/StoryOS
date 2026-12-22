@@ -35,7 +35,7 @@ impl RunPreview {
     /// Decision `shown` gives a text of this attempt. The answer text is the answer of the attempt
     /// by the rule of ADR 0142, and the Decision of the read does not give it (issue 2524). It also
     /// gives the change texts of the newest `propose_edit` call that is not resolved, because the
-    /// results give the Proposal of a call that settled (ADR 0109), and the Work Note of each
+    /// results give the Proposal of a call that settled (issue 2530), and the Work Note of each
     /// function call in call order that is not stored, because the Run Timeline gives the note of a
     /// stored call (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
     /// arguments. `None` when no text is there.

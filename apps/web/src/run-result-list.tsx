@@ -29,11 +29,14 @@ function resultLine(result: ShownResult): string {
   }
 }
 
-/** The key of `result` in the list, so that a result keeps its rows when a result comes before it (issue 2530). */
+/**
+ * The key of `result` in the list, so that a result keeps its rows when a result comes before it (issue 2530). A
+ * revision keeps the `proposal_id`, so two results of one Run can have one Proposal; each has its own Decision.
+ */
 function resultKey(result: ShownResult, index: number): string {
   switch (result.kind) {
     case "proposal":
-      return `proposal:${result.proposal_id}`;
+      return `proposal:${result.decision_id}`;
     case "research_artifact":
       return `research:${result.research_artifact_id}`;
     case "answer":

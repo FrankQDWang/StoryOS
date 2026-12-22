@@ -8,6 +8,7 @@ import steerFixture from "../../../../generated/golden-wire/storyos-public-relea
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import createChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-chapter.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
@@ -172,6 +173,8 @@ export function arrivalServer() {
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     /** More routes of a test, as the settings card needs. */
     routes: new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>(),
+    /** The fields of the research sources of `run`, in the form of its golden wire file; else the read finds none. */
+    sources: undefined as object | undefined,
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
@@ -531,7 +534,9 @@ export function arrivalServer() {
       return server.watch.answer(init);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/research-sources`) {
-      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+      return server.sources === undefined
+        ? jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404)
+        : jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: server.run.run_id, ...server.sources });
     }
     if (name === `GET ${P}/assistance` && server.assistance) {
       return jsonResponse({ ...assistanceFixture, project_scope: scope });

@@ -683,8 +683,9 @@ export function WritingAssistantPanel({
                   {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
                     : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
                       pace={answerPace(currentRun.run_id, answer, currentTerminal)} />
+                  // The results give the sentence of each Proposal of a read that has them.
                   : resultText(currentRun) === undefined
-                    || (currentRun.decision.kind === "prose_change" && !decisionProposal(currentRun)) ? null
+                    || (currentRun.decision.kind === "prose_change" && currentRun.results !== undefined) ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
@@ -695,7 +696,7 @@ export function WritingAssistantPanel({
                   <SkillUseList run={currentRun} catalog={skills} />
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
-                  {currentRun.decision.kind !== "prose_change" || !decisionProposal(currentRun) ? null
+                  {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}

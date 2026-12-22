@@ -101,7 +101,8 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
 
 /**
  * Each result of a settled Run in the order in which the model made them (ADR 0091). `undefined` for a
- * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision. Memory writes
+ * Run in progress, a Run that the Host refused, and a Run with no result. The panel shows the decision of such a Run,
+ * and the Proposals of a Run in progress (`listedResults`). Memory writes
  * that leave no place in the memory line, as a create and a delete of one entry, are no result (ADR 0130). A Memory use
  * is a result of the memory line (ADR 0131).
  */
@@ -128,7 +129,8 @@ export function listedResults(run: ShownRun): readonly AgentRunResultInspect[] |
  * `results`, because `results` gives each Proposal of the Run (issue 2530). A record of an earlier release has no
  * `results`.
  */
-export function decisionProposal(run: ShownRun): boolean {
+export function decisionProposal(run: ShownRun):
+  run is ShownRun & { decision: Extract<ShownRun["decision"], { kind: "prose_change" }> } {
   return run.decision.kind === "prose_change" && run.results === undefined;
 }
 
@@ -243,7 +245,7 @@ export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, res
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no Decision yet, so while the Run
  * works, a read with no Decision keeps the Decision that the panel shows. The texts of the Run Preview are only those
- * of `result`, by the rules of ADR 0109 (the change texts) and ADR 0142 (the answer text).
+ * of `result`, which gives the change texts and the answer text (ADR 0142).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;

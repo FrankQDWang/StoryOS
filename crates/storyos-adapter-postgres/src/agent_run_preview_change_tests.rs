@@ -1,7 +1,7 @@
 //! The change texts of the Run Preview and the Proposals of the Run read in each read between the
-//! commits of a Run with a `propose_edit` call (issues 2527 and 2530). A call that opens has its
-//! change texts or its Proposal in each read, and never the two. Test prefixes `e82`, `e84`,
-//! `e86`, `e88`, `e89`, `ee8`, and `ef8`.
+//! commits of a Run with a `propose_edit` call (issues 2527 and 2530). No read gives the change
+//! texts and the Proposal of one call together. Test prefixes `e82`, `e84`, `e86`, `e88`, `e89`,
+//! `ee8`, and `ef8`.
 
 use std::sync::Mutex;
 
@@ -10,11 +10,11 @@ use storyos_application::{
     DestinationRequest, DispatchClaim, DispatchRecord, EditorSessionStore, ModelDispatchStore,
     ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, NextDispatchWork,
     NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
-    StreamControl, ToolDispatchStore, WirePayloadProjection, complete_agent_run,
+    ProposalReader, StreamControl, ToolDispatchStore, WirePayloadProjection, complete_agent_run,
 };
-use storyos_contracts::AgentRunResultInspect;
+use storyos_contracts::{AgentRunResultInspect, ProposalSourceInspect, ProseChangeLocationOutcome};
 use storyos_core::{
-    AGENT_PLAN_REGISTRATION, DeploymentDestination, ModelAdapter, NativeStreamItem,
+    AGENT_PLAN_REGISTRATION, AgentRunStatus, DeploymentDestination, ModelAdapter, NativeStreamItem,
     ProseChangeCandidate, StreamItemState,
 };
 
@@ -26,9 +26,23 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
-/// The kind of the Decision of one Run read, the change texts of its Run Preview, and the count
-/// of the Proposals in its results.
-type Read = (&'static str, Option<Vec<String>>, usize);
+/// One Proposal result of a Run read: its Decision, its Proposal, and the Operation of each
+/// location.
+type Shown = (String, String, Vec<String>);
+
+/// One Run read: the status of the Run, the kind of its Decision, the change texts of its Run
+/// Preview, and its Proposal results.
+#[derive(Debug, Eq, PartialEq)]
+struct Read {
+    status: AgentRunStatus,
+    decision: &'static str,
+    texts: Option<Vec<String>>,
+    proposals: Vec<Shown>,
+}
+
+/// One expected read: the kind of the Decision, the change texts, and whether the results have
+/// the Proposal that the Run opened. The status is `claimed`, and `completed` in the last read.
+type Row = (&'static str, Option<Vec<String>>, bool);
 
 const FIRST: &str = "Rain hit the roof.";
 const SECOND: &str = "Wind hit the roof.";
@@ -62,7 +76,7 @@ async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str)
         .await
         .unwrap()
         .unwrap();
-    let kind = match run.decision {
+    let decision = match run.decision {
         AgentRunDecisionInspect::Absent => "absent",
         AgentRunDecisionInspect::ToolRequest { .. } => "tool_request",
         AgentRunDecisionInspect::ProseChange { .. } => "prose_change",
@@ -70,13 +84,79 @@ async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str)
         _ => "other",
     };
     let proposals = (run.results.iter().flatten())
-        .filter(|result| matches!(result, AgentRunResultInspect::Proposal { .. }))
-        .count();
-    (
-        kind,
-        run.run_preview.and_then(|preview| preview.change_texts),
+        .filter_map(|result| match result {
+            AgentRunResultInspect::Proposal {
+                decision_id,
+                proposal_id,
+                locations,
+            } => Some((
+                decision_id.clone(),
+                proposal_id.clone(),
+                (locations.iter())
+                    .map(|location| match &location.outcome {
+                        ProseChangeLocationOutcome::Opened { operation_id, .. }
+                        | ProseChangeLocationOutcome::Revised { operation_id, .. } => {
+                            operation_id.clone()
+                        }
+                        ProseChangeLocationOutcome::Refused { reason } => reason.clone(),
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    Read {
+        status: run.status,
+        decision,
+        texts: run.run_preview.and_then(|preview| preview.change_texts),
         proposals,
-    )
+    }
+}
+
+/// The Proposal that the Run opened, as its own record gives it: the Decision of its source, its
+/// identity, and its Operations. `None` when no read has a Proposal.
+async fn opened(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    run_id: &str,
+    reads: &[Read],
+) -> Option<Shown> {
+    let (decision_id, proposal_id, _) = reads.iter().find_map(|read| read.proposals.first())?;
+    let record = (store.read_proposal(scope, proposal_id).await)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        record.source,
+        ProposalSourceInspect::AgentRunDecision {
+            run_id: run_id.to_owned(),
+            decision_id: decision_id.clone(),
+        }
+    );
+    let operations = (record.operations.iter())
+        .map(|operation| operation.operation_id.clone())
+        .collect();
+    Some((decision_id.clone(), proposal_id.clone(), operations))
+}
+
+/// The reads of `rows`, with the Proposal `shown` where a row has it.
+fn expected(rows: Vec<Row>, shown: Option<&Shown>) -> Vec<Read> {
+    let last = rows.len() - 1;
+    (rows.into_iter().enumerate())
+        .map(|(index, (decision, texts, proposal))| Read {
+            status: if index == last {
+                AgentRunStatus::Completed
+            } else {
+                AgentRunStatus::Claimed
+            },
+            decision,
+            texts,
+            proposals: if proposal {
+                vec![shown.expect("the Run opened a Proposal").clone()]
+            } else {
+                Vec::new()
+            },
+        })
+        .collect()
 }
 
 fn projection() -> WirePayloadProjection {
@@ -230,8 +310,13 @@ fn target(request: &DestinationRequest) -> String {
 /// `later`: R1 while the first response streams, R2 after the commit of its Decision, R3 after the
 /// commit of its calls, R4a when the second exchange starts, R4 while the second response streams,
 /// R5b after the commit of its Decision and again after the commit of its call, R5a when the last
-/// exchange starts and while its `finish` response streams, and R6 after the Run completes.
-async fn reads_of_a_propose_edit_request(lead: &str, calls: Calls, later: Later) -> Vec<Read> {
+/// exchange starts and while its `finish` response streams, and R6 after the Run completes. It
+/// also gives the Proposal that the Run opened.
+async fn reads_of_a_propose_edit_request(
+    lead: &str,
+    calls: Calls,
+    later: Later,
+) -> (Vec<Read>, Option<Shown>) {
     let (store, admin) = stores().await;
     let destination = DeploymentDestination::VolcengineAgentPlan {
         qualification_authorization: None,
@@ -314,7 +399,15 @@ async fn reads_of_a_propose_edit_request(lead: &str, calls: Calls, later: Later)
     assert!(store.next_tool_call(&claim).await.unwrap().is_none());
     reads.push(read(&store, &scope, &run_id).await);
     reads.extend(last_request(&store, &claim, &scope, &run_id).await);
-    reads
+    let shown = opened(&store, &scope, &run_id, &reads).await;
+    (reads, shown)
+}
+
+/// Asserts that the reads of a Run whose first response has `calls` and whose second response has
+/// the call `later` are `rows`.
+async fn assert_reads(lead: &str, (calls, later): (Calls, Later), rows: Vec<Row>) {
+    let (reads, shown) = reads_of_a_propose_edit_request(lead, calls, later).await;
+    assert_eq!(reads, expected(rows, shown.as_ref()));
 }
 
 fn texts(text: &str) -> Option<Vec<String>> {
@@ -323,27 +416,27 @@ fn texts(text: &str) -> Option<Vec<String>> {
 
 /// The reads R4a to R6 of a Run whose Proposal opened in R3: each has the Proposal and no change
 /// texts, also while a later request works (issue 2530).
-fn after_the_proposal(kind: &'static str) -> Vec<Read> {
+fn after_the_proposal(kind: &'static str) -> Vec<Row> {
     vec![
-        ("prose_change", None, 1),
-        ("prose_change", None, 1),
-        (kind, None, 1),
-        (kind, None, 1),
-        ("prose_change", None, 1),
-        ("prose_change", None, 1),
-        ("prose_change", None, 1),
+        ("prose_change", None, true),
+        ("prose_change", None, true),
+        (kind, None, true),
+        (kind, None, true),
+        ("prose_change", None, true),
+        ("prose_change", None, true),
+        ("prose_change", None, true),
     ]
 }
 
 /// The reads R4a to R6 of a Run with no Proposal.
-const NO_PROPOSAL: [Read; 7] = [
-    ("absent", None, 0),
-    ("absent", None, 0),
-    ("tool_request", None, 0),
-    ("tool_request", None, 0),
-    ("absent", None, 0),
-    ("absent", None, 0),
-    ("advisory", None, 0),
+const NO_PROPOSAL: [Row; 7] = [
+    ("absent", None, false),
+    ("absent", None, false),
+    ("tool_request", None, false),
+    ("tool_request", None, false),
+    ("absent", None, false),
+    ("absent", None, false),
+    ("advisory", None, false),
 ];
 
 /// Case A of the case table of issue 2530: the change texts are in the Run Preview in each read
@@ -353,17 +446,14 @@ const NO_PROPOSAL: [Read; 7] = [
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_change_texts_stay_until_the_read_that_has_their_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let mut expected = vec![
-        ("absent", texts(FIRST), 0),
-        ("tool_request", texts(FIRST), 0),
-        ("tool_request", None, 1),
+    let mut rows = vec![
+        ("absent", texts(FIRST), false),
+        ("tool_request", texts(FIRST), false),
+        ("tool_request", None, true),
     ];
-    expected.extend(after_the_proposal("tool_request"));
+    rows.extend(after_the_proposal("tool_request"));
 
-    assert_eq!(
-        reads_of_a_propose_edit_request("e82", Calls::Opens, Later::Plan).await,
-        expected
-    );
+    assert_reads("e82", (Calls::Opens, Later::Plan), rows).await;
 }
 
 /// A later `propose_edit` call of a Run that opened a Proposal: its change texts are in the Run
@@ -373,18 +463,15 @@ async fn the_change_texts_stay_until_the_read_that_has_their_proposal() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_change_texts_of_a_later_refused_call_go_and_the_proposal_stays() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let mut expected = vec![
-        ("absent", texts(FIRST), 0),
-        ("tool_request", texts(FIRST), 0),
-        ("tool_request", None, 1),
+    let mut rows = vec![
+        ("absent", texts(FIRST), false),
+        ("tool_request", texts(FIRST), false),
+        ("tool_request", None, true),
     ];
-    expected.extend(after_the_proposal("tool_request"));
-    expected[4].1 = texts(SECOND);
+    rows.extend(after_the_proposal("tool_request"));
+    rows[4].1 = texts(SECOND);
 
-    assert_eq!(
-        reads_of_a_propose_edit_request("ee8", Calls::Opens, Later::Edit).await,
-        expected
-    );
+    assert_reads("ee8", (Calls::Opens, Later::Edit), rows).await;
 }
 
 /// Case C at the Decision: the change texts of a call that the Decision refuses go in the read in
@@ -393,17 +480,14 @@ async fn the_change_texts_of_a_later_refused_call_go_and_the_proposal_stays() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_change_texts_of_a_refused_call_go_in_the_read_of_its_refusal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let mut expected = vec![
-        ("absent", texts(FIRST), 0),
-        ("tool_request", None, 0),
-        ("tool_request", None, 0),
+    let mut rows = vec![
+        ("absent", texts(FIRST), false),
+        ("tool_request", None, false),
+        ("tool_request", None, false),
     ];
-    expected.extend(NO_PROPOSAL);
+    rows.extend(NO_PROPOSAL);
 
-    assert_eq!(
-        reads_of_a_propose_edit_request("e84", Calls::Refused, Later::Plan).await,
-        expected
-    );
+    assert_reads("e84", (Calls::Refused, Later::Plan), rows).await;
 }
 
 /// Case C at the open: the open refuses the call after its Decision is stored, so the change
@@ -412,17 +496,14 @@ async fn the_change_texts_of_a_refused_call_go_in_the_read_of_its_refusal() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_change_texts_of_a_call_that_the_open_refuses_go_in_the_read_of_its_refusal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let mut expected = vec![
-        ("absent", texts(FIRST), 0),
-        ("tool_request", texts(FIRST), 0),
-        ("tool_request", None, 0),
+    let mut rows = vec![
+        ("absent", texts(FIRST), false),
+        ("tool_request", texts(FIRST), false),
+        ("tool_request", None, false),
     ];
-    expected.extend(NO_PROPOSAL);
+    rows.extend(NO_PROPOSAL);
 
-    assert_eq!(
-        reads_of_a_propose_edit_request("e88", Calls::MovedHead, Later::Plan).await,
-        expected
-    );
+    assert_reads("e88", (Calls::MovedHead, Later::Plan), rows).await;
 }
 
 /// Case D: of two calls of one response, the second is refused, so the Run Preview gives the
@@ -431,17 +512,14 @@ async fn the_change_texts_of_a_call_that_the_open_refuses_go_in_the_read_of_its_
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_change_texts_of_two_calls_are_of_the_newest_call_that_is_not_resolved() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let mut expected = vec![
-        ("absent", texts(SECOND), 0),
-        ("tool_request", texts(FIRST), 0),
-        ("tool_request", None, 1),
+    let mut rows = vec![
+        ("absent", texts(SECOND), false),
+        ("tool_request", texts(FIRST), false),
+        ("tool_request", None, true),
     ];
-    expected.extend(after_the_proposal("tool_request"));
+    rows.extend(after_the_proposal("tool_request"));
 
-    assert_eq!(
-        reads_of_a_propose_edit_request("e86", Calls::Two, Later::Plan).await,
-        expected
-    );
+    assert_reads("e86", (Calls::Two, Later::Plan), rows).await;
 }
 
 /// A retry of the Model Attempt: the outcome of the first Create, which streamed only a message,
@@ -503,22 +581,24 @@ async fn the_call_of_a_successor_attempt_has_its_change_texts_or_its_proposal() 
     assert!(store.next_tool_call(&claim).await.unwrap().is_none());
     reads.push(read(&store, &scope, &run_id).await);
     reads.extend(last_request(&store, &claim, &scope, &run_id).await);
+    let shown = opened(&store, &scope, &run_id, &reads).await;
+    let rows = vec![
+        ("absent", None, false),
+        ("absent", None, false),
+        ("absent", None, false),
+        ("absent", texts(FIRST), false),
+        ("tool_request", texts(FIRST), false),
+        ("tool_request", None, true),
+        ("prose_change", None, true),
+        ("prose_change", None, true),
+        ("prose_change", None, true),
+    ];
 
     assert_eq!(
         (names, reads),
         (
             vec![Some("create"), Some("original_result"), Some("successor")],
-            vec![
-                ("absent", None, 0),
-                ("absent", None, 0),
-                ("absent", None, 0),
-                ("absent", texts(FIRST), 0),
-                ("tool_request", texts(FIRST), 0),
-                ("tool_request", None, 1),
-                ("prose_change", None, 1),
-                ("prose_change", None, 1),
-                ("prose_change", None, 1),
-            ]
+            expected(rows, shown.as_ref())
         )
     );
 }
