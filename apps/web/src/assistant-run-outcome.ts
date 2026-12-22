@@ -56,7 +56,7 @@ function toolCallLine(call: ToolCallInspect): string[] {
 /** The words for a requested page that StoryOS could not capture (ADR 0040). */
 const SOURCE_NOT_AVAILABLE = "无法获取";
 
-/** The reason words of a Source Gap. The source list and the citation list use the same words. */
+/** The reason words of a Source Gap. */
 const gapReasons: Record<SourceGapReason, string> = {
   failed: "读取失败",
   empty: "网页没有文字",
@@ -69,22 +69,14 @@ function gapLine(gap: SourceGapInspect): string {
   return `${gap.locator}：${SOURCE_NOT_AVAILABLE}（${gapReasons[gap.reason]}）`;
 }
 
-/** One line for each research source of a Run: the title or the URL with the capture time, then
- * each page that is not available with its reason, with no identifier (ADR 0040). Then each call
- * that may have run follows, except a call of the function request `shownDecisionId` that the
- * panel shows with its calls. */
-export function researchSourceLines(
+/** One line for each research call of a Run that may have run (ADR 0086), except a call of the function request
+ * `shownDecisionId`, which the panel shows with its calls. The pages that the Run read are in its work (ADR 0149). */
+export function unknownCallLines(
   sources: ListResearchSourcesResponse, shownDecisionId: string | undefined,
 ): string[] {
-  const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-  return [
-    ...sources.snapshots.map(snapshot =>
-      `${snapshot.title ?? snapshot.locator}（获取于 ${time.format(new Date(snapshot.captured_at))}）`),
-    ...sources.gaps.map(gapLine),
-    ...sources.unknown_calls
-      .filter(unknown => unknown.decision_id !== shownDecisionId)
-      .flatMap(unknown => toolCallLine(unknown.call)),
-  ];
+  return sources.unknown_calls
+    .filter(unknown => unknown.decision_id !== shownDecisionId)
+    .flatMap(unknown => toolCallLine(unknown.call));
 }
 
 /** The result sentence of a research synthesis. The claims and their sources follow it. */
@@ -133,9 +125,6 @@ export function decisionProposal(run: ShownRun):
   run is ShownRun & { decision: Extract<ShownRun["decision"], { kind: "prose_change" }> } {
   return run.decision.kind === "prose_change" && run.results === undefined;
 }
-
-/** The message of the "Use this in the story" button: an ordinary request in the same conversation. */
-export const USE_RESEARCH_MESSAGE = "请根据上面的研究结果修改当前章节的正文。";
 
 /** The text of one Research Artifact with no identifier (ADR 0040, ADR 0087): each claim with the
  * numbers of its citations, and each numbered citation as the title or URL of its Snapshot with

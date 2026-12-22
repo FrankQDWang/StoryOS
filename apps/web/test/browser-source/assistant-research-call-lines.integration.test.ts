@@ -44,8 +44,8 @@ function searchRun(runId: string, status: "claimed" | "cancelled" | "completed",
 
 // The line of a research call with no result shows one time in each turn: from the function request of a Run that works
 // or that the author cancelled (also beside an earlier Proposal, in the current turn and in a history turn), and from
-// the source list of a completed Run, whose last request is not the request of the call. The failed call has a line
-// only beside its function request (ADR 0040). A history turn of a completed Run shows no source list, so it has no line
+// the research read of a completed Run, whose last request is not the request of the call. The failed call has a line
+// only beside its function request (ADR 0040). A history turn of a completed Run has no such read, so it has no line
 // (a limit of issue 2530). Each row has its own Runs, because the page keeps the source read of a Run.
 it.each([
   ["works", "claimed", false, 0, [[1, 1, 0]]],

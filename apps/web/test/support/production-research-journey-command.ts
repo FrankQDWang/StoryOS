@@ -38,11 +38,11 @@ async function pointAtFakes(projectId: string, model: string, mcp: string) {
 }
 
 /** Sends one author message through the panel composer and returns the admitted Run. */
-async function send(page: Page, message: string, button = page.locator(".composer .send-button")) {
+async function send(page: Page, message: string) {
   const admitted = page.waitForResponse((response) =>
     response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/agent-runs"));
-  if (message.length > 0) await page.locator('[name="assistant-message"]').fill(message);
-  await button.click();
+  await page.locator('[name="assistant-message"]').fill(message);
+  await page.locator(".composer .send-button").click();
   const response = await admitted;
   assert.equal(response.status(), 202);
   return (await response.json() as CreateAgentRunResponse).effect.run_id;
@@ -126,20 +126,22 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
       .map(({ name, arguments: { query, urls } }) => [name, query ?? urls]),
     [["web_search_exa", SEARCH_QUERY], ["web_fetch_exa", [PAGE_URL, MISSING_URL]]]);
 
-    // The panel shows the settled sources, the gap, and the synthesis with numbered citations.
+    // The panel shows the synthesis with numbered citations and the answer. The pages of the search are the chips of its
+    // step in the folded work, and no list of the read pages shows (ADR 0149).
     await page.reload();
-    const sources = page.locator("[data-assistant-research-sources] li");
-    await expect(sources).toHaveText([/^Liverpool tide table 1890（获取于 /u, /^Mersey port log（获取于 /u,
-      /^Liverpool tide table 1890（获取于 /u, `${MISSING_URL}：无法获取（读取失败）`]);
     const artifactPanel = page.locator("[data-assistant-research-artifact]");
     await expect(artifactPanel.locator('ul[aria-label="研究结论"] li'))
       .toHaveText(["王子码头上午十点四十二分涨潮。 [1][2]", "港口日志不可用。 [3]"]);
     await expect(page.locator("[data-assistant-research-citations] li")).toHaveText([
       /^\[1\] Liverpool tide table 1890（获取于 /u, /^\[2\] Liverpool tide table 1890（获取于 /u,
       `[3] ${MISSING_URL}：无法获取（读取失败）`]);
+    const currentTurn = page.locator("[data-assistant-current-run]");
+    await currentTurn.locator("[data-assistant-steps]").click();
+    await currentTurn.locator("button[data-step-key]").click();
+    await expect(currentTurn.locator("a.work-source")).toHaveText([/Liverpool tide table 1890$/u, /Mersey port log$/u]);
+    await expect(currentTurn).not.toContainText("Mersey port log（获取于");
     // The exact lines of the current turn, which the history turn shows again after the next Run.
     const shownResearch = {
-      sources: await sources.allTextContents(),
       claims: await artifactPanel.locator('ul[aria-label="研究结论"] li').allTextContents(),
       citations: await page.locator("[data-assistant-research-citations] li").allTextContents(),
     };
@@ -149,8 +151,8 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
       .map(({ correlation_id: _, ...read }) => read);
     const kept = await keptRecords();
 
-    // "用到故事里" asks for a prose Proposal in the same Conversation, and the author rejects it.
-    const storyRun = await send(page, "", artifactPanel.locator("[data-assistant-use-research]"));
+    // The author asks for a prose Proposal in the same Conversation, and rejects it.
+    const storyRun = await send(page, "请根据上面的研究结果修改当前章节的正文。");
     await pointAtFakes(setup.projectId, model.base, mcp.base);
     await settleOnce(WORKER_ENV);
     const story = await getAgentRun({ ...options, runId: storyRun });
@@ -165,13 +167,11 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     // The panel shows each result of the Run in the order of the model: the Proposal, then the final answer (#1474).
     await expect(page.locator("[data-assistant-result]"))
       .toHaveText(["这次修改涉及 1 个章节、1 处文字，具体建议在下方。", "修改建议在正文中。"]);
-    // The synthesis turn is in the history now. It shows the same sources, claims, and citations, and it has no
-    // "用到故事里" button, because that button sends in the current Conversation (#1427).
+    // The synthesis turn is in the history now. It shows the same claims and citations, and no list of the read pages.
     const researchTurn = page.locator(`[data-assistant-history-run="${researchRun}"]`);
-    await expect(researchTurn.locator("[data-assistant-research-sources] li")).toHaveText(shownResearch.sources);
     await expect(researchTurn.locator('ul[aria-label="研究结论"] li')).toHaveText(shownResearch.claims);
     await expect(researchTurn.locator("[data-assistant-research-citations] li")).toHaveText(shownResearch.citations);
-    await expect(researchTurn.locator("[data-assistant-use-research]")).toHaveCount(0);
+    await expect(researchTurn).not.toContainText("Mersey port log（获取于");
     await page.locator(`[data-proposal-id="${location.proposal_id}"] [data-proposal-reject]`).click();
     await expect(page.locator(`[data-proposal-id="${location.proposal_id}"]`)).toHaveCount(0);
     await saved.waitFor();
