@@ -1,5 +1,5 @@
 import type {
-  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ListResearchSourcesResponse, ProjectConversationRun,
+  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
@@ -42,7 +42,8 @@ export function failedCallLines(calls: readonly ToolCallInspect[]): string | und
   return lines.length === 0 ? undefined : lines.join("\n");
 }
 
-/** One line for each research call of `run` with an unknown outcome. The call may have run (ADR 0086). */
+/** One line for each research call of `run` with an unknown outcome. The call may have run (ADR 0086). The pages that
+ * the Run read are in its work (ADR 0149). */
 export function unknownCallLines(run: ShownRun): string[] {
   return (run.unknown_calls ?? []).map(({ call }) => call.kind === "search"
     ? `可能已联网搜索，但没有收到结果：${call.query}`
@@ -52,7 +53,7 @@ export function unknownCallLines(run: ShownRun): string[] {
 /** The words for a requested page that StoryOS could not capture (ADR 0040). */
 const SOURCE_NOT_AVAILABLE = "无法获取";
 
-/** The reason words of a Source Gap. The source list and the citation list use the same words. */
+/** The reason words of a Source Gap. */
 const gapReasons: Record<SourceGapReason, string> = {
   failed: "读取失败",
   empty: "网页没有文字",
@@ -63,17 +64,6 @@ const gapReasons: Record<SourceGapReason, string> = {
 /** The line of a page that is not available: its URL, "not available", and the reason (ADR 0040). */
 function gapLine(gap: SourceGapInspect): string {
   return `${gap.locator}：${SOURCE_NOT_AVAILABLE}（${gapReasons[gap.reason]}）`;
-}
-
-/** One line for each research source of a Run: the title or the URL with the capture time, then
- * each page that is not available with its reason, with no identifier (ADR 0040). */
-export function researchSourceLines(sources: ListResearchSourcesResponse): string[] {
-  const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-  return [
-    ...sources.snapshots.map(snapshot =>
-      `${snapshot.title ?? snapshot.locator}（获取于 ${time.format(new Date(snapshot.captured_at))}）`),
-    ...sources.gaps.map(gapLine),
-  ];
 }
 
 /** The result sentence of a research synthesis. The claims and their sources follow it. */
@@ -122,9 +112,6 @@ export function decisionProposal(run: ShownRun):
   run is ShownRun & { decision: Extract<ShownRun["decision"], { kind: "prose_change" }> } {
   return run.decision.kind === "prose_change" && run.results === undefined;
 }
-
-/** The message of the "Use this in the story" button: an ordinary request in the same conversation. */
-export const USE_RESEARCH_MESSAGE = "请根据上面的研究结果修改当前章节的正文。";
 
 /** The text of one Research Artifact with no identifier (ADR 0040, ADR 0087): each claim with the
  * numbers of its citations, and each numbered citation as the title or URL of its Snapshot with

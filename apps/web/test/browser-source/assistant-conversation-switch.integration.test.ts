@@ -407,7 +407,7 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     const subrun = { subrun_id: id("eb2"), title: "通读前五章", state: "completed" };
     const search = { kind: "web_search", state: "done", query: "Lin",
       sources: [{ url: "https://example.org/lin", title: "Lin" }] };
-    const shown = { decision, results: [
+    const shown = { status, decision, results: [
       { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
     plan: [{ text: "Read the chapter.", status: "completed" }],
@@ -418,9 +418,11 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
-        [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
-          artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
-            lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } });
+        // The panel reads the research of a Run after its end.
+        ...status === "claimed" ? { [`${A3}/research-sources`]: null }
+          : { [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
+            artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
+              lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } } });
     const parts = () => Object.fromEntries(Object.entries(PARTS).map(([part, selector]) =>
       [part, panel.currentSection()!.querySelectorAll(selector).length]));
     panel.hold(A3);
@@ -432,7 +434,9 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     expect({ held, parts: parts(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
       held: { lines: ["A third", line], parts: Object.fromEntries(Object.keys(PARTS).map((part) => [part, 0])),
         requests: [A3] },
-      parts: { result: 2, plan: 1, subruns: 1, skills: 1, manuscript: 1, research: 1, proposal: 1, steering: 1 },
+      // A settled Run shows its results and no plan, and a Run that works shows its Proposals and its plan (ADR 0149).
+      parts: { ...status === "completed" ? { result: 2, plan: 0, skills: 1, research: 1 }
+        : { result: 1, plan: 1, skills: 0, research: 0 }, subruns: 1, manuscript: 1, proposal: 1, steering: 1 },
       unexpected: [], unused: [] });
   });
 

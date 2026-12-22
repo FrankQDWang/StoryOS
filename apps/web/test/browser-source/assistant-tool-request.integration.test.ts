@@ -54,13 +54,13 @@ it("shows one line for each research call of a function request, an earlier call
 
     expect({
       result: host.querySelector("[data-assistant-result]")?.textContent ?? null,
-      sources: [...host.querySelectorAll("[data-assistant-research-sources] li")].map(item => item.textContent),
+      earlier: [...host.querySelectorAll("[data-assistant-unknown-calls] li")].map(item => item.textContent),
       showsIdentifier: [RUN, DECISION].some(id => host.textContent?.includes(id) ?? false),
     }).toEqual({
       // A settled call is a step of the Run Timeline, so it has no line here (issue 2524).
       result: "有一次联网检索没有完成。",
-      // Each call with an unknown outcome is in the source list, also a call of the last request (issue 2539).
-      sources: ["可能已联网搜索，但没有收到结果：harbour log of 1890", "可能已联网搜索，但没有收到结果：port records",
+      // Each call with an unknown outcome is in the one list, also a call of the last request (issue 2539).
+      earlier: ["可能已联网搜索，但没有收到结果：harbour log of 1890", "可能已联网搜索，但没有收到结果：port records",
         "可能已阅读，但没有收到结果：https://e.org/log"],
       showsIdentifier: false,
     });

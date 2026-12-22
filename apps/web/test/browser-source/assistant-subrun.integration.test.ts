@@ -291,9 +291,9 @@ function shownDrawer(drawer: Element | null) {
 }
 
 // ADR 0143: a Subrun entry is one line of its group, with its state. While the Run works, the live line names the
-// Subrun that works, above the plan; after the end, the folded line of the group is below the plan and above the first
+// Subrun that works, above the plan; after the end, the plan goes, and the folded line of the group is above the first
 // result. The marks of the four states differ in shape, not in colour alone.
-it("shows each Subrun as one line with its state in its group, above the plan while the Run works and below it after",
+it("shows each Subrun as one line with its state in its group, above the plan while the Run works and above the answer after",
   async () => {
     const withPlan = await renderPanel(RUNS[0]!, [read("claimed", { plan: PLAN, subruns: FOUR }),
       read("completed", { plan: PLAN, subruns: FOUR })]);
@@ -310,16 +310,16 @@ it("shows each Subrun as one line with its state in its group, above the plan wh
       });
       const title = withPlan.cards()[0]!.querySelector<HTMLElement>(".work-text")!;
       const during = [live?.textContent, live?.getAttribute("aria-expanded"), shownCards(withPlan.cards()),
-        new Set(marks).size, work()?.nextElementSibling?.hasAttribute("data-assistant-plan"),
+        new Set(marks).size, work()?.nextElementSibling?.firstElementChild?.hasAttribute("data-assistant-plan"),
         title.scrollWidth > title.clientWidth, getComputedStyle(title).textOverflow];
       await withPlan.tick();
       const after = [work()?.querySelector("[data-assistant-steps]")?.textContent, shownCards(withPlan.cards()),
-        work()?.previousElementSibling?.hasAttribute("data-assistant-plan"), work()?.nextElementSibling?.textContent,
+        withPlan.current()?.querySelectorAll("[data-assistant-plan]").length, work()?.nextElementSibling?.textContent,
         withPlan.current()?.querySelector("[data-assistant-run-status]") ?? null];
 
       expect([during, after, withPlan.unexpected]).toEqual([
         [`正在做子任务「${LONG_TITLE}」…`, "true", lines(FOUR), 4, true, true, "ellipsis"],
-        ["做了 4 步", lines(FOUR), true, ANSWER, null], []]);
+        ["做了 4 步", lines(FOUR), 0, ANSWER, null], []]);
     } finally {
       await withPlan.panel.close();
     }

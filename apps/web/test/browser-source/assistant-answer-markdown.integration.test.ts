@@ -329,8 +329,8 @@ it("shows the query of a search with an unknown outcome with its Markdown charac
     decision_id: DECISION, late_result: false, call: { kind: "search", query: "**雨**", outcome: "unknown" } }] };
   seed(run);
   const panel = await openPanel([run]);
-  await expect.poll(() => panel.host.querySelector("[data-assistant-research-sources] li")).not.toBeNull();
-  const line = panel.host.querySelector("[data-assistant-research-sources] li")!;
+  await expect.poll(() => panel.host.querySelector("[data-assistant-unknown-calls] li")).not.toBeNull();
+  const line = panel.host.querySelector("[data-assistant-unknown-calls] li")!;
 
   expect([line.textContent, line.querySelectorAll("strong, em").length])
     .toEqual(["可能已联网搜索，但没有收到结果：**雨**", 0]);

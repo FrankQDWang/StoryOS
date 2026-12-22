@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 
 import {
   getResearchArtifact, listResearchSources,
@@ -8,7 +7,7 @@ import type {
   ListResearchSourcesResponse, ResearchArtifactInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  researchArtifactLines, researchSourceLines, settledRun, unknownCallLines, type ShownRun,
+  researchArtifactLines, settledRun, unknownCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
@@ -56,39 +55,29 @@ function researchArtifactId(run: ShownRun): string | undefined {
   return run.decision.kind === "research_synthesis" ? run.decision.research_artifact_id : undefined;
 }
 
-/** A Run whose decision is a function request or a research synthesis, so that it can have research sources. */
+/** A Run whose decision is a function request or a research synthesis, so that it can have a research call. */
 export function researchDecision(run: ShownRun): boolean {
   return run.decision.kind === "tool_request" || run.decision.kind === "research_synthesis";
 }
 
-function SourceList({ lines }: { lines: readonly string[] }) {
-  return lines.length === 0 ? null
-    : <ul className="assistant-research-sources" aria-label="本次检索的来源" data-assistant-research-sources="">
-      {lines.map((line, index) => <li key={index}>{line}</li>)}
-    </ul>;
-}
-
-/** The source list of a history turn that shows no sources: only its calls with an unknown outcome, with no read. */
+/** The list of the lines of the research calls of `run` that may have run, or nothing. */
 export function UnknownCallList({ run }: { run: ShownRun }) {
-  return <SourceList lines={unknownCallLines(run)} />;
+  const lines = unknownCallLines(run);
+  return lines.length === 0 ? null
+    : <ul data-assistant-unknown-calls="">{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>;
 }
 
 /**
- * The research of one Run: its source list with its calls of an unknown outcome, then the summary, the claims, and the
- * citation list of its Research Artifact (ADR 0040, ADR 0087). `children` go after the citation list. The calls come
- * with the Run, so they show also while it works and after a failed read, which gives no line of its own.
+ * The research of one Run: its calls of an unknown outcome, then the summary, the claims, and the citation list of its
+ * Research Artifact (ADR 0086, ADR 0087). The calls come with the Run, so they show also while it works and after a
+ * failed read, which gives no line of its own.
  */
-export function ResearchTurn({ context, run, artifactId = researchArtifactId(run), history = false, children }: {
+export function ResearchTurn({ context, run, artifactId = researchArtifactId(run) }: {
   context: ReadContext;
   run: ShownRun;
   /** The Research Artifact of the Run that the turn shows. */
   artifactId?: string | undefined;
-  /** A history turn of a synthesis shows its sources only with its Artifact, so after a failed Artifact read it shows
-   * only its calls with an unknown outcome (#1427, #2539). */
-  history?: boolean;
-  children?: ReactNode;
 }) {
-  const [sources, setSources] = useState<{ runId: string; listed: ListResearchSourcesResponse }>();
   const [artifact, setArtifact] = useState<{ runId: string; read: ResearchArtifactInspect }>();
   const runId = run.run_id;
   const settled = settledRun(run);
@@ -98,9 +87,7 @@ export function ResearchTurn({ context, run, artifactId = researchArtifactId(run
     if (!settled) return;
     let active = true;
     const read = { scope, baseUrl, fetchImpl };
-    void readSources(read, runId).then((listed) => {
-      if (active && listed !== undefined) setSources({ runId, listed });
-    });
+    void readSources(read, runId);
     if (artifactId !== undefined) void readArtifact(read, runId, artifactId).then((value) => {
       if (active && value !== undefined) setArtifact({ runId, read: value });
     });
@@ -108,10 +95,8 @@ export function ResearchTurn({ context, run, artifactId = researchArtifactId(run
   }, [scope.owner_user_id, scope.project_id, baseUrl, fetchImpl, runId, settled, artifactId]);
 
   const artifactLines = artifact?.runId === runId ? researchArtifactLines(artifact.read) : undefined;
-  const withoutArtifact = history && artifactId !== undefined && artifactLines === undefined;
-  const sourceLines = sources?.runId === runId && !withoutArtifact ? researchSourceLines(sources.listed) : [];
   return <>
-    <SourceList lines={[...sourceLines, ...unknownCallLines(run)]} />
+    <UnknownCallList run={run} />
     {artifactLines === undefined ? null : <div className="assistant-research-artifact" data-assistant-research-artifact=""
       data-answer-part="">
       <p>{artifact!.read.summary}</p>
@@ -119,7 +104,6 @@ export function ResearchTurn({ context, run, artifactId = researchArtifactId(run
       <ul aria-label="结论引用的来源" data-assistant-research-citations="">
         {artifactLines.citations.map((line, index) => <li key={index}>{line}</li>)}
       </ul>
-      {children}
     </div>}
   </>;
 }

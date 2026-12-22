@@ -266,7 +266,7 @@ async function openPanel(setup: Setup) {
     /** Each exchange as its notice lines, its labels, its author message, and its result, in the order of the page. */
     exchanges: () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")]
       .map((section) => [...section.querySelectorAll(".assistant-author-message, .assistant-result, "
-        + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden], .memory-line-sum, .assistant-research-sources li")]
+        + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden], .memory-line-sum, [data-assistant-unknown-calls] li")]
         .map((line) => line.textContent)),
     status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
     runStatus: () => host.querySelector("[data-assistant-run-status]")?.textContent ?? null,

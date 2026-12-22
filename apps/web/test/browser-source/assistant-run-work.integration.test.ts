@@ -677,25 +677,25 @@ it.each([
 });
 
 // Issue 2524, rows W6 and P6, and issue 2539: the working line of a dispatched call goes when the call has no known
-// result, and one line of the source list shows in its place.
+// result, and one line of the list of these calls shows in its place.
 it.each([
   ["search", callOf.search, "正在网上搜索「明代渡船」…", "可能已联网搜索，但没有收到结果：明代渡船"],
   ["page read", callOf.page_read, "正在打开网页「example.org」…", `可能已阅读，但没有收到结果：${PAGE}`],
-] as const)("replaces the working line of a %s with no known result with one line of the source list",
+] as const)("replaces the working line of a %s with no known result with one line of its list",
   async (_, call, working, line) => {
     const { workspace, give } = await sendMessage();
-    const sourceLines = () => [...turn()?.querySelectorAll("[data-assistant-research-sources] li") ?? []]
+    const unknownLines = () => [...turn()?.querySelectorAll("[data-assistant-unknown-calls] li") ?? []]
       .map((item) => item.textContent);
     const step = call.kind === "search" ? web(0x52, "working") : fetched(0x52, "working");
     give({ decision: request(call, "pending"), timeline: [step] });
     await expect.poll(work).toEqual([working]);
-    expect(sourceLines()).toEqual([]);
+    expect(unknownLines()).toEqual([]);
     const decision = request(call, "unknown");
     give({ decision, timeline: [], unknown_calls: [{ tool_call_id: id(0x10a52), decision_id: decision.decision_id,
       call: decision.calls[0], late_result: false }] });
 
-    await expect.poll(() => ({ work: work(), sources: sourceLines(), results: resultLines() }))
-      .toEqual({ work: ["正在处理…"], sources: [line], results: [] });
+    await expect.poll(() => ({ work: work(), unknown: unknownLines(), results: resultLines() }))
+      .toEqual({ work: ["正在处理…"], unknown: [line], results: [] });
     expect(workspace.server.unexpected).toEqual([]);
   });
 

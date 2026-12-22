@@ -121,10 +121,10 @@ async function openTurns(row: number, state: State, historyQuery = QUERY) {
     .map((sentence) => (element?.textContent ?? "").split(sentence).length - 1);
   const reads = () => runs.map(({ run_id }) => workspace.server.requests
     .filter((name) => name === `GET ${P}/agent-runs/${run_id}/research-sources`).length);
-  /** The text of each line of the source list of `element`. */
-  const sourceLines = (element: Element | null) =>
-    [...element?.querySelectorAll("[data-assistant-research-sources] li") ?? []].map((line) => line.textContent);
-  return { workspace, runs, turn, copies, reads, artifactAnswers, sourceLines };
+  /** The text of each line of the list of the unknown calls of `element`. */
+  const unknownLines = (element: Element | null) =>
+    [...element?.querySelectorAll("[data-assistant-unknown-calls] li") ?? []].map((line) => line.textContent);
+  return { workspace, runs, turn, copies, reads, artifactAnswers, unknownLines };
 }
 
 // [unknown search, unknown page read, failed call, Proposal] of the current turn and of the history turn, then the reads
@@ -196,15 +196,15 @@ it.each(ROWS.map((row, at) => ({ ...row, at })))("shows each research call with 
   });
 
 // The list keeps its place when the Run ends: below the sentence of the first Proposal, and above the text that grows.
-it("keeps the source list at its place when a Run with a Proposal ends", async () => {
+it("keeps the list of the unknown calls at its place when a Run with a Proposal ends", async () => {
   const works: State = { status: "claimed", decision: "later", results: [proposal] };
   const page = await openTurns(ROWS.length, works);
   const [run] = page.runs;
   const watch = page.workspace.server.watch;
   await expect.poll(() => watch.open).toBe(1);
   watch.last.send({ ...run!, run_preview: { answer_text: ANSWER } });
-  const list = () => page.turn(run!.run_id)?.querySelector("[data-assistant-research-sources]");
-  const place = () => ({ above: list()?.previousElementSibling?.textContent, lines: page.sourceLines(page.turn(run!.run_id)),
+  const list = () => page.turn(run!.run_id)?.querySelector("[data-assistant-unknown-calls]");
+  const place = () => ({ above: list()?.previousElementSibling?.textContent, lines: page.unknownLines(page.turn(run!.run_id)),
     answerBelow: [...page.turn(run!.run_id)?.querySelectorAll(".assistant-answer") ?? []]
       .map((text) => Boolean(list()!.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING)) });
   const expected = { above: PROPOSAL_SENTENCE, lines: SENTENCES.slice(0, 2), answerBelow: [true] };
@@ -225,12 +225,12 @@ it("shows each research call with no result one time in the last turn of a new b
     "harbour log of 1891");
   const history = page.runs[1]!.run_id;
   const lines = ["可能已联网搜索，但没有收到结果：harbour log of 1891", SENTENCES[1]];
-  await expect.poll(() => page.runs.map(({ run_id }) => page.sourceLines(page.turn(run_id))))
+  await expect.poll(() => page.runs.map(({ run_id }) => page.unknownLines(page.turn(run_id))))
     .toEqual([SENTENCES.slice(0, 2), lines]);
   await userEvent.click(page.turn(history)!.querySelector('button[aria-label="从这里分出新对话"]')!);
 
   await expect.poll(() => ({ history: page.turn(history), reads: page.reads(),
-    last: page.sourceLines(page.workspace.root.querySelector("[data-assistant-current-run]")) }))
+    last: page.unknownLines(page.workspace.root.querySelector("[data-assistant-current-run]")) }))
     .toEqual({ history: null, reads: [1, 1], last: lines });
   expect(page.workspace.server.unexpected).toEqual([]);
 });

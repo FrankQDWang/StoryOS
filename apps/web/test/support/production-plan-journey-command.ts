@@ -17,7 +17,7 @@ const STEPS = ["读第一章到第五章", "列出不一致之处", "改写第�
 
 /**
  * ADR 0103: the author sends the plan script, and the Run records its plan with `update_plan`. After the
- * Run ends, the panel shows the three steps as done, in step order, directly above the answer.
+ * Run ends, the Run read has the three steps as done, in step order, and the panel shows the answer and no plan.
  */
 export async function verifyProductionPlanJourney(context: BrowserContext): Promise<void> {
   const started: (() => Promise<unknown>)[] = [];
@@ -52,18 +52,16 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
     const answer = run.results?.[0];
     assert.ok(answer?.kind === "answer" && answer.text.length > 0);
 
-    // An event of the Run Watch brings the plan of the ended Run, directly above the answer.
+    // An event of the Run Watch brings the end of the Run. The Run read keeps the plan, and the panel shows only the
+    // answer (ADR 0149).
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
     // ADR 0112: the panel read the Run one time after the send, and then followed it with one Run Watch.
     // The Server sends the change of the Run to the Run Watch at once, so the panel sends no other Run read.
     assert.deepEqual({ runReads: gets.filter((path) => path === runPath).length,
       runWatches: gets.filter((path) => path === `${runPath}/watch`).length }, { runReads: 1, runWatches: 1 });
-    const steps = page.locator("[data-assistant-current-run] [data-assistant-plan] > li");
-    await expect(steps).toHaveText(STEPS);
-    assert.deepEqual(await steps.evaluateAll((items) => items.map((item) => item.getAttribute("data-plan-step-status"))),
-      STEPS.map(() => "completed"));
-    await expect(page.locator("[data-assistant-current-run] [data-assistant-plan] + .assistant-result"))
-      .toHaveText(answer.text);
+    assert.deepEqual(run.plan, STEPS.map((text) => ({ text, status: "completed" })));
+    await expect(page.locator("[data-assistant-current-run] .assistant-result")).toHaveText(answer.text);
+    await expect(page.locator("[data-assistant-plan]")).toHaveCount(0);
     assert.deepEqual(errors, []);
 
     await assertProjectReceipts([setup.projectId], { projects: 1, receipts: { createProject: 1, updateProjectAssistance: 1,

@@ -89,7 +89,11 @@
 .assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed var(--faint); border-radius: var(--radius-6); }
 .assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
 .assistant-run-preview-change-box p + p { margin-top: 8px; }
-.assistant-plan { margin: 0 0 18px; padding: 0; list-style: none; }
+/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover (ADR 0149). */
+.assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
+[data-follows-end] .assistant-turn-end:has(> .assistant-plan) { position: sticky; bottom: 8px; background: var(--assistant-panel); }
+[data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 64px; background: var(--assistant-panel); }
+[data-follows-end] > [role="status"] { position: relative; }
 .assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
 .assistant-plan-mark {
   flex: none;
