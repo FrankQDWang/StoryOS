@@ -155,7 +155,6 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       await expect.poll(() => list.heads).toContain(`${ID}@${R2}`);
       expect(fake.heldProposalReads()).toBe(1);
     },
-    chapterId: other.chapter_id,
     /** The display reads the list and the Proposal again, and has the two answers. */
     async readAgain() {
       fake.releaseProposalRead();
@@ -170,8 +169,12 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       await report(ID);
       await expect.poll(() => list.heads?.some((head) => head.startsWith(ID))).toBe(false);
     },
-    /** Another source opens `proposal`, and the display has the list with it. */
-    async opened(proposal: Proposal) {
+    /** Another source opens a Proposal of the paragraph `block`, and the display has the list with it. */
+    async opened(block: string) {
+      const proposal = { ...other, proposal_id: "018f0000-0000-7001-8000-0000002541e1",
+        revision_id: "018f0000-0000-7001-8000-0000002541e2", manuscript_block_id: block,
+        operations: other.operations.map((item) => ({ ...item, operation_id: "018f0000-0000-7001-8000-0000002541e3",
+          manuscript_block_id: block, candidate_text: "New." })) };
       fake.open(proposal);
       await report(proposal.proposal_id);
       await expect.poll(() => list.heads).toContain(`${proposal.proposal_id}@${proposal.revision_id}`);

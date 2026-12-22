@@ -284,11 +284,7 @@ it.each([["another", SECOND_BLOCK], ["the same", BLOCK]])(
   "keeps the buttons, and accepts, while a new Proposal of %s paragraph is not read", async (_name, block) => {
     await withCards("accept", async (view) => {
       view.fake.holdProposalRead();
-      const base = proposalFixture.proposal as unknown as Proposal;
-      const added = "018f0000-0000-7001-8000-0000002541e1";
-      await view.opened({ ...base, proposal_id: added, revision_id: "018f0000-0000-7001-8000-0000002541e2",
-        chapter_id: view.chapterId, manuscript_block_id: block, operations: base.operations.map((item) => ({ ...item,
-          operation_id: "018f0000-0000-7001-8000-0000002541e3", manuscript_block_id: block, candidate_text: "New." })) });
+      await view.opened(block);
       expect({ button: view.button() !== null, text: view.text() }).toEqual({ button: true, text: TEXT });
       await press.mouse.down("accept");
       await press.mouse.up();
