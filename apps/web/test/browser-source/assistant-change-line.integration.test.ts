@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
+import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd, frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
-import { CHAPTER } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Issue 2547: a change that the model writes is one live line of the work, closed at first (ADR 0109), and the calls that
 // made a Proposal or recorded a Research Artifact are steps of a group (ADR 0143). Each test sends a message in the
@@ -33,18 +34,29 @@ const chapter = (key: number) =>
 const change = (key: number) => use(key, { kind: "change_proposal", state: "done" });
 const research = (key: number) => use(key, { kind: "research_result", state: "done" });
 const note = (key: number, text: string) => ({ kind: "work_note", tool_call_id: id(key), text });
-const steering = { kind: "steering_input", steering_input: { steering_input_id: id(0x10e03), input_position: "1",
-  author_message: "再短一点。", input_snapshot_id: id(0x10e04), model_attempt_id: id(0x10e05) } };
-const proposal = { kind: "proposal", decision_id: DECISION, proposal_id: PROPOSAL, locations: [{ chapter_id: CHAPTER,
-  manuscript_block_id: id(0x10e06), base_authoritative_revision_id: id(0x10e07), candidate_text: CHANGE,
-  explanation: "保持叙述的语气。", current: null, outcome: { kind: "opened", proposal_id: PROPOSAL,
-    operation_id: id(0x10e08), revision_id: id(0x10e09), validation_receipt_id: id(0x10e0a) } }] };
+// A Steering Input that no RunStep read has no snapshot and no Model Attempt.
+const UNREAD = { steering_input_id: id(0x10e03), input_position: "1", author_message: "再短一点。" };
+const unread = { kind: "steering_input", steering_input: UNREAD };
+const steering = { kind: "steering_input", steering_input: { ...UNREAD, input_snapshot_id: id(0x10e04),
+  model_attempt_id: id(0x10e05) } };
+const location = { chapter_id: CHAPTER, manuscript_block_id: id(0x10e06), base_authoritative_revision_id: id(0x10e07),
+  candidate_text: CHANGE, explanation: "保持叙述的语气。", current: null, outcome: { kind: "opened",
+    proposal_id: PROPOSAL, operation_id: id(0x10e08), revision_id: id(0x10e09), validation_receipt_id: id(0x10e0a) } };
+const proposal = { kind: "proposal", decision_id: DECISION, proposal_id: PROPOSAL, locations: [location] };
+/** The result of a second call, which revises the candidate of `proposal`. */
+const LATER = id(0x10e0c);
+const revised = { ...proposal, decision_id: LATER, locations: [{ ...location, candidate_text: SECOND,
+  outcome: { ...location.outcome, kind: "revised", revision_id: id(0x10e0d), prior_revision_id: location.outcome.revision_id } }] };
+/** The Decision of a Run that made `proposal`, while no function request is its Decision (`public_decision`). */
+const changed = { kind: "prose_change", decision_id: DECISION, selected: true, text: "收短了结尾。", producer_input: "[]",
+  continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL },
+  locations: [location] };
+const ARTIFACT = artifactFixture.artifact.research_artifact_id;
+const recorded = { kind: "research_artifact", decision_id: id(0x10e0e), research_artifact_id: ARTIFACT };
 const answer = { kind: "answer", decision_id: id(0x10e0b), text: "改好了。" };
 /** The function request `decisionId`, as the Run read gives it before the Run settles. */
 const request = (decisionId = DECISION) => ({ kind: "tool_request", decision_id: decisionId, calls: [] });
-const ended = { status: "completed", run_preview: undefined, ended_at: "2026-11-10T03:00:42.000Z",
-  decision: { kind: "advisory", decision_id: answer.decision_id, selected: true, text: answer.text,
-    continuation: { kind: "absent" } } };
+const ended = { status: "completed", run_preview: undefined, ended_at: "2026-11-10T03:00:42.000Z", decision: changed };
 
 const turn = () => document.querySelector("[data-assistant-current-run]")!;
 const line = () => turn().querySelector<HTMLButtonElement>("[data-run-preview-notice]");
@@ -85,8 +97,7 @@ it("shows a change that the model writes as one closed live line after its Work 
     await expect.poll(work).toEqual(["读了 1 章", "把结尾收短。"]);
     give({ run_preview: { work_notes: ["把结尾收短。"], change_texts: [CHANGE.slice(0, 20)] } });
     await expect.poll(work).toEqual(["读了 1 章", "把结尾收短。", WRITING]);
-    const closed = { texts: texts(), expanded: line()!.getAttribute("aria-expanded"), frames: turn().querySelectorAll(
-      ".assistant-run-preview-change-box").length, name: line()!.className };
+    const closed = { texts: texts(), expanded: line()!.getAttribute("aria-expanded"), name: line()!.className };
     // The text goes on while the line is closed: the line stays the only part that shows.
     const sampled = eachFrame(() => `${work().at(-1)}`);
     give({ run_preview: { work_notes: ["把结尾收短。"], change_texts: [CHANGE.slice(0, 30)] } });
@@ -101,6 +112,9 @@ it("shows a change that the model writes as one closed live line after its Work 
     give({ run_preview: { work_notes: ["把结尾收短。"], change_texts: [CHANGE] } });
     await expect.poll(texts, PACED).toEqual([CHANGE]);
     lengths.stop();
+    // The open text has no frame.
+    const borders = ["[data-run-preview-changes]", "[data-run-preview-change]"].map((part) =>
+      getComputedStyle(turn().querySelector(part)!).border.split(" ").slice(0, 2).join(" "));
     const label = page.getByRole("list", { name: WRITING }).elements().length;
     const expanded = line()!.getAttribute("aria-expanded");
     line()!.focus();
@@ -109,8 +123,8 @@ it("shows a change that the model writes as one closed live line after its Work 
     await userEvent.keyboard(" ");
     await expect.poll(texts, PACED).toEqual([CHANGE]);
 
-    expect({ closed, closedLine: [...new Set(sampled.samples)], opened, label, expanded })
-      .toEqual({ closed: { texts: null, expanded: "false", frames: 0, name: "work-live" }, closedLine: [WRITING],
+    expect({ closed, closedLine: [...new Set(sampled.samples)], opened, borders, label, expanded })
+      .toEqual({ closed: { texts: null, expanded: "false", name: "work-live" }, borders: ["0px none", "0px none"], closedLine: [WRITING],
         opened: [CHANGE.slice(0, 30)], label: 1, expanded: "true" });
     expect(lengths.samples.filter((length) => length > 30 && length < CHANGE.length).length).toBeGreaterThan(2);
     // The change is not a Proposal: its list has no control.
@@ -118,6 +132,30 @@ it("shows a change that the model writes as one closed live line after its Work 
       busy: turn().querySelector("[data-run-preview-change]")!.getAttribute("aria-busy"), rows: proposalRows(),
       unexpected: workspace.server.unexpected }).toEqual({ controls: 0, busy: "true", rows: 0, unexpected: [] });
   });
+
+// The text goes on at its pace while the line is closed, so an open in the middle of the pace shows the start of the text
+// that came, and the text grows on.
+it("shows a start of the text that came when the author opens the line while the text grows", async () => {
+  const { give } = await sent();
+  const long = CHANGE.repeat(4);
+  give({ run_preview: { change_texts: [long] } });
+  const released = () => turn().querySelector("[data-run-preview-change]")?.textContent?.length ?? 0;
+  await expect.poll(released, { interval: 1 }).toBeGreaterThan(3);
+  const closed = { released: released(), texts: texts() };
+  line()!.click();
+  await expect.poll(texts, { interval: 1 }).not.toBeNull();
+  const opened = texts()![0]!;
+  const lengths = eachFrame(() => texts()?.[0] ?? "");
+  await expect.poll(texts, PACED).toEqual([long]);
+  lengths.stop();
+  const { samples } = lengths;
+
+  expect({ closed: closed.texts, start: long.startsWith(opened), empty: opened === "", whole: opened === long,
+    kept: opened.length >= closed.released, starts: samples.every((text) => long.startsWith(text)),
+    back: samples.some((text, at) => at > 0 && text.length < samples[at - 1]!.length) })
+    .toEqual({ closed: null, start: true, empty: false, whole: false, kept: true, starts: true, back: false });
+  expect(new Set(samples.map((text) => text.length)).size).toBeGreaterThan(5);
+});
 
 // The Decision refuses the second change of one response, so its text goes, and the text of the first one stays.
 it("shows the texts of two calls of one response in one line, and keeps the first one until its step", async () => {
@@ -175,15 +213,15 @@ it("removes the line of a call that StoryOS refuses, with no step, also after an
   const { give } = await sent();
   give({ run_preview: { change_texts: [CHANGE] } });
   await expect.poll(work).toEqual([WRITING]);
-  give({ decision: request(), run_preview: undefined });
+  give({ decision: request(id(0x10e0f)), run_preview: undefined });
   await expect.poll(work).toEqual([PROCESSING]);
-  give({ timeline: [change(0x2)], results: [proposal] });
+  give({ decision: request(), timeline: [change(0x2)], results: [proposal] });
   await expect.poll(work).toEqual(["做了 1 步", PROCESSING]);
   // With no Steering Input, StoryOS refuses each later change of the Run.
-  give({ run_preview: { change_texts: [SECOND] } });
+  give({ decision: changed, run_preview: { change_texts: [SECOND] } });
   await expect.poll(work).toEqual(["做了 1 步", WRITING]);
   const beside = proposalRows();
-  give({ decision: request(id(0x10e0c)), run_preview: undefined });
+  give({ decision: request(LATER), run_preview: undefined });
   await expect.poll(work).toEqual(["做了 1 步", PROCESSING]);
 
   expect([beside, proposalRows()]).toEqual([1, 1]);
@@ -196,14 +234,16 @@ it("shows a second change after a steering input as a new closed line, and then 
   line()!.click();
   await expect.poll(texts, PACED).toEqual([CHANGE]);
   // The bubble goes to its place, and the open line stays the last part.
-  give({ timeline: [{ ...steering, steering_input: { ...steering.steering_input, input_snapshot_id: undefined } }] });
+  give({ timeline: [unread] });
   await expect.poll(work).toEqual(["再短一点。", WRITING, [CHANGE]]);
   // The first read that the page gets after the settlement already has the text of the second change.
-  give({ timeline: [change(0x2), steering], results: [proposal], run_preview: { change_texts: [SECOND] } });
+  give({ decision: changed, timeline: [change(0x2), steering], results: [proposal],
+    run_preview: { change_texts: [SECOND] } });
   await expect.poll(work).toEqual(["做了 1 步", "再短一点。", WRITING]);
   line()!.click();
   await expect.poll(texts, PACED).toEqual([SECOND]);
-  give({ timeline: [change(0x2), steering, change(0x3)], run_preview: undefined });
+  give({ decision: request(LATER), timeline: [change(0x2), steering, change(0x3)], results: [proposal, revised],
+    run_preview: undefined });
 
   await expect.poll(work).toEqual(["做了 1 步", "再短一点。", "做了 1 步", PROCESSING]);
 });
@@ -245,16 +285,26 @@ it("shows the line closed after a page load, with the text at once when it opens
 
 it("shows the two steps in their groups while the Run works, after its end, and after a reload", async () => {
   const { workspace, give } = await sent();
+  workspace.server.routes.set(`GET ${P}/research-artifacts/${ARTIFACT}`, () => jsonResponse({ ...artifactFixture,
+    project_scope: { owner_user_id: OWNER, project_id: PROJECT }, artifact: { ...artifactFixture.artifact,
+      lineage: { ...artifactFixture.artifact.lineage, run_id: RUN, decision_id: recorded.decision_id } } }));
+  const artifacts = () => turn().querySelectorAll("[data-assistant-research-artifact]").length;
   const first = note(0x1, "先读第一章。");
   const second = note(0x2, "把来源记下来。");
   const third = note(0x3, "改结尾。");
-  give({ timeline: [first, chapter(0x1), second, research(0x2)] });
+  give({ decision: request(recorded.decision_id), timeline: [first, chapter(0x1), second, research(0x2)],
+    results: [recorded] });
   await expect.poll(work).toEqual([first.text, "读了 1 章", second.text, "做了 1 步", PROCESSING]);
-  give({ timeline: [first, chapter(0x1), second, research(0x2), third, change(0x3)], results: [proposal] });
+  await frames(3);
+  const working = artifacts();
+  give({ decision: request(), timeline: [first, chapter(0x1), second, research(0x2), third, change(0x3)],
+    results: [recorded, proposal] });
   await expect.poll(work)
     .toEqual([first.text, "读了 1 章", second.text, "做了 1 步", third.text, "做了 1 步", PROCESSING]);
-  give({ ...ended, results: [proposal, answer] });
+  const later = artifacts();
+  give({ ...ended, results: [recorded, proposal, answer] });
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章"]);
+  await expect.poll(artifacts).toBe(1);
   await workspace.reload();
   await expect.poll(work).toEqual(["用时 42 秒 · 读了 1 章"]);
   turn().querySelector<HTMLElement>("[data-assistant-steps]")!.click();
@@ -263,8 +313,9 @@ it("shows the two steps in their groups while the Run works, after its end, and 
   const symbols = [...turn().querySelectorAll("[data-assistant-tool-uses] .work-symbol > svg")]
     .map((symbol) => symbol.getAttribute("width"));
 
-  expect({ symbols, rows: proposalRows(), unexpected: workspace.server.unexpected })
-    .toEqual({ symbols: ["14", "14", "14"], rows: 1, unexpected: [] });
+  // The Research Artifact shows only after the end.
+  expect({ artifacts: [working, later], symbols, rows: proposalRows(), unexpected: workspace.server.unexpected })
+    .toEqual({ artifacts: [0, 0], symbols: ["14", "14", "14"], rows: 1, unexpected: [] });
 });
 
 it("shows the folded line with the time after a Run that only wrote a change", async () => {

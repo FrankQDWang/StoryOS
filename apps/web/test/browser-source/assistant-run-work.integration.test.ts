@@ -106,7 +106,7 @@ it("shows the groups of one turn through its events, after a reload, and after t
 
 // `正在处理…` does not show above a text that grows. At the next request of the Run, the read has no text, so the texts of
 // the earlier request go (ADR 0109), and with no step that works, `正在处理…` shows.
-it("shows no line above a text that grows, and `正在处理…` when the next request has no text", async () => {
+it("shows no `正在处理…` above a text that grows, and `正在处理…` when the next request has no text", async () => {
   const { give } = await sendMessage();
   give({ run_preview: { answer_text: "我先改第一句。", change_texts: ["雨停了。"] } });
   await expect.poll(() => turn()?.querySelector(".assistant-run-preview-answer")?.textContent).toBe("我先改第一句。");
