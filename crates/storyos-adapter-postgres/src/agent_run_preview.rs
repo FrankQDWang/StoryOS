@@ -11,10 +11,11 @@ use crate::model_attempt_items::{ItemText, StoredRole};
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
 /// The stored parts of the Run Preview of one Model Attempt: its items, the `call_id` of each of its
-/// stored calls, and its stored Decision.
+/// stored calls and of each of its refused calls, and its stored Decision.
 pub(crate) struct LoadedPreview {
     items: Vec<NativeStreamItem>,
     stored_calls: Vec<String>,
+    refused_calls: Vec<String>,
     decision_id: Option<String>,
 }
 
@@ -35,6 +36,12 @@ pub(crate) async fn load(
                            WHERE call.owner_user_id = attempt.owner_user_id
                              AND call.project_id = attempt.project_id
                              AND call.model_attempt_id = attempt.model_attempt_id),
+                    ARRAY(SELECT call.call_id
+                            FROM storyos.tool_calls AS call
+                           WHERE call.owner_user_id = attempt.owner_user_id
+                             AND call.project_id = attempt.project_id
+                             AND call.model_attempt_id = attempt.model_attempt_id
+                             AND call.state = 'refused'),
                     attempt.decision_id::text
                FROM storyos.model_attempts AS attempt
               WHERE attempt.owner_user_id = $1::text::uuid
@@ -64,7 +71,8 @@ pub(crate) async fn load(
     Ok(Some(LoadedPreview {
         items: preview_items(items.as_ref()),
         stored_calls: row.get(1),
-        decision_id: row.get(2),
+        refused_calls: row.get(2),
+        decision_id: row.get(3),
     }))
 }
 
@@ -86,12 +94,16 @@ pub(crate) fn inspect(
         }
         _ => DecisionShows::Nothing,
     };
-    RunPreview::of_attempt(&loaded.items, &loaded.stored_calls, shown).map(|preview| {
-        RunPreviewInspect {
-            answer_text: preview.answer_text,
-            change_texts: preview.change_texts,
-            work_notes: preview.work_notes,
-        }
+    RunPreview::of_attempt(
+        &loaded.items,
+        &loaded.stored_calls,
+        &loaded.refused_calls,
+        shown,
+    )
+    .map(|preview| RunPreviewInspect {
+        answer_text: preview.answer_text,
+        change_texts: preview.change_texts,
+        work_notes: preview.work_notes,
     })
 }
 
@@ -123,3 +135,7 @@ pub(crate) fn preview_items(items: Option<&Value>) -> Vec<NativeStreamItem> {
 #[cfg(test)]
 #[path = "agent_run_preview_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_preview_change_tests.rs"]
+mod change_tests;

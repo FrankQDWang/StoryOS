@@ -9,7 +9,7 @@ use storyos_application::{
     DeclaredTarget, ProjectScope,
 };
 use storyos_core::{
-    DeclaredLocation, PROPOSAL_WAITS_RESULT, PROPOSE_EDIT_TOOL_SPEC, ProposeEditHistory,
+    DeclaredLocation, LocationRefusal, PROPOSE_EDIT_TOOL_SPEC, ProposeEditHistory,
     ProposeEditRefusal, ProposedEdit, RequestedToolCall, ToolCallBatch, ToolCallState,
 };
 
@@ -116,8 +116,8 @@ pub(crate) async fn execute(
             .map(DeclaredTarget::location)
             .collect();
     let open_set = crate::open_blocks::open_locations(client, claim, declared).await?;
-    let refusal = match edit.validate(&open_set) {
-        Err(refusal) => Some(refusal),
+    let opened = match edit.validate(&open_set) {
+        Err(refusal) => Err(refusal),
         Ok(candidates) => {
             open(
                 client,
@@ -131,10 +131,11 @@ pub(crate) async fn execute(
             .await?
         }
     };
-    let text = refusal.map_or_else(
-        || PROPOSAL_WAITS_RESULT.to_owned(),
-        ProposeEditRefusal::result_text,
-    );
+    let text = match &opened {
+        Ok(places) => storyos_core::opened_proposal_result(places),
+        Err(refusal) => refusal.result_text(),
+    };
+    let refusal = opened.err();
     let result = storyos_core::ToolResultText {
         digest: format!("sha256:{}", storyos_core::hex_sha256(text.as_bytes())),
         bytes: text.len(),
@@ -150,9 +151,10 @@ pub(crate) async fn execute(
 }
 
 /// Opens the Proposal of the validated `candidates` and keeps its record on the Model Attempt
-/// `attempt.0` of the Decision `attempt.1`. `StaleCandidate` when the referenced candidate
-/// changed after the request read it, `ChangedHead` when a target Chapter head changed after its
-/// base, and `NotOpened` when no other block opened.
+/// `attempt.0` of the Decision `attempt.1`. It gives each change of `edit` by its 1-based place,
+/// with the refusal of a change that did not open (issue 2527). `StaleCandidate` when the
+/// referenced candidate changed after the request read it, `ChangedHead` when a target Chapter
+/// head changed after its base, and `NotOpened` when no other block opened.
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -161,7 +163,8 @@ async fn open(
     edit: &ProposedEdit,
     candidates: &[storyos_core::ProseChangeCandidate],
     open: &[DeclaredLocation],
-) -> Result<Option<ProposeEditRefusal>, CompleteAgentRunError> {
+) -> Result<Result<Vec<(usize, Option<LocationRefusal>)>, ProposeEditRefusal>, CompleteAgentRunError>
+{
     let opening = open_selected_proposal(
         client,
         claim,
@@ -180,7 +183,7 @@ async fn open(
                         if reason == label)
             })
         };
-        return Ok(Some(if refused("stale_candidate") {
+        return Ok(Err(if refused("stale_candidate") {
             ProposeEditRefusal::StaleCandidate
         } else if refused("changed_head") {
             ProposeEditRefusal::ChangedHead
@@ -188,6 +191,20 @@ async fn open(
             ProposeEditRefusal::NotOpened
         }));
     };
+    let refusal_of = |block_id: &str| {
+        (opening.locations.iter().flatten())
+            .find(|location| location.manuscript_block_id == block_id)
+            .and_then(|location| match &location.outcome {
+                storyos_contracts::ProseChangeLocationOutcome::Refused { reason } => {
+                    Some(LocationRefusal::of_reason(reason))
+                }
+                storyos_contracts::ProseChangeLocationOutcome::Opened { .. }
+                | storyos_contracts::ProseChangeLocationOutcome::Revised { .. } => None,
+            })
+    };
+    let places = (edit.changes.iter().enumerate())
+        .map(|(index, change)| (index + 1, refusal_of(&change.block_id)))
+        .collect();
     let record = serde_json::json!({
         "decision_id": decision_id,
         "text": edit.summary,
@@ -210,7 +227,7 @@ async fn open(
         )
         .await
         .map_err(complete_unavailable)?;
-    Ok(None)
+    Ok(Ok(places))
 }
 
 /// The targets of the changes `candidates` in the order of the open set `open`

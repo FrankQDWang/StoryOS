@@ -92,8 +92,10 @@ export const RESEARCH_SYNTHESIS_SENTENCE = "研究结果如下。每条结论后
 
 /** The result sentence of a Proposal: the count of its Chapters and of its changes, or a sentence with no count. */
 export function proposalSentence(locations: readonly ProseChangeLocationInspect[]): string {
-  return locations.length > 0
-    ? `这次修改涉及 ${new Set(locations.map(location => location.chapter_id)).size} 个章节、${locations.length} 处文字，具体建议在下方。`
+  // A refused location has no Proposal, so the count leaves it out (issue 2527).
+  const changed = locations.filter(location => location.outcome.kind !== "refused");
+  return changed.length > 0
+    ? `这次修改涉及 ${new Set(changed.map(location => location.chapter_id)).size} 个章节、${changed.length} 处文字，具体建议在下方。`
     : "本次修改建议已生成，可以在正文中查看。";
 }
 
@@ -185,7 +187,7 @@ export function runNotes(run: ShownRun): { stored: number; texts: string[] } {
 /**
  * True when a text of the read `result` of a Run that works is new against the Run `before` that the panel showed: its
  * answer text, a change text, or a Work Note of its Run Preview at its place among the notes of the Run. A text that
- * `keptRun` keeps from an earlier read is not new, and a note that only went into the Run Timeline is not new.
+ * `keptRun` keeps from an earlier read (a decision) is not new, and a note that only went into the Run Timeline is not new.
  */
 export function readTextGrew(result: GetAgentRunResponse, before: ShownRun | undefined): boolean {
   if (settledRun(result)) return false;
@@ -219,24 +221,17 @@ export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, res
 }
 
 /**
- * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
- * works, a read with no decision or no change texts keeps the decision and the change texts that the panel shows, and
- * newer change texts replace them (ADR 0109). The Proposals of a Decision show its change texts, so the kept change
- * texts go in the read in which a `prose_change` Decision that the panel did not show comes. The answer text and the Work Notes are only those of `result` (issue
- * 2524): the Server gives the answer text of a response only while it has no function call, and the Decision shows a
- * stored answer, so a shown answer text that the read does not give is not an answer.
+ * The Run that the panel shows after the read `result`. A new request of the Run has no Decision yet, so while the Run
+ * works, a read with no Decision keeps the Decision that the panel shows. The texts of the Run Preview are only those
+ * of `result`, by the rules of ADR 0109 (the change texts) and ADR 0142 (the answer text).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;
   const kept = { ...result,
     decision: shown.decision.kind !== "absent" && result.decision.kind === "absent" ? shown.decision : result.decision };
   const answer = result.run_preview?.answer_text || undefined;
-  const fresh = result.run_preview?.change_texts;
-  // The Proposals of a Decision that is new in this read show the kept change texts. A read with the same Decision as
-  // before shows no Proposal of a later request, so its change texts stay.
-  const proposed = result.decision.kind === "prose_change" && !(shown.decision.kind === "prose_change"
-    && shown.decision.decision_id === result.decision.decision_id);
-  const changes = fresh?.some((text) => text.length > 0) ? fresh : proposed ? undefined : shown.run_preview?.change_texts;
+  const changes = result.run_preview?.change_texts?.some((text) => text.length > 0)
+    ? result.run_preview.change_texts : undefined;
   const notes = result.run_preview?.work_notes;
   if (answer === undefined && changes === undefined && notes === undefined) {
     delete kept.run_preview;

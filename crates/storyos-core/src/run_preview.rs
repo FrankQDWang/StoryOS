@@ -8,7 +8,8 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RunPreview {
     pub answer_text: Option<String>,
-    /// The text of each started `candidate_text` of the newest `propose_edit` call, in item order.
+    /// The text of each started `candidate_text` of one `propose_edit` call by the rule of ADR
+    /// 0109, in item order.
     pub change_texts: Option<Vec<String>>,
     /// The started Work Note of each function call that is not stored, in the order of the calls
     /// (ADR 0144, issue 2524). A call with no note gives none.
@@ -30,9 +31,10 @@ impl RunPreview {
     }
 
     /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
-    /// `call_id`) are stored, beside a Run read whose Decision `shown` gives a text of this attempt.
-    /// The answer text is the answer of the attempt by the rule of ADR 0142. It also gives the
-    /// change texts of the newest `propose_edit` call, and the Work Note of each function call in
+    /// `call_id`) are stored and whose calls `refused_calls` are refused, beside a Run read whose
+    /// Decision `shown` gives a text of this attempt. The answer text is the answer of the attempt
+    /// by the rule of ADR 0142. It also gives the change texts of the newest `propose_edit` call
+    /// that is not refused (issue 2527), and the Work Note of each function call in
     /// call order that is not stored, because the Run Timeline gives the note of a stored call
     /// (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool arguments.
     /// A text that the Decision of the read gives is not in the Run Preview (issue 2524). `None`
@@ -40,6 +42,7 @@ impl RunPreview {
     pub fn of_attempt(
         items: &[NativeStreamItem],
         stored_calls: &[String],
+        refused_calls: &[String],
         shown: DecisionShows,
     ) -> Option<Self> {
         let is_function_call = |item: &&NativeStreamItem| {
@@ -48,11 +51,6 @@ impl RunPreview {
         };
         let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
             is_function_call(item) && item.name.as_deref() == Some(operation.function_name())
-        };
-        let newest_call = |operation: ToolOperation| {
-            (items.iter().rev())
-                .find(|item| is_call(item, operation))
-                .and_then(|item| item.arguments.as_deref())
         };
         // The message text is the final answer only of a response with no function call (ADR
         // 0142).
@@ -65,7 +63,12 @@ impl RunPreview {
                 .and_then(crate::propose_edit_preview::started_answer)
                 .unwrap_or_default(),
         };
-        let change_texts = newest_call(ToolOperation::ProposeEdit)
+        let refused = |item: &&NativeStreamItem| {
+            (item.call_id.as_ref()).is_some_and(|id| refused_calls.contains(id))
+        };
+        let change_texts = (items.iter().rev())
+            .find(|item| is_call(item, ToolOperation::ProposeEdit) && !refused(item))
+            .and_then(|item| item.arguments.as_deref())
             .filter(|_| shown != DecisionShows::Changes)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();

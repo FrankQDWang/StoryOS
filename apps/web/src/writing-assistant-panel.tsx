@@ -23,7 +23,7 @@ import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
-  USE_RESEARCH_MESSAGE, answered, rowRunWorks, runResults, settledRun, type ShownRun,
+  USE_RESEARCH_MESSAGE, answered, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -624,7 +624,9 @@ export function WritingAssistantPanel({
                       ? <AnswerText text={exchange.result} className="assistant-result" />
                       : <p className="assistant-result"
                         data-answer-part={exchange.run !== undefined && answered(exchange.run) ? "" : undefined}>
-                        {exchange.result}</p>}
+                        {/* A record of an earlier release has a count sentence that counts each location. */}
+                        {exchange.run?.decision.kind === "prose_change" && (exchange.run.decision.locations?.length ?? 0) > 0
+                          ? proposalSentence(exchange.run.decision.locations!) : exchange.result}</p>}
                   {exchange.run === undefined ? null : <SkillUseList run={exchange.run} catalog={skills} />}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
                     : <ResearchTurn context={context} run={exchange.run} history />}
@@ -652,8 +654,7 @@ export function WritingAssistantPanel({
               {/* The plan is below the work while the Run works, and above it after the Run ends (ADR 0103). The
                 work keeps its place in the tree, so an open group and an open Subrun drawer stay at the end. */}
               {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
-              {/* The live line is at the end of the work. It does not show above a text that grows, and it shows
-                above a text that the panel keeps from an earlier request of the Run (ADR 0143). */}
+              {/* The live line is at the end of the work. It does not show above a text that grows (ADR 0143). */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
                 processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A

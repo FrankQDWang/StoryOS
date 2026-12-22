@@ -20,7 +20,7 @@ const OPERATION = "018f0000-0000-7001-8000-000000000d22";
 const PROPOSAL_DECISION = "018f0000-0000-7001-8000-000000000d23";
 const ANSWER = "I changed the first passage and checked the tide tables.";
 const PROPOSAL_SENTENCE = "这次修改涉及 1 个章节、1 处文字，具体建议在下方。";
-const LOCATION = "· 第1处修改Keep the narrator voice.";
+const LOCATION = " · 第1处修改Keep the narrator voice.";
 
 const changeLocation = {
   chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
@@ -179,6 +179,31 @@ it.each([
       await expect.poll(() => shownResults(panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`)))
         .toEqual([...uses, RESEARCH_SYNTHESIS_SENTENCE, ...skills, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION,
           ANSWER]);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// Issue 2527, review row 7: a stored record of an earlier release has no results, and its count sentence counts the
+// refused location too. The turn makes the count sentence from the locations of its Decision.
+it("counts only the locations with a Proposal in the sentence of a stored record with no results", async () => {
+  const refused = { ...changeLocation, manuscript_block_id: "018f0000-0000-7001-8000-000000000d81",
+    outcome: { kind: "refused", reason: "conflicting_reservation" } };
+  const { results: _, ...run } = completedRun("018f0000-0000-7001-8000-000000000d80", []);
+  const earlier = { ...run, decision: { ...run.decision, locations: [changeLocation, refused] } };
+  const current = { ...agentRunFixture, project_scope: scope, run_id: "018f0000-0000-7001-8000-000000000d82",
+    status: "queued", decision: { kind: "absent" } };
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([earlier, current], { message: "Revise the passage.",
+      correlationId: "018f0000-0000-7001-8000-000000000d83", idempotencyKey: "018f0000-0000-7001-8000-000000000d84",
+      snapshotId: "018f0000-0000-7001-8000-000000000d85", runId: current.run_id,
+      history: [{ requestId: "018f0000-0000-7001-8000-000000000d86", chapterId: CHAPTER, conversationId: CONVERSATION,
+        runId: earlier.run_id, run: earlier, message: "Revise the passage.", status: "completed",
+        result: "这次修改涉及 1 个章节、2 处文字，具体建议在下方。" }] });
+    try {
+      const turn = () => panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
+      await expect.poll(() => turn()?.querySelector(".assistant-result")?.textContent).toBe(PROPOSAL_SENTENCE);
     } finally {
       await panel.remove();
     }
@@ -932,6 +957,42 @@ it("shows 复制 with no time for a stored question with no time or with a time 
       await expect.poll(() => panel.turns().map((turn) => turn?.querySelectorAll("[data-copy-answer]").length))
         .toEqual([1, 1]);
       expect([0, 1].map((turn) => panel.actions(turn).querySelectorAll("time").length)).toEqual([0, 0]);
+    } finally {
+      await panel.remove();
+    }
+  });
+});
+
+// Issue 2527 (case B of its case table): StoryOS opened two locations of a call and refused four. The row of a refused
+// location says that this change was not made and why, with no reason of the model and no jump: one sentence for each
+// reason, and one for a reason with no sentence. The count sentence and the numbers of the rows count only the locations
+// with a Proposal.
+it("shows the row of a refused location and counts only the locations with a Proposal", async () => {
+  const refused = (block: string, reason: string) => ({ ...changeLocation, manuscript_block_id: block,
+    explanation: "The model thinks that this change was made.", outcome: { kind: "refused", reason } });
+  const second = { ...changeLocation, manuscript_block_id: "018f0000-0000-7001-8000-000000000d76",
+    outcome: { ...changeLocation.outcome, operation_id: "018f0000-0000-7001-8000-000000000d77" } };
+  const locations = [changeLocation, refused("018f0000-0000-7001-8000-000000000d78", "conflicting_reservation"), second,
+    refused("018f0000-0000-7001-8000-000000000d79", "changed_head"),
+    refused("018f0000-0000-7001-8000-000000000d7d", "group_precondition_failed"),
+    refused("018f0000-0000-7001-8000-000000000d7e", "wrong_scope")];
+  const run = { ...completedRun("018f0000-0000-7001-8000-000000000d75", [{ ...proposal, locations }]),
+    decision: { ...completedRun("018f0000-0000-7001-8000-000000000d75", []).decision, locations } };
+  await inActEnvironment(async () => {
+    const panel = await renderPanel([run], { message: "Revise the passage.",
+      correlationId: "018f0000-0000-7001-8000-000000000d7a", idempotencyKey: "018f0000-0000-7001-8000-000000000d7b",
+      snapshotId: "018f0000-0000-7001-8000-000000000d7c", runId: run.run_id });
+    try {
+      const current = () => panel.host.querySelector("[data-assistant-current-run]");
+      await expect.poll(() => current()?.querySelector("[data-proposal-return]")).not.toBeNull();
+      const texts = (selector: string) => [...current()!.querySelectorAll(selector)].map((row) => row.textContent);
+
+      expect({ sentence: texts("p").filter((text) => text?.startsWith("这次修改涉及")),
+        rows: texts(".proposal-locations > p"), jumps: texts("button[data-proposal-location]").length })
+        .toEqual({ sentence: ["这次修改涉及 1 个章节、2 处文字，具体建议在下方。"],
+          rows: [LOCATION, " · 没有改的一处这段有待处理的建议，这次没有改。", " · 第2处修改Keep the narrator voice.",
+            " · 没有改的一处写建议时正文有了改动，这次没有改。", " · 没有改的一处同组的另一处没能改，这一处也没有改。",
+            " · 没有改的一处这一处这次没有改。"], jumps: 2 });
     } finally {
       await panel.remove();
     }

@@ -37,7 +37,8 @@
 //!
 //! `SCRIPT:propose_block <block identity> [<block identity>...]` at the end of a message of each
 //! intent gets one call that changes each named Block with a `finish` call beside it, while the
-//! request has no `propose_edit` result. A read script before it runs first (ADR 0117).
+//! request has no `propose_edit` result. A read script before it runs first (ADR 0117). A
+//! `<chapter id>:<block identity>` names a Block of another Chapter.
 //! `SCRIPT:remove_block <block identity> [<block identity>...]` does the same with the empty
 //! candidate text, the removal of each named Block (ADR 0116).
 //!
@@ -75,20 +76,23 @@ pub(crate) fn calls(
         .iter()
         .filter(|output| output.name == name)
         .count();
+    let summary = "Kept the narrator voice.";
     let named = (message.rsplit_once("SCRIPT:propose_block "))
-        .map(|(_, block_ids)| (block_ids, PROSE_CHANGE_TEXT))
-        .or_else(|| (message.rsplit_once("SCRIPT:remove_block ")).map(|(_, ids)| (ids, "")));
-    if let Some((block_ids, text)) = named {
+        .map(|(_, block_ids)| (block_ids, PROSE_CHANGE_TEXT, summary))
+        .or_else(|| {
+            (message.rsplit_once("SCRIPT:remove_block ")).map(|(_, ids)| (ids, "", summary))
+        });
+    if let Some((block_ids, text, summary)) = named {
         let changes: Vec<ProseChangeCandidate> = (block_ids.split_whitespace())
-            .map(|block_id| ProseChangeCandidate {
-                chapter_id: request.chapter_id.clone(),
+            .map(|named| (named.split_once(':')).unwrap_or((&request.chapter_id, named)))
+            .map(|(chapter_id, block_id)| ProseChangeCandidate {
+                chapter_id: chapter_id.to_owned(),
                 manuscript_block_id: block_id.to_owned(),
                 base_authoritative_revision_id: String::new(),
                 candidate_text: text.to_owned(),
                 explanation: "Preserve the narrator voice in the named Block.".to_owned(),
             })
             .collect();
-        let summary = "Kept the narrator voice.";
         let proposed = call(name, "_0_0".to_owned(), arguments(&changes, summary));
         return exposed.then(|| {
             (

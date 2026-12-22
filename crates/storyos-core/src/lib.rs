@@ -855,10 +855,12 @@ pub use open_set::{
 };
 mod propose_edit;
 mod propose_edit_preview;
+mod propose_edit_result;
 pub use propose_edit::{
     BlockChange, MAX_REFUSED_PROPOSE_EDIT_CALLS, PROPOSAL_WAITS_RESULT, ProposeEditHistory,
     ProposeEditRefusal, ProposedEdit, propose_edit_parameters, screen_proposed_edits,
 };
+pub use propose_edit_result::{LocationRefusal, opened_proposal_result};
 mod run_preview;
 pub use run_preview::{DecisionShows, RunPreview};
 pub use work_note::WORK_NOTE;

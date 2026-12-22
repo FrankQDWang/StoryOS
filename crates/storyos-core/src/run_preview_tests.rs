@@ -51,7 +51,7 @@ fn call(name: &str, arguments: &str) -> NativeStreamItem {
 
 /// The Run Preview of the items of an attempt with no stored call and no stored Decision.
 fn of_items(items: &[NativeStreamItem]) -> Option<RunPreview> {
-    RunPreview::of_attempt(items, &[], DecisionShows::Nothing)
+    RunPreview::of_attempt(items, &[], &[], DecisionShows::Nothing)
 }
 
 fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<RunPreview> {
@@ -83,6 +83,43 @@ fn the_newest_propose_edit_call_gives_the_change_texts() {
     ];
 
     assert_eq!(of_items(&items), preview(None, Some(&["Rain.", "Wi"])));
+}
+
+/// Issue 2527: a `propose_edit` call that StoryOS refused gives no change text, so the newest call
+/// that it did not refuse gives them.
+#[test]
+fn a_refused_propose_edit_call_gives_no_change_texts() {
+    let first = call(
+        "propose_edit",
+        r#"{"summary":"Old.","changes":[{"block_id":"b0","candidate_text":"Old."}]}"#,
+    );
+    let second = NativeStreamItem {
+        call_id: Some("call_second".to_owned()),
+        ..call(
+            "propose_edit",
+            r#"{"summary":"New.","changes":[{"block_id":"b1","candidate_text":"New."}]}"#,
+        )
+    };
+    let refused = |items: &[NativeStreamItem], refused: &[&str]| {
+        let refused: Vec<String> = refused.iter().map(|&id| id.to_owned()).collect();
+        RunPreview::of_attempt(items, &[], &refused, DecisionShows::Nothing)
+    };
+
+    assert_eq!(
+        [
+            refused(&[first.clone(), second.clone()], &["call_second"]),
+            refused(
+                &[first.clone(), second],
+                &["call_second", "call_propose_edit"]
+            ),
+            refused(&[first], &["call_other"]),
+        ],
+        [
+            preview(None, Some(&["Old."])),
+            None,
+            preview(None, Some(&["Old."]))
+        ]
+    );
 }
 
 /// A change that started with no character yet keeps its place beside an answer text.
@@ -195,7 +232,7 @@ fn a_stored_call_gives_no_work_note() {
     let search = call("web_search", r#"{"note":"先读第三章。","query":"灯塔"}"#);
     let stored = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
     let note = |items: &[NativeStreamItem], ids: &[&str]| {
-        RunPreview::of_attempt(items, &stored(ids), DecisionShows::Nothing)
+        RunPreview::of_attempt(items, &stored(ids), &[], DecisionShows::Nothing)
             .and_then(|preview| preview.work_notes)
             .map(|notes| notes.join("|"))
     };
@@ -220,11 +257,13 @@ fn a_stored_call_gives_no_work_note() {
             RunPreview::of_attempt(
                 std::slice::from_ref(&read),
                 &stored(&["call_read_chapter"]),
+                &[],
                 DecisionShows::Nothing
             ),
             RunPreview::of_attempt(
                 &[call("finish", r#"{"answer":"Rain","#), read],
                 &stored(&["call_read_chapter"]),
+                &[],
                 DecisionShows::Nothing
             ),
         ],
@@ -289,7 +328,7 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     let finish = call("finish", r#"{"answer":"Done."}"#);
     let both = [edit, finish];
     let stored = ["call_propose_edit".to_owned(), "call_finish".to_owned()];
-    let of = |items: &[NativeStreamItem], shown| RunPreview::of_attempt(items, &stored, shown);
+    let of = |items: &[NativeStreamItem], shown| RunPreview::of_attempt(items, &stored, &[], shown);
 
     assert_eq!(
         [
@@ -298,7 +337,7 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
             of(&both, DecisionShows::Nothing),
             of(&both, DecisionShows::Changes),
             of(&both, DecisionShows::Answer),
-            RunPreview::of_attempt(&both, &stored[1..], DecisionShows::Answer),
+            RunPreview::of_attempt(&both, &stored[1..], &[], DecisionShows::Answer),
         ],
         [
             None,
@@ -325,7 +364,7 @@ fn two_calls_of_one_response_give_two_notes_and_a_stored_call_gives_none() {
     };
     let notes = |items: &[NativeStreamItem], stored: &[&str]| {
         let stored: Vec<String> = stored.iter().map(|id| (*id).to_owned()).collect();
-        RunPreview::of_attempt(items, &stored, DecisionShows::Nothing)
+        RunPreview::of_attempt(items, &stored, &[], DecisionShows::Nothing)
             .and_then(|preview| preview.work_notes)
     };
 

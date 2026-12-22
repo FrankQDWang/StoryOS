@@ -466,7 +466,7 @@ const proposals = () => document.querySelector("[data-assistant-current-run] .pr
 // grow in their box. The Decision of their attempt is stored with an opened Proposal, and one more request of the Run
 // works. The box goes in the frame in which the Proposal shows, and after that frame the box does not come back and the
 // Proposal does not go.
-it("removes the kept change texts in the frame in which the Proposals of their Decision show", async () => {
+it("removes the change texts in the frame in which the Proposals of their Decision show", async () => {
   const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
   const change = "林舟把铜铃攥紧，没有回头。";
   give({ run_preview: { change_texts: [change] } });
@@ -488,25 +488,60 @@ it("removes the kept change texts in the frame in which the Proposals of their D
     unexpected: workspace.server.unexpected }).toEqual({ before: true, after: true, unexpected: [] });
 });
 
-// Issue 2524, review of pull request 2529, row 6 (row C3): a later request of the Run writes change texts beside the
-// opened Proposal of an earlier request. A read with no change texts and the same Decision does not take the box away:
-// only a Decision that is new to the panel brings the Proposals of the box.
-it("keeps the change texts of a later request when a read gives the same Decision with no change texts", async () => {
-  const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
-  const decision = opened(id(0x10b04), "林舟把铜铃攥紧。");
-  give({ status: "claimed", decision });
-  await expect.poll(proposals).toBe(true);
-  give({ decision: { kind: "absent" }, run_preview: { change_texts: ["船夫没有说话。"] } });
-  await expect.poll(box).toBe(true);
-  const sampled = eachFrame(() => box());
-  give({ decision, run_preview: { work_notes: ["再改一处。"] } });
-  await expect.poll(() => document.querySelector("[data-assistant-current-run] .work-say")?.textContent?.length ?? 0)
-    .toBeGreaterThan(2);
+// Issue 2527, cases C and C' of its case table: StoryOS refuses a `propose_edit` call as a whole. The Run read of the
+// refusal (R2 for a refusal of the Decision, R3 for a refusal at the open) has no change texts, so the box goes in that
+// read and does not come back, also while the next request of the Run writes. With an earlier Proposal (C', a call
+// refused `after_proposal`), the test gives the read R4a of the next request: the `prose_change` Decision of the earlier
+// Proposal and no change texts, and its Proposal stays. The reads R2 and R3 of C' have no earlier Proposal (issue 2530).
+it.each([["with no earlier Proposal", false], ["after an earlier Proposal", true]] as const)(
+  "removes the box of the change texts of a refused call %s", async (_, earlier) => {
+    const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
+    const decision = earlier ? opened(id(0x10b04), "林舟把铜铃攥紧。") : undefined;
+    if (decision !== undefined) {
+      give({ status: "claimed", decision });
+      await expect.poll(proposals).toBe(true);
+      give({ decision: { kind: "absent" } });
+    }
+    give({ run_preview: { change_texts: ["船夫没有说话。"] } });
+    await expect.poll(box).toBe(true);
+    const sampled = eachFrame(() => box());
+    give({ status: "claimed", decision: decision ?? { kind: "tool_request", decision_id: id(0x10b17), calls: [] },
+      run_preview: undefined });
+    await expect.poll(box).toBe(false);
+    give({ decision: { kind: "absent" }, run_preview: { answer_text: "这一处没有改成。" } });
+    await expect.poll(() => answers()[0]?.textContent?.length ?? 0).toBeGreaterThan(2);
+    for (let frame = 0; frame < 3; frame++) await frameEnd();
+    sampled.stop();
+    const gone = sampled.samples.indexOf(false);
+
+    expect({ back: sampled.samples.slice(gone).some(Boolean), proposals: proposals(),
+      unexpected: workspace.server.unexpected }).toEqual({ back: false, proposals: earlier, unexpected: [] });
+  });
+
+// Issue 2527, condition (ii) of the coordinator: the panel keeps no change texts, so the box must not go and come back
+// between two slow reads of change texts that grow. Each read comes 1000 ms after the text of the read before it shows,
+// and at each frame the box shows and its text does not get shorter.
+it("shows the box of change texts that grow in each frame between two slow reads", async () => {
+  const { give } = await sendMessage();
+  const change = "林舟把铜铃攥紧，没有回头。船夫把船推离了渡口，雾从江面上慢慢退开，对岸的灯一盏一盏亮起来。";
+  const shown = () => document.querySelector("[data-assistant-current-run] [data-run-preview-change]")?.textContent
+    ?.length ?? -1;
+  give({ run_preview: { change_texts: [change.slice(0, 8)] } });
+  await expect.poll(shown).toBe(8);
+  const sampled = eachFrame(shown);
+  for (let read = 2; read <= 5; read++) {
+    await until(performance.now() + 1000);
+    give({ run_preview: { change_texts: [change.slice(0, read * 8)] } });
+    await expect.poll(shown, { timeout: 5000 }).toBe(read * 8);
+  }
   for (let frame = 0; frame < 3; frame++) await frameEnd();
   sampled.stop();
+  const { samples } = sampled;
 
-  expect({ box: sampled.samples.every(Boolean), proposals: proposals(), unexpected: workspace.server.unexpected })
-    .toEqual({ box: true, proposals: true, unexpected: [] });
+  // The frame count only proves that the sample ran: a host with load gives fewer frames.
+  expect({ frames: samples.length > 20, gone: samples.includes(-1),
+    shorter: samples.some((length, at) => at > 0 && length < samples[at - 1]!), end: samples.at(-1) })
+    .toEqual({ frames: true, gone: false, shorter: false, end: 40 });
 });
 
 // Issue 2524, review of pull request 2529, row 1 (row F1): the answer of `finish` is in the Run Preview while the
