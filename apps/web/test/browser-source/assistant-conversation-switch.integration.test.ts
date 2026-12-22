@@ -373,7 +373,7 @@ it("keeps the place of the send button closed through a page load and the open o
   });
 
 // A Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
-// result of a Run whose row is completed.
+// result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
     const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
@@ -396,7 +396,7 @@ it.each(["queued", "claimed", "paused"] as const)(
 // line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112).
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
-const PARTS = { result: ".assistant-result", subruns: "[data-assistant-subrun]",
+const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
   skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] > li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
@@ -407,9 +407,10 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     const subrun = { subrun_id: id("eb2"), title: "通读前五章", state: "completed" };
     const search = { kind: "web_search", state: "done", query: "Lin",
       sources: [{ url: "https://example.org/lin", title: "Lin" }] };
-    const shown = { decision, results: [
+    const shown = { status, decision, results: [
       { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
+    plan: [{ text: "Read the chapter.", status: "completed" }],
     skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
     timeline: [{ kind: "subrun", subrun }, { kind: "tool_use", tool_call_id: id("eb4"), tool_use: search },
       { kind: "steering_input", steering_input: { steering_input_id: id("eb3"), input_position: "1",
@@ -417,9 +418,11 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
-        [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
-          artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
-            lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } });
+        // The panel reads the research of a Run after its end.
+        ...status === "claimed" ? { [`${A3}/research-sources`]: null }
+          : { [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
+            artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
+              lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } } });
     const parts = () => Object.fromEntries(Object.entries(PARTS).map(([part, selector]) =>
       [part, panel.currentSection()!.querySelectorAll(selector).length]));
     panel.hold(A3);
@@ -431,7 +434,9 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     expect({ held, parts: parts(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
       held: { lines: ["A third", line], parts: Object.fromEntries(Object.keys(PARTS).map((part) => [part, 0])),
         requests: [A3] },
-      parts: { result: 2, subruns: 1, skills: 1, manuscript: 1, research: 1, proposal: 1, steering: 1 },
+      // A settled Run shows its results and no plan, and a Run that works shows its Proposals and its plan (ADR 0149).
+      parts: { ...status === "completed" ? { result: 2, plan: 0, skills: 1, research: 1 }
+        : { result: 1, plan: 1, skills: 0, research: 0 }, subruns: 1, manuscript: 1, proposal: 1, steering: 1 },
       unexpected: [], unused: [] });
   });
 
