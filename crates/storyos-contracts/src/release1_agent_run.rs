@@ -935,8 +935,8 @@ pub struct RunPreviewInspect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub answer_text: Option<String>,
-    // The text of each started `candidate_text` of one `propose_edit` call by the rule of ADR 0109,
-    // in item order.
+    // The text of each started `candidate_text` of the newest `propose_edit` call that is not
+    // resolved, in item order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub change_texts: Option<Vec<String>>,

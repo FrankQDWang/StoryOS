@@ -101,7 +101,8 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
 
 /**
  * Each result of a settled Run in the order in which the model made them (ADR 0091). `undefined` for a
- * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision. Memory writes
+ * Run in progress, a Run that the Host refused, and a Run with no result. The panel shows the decision of such a Run,
+ * and the Proposals of a Run in progress (`listedResults`). Memory writes
  * that leave no place in the memory line, as a create and a delete of one entry, are no result (ADR 0130). A Memory use
  * is a result of the memory line (ADR 0131).
  */
@@ -110,6 +111,27 @@ export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | un
   const shown = results.some((result) => !memoryResult(result)) || writtenEntries(results).length > 0
     || usedEntries(results).length > 0;
   return settledRun(run) && run.decision.kind !== "execution_refused" && shown ? results : undefined;
+}
+
+/**
+ * The results that the result list of the current turn shows: each result of a settled Run (`runResults`), and while
+ * the Run works, its Proposals, which the Run read gives in `results` from the read in which their call settles (issue
+ * 2530). `undefined` when the list shows nothing.
+ */
+export function listedResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
+  if (settledRun(run)) return runResults(run);
+  const proposals = (run.results ?? []).filter((result) => result.kind === "proposal");
+  return proposals.length > 0 ? proposals : undefined;
+}
+
+/**
+ * Whether the `prose_change` Decision of `run` gives its Proposal in the current turn: only when the read has no
+ * `results`, because `results` gives each Proposal of the Run (issue 2530). A record of an earlier release has no
+ * `results`.
+ */
+export function decisionProposal(run: ShownRun):
+  run is ShownRun & { decision: Extract<ShownRun["decision"], { kind: "prose_change" }> } {
+  return run.decision.kind === "prose_change" && run.results === undefined;
 }
 
 /** The message of the "Use this in the story" button: an ordinary request in the same conversation. */
@@ -223,7 +245,7 @@ export function nextAnswer(shown: ShownRun | undefined, answer: ShownAnswer, res
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no Decision yet, so while the Run
  * works, a read with no Decision keeps the Decision that the panel shows. The texts of the Run Preview are only those
- * of `result`, by the rules of ADR 0109 (the change texts) and ADR 0142 (the answer text).
+ * of `result`, which gives the change texts and the answer text (ADR 0142).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;

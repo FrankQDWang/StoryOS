@@ -23,7 +23,8 @@ import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
-  USE_RESEARCH_MESSAGE, answered, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
+  USE_RESEARCH_MESSAGE, answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun,
+  type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -666,19 +667,25 @@ export function WritingAssistantPanel({
                   : <p className="work-live" data-assistant-run-status=""><span className="work-text">
                     {PROCESSING_WORDS}</span></p>}
               {currentRun === undefined || currentTerminal ? null : <RunPlanList run={currentRun} />}
-              {currentRun === undefined ? null : runResults(currentRun) !== undefined
-                ? <RunResultList run={currentRun} answer={answer} results={runResults(currentRun)!} context={context}
-                  catalog={skills}
-                  history={false}
-                  tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
-                  {useResearch}</RunResultList>
+              {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
+                Run works keeps its rows (issue 2530). */}
+              {currentRun === undefined ? null : <>
+                {listedResults(currentRun) === undefined ? null
+                  : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
+                    catalog={skills}
+                    history={false}
+                    tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
+                    {useResearch}</RunResultList>}
+                {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
                     when the Run settles (issue 2524). */}
                   {/* A stored answer of an earlier request of the Run does not show beside a new answer text. */}
                   {answerText(currentRun) !== undefined ? preview?.answer !== undefined ? null
                     : <AnswerText text={answerText(currentRun)!} className="assistant-result" current
                       pace={answerPace(currentRun.run_id, answer, currentTerminal)} />
-                  : resultText(currentRun) === undefined ? null
+                  // The results give the sentence of each Proposal of a read that has them.
+                  : resultText(currentRun) === undefined
+                    || (currentRun.decision.kind === "prose_change" && currentRun.results !== undefined) ? null
                     : <p className="assistant-result" data-assistant-result=""
                       data-answer-part={answered(currentRun) ? "" : undefined}>{resultText(currentRun)}</p>}
                   {/* A result that the panel shows stays until the Run settles. */}
@@ -689,12 +696,13 @@ export function WritingAssistantPanel({
                   <SkillUseList run={currentRun} catalog={skills} />
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
-                  {currentRun.decision.kind !== "prose_change" ? null
+                  {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
                   {/* The writes of a Run that ended with a failure sentence are facts (ADR 0130). */}
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
+              </>}
               {/* The row of the last turn of the shown path always shows. */}
               {currentTerminal || versionSwitch(current) !== undefined
                 ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
