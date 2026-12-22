@@ -183,7 +183,7 @@ type Draft = {
  * 删除 of its entry are disabled, and the author can read another entry. A change that does not apply opens the fields
  * again with the text of the author and a sentence. 删除 holds the delete, and the next entry shows (ADR 0133).
  */
-export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft }:
+export function MemorySection({ scope, memory, landing, now, onUnsavedChange, ask, discards, endDraft, cardFocus }:
   SettingsSectionProps) {
   const { entries } = memory;
   const shown = typeof entries === "object" ? entries.filter((entry) => entry.entry_type !== "character") : [];
@@ -345,7 +345,7 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
             {editing !== undefined ? (
               <div className="memory-entry" data-memory-entry-id={editing.memoryEntryId}
                 {...listed === undefined ? {} : { "data-memory-entry": listed.entry_number }} tabIndex={-1}>
-                <EntryEdit edit={editing} sentence={blocked ?? editing.sentence}
+                <EntryEdit edit={editing} sentence={blocked ?? editing.sentence} cardFocus={cardFocus === true}
                   canSave={blocked === undefined && editing.waitsRead === undefined} onChange={setDraft} onCancel={close}
                   onSave={() => save(editing)} />
               </div>
@@ -381,8 +381,10 @@ export function MemorySection({ scope, memory, landing, now, onUnsavedChange, as
  * The fields of a change in place: 标题, 内容, 取消, and 保存, with the focus in 内容. 保存 is disabled while the title
  * or the text is empty, and while `canSave` is false. After `entry_changed`, the present entry shows below the fields.
  */
-function EntryEdit({ edit, sentence, canSave, onChange, onCancel, onSave }: {
+function EntryEdit({ edit, sentence, cardFocus, canSave, onChange, onCancel, onSave }: {
   edit: Draft;
+  /** 内容 gets the first focus at a show of the card. */
+  cardFocus: boolean;
   sentence: string | undefined;
   canSave: boolean;
   onChange: (edit: Draft) => void;
@@ -404,6 +406,7 @@ function EntryEdit({ edit, sentence, canSave, onChange, onCancel, onSave }: {
       <label>标题<input type="text" value={edit.title} data-memory-edit-title=""
         onChange={(event) => onChange({ ...edit, title: event.currentTarget.value })} /></label>
       <label>内容<textarea ref={text} value={edit.text} data-memory-edit-text=""
+        {...cardFocus ? { "data-card-focus": "" } : {}}
         onChange={(event) => onChange({ ...edit, text: event.currentTarget.value })} /></label>
       {sentence === undefined ? null : <p role="alert" data-memory-edit-notice="">{sentence}</p>}
       <div className="memory-edit-actions">

@@ -1530,13 +1530,79 @@ it("shows the card again at 记忆 with the fields after a close while a 保存 
   await expect.poll(controlState).toEqual(["off", "off"]);
   await expect.poll(leavePrompt).toBe(false);
   card.close("card");
-  await expect.poll(() => card.events).toEqual(["close card"]);
+  await expect.poll(cardShown).toBe(false);
+  expect(card.events).toEqual(["close card"]);
   answer.give(new TypeError("Failed to fetch"));
   await expect.poll(() => card.events).toEqual(["close card", "show again"]);
-  // The dialog opens a render after "show again" (issue 2313).
-  await expect.poll(() => [fields(), cardShown(), shownPanel()])
-    .toEqual([{ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null }, true, "memory"]);
+  // The dialog opens a render after "show again" (issue 2313). The focus is in 内容, as after a failure in the open card.
+  await expect.poll(() => [fields(), cardShown(), shownPanel(), focused()])
+    .toEqual([{ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null }, true, "memory",
+      "edit-text"]);
 });
+
+// The fields of a failure take the focus at their mount in a shown card. In a hidden section they do not take it: the
+// focus stays with the author, also when the author then shows 记忆.
+it.each([
+  { name: "after a close and a new open of the card", step: "open again" },
+  { name: "while the author reads 项目指令", step: "instruction" },
+])("keeps the focus of the author at a 保存 that fails $name", async ({ step }) => {
+  for (const earlier of roots.splice(0)) earlier.unmount();
+  const answer = held();
+  const card = renderSettingsCard({ scope: SCOPE, fetchImpl: fakeServer([listed(ENTRIES), listed(ENTRIES)], [],
+    [answer.answer]).fetchImpl });
+  roots.push(card.root);
+  const item = (key: string) => document.querySelector<HTMLButtonElement>(`[data-settings-item="${key}"]`)!;
+  const choose = (key: string) => {
+    item(key).focus();
+    item(key).click();
+  };
+  await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  choose("memory");
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await change(4, "语调", "克制。");
+  save();
+  await expect.poll(controlState).toEqual(["off", "off"]);
+  await expect.poll(leavePrompt).toBe(false);
+  if (step === "open again") {
+    card.close("card");
+    await expect.poll(cardShown).toBe(false);
+    expect(card.events).toEqual(["close card"]);
+    card.open();
+    await expect.poll(cardShown).toBe(true);
+    answer.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => [fields()?.notice, shownPanel(), focused(), card.events])
+      .toEqual([UNKNOWN, "memory", "edit-text", ["close card"]]);
+    return;
+  }
+  choose("instruction");
+  await expect.poll(shownPanel).toBe("instruction");
+  answer.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => fields()?.notice).toBe(UNKNOWN);
+  expect([shownPanel(), document.activeElement === item("instruction")]).toEqual(["instruction", true]);
+  choose("memory");
+  await expect.poll(() => [shownPanel(), fields()?.notice, document.activeElement === item("memory")])
+    .toEqual(["memory", UNKNOWN, true]);
+});
+
+it("gives the first focus of an open with no failure to the selected item, also after a close with open fields",
+  async () => {
+    const server = fakeServer([listed(ENTRIES)]);
+    for (const earlier of roots.splice(0)) earlier.unmount();
+    shownCard = renderSettingsCard({ scope: SCOPE, fetchImpl: server.fetchImpl });
+    roots.push(shownCard.root);
+    const item = () => document.activeElement?.getAttribute("data-settings-item") ?? null;
+    await expect.poll(item).toBe("instruction");
+    document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+    await press(4, "edit");
+    await expect.poll(focused).toBe("edit-text");
+    // Fields with no change and no failure end at the hide, and no command waits: the next open is a new card.
+    shownCard.close("card");
+    await expect.poll(cardShown).toBe(false);
+    expect(shownCard.events).toEqual(["close card"]);
+    shownCard.open();
+    await expect.poll(() => [cardShown(), shownPanel(), item(), fields()])
+      .toEqual([true, "instruction", "instruction", null]);
+  });
 
 it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {
   const answer = held();
