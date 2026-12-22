@@ -21,11 +21,13 @@ export type Proposal = typeof proposalFixture.proposal;
  * disabled. A card that shows no control yet has no disabled control either, so the wait reads both in one state.
  */
 export async function decisionControlsReady(card: () => Element | null | undefined) {
-  await expect.poll(() => {
-    const shown = card();
-    return shown != null && shown.querySelectorAll("button[data-proposal-reject], button[data-proposal-withdraw]")
-      .length > 0 && shown.querySelector("button:disabled") === null;
-  }).toBe(true);
+  await expect.poll(() => decisionControlsShown(card())).toBe(true);
+}
+
+/** True when `shown` is a card with its decision controls, and none of its controls is disabled. */
+export function decisionControlsShown(shown: Element | null | undefined): boolean {
+  return shown != null && shown.querySelectorAll("button[data-proposal-reject], button[data-proposal-withdraw]")
+    .length > 0 && shown.querySelector("button:disabled") === null;
 }
 
 export function candidateFor(workspace: EditorReadyState): Proposal {

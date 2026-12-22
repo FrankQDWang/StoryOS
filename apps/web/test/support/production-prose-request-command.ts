@@ -371,6 +371,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.route(outcomeRoute, () => new Promise<void>(() => {}));
     const revisedText = `${firstProposal.candidate_text} Keep this line.`;
     const candidateText = page.locator(`[data-proposal-id="${firstProposalId}"] .block-proposal-text`);
+    // The wait is for the last draw of the candidate, which can put its text in a new node (issue 2534).
+    await expect(page.locator(`[data-proposal-id="${firstProposalId}"]`))
+      .toHaveAttribute("data-proposal-eligibility", "eligible");
     await candidateText.click();
     await candidateText.evaluate((element) => {
       const range = document.createRange();

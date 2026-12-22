@@ -27,6 +27,10 @@ export async function verifyProductionFirstOwnerEdit({ page, projectId, chapter,
     await route.abort("failed");
     reached();
   });
+  // The input needs an editable candidate. The wait is for the last draw of the candidate, which can put its text in a
+  // new node (issue 2534).
+  await expect(page.locator(`[data-proposal-id="${proposal.proposal_id}"]`))
+    .toHaveAttribute("data-proposal-eligibility", "eligible");
   await page.locator('[data-manuscript-editor][contenteditable="true"]').focus();
   await page.evaluate(({ proposalId }) => {
     const candidate = document.querySelector(`[data-proposal-id="${proposalId}"] .block-proposal-text`)?.firstChild;

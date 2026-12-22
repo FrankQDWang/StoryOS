@@ -165,7 +165,10 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     await expect(candidates[1]!).toBeVisible();
     // The turn of the Run shows its two Proposal results.
     await expect(page.locator("[data-assistant-current-run] [data-proposal-location]")).toHaveCount(2);
-    assert.deepEqual([await shown(candidates[0]!), await shown(candidates[1]!)], SHOWN);
+    // The draw with the controls is the last draw of the candidates, and it clears a pair that a pointer made. Each try
+    // reads the candidates again: a later draw can put a candidate in a new node (issue 2534).
+    for (const candidate of candidates) await expect(candidate).toHaveAttribute("data-proposal-eligibility", "eligible");
+    await expect.poll(async () => [await shown(candidates[0]!), await shown(candidates[1]!)]).toEqual(SHOWN);
 
     // 3. The pointer on the mark of the second candidate gives a background to its old words only.
     await candidates[1]!.locator(".proposal-change-mark").hover();
@@ -187,8 +190,7 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.insertText(" now");
     await page.mouse.move(0, 0);
-    await expect.poll(() => shown(candidates[1]!)).toBe(TYPED);
-    assert.equal(await shown(candidates[0]!), SHOWN[0]);
+    await expect.poll(async () => [await shown(candidates[0]!), await shown(candidates[1]!)]).toEqual([SHOWN[0], TYPED]);
     await expect.poll(async () => (await getProposal({ baseUrl: server.baseUrl, projectId: setup.projectId,
       fetchImpl: setup.fetchImpl, proposalId })).proposal.operations.map((operation) => operation.candidate_text))
       .toEqual([CANDIDATE, EDITED]);
