@@ -6,11 +6,11 @@ After a research Run on the personal instance, the turn showed the plan, a list 
 
 - Give the button the form of a button. Rejected by the author: the author types the request.
 - Keep the plan above the results after the end, as Stage 9 first did (ADR 0103). Rejected by the author: the plan tells what the assistant does now, and a reader of the answer does not need it.
-
 - Move the plan with the text while the spring of the follow is behind the end (ADR 0145). Rejected: the plan then jumps down and back at each new line, and in the recording of the author it has one place on the screen. So while the view follows the end, the plan stays at its place there, and the newest line comes up from behind it.
 
 ## Consequences
 
+- In a turn with more than one version, the row with the counter stays while the Run works. The plan is directly above the row, and the two keep their places.
 - The view follows the end of the plan. A plan that is higher than the view hides the text that grows: 12 steps of 100 characters are about 1480 px high.
 - The Run read and the stored record keep the plan of a settled Run, and the panel does not show it.
 - A page that StoryOS could not capture shows only when a claim of the Research Artifact cites it.

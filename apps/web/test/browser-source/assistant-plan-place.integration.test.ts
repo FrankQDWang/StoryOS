@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { page } from "vitest/browser";
-import { useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { sendMessage, view } from "./assistant-workspace.ts";
+import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
+import { updateReducedMotion } from "../support/browser-command-client.ts";
+import { seedProseRequest } from "./assistant-panel-harness.ts";
+import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { send, sendMessage, view } from "./assistant-workspace.ts";
 import { frameEnd, frames } from "./frames.ts";
 import { loadWorkspaceStyles } from "./manuscript-editor-harness.ts";
-import { CHAPTER } from "./scenario.ts";
+import { CHAPTER, OWNER, PROJECT } from "./scenario.ts";
 
 // ADR 0149: the plan is the last part of a turn whose Run works, and while the view follows the end, it has one place on
 // the screen (issue 2546). Each test sends a message in the workspace, and the Run Watch gives each Run read.
@@ -49,6 +52,14 @@ const atEnd = () => expect.poll(() => lag() < 1, { timeout: 10_000 }).toBe(true)
 /** The free space below the last part of a conversation: 8 px of the turn and 56 px of the conversation. */
 const FREE = 64;
 
+/** True when a press on the newest part of `text` that shows above the plan goes to the text. */
+function takesPress(text: Element) {
+  const box = text.getBoundingClientRect();
+  const y = Math.min(box.bottom, plan()!.getBoundingClientRect().top) - 2;
+  const target = document.elementFromPoint(box.left + 4, y);
+  return target !== null && (text.contains(target) || target.contains(text));
+}
+
 /** Runs `sample` at each animation frame until `stop`. */
 function eachFrame(sample: () => void) {
   let on = true;
@@ -77,10 +88,12 @@ it.each([
   const text = () => turn().querySelector(selector);
   const places: number[] = [];
   const last: boolean[] = [];
+  const pressed: boolean[] = [];
   const stop = eachFrame(() => {
     last.push(turn().lastElementChild === plan());
     // The conversation is longer than the view, and the view follows it.
     if (view().scrollTop > 0) places.push(place());
+    if (view().scrollTop > 0 && text() !== null) pressed.push(takesPress(text()!));
   });
   for (let length = 60; length < TEXT.length + 60; length += 60) {
     give({ run_preview: preview(TEXT.slice(0, length)) });
@@ -99,6 +112,10 @@ it.each([
   expect(last.every(Boolean)).toBe(true);
   expect({ sampled: places.length > 60, moved: places.filter((at) => Math.abs(at - FREE) > 1) })
     .toEqual({ sampled: true, moved: [] });
+  // The plan takes no press from the text that shows, and a screen reader reads one list.
+  expect(pressed.every(Boolean)).toBe(true);
+  expect(page.getByRole("list").elements().filter((list) => list.textContent === PLAN.map((step) => step.text).join("")))
+    .toEqual([plan()]);
   // In rest, the text or its box is 18 px above the plan, and the parts are in the order of the ticket.
   expect(Math.round(top - text()!.getBoundingClientRect().bottom)).toBe(space);
   const parts = [".assistant-work", ".proposal-locations", selector, "[data-assistant-plan]"]
@@ -116,11 +133,11 @@ it("leaves the plan at the end of the turn when the author scrolled up, and 回�
   const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');
   await expect.poll(button).not.toBeNull();
   await frames(2);
-  const up = { last: turn().lastElementChild === plan(), below: place() < 0 };
+  const up = { last: turn().lastElementChild === plan(), below: place() < 0, position: getComputedStyle(plan()!).position };
   button()!.click();
   await atEnd();
 
-  expect({ up, place: Math.round(place()) }).toEqual({ up: { last: true, below: true }, place: FREE });
+  expect({ up, place: Math.round(place()) }).toEqual({ up: { last: true, below: true, position: "static" }, place: FREE });
 });
 
 it("follows the end of a plan that is higher than the view", async () => {
@@ -130,9 +147,89 @@ it("follows the end of a plan that is higher than the view", async () => {
     run_preview: { answer_text: TEXT.slice(0, 40) } });
   await expect.poll(() => plan()?.children.length).toBe(12);
   await atEnd();
-  expect({ higher: plan()!.getBoundingClientRect().height > view().clientHeight, place: Math.round(place()) })
-    .toEqual({ higher: true, place: FREE });
+  // The copy of the question stays above the plan.
+  const pin = document.querySelector("[data-question-pin] > div")!;
+  const { left, top } = pin.getBoundingClientRect();
+  expect({ higher: plan()!.getBoundingClientRect().height > view().clientHeight, place: Math.round(place()),
+    pin: pin.contains(document.elementFromPoint(left + 40, top + 6)) }).toEqual({ higher: true, place: FREE, pin: true });
 });
+
+it("hides no part of a line behind the plan with reduced motion", async () => {
+  await updateReducedMotion({ reducedMotion: "reduce" });
+  try {
+    const { give } = await sendMessage();
+    give({ plan: PLAN });
+    await expect.poll(plan).not.toBeNull();
+    const spaces: number[] = [];
+    const stop = eachFrame(() => {
+      const text = turn().querySelector(".assistant-answer");
+      if (text !== null) spaces.push(Math.round(plan()!.getBoundingClientRect().top - text.getBoundingClientRect().bottom));
+    });
+    for (let length = 60; length < TEXT.length + 60; length += 60) {
+      give({ run_preview: { answer_text: TEXT.slice(0, length) } });
+      await frames(4);
+    }
+    await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段")).toBe(true);
+    await frames(3);
+    stop();
+    expect({ scrolled: view().scrollTop > 0, spaces: [...new Set(spaces)] }).toEqual({ scrolled: true, spaces: [18] });
+  } finally {
+    await updateReducedMotion({ reducedMotion: "no-preference" });
+  }
+});
+
+it("moves a Steering Input to the place of the question at the top, with the plan at the end of the turn", async () => {
+  const { give } = await sendMessage();
+  give({ plan: PLAN, timeline: [SEARCH], run_preview: { answer_text: TEXT } });
+  await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
+    { timeout: 10_000 }).toBe(true);
+  await send("再短一点。");
+  const bubble = () => turn().querySelector("[data-steering-input]");
+  await expect.poll(bubble).not.toBeNull();
+  await expect.poll(() => Math.round(bubble()!.getBoundingClientRect().top - view().getBoundingClientRect().top)).toBe(10);
+  await frames(3);
+
+  expect({ last: turn().lastElementChild === plan(), position: getComputedStyle(plan()!).position, below: place() < 0 })
+    .toEqual({ last: true, position: "static", below: true });
+});
+
+// After 重新生成, the row of the turn shows its counter while the new Run works (docs/design/ui-standards.md).
+it("keeps the plan directly above the row of a turn with two versions, and the two at one place", async () => {
+  const [FIRST, SECOND] = [id(0x10d20), id(0x10d21)];
+  const scope = { owner_user_id: OWNER, project_id: PROJECT };
+  const { server } = await openWorkspace((fake) => {
+    fake.assistance = true;
+    fake.run = { ...agentRunFixture, project_scope: scope, run_id: SECOND, status: "claimed", decision: { kind: "absent" } };
+    seedProseRequest({ scope, chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id, message: "这一章的节奏对吗？",
+      correlationId: id(0x10d22), idempotencyKey: id(0x10d23), snapshotId: id(0x10d24), runId: SECOND,
+      versions: [FIRST, SECOND], history: [] });
+  });
+  await expect.poll(() => server.watch.open).toBe(1);
+  const give = (fields: object) => {
+    server.run = { ...server.run!, ...fields };
+    server.watch.last.send(server.run);
+  };
+  give({ plan: PLAN });
+  await expect.poll(plan).not.toBeNull();
+  const places: number[][] = [];
+  const stop = eachFrame(() => {
+    if (view().scrollTop > 0) places.push([place(), view().getBoundingClientRect().bottom - row()!.getBoundingClientRect().bottom]);
+  });
+  for (let length = 60; length < TEXT.length + 60; length += 60) {
+    give({ run_preview: { answer_text: TEXT.slice(0, length) } });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
+    { timeout: 10_000 }).toBe(true);
+  stop();
+  const order = plan()!.nextElementSibling === row() && turn().lastElementChild === row();
+  const counter = row()!.querySelector("[data-version-counter]")?.textContent;
+
+  // The row is 28 px high, and it is 6 px below the plan.
+  expect({ order, counter, sampled: places.length > 60,
+    moved: places.filter(([list, line]) => Math.abs(list! - FREE - 34) > 1 || Math.abs(line! - FREE) > 1) })
+    .toEqual({ order: true, counter: "2/2", sampled: true, moved: [] });
+}, 30_000);
 
 const answer = { kind: "answer", decision_id: id(0x10d10), text: TEXT };
 it.each([
@@ -151,9 +248,17 @@ it.each([
     const state = `${plan() === null ? "" : "plan"}${row() === null ? "" : "row"}`;
     if (states.at(-1) !== state) states.push(state);
   };
+  // The actions of the row in each frame.
+  const actions: string[] = [];
+  const recordFrame = () => {
+    record();
+    if (row() === null) return;
+    const shown = [...row()!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")).join(" ");
+    if (actions.at(-1) !== shown) actions.push(shown);
+  };
   const changes = new MutationObserver(record);
   changes.observe(document.body, { childList: true, subtree: true });
-  const stop = eachFrame(record);
+  const stop = eachFrame(recordFrame);
   await frameEnd();
   give({ run_preview: undefined, ended_at: "2026-11-10T03:01:12.000Z", ...end });
   await expect.poll(row).not.toBeNull();
@@ -161,5 +266,6 @@ it.each([
   stop();
   changes.disconnect();
 
-  expect(states).toEqual(["plan", "row"]);
+  expect({ states, actions }).toEqual({ states: ["plan", "row"], actions: [end.status === "completed"
+    ? "复制 重新生成 从这里分出新对话" : end.status === "waiting" ? "" : "重新生成"] });
 });
