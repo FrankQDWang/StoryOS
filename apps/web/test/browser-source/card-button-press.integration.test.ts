@@ -1,5 +1,5 @@
 import { Editor } from "@tiptap/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { projectBlockProposals, type BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
@@ -26,6 +26,13 @@ const TEXT = proposalFixture.proposal.operations[0]!.candidate_text;
 const CHANGED = "候选文字已变化。请检查当前版本。";
 const ROUTE = { accept: "acceptances", reject: "rejections", withdraw: "withdrawals", copy: "" } as const;
 type Control = keyof typeof ROUTE;
+
+beforeAll(async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+});
 
 type Bundle = "atomic" | "independent";
 const PARTS = [ID, "018f0000-0000-7001-8000-0000002541d1", "018f0000-0000-7001-8000-0000002541d2"] as const;
@@ -410,15 +417,15 @@ describe("the card of the editor", () => {
     // 拒绝 takes the place of 接受, so the pointer is then beside it.
     { name: "拒绝 while 接受 goes away", selector: "[data-proposal-reject]", next: { eligible: false }, clicked: [] },
     { name: "接受, which goes away", selector: "[data-proposal-accept]", next: { eligible: false }, clicked: [] },
-    { name: "接受, which becomes 重试接受", selector: "[data-proposal-accept]", next: { eligible: false, retryPending: true },
-      clicked: ["重试接受"] },
-    // Chrome gives no click when the pressed symbol is gone.
-    { name: "the symbol of 接受, which becomes 重试接受", selector: "[data-proposal-accept] svg",
-      next: { eligible: false, retryPending: true }, clicked: [] },
-    { name: "the symbol of 接受 at a new revision", selector: "[data-proposal-accept] svg", next: { revisionId: R2 },
-      clicked: ["接受"] },
-  ])("gives the click of a press on $name", async ({ selector, next, clicked }) => {
-    expect(await pressDuring(open([candidate()]), selector, [candidate(next)])).toEqual(clicked);
+    { name: "the symbol of 接受, which becomes 重试接受", selector: "[data-proposal-accept]", symbol: true,
+      next: { eligible: false, retryPending: true }, clicked: ["重试接受"] },
+    { name: "the symbol of 接受 at a new revision", selector: "[data-proposal-accept]", symbol: true,
+      next: { revisionId: R2 }, clicked: ["接受"] },
+  ])("gives the click of a press on $name", async ({ selector, symbol, next, clicked }) => {
+    const dom = open([candidate()]);
+    // `pointer_down` presses near the left edge of the button, and with no padding the symbol is there.
+    if (symbol === true) dom.querySelector<HTMLElement>(selector)!.style.padding = "0";
+    expect(await pressDuring(dom, selector, [candidate(next)])).toEqual(clicked);
   });
 
   // The cards below a closed card move up, so the pointer is then beside the button of the press.

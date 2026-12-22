@@ -196,6 +196,9 @@
   min-height: 40px;
 }
 
+/* A press on the symbol is a press on the button, also when a change of the card takes the symbol away. */
+.proposal-actions button > * { pointer-events: none; }
+
 /* The reason of a refused input (ADR 0125) is in the row of the actions, so it does not move the text. */
 .proposal-actions .block-proposal-input-refused {
   color: var(--muted);
