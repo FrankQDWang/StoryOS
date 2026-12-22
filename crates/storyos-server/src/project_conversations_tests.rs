@@ -18,6 +18,7 @@ const CHAPTER: &str = "018f0000-0000-7001-8000-000000000e05";
 const SUBRUN: &str = "018f0000-0000-7001-8000-000000000e06";
 const CONVERSATION: &str = "018f0000-0000-7001-8000-000000000e07";
 const TOOL_CALL: &str = "018f0000-0000-7001-8000-000000000e08";
+const UNKNOWN_CALL: &str = "018f0000-0000-7001-8000-000000000e0b";
 const SNAPSHOT: &str = "018f0000-0000-7001-8000-000000000e09";
 const ATTEMPT: &str = "018f0000-0000-7001-8000-000000000e0a";
 
@@ -96,6 +97,15 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                     state: SubrunState::Completed,
                 }),
             ],
+            unknown_calls: vec![storyos_contracts::UnknownResearchCallInspect {
+                tool_call_id: UNKNOWN_CALL.to_owned(),
+                decision_id: DECISION.to_owned(),
+                call: storyos_contracts::ToolCallInspect::Search {
+                    query: "harbour log of 1890".to_owned(),
+                    outcome: storyos_contracts::ToolCallOutcomeInspect::Unknown,
+                },
+                late_result: false,
+            }],
         },
     };
 
@@ -129,6 +139,8 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                 {"kind": "subrun", "subrun": {"subrun_id": SUBRUN, "title": "Read Chapter A",
                  "state": "completed"}}
             ],
+            "unknown_calls": [{"tool_call_id": UNKNOWN_CALL, "decision_id": DECISION, "late_result": false,
+                               "call": {"kind": "search", "query": "harbour log of 1890", "outcome": "unknown"}}],
             "unknown_create_successor": {"kind": "absent"}
         })
     );

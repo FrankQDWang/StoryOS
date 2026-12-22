@@ -4,7 +4,6 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import type { AgentRunResultInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "../../src/answer-text.tsx";
@@ -41,7 +40,7 @@ afterEach(async () => {
 
 /** One Run read of the fake Server. */
 type Run = Omit<typeof agentRunFixture, "decision" | "results"> & { decision: object; results: AgentRunResultInspect[];
-  timeline?: object[] };
+  timeline?: object[]; unknown_calls?: object[] };
 
 /** A settled Run with an Advisory `text`, and with `results` when the Run has a result list. */
 function advisoryRun(runId: string, text: string, results: AgentRunResultInspect[] = []): Run {
@@ -77,10 +76,6 @@ async function openPanel(runs: Run[], subrun?: object) {
     if (subrun !== undefined && route === `GET ${project}/subruns/${SUBRUN}`) return jsonResponse(subrun);
     for (const run of runs) {
       if (route === `GET ${project}/agent-runs/${run.run_id}`) return jsonResponse(run);
-      if (route === `GET ${project}/agent-runs/${run.run_id}/research-sources`) {
-        return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: run.run_id, snapshots: [], gaps: [],
-          unknown_calls: [] });
-      }
     }
     unexpected.push(route);
     throw new TypeError(`unexpected request ${route}`);
@@ -323,14 +318,16 @@ it("shows the title of a Memory write in the memory line with its Markdown chara
   expect([line.textContent, line.querySelectorAll("strong, em").length]).toEqual(["已记住：其他 · **铜铃**", 0]);
 });
 
-it.each([
-  ["a tool request decision", { ...advisoryRun(RUN, "未用。"), decision: { kind: "tool_request", decision_id: DECISION,
-    calls: [{ kind: "search", query: "**雨**", outcome: "unknown" }] } }, "可能已联网搜索，但没有收到结果：**雨**"],
-])("shows the sentence of %s, which is not an answer, as its text", async (_, run, sentence) => {
+it("shows the query of a search with an unknown outcome with its Markdown characters as they are", async () => {
+  const run = { ...advisoryRun(RUN, "未用。"), unknown_calls: [{ tool_call_id: "018f0000-0000-7001-8000-000000000f6a",
+    decision_id: DECISION, late_result: false, call: { kind: "search", query: "**雨**", outcome: "unknown" } }] };
   seed(run);
   const panel = await openPanel([run]);
+  await expect.poll(() => panel.host.querySelector("[data-assistant-unknown-calls] li")).not.toBeNull();
+  const line = panel.host.querySelector("[data-assistant-unknown-calls] li")!;
 
-  expect(shape(panel.answer())).toEqual(["p", sentence]);
+  expect([line.textContent, line.querySelectorAll("strong, em").length])
+    .toEqual(["可能已联网搜索，但没有收到结果：**雨**", 0]);
 });
 
 it("shows the candidate text of a Proposal with its Markdown characters as they are", () => {

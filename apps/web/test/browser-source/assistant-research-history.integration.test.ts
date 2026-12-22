@@ -66,7 +66,8 @@ function lines(section: Element | null) {
 }
 
 it("keeps the call lines, claims, and citations of an earlier research turn after a second research Run, and reads them once", async () => {
-  const first = synthesisRun("018f0000-0000-7001-8000-000000000f01", "018f0000-0000-7001-8000-000000000f02");
+  const first = { ...synthesisRun("018f0000-0000-7001-8000-000000000f01", "018f0000-0000-7001-8000-000000000f02"),
+    unknown_calls: sourcesFixture.unknown_calls };
   const second = synthesisRun("018f0000-0000-7001-8000-000000000f03", "018f0000-0000-7001-8000-000000000f04");
   storeConversation(first, second.run_id, "f1");
   const [snapshot] = artifactFixture.artifact.citations;
@@ -84,8 +85,6 @@ it("keeps the call lines, claims, and citations of an earlier research turn afte
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     for (const run of [first, second]) {
       if (path.endsWith(`/agent-runs/${run.run_id}`)) return jsonResponse(run);
-      if (path.endsWith(`/agent-runs/${run.run_id}/research-sources`)) return jsonResponse({ ...sourcesFixture,
-        project_scope: scope, run_id: run.run_id, ...(run === second ? { gaps: [], unknown_calls: [] } : {}) });
       const artifact = artifacts.get(run.decision.research_artifact_id)!;
       if (path.endsWith(`/research-artifacts/${artifact.research_artifact_id}`)) {
         return jsonResponse({ ...artifactFixture, project_scope: scope, artifact });
@@ -108,7 +107,6 @@ it("keeps the call lines, claims, and citations of an earlier research turn afte
       const researchReads = Object.fromEntries([...reads].filter(([path]) => path.includes("/research-")));
 
       const cited = `[1] Liverpool tide table 1890（获取于 ${time.format(new Date("2026-11-11T03:00:00.000Z"))}）`;
-      const runs = `/api/v1/projects/${PROJECT}/agent-runs`;
       const artifactPath = `/api/v1/projects/${PROJECT}/research-artifacts`;
       expect({ before, after: shown(), researchReads }).toEqual({
         before: {
@@ -132,9 +130,7 @@ it("keeps the call lines, claims, and citations of an earlier research turn afte
         },
         after: before,
         researchReads: {
-          [`${runs}/${first.run_id}/research-sources`]: 1,
           [`${artifactPath}/${first.decision.research_artifact_id}`]: 1,
-          [`${runs}/${second.run_id}/research-sources`]: 1,
           [`${artifactPath}/${second.decision.research_artifact_id}`]: 1,
         },
       });
@@ -156,10 +152,7 @@ it("shows only the result sentence for an earlier research turn whose Artifact r
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (path.endsWith(`/agent-runs/${current.run_id}`)) return jsonResponse(current);
-    if (path.endsWith(`/agent-runs/${earlier.run_id}/research-sources`)) {
-      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: earlier.run_id });
-    }
-    if (path.includes("/research-")) return jsonResponse({ code: "resource_unavailable" }, 404);
+    if (path.includes("/research-artifacts/")) return jsonResponse({ code: "resource_unavailable" }, 404);
     throw new Error(`Unexpected request ${path}`);
   };
 

@@ -28,7 +28,7 @@ import {
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
-import { ResearchTurn, researchDecision } from "./research-turn.tsx";
+import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
@@ -622,8 +622,9 @@ export function WritingAssistantPanel({
                         {exchange.run?.decision.kind === "prose_change" && (exchange.run.decision.locations?.length ?? 0) > 0
                           ? proposalSentence(exchange.run.decision.locations!) : exchange.result}</p>}
                   {exchange.run === undefined ? null : <SkillUseList run={exchange.run} catalog={skills} />}
-                  {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
-                    : <ResearchTurn context={context} run={exchange.run} history />}
+                  {exchange.run === undefined ? null : <UnknownCallList run={exchange.run} />}
+                  {exchange.run === undefined || context === undefined ? null
+                    : <ResearchTurn context={context} run={exchange.run} />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
@@ -682,8 +683,9 @@ export function WritingAssistantPanel({
                       pace={answerPace(currentRun.run_id, answer, false)} />}
                   <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} catalog={skills} />
-                  {context === undefined ? null
-                    : <ResearchTurn context={context} run={currentRun} />}
+                  {/* The result list has the call lines of a turn with a shown result (issue 2539). */}
+                  {listedResults(currentRun) !== undefined ? null : <UnknownCallList run={currentRun} />}
+                  {context === undefined ? null : <ResearchTurn context={context} run={currentRun} />}
                   {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}

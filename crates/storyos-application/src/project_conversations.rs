@@ -42,6 +42,8 @@ pub struct AgentRunShown {
     pub ended_at: Option<String>,
     /// The Run Timeline.
     pub timeline: Vec<crate::RunTimelineItem>,
+    /// Each research call of the Run with an unknown outcome.
+    pub unknown_calls: Vec<storyos_contracts::UnknownResearchCallInspect>,
 }
 
 /// The Run of another Conversation that the first Run of a branch comes after (ADR 0137).

@@ -1,10 +1,15 @@
 //! The Run and Conversation reads share one ordered list of ToolCalls per Run for
-//! Tool Uses, Skill Uses, the plan, and the Work Notes (ADRs 0119, 0089, 0103, and 0144).
+//! Tool Uses, Skill Uses, the plan, the Work Notes, and the research calls with an unknown
+//! outcome (ADRs 0119, 0089, 0103, 0144, and 0086).
 
 use storyos_application::{
     CallPlace, CreateAgentRunError, PlacedToolUse, PlacedWorkNote, ProjectScope,
 };
-use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState};
+use storyos_contracts::UnknownResearchCallInspect;
+use storyos_core::{
+    ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolAttemptSettlement, ToolCallClass,
+    ToolCallState, tool_call_class,
+};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -55,6 +60,44 @@ pub(crate) fn work_notes(stored: &[StoredCall]) -> Vec<PlacedWorkNote> {
         .collect()
 }
 
+/// Each call of `stored` with an unknown outcome. Only a research call can have one (ADR 0086).
+pub(crate) fn unknown_calls(
+    stored: &[StoredCall],
+) -> Result<Vec<UnknownResearchCallInspect>, CreateAgentRunError> {
+    let settlement = |value: &Option<String>| {
+        (value.as_deref())
+            .map(|value| {
+                ToolAttemptSettlement::parse(value).ok_or_else(|| {
+                    agent_run_parse_error(std::io::Error::other(
+                        "The ToolCall settlement is damaged",
+                    ))
+                })
+            })
+            .transpose()
+    };
+    (stored.iter())
+        .filter(|call| call.state == ToolCallState::Unknown)
+        .map(|call| {
+            // Only a terminal answer after the fence makes the call partial.
+            let class = tool_call_class(
+                call.state,
+                settlement(&call.settlement)?,
+                settlement(&call.late_settlement)?,
+            );
+            Ok(UnknownResearchCallInspect {
+                tool_call_id: call.tool_call_id.clone(),
+                decision_id: call.decision_id.clone(),
+                call: crate::agent_run_tool_call::call_inspect(
+                    &call.tool_spec_revision,
+                    &call.arguments,
+                    call.state,
+                )?,
+                late_result: class == Some(ToolCallClass::Partial),
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>> {
     let calls: Vec<storyos_core::StoredPlanCall<'_>> = stored
         .iter()
@@ -69,14 +112,19 @@ pub(crate) fn plan(stored: &[StoredCall]) -> Option<Vec<storyos_core::PlanStep>>
 
 pub(crate) struct StoredCall {
     pub(crate) tool_call_id: String,
+    pub(crate) decision_id: String,
     /// The RunStep of the call and its position in the RunStep.
     pub(crate) decision_position: u64,
     pub(crate) call_position: u64,
     pub(crate) tool_spec_revision: String,
     pub(crate) state: ToolCallState,
-    /// The arguments of a dispatched or settled call of an asked revision, else `null`: no rule
-    /// reads the arguments of a call in another state or of a call that the read gets only for its
-    /// Work Note.
+    /// The settlement of the Destination Attempt of a call with an unknown outcome, and of its
+    /// late observation.
+    pub(crate) settlement: Option<String>,
+    pub(crate) late_settlement: Option<String>,
+    /// The arguments of a dispatched, settled, or unknown call of an asked revision, else `null`:
+    /// no rule reads the arguments of a call in another state or of a call that the read gets only
+    /// for its Work Note.
     pub(crate) arguments: serde_json::Value,
     /// The part of the stored result that `storyos_core::result_part` names for the revision.
     pub(crate) result_text: Option<String>,
@@ -104,8 +152,8 @@ impl StoredCall {
 /// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, and each call
 /// with a Work Note, in the order of their RunSteps and calls. Only a call of a Run of the author
 /// has a Work Note (ADR 0144), so a Subrun gets only the calls of `revisions`. Each result is only
-/// its part that the rules read, and only a dispatched or settled call of `revisions` has its
-/// arguments.
+/// its part that the rules read, and only a dispatched, settled, or unknown call of `revisions`
+/// has its arguments.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -121,7 +169,7 @@ pub(crate) async fn stored_calls(
         .query(
             "SELECT call.tool_spec_revision, call.state,
                     CASE WHEN call.tool_spec_revision = ANY($4::text[])
-                          AND call.state IN ('dispatched', 'settled')
+                          AND call.state IN ('dispatched', 'settled', 'unknown')
                          THEN call.arguments::text END,
                     CASE WHEN call.tool_spec_revision = ANY($5::text[]) THEN call.result_text
                          WHEN call.tool_spec_revision = ANY($6::text[])
@@ -133,7 +181,12 @@ pub(crate) async fn stored_calls(
                                         ORDER BY source.entry_position)
                          FROM storyos.source_snapshots AS source
                         WHERE (source.owner_user_id, source.project_id, source.tool_call_id) =
-                              (call.owner_user_id, call.project_id, call.tool_call_id))::text END
+                              (call.owner_user_id, call.project_id, call.tool_call_id))::text END,
+                    call.decision_id::text,
+                    CASE WHEN call.state = 'unknown'
+                         THEN call.attempt -> 'destination_attempt' ->> 'settlement' END,
+                    CASE WHEN call.state = 'unknown'
+                         THEN call.attempt -> 'late_observation' ->> 'settlement' END
                FROM storyos.tool_calls AS call
                LEFT JOIN storyos.memory_entry_reads AS read
                  ON (read.owner_user_id, read.project_id, read.tool_call_id) =
@@ -179,6 +232,9 @@ pub(crate) async fn stored_calls(
             memory_entry_id: row.get(/*idx*/ 6),
             work_note: row.get(/*idx*/ 8),
             web_sources: web_sources(row.get(/*idx*/ 9))?,
+            decision_id: row.get(/*idx*/ 10),
+            settlement: row.get(/*idx*/ 11),
+            late_settlement: row.get(/*idx*/ 12),
         });
     }
     Ok(stored)

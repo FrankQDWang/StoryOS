@@ -4,14 +4,14 @@ import type {
   AgentRunResultInspect, GetManuscriptTreeResponse, SkillCatalogEntry,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  RESEARCH_SYNTHESIS_SENTENCE, proposalSentence, settledRun, toolCallLines, type ShownRun,
+  RESEARCH_SYNTHESIS_SENTENCE, proposalSentence, settledRun, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { AnswerText, answerPace } from "./answer-text.tsx";
 import { MemoryLine } from "./memory-line.tsx";
 import { memoryResult } from "./memory-writes.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
-import { ResearchTurn } from "./research-turn.tsx";
+import { ResearchTurn, UnknownCallList } from "./research-turn.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
@@ -47,11 +47,12 @@ function resultKey(result: ShownResult, index: number): string {
  * Each result of a settled Run in the order in which the model made them (ADR 0091): a Proposal with its
  * change sentence and locations, a Research Artifact with its research turn, and the final answer text. A Run with
  * one result shows it as the decision of that kind did before. The Skills of the Run go after its first result. The
- * current turn also shows the call lines (`ResearchTurn`) of a Run with no Research Artifact after its first result.
- * Each of these results is a part of the answer that 复制 copies. The line of each research
- * call of a function request that has no result goes after the results (issue 2530). The Memory writes and the Memory
+ * list of the calls with an unknown outcome (`UnknownCallList`) goes after the first result, or with the Research
+ * Artifact. Each of these results is a part of the answer that 复制 copies. The line of each failed research call of a
+ * function request goes after the results (issue 2530). The Memory writes and the Memory
  * uses are one memory line after the results (ADR 0130, ADR 0131). While the Run works, the list has only its
- * Proposals, and each keeps its rows when the Run settles.
+ * Proposals and that list, and each keeps its place and its rows when the Run settles. Only a Research Artifact,
+ * which shows from the end, takes the list to its own place.
  */
 export function RunResultList({ run, answer = 0, results, context, history, tree, sourceChapterId, onNavigate, catalog }: {
   run: ShownRun;
@@ -67,13 +68,14 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
   onNavigate: ((destination: ProposalDestination) => void) | undefined;
 }) {
   const settled = settledRun(run);
-  const researched = results.some(result => result.kind === "research_artifact");
   const shown = results.filter((result): result is ShownResult => !memoryResult(result));
-  const callLines = settled && run.decision.kind === "tool_request" ? toolCallLines(run.decision.calls) : undefined;
+  // The place of the list of the unknown calls: the first Research Artifact, else the first result.
+  const unknownPlace = Math.max(0, shown.findIndex((result) => result.kind === "research_artifact"));
+  const callLines = settled && run.decision.kind === "tool_request" ? failedCallLines(run.decision.calls) : undefined;
   // A Run with only Memory writes and uses shows its Skills and its call lines below the memory line.
   const after = !settled || shown.length > 0 ? null : <>
     <SkillUseList run={run} catalog={catalog} />
-    {context !== undefined && !history ? <ResearchTurn context={context} run={run} history={history} /> : null}
+    <UnknownCallList run={run} />
   </>;
   // The last answer of the current turn continues the pacing of the text that grew while the Run worked (ADR 0145).
   const paced = history ? -1 : shown.map((result) => result.kind).lastIndexOf("answer");
@@ -83,11 +85,9 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
       : <p className="assistant-result" data-assistant-result={history ? undefined : ""} data-answer-part="">
         {resultLine(result)}</p>}
     {settled && index === 0 ? <SkillUseList run={run} catalog={catalog} /> : null}
-    {settled && context !== undefined
-      && (result.kind === "research_artifact" || (!history && !researched && index === 0))
-      ? <ResearchTurn context={context} run={run} history={history}
-        artifactId={result.kind === "research_artifact" ? result.research_artifact_id : undefined} />
-      : null}
+    {index === unknownPlace ? <UnknownCallList run={run} /> : null}
+    {result.kind === "research_artifact" && context !== undefined
+      ? <ResearchTurn context={context} run={run} artifactId={result.research_artifact_id} /> : null}
     {result.kind === "proposal" ? <ProposalLocationLinks locations={result.locations} tree={tree}
       sourceChapterId={sourceChapterId} onNavigate={onNavigate} /> : null}
   </Fragment>)}

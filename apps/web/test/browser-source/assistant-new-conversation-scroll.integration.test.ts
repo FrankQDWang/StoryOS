@@ -377,7 +377,7 @@ it("shows the newest exchange after the selection of a Conversation, and its res
 
     expect({ grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT),
       requests: panel.requests.slice(listed) }).toEqual({ grew: true, bottom: true, result: true,
-      requests: [`GET /conversations/${A}`, CURRENT_READ, `${CURRENT_READ}/research-sources`] });
+      requests: [`GET /conversations/${A}`, CURRENT_READ] });
   });
 
 // 历史对话 is a menu below its button (#2319), so the conversation keeps its place while the menu is open.

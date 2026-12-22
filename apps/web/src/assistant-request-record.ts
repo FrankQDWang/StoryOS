@@ -10,7 +10,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE, PREVIOUS_REQUEST_UNRESOLVED_SENTENCE,
   RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE, endedRun, proposalSentence, runResults, settledRun,
-  keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, toolCallLines, type ShownRun,
+  keptRun, nextAnswer, readTextGrew, type ShownAnswer, stoppedWithoutResult, failedCallLines, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { branchView } from "./assistant-path.ts";
 import { canonicalValue } from "./canonical-value.ts";
@@ -362,7 +362,7 @@ export function resultText(run: ShownRun): string | undefined {
     case "prose_change":
       return proposalSentence(run.decision.locations ?? []);
     case "tool_request":
-      return toolCallLines(run.decision.calls);
+      return failedCallLines(run.decision.calls);
     case "research_synthesis":
       return RESEARCH_SYNTHESIS_SENTENCE;
     case "execution_refused":
@@ -433,6 +433,7 @@ function openedExchange(row: ProjectConversationRun, conversationId: string)
     started_at: row.created_at,
     ...(row.ended_at === undefined ? {} : { ended_at: row.ended_at }),
     ...(row.timeline === undefined ? {} : { timeline: row.timeline }),
+    ...(row.unknown_calls === undefined ? {} : { unknown_calls: row.unknown_calls }),
   };
   const result = resultText(run);
   return { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,

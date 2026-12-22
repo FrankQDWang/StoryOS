@@ -83,11 +83,10 @@ const ROWS: readonly Row[] = [
     current: [FOLDED, NO_RESULT_SENTENCE], history: [FOLDED, NO_RESULT_SENTENCE], text: NO_RESULT_SENTENCE },
   { name: "was cancelled during unknown calls", run: { status: "cancelled", decision: request("unknown", "failed") },
     unknownCalls: [{ ...sourcesFixture.unknown_calls[0]!, decision_id: id(0xd02) }],
-    current: [WORK, UNKNOWN_LINE, FAILED_LINE], history: [WORK, UNKNOWN_LINE, FAILED_LINE],
-    text: `${UNKNOWN_LINE}\n${FAILED_LINE}` },
-  // A history turn reads the calls of a Run only with its Research Artifact or its function request (issue 2530).
+    current: [WORK, FAILED_LINE, UNKNOWN_LINE], history: [WORK, FAILED_LINE, UNKNOWN_LINE], text: FAILED_LINE },
   { name: "completed after an unknown call", run: { status: "completed", decision: advisory },
-    results: () => [answer], unknownCalls: unknown, current: [WORK, ANSWER, UNKNOWN_LINE], history: [WORK, ANSWER] },
+    results: () => [answer], unknownCalls: unknown, current: [WORK, ANSWER, UNKNOWN_LINE],
+    history: [WORK, ANSWER, UNKNOWN_LINE] },
   { name: "has an Artifact and an unknown call",
     run: { status: "completed", decision: advisory }, results: (runId) => [research(runId), answer], unknownCalls: unknown,
     current: [WORK, ARTIFACT[0]!, UNKNOWN_LINE, ...ARTIFACT.slice(1), ANSWER],
@@ -102,23 +101,17 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   const timeline = toolUseTimeline(USES);
   const run = (runId: string) => ({ ...agentRunFixture, project_scope: scope, run_id: runId, ...row.run, plan: PLAN, timeline,
-    results: row.results?.(runId) ?? [], started_at: "2026-11-10T03:00:00.000Z",
+    results: row.results?.(runId) ?? [], unknown_calls: row.unknownCalls ?? [], started_at: "2026-11-10T03:00:00.000Z",
     // The Server gives the end time only for these statuses (0018_agent_run_ended_at.sql).
     ...!["completed", "refused", "cancelled"].includes(row.run.status) ? {} : { ended_at: "2026-11-10T03:01:12.000Z" } });
   const { timeline: _, results: __, started_at: ___, ended_at: ____, ...old } = run(historyId) as Record<string, unknown>;
   const earlier = row.stored ? { ...old, tool_uses: USES } : run(historyId);
-  const sources = { snapshots: [sourcesFixture.snapshots[0]!, { ...sourcesFixture.snapshots[0]!, title: null,
-    locator: "https://example.org/ferries" }], gaps: sourcesFixture.gaps, unknown_calls: row.unknownCalls ?? [] };
   const problem = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
-  const sourcesRead = (runId: string) => `GET ${P}/agent-runs/${runId}/research-sources`;
 
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.run = run(currentId);
-    server.sources = sources;
     server.routes.set(`GET ${P}/agent-runs/${historyId}`, problem);
-    server.routes.set(sourcesRead(historyId), () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: historyId, ...sources }));
     for (const runId of [currentId, historyId]) {
       server.routes.set(`GET ${P}/research-artifacts/${artifactOf(runId)}`, () => jsonResponse({ ...artifactFixture,
         project_scope: scope, artifact: { ...artifactFixture.artifact, research_artifact_id: artifactOf(runId),
@@ -138,8 +131,6 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
     history: row.history && lines(`[data-assistant-history-run="${historyId}"]`) });
   const expected = { current: [QUESTION, ...row.current], history: row.history && [EARLIER_QUESTION, ...row.history] };
   await expect.poll(shown).toEqual(expected);
-  // The page has the pages that the Run read, and it still shows no line of them.
-  if (row.history !== undefined) await expect.poll(() => workspace.server.answered).toContain(sourcesRead(currentId));
   await frames(3);
   expect(shown()).toEqual(expected);
   // The buttons of the turn are its folds, its memory line, and its row: none of them sends a message for the author.

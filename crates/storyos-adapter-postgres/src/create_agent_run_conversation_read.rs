@@ -240,6 +240,7 @@ pub(super) async fn read(
                     unknown_create_successor,
                     ended_at: head.ended_at,
                     timeline,
+                    unknown_calls: shown.unknown_calls,
                 },
             })
         })

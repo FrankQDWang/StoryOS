@@ -240,34 +240,32 @@ pub(crate) async fn hydrate_calls(
         .await
         .map_err(crate::create_agent_run::agent_run_database_error)?;
     for row in rows {
-        calls.push(call_inspect(
-            row.get(/*idx*/ 0),
-            row.get(/*idx*/ 1),
-            row.get(/*idx*/ 2),
-        )?);
+        let arguments = serde_json::from_str(row.get(/*idx*/ 1))
+            .map_err(crate::create_agent_run::agent_run_parse_error)?;
+        let state = ToolCallState::parse(row.get(/*idx*/ 2)).ok_or_else(damaged_call)?;
+        calls.push(call_inspect(row.get(/*idx*/ 0), &arguments, state)?);
     }
     Ok(())
+}
+
+fn damaged_call() -> storyos_application::CreateAgentRunError {
+    storyos_application::CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
+        "The ToolCall is damaged",
+    )))
 }
 
 /// What one ToolCall asked for, from its stored pins and arguments, and how it settled. An
 /// `unknown` ToolCall may have run (ADR 0086).
 pub(crate) fn call_inspect(
     spec_revision: &str,
-    arguments: &str,
-    state: &str,
+    arguments: &serde_json::Value,
+    state: ToolCallState,
 ) -> Result<storyos_contracts::ToolCallInspect, storyos_application::CreateAgentRunError> {
     use storyos_contracts::{ToolCallInspect, ToolCallOutcomeInspect};
-    let damaged = || {
-        storyos_application::CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
-            "The ToolCall is damaged",
-        )))
-    };
-    let arguments: serde_json::Value =
-        serde_json::from_str(arguments).map_err(crate::create_agent_run::agent_run_parse_error)?;
     let intake = storyos_core::tool_spec(spec_revision)
-        .and_then(|spec| spec.intake(&arguments).ok())
-        .ok_or_else(damaged)?;
-    let outcome = match ToolCallState::parse(state).ok_or_else(damaged)? {
+        .and_then(|spec| spec.intake(arguments).ok())
+        .ok_or_else(damaged_call)?;
+    let outcome = match state {
         ToolCallState::Pending | ToolCallState::Dispatched => ToolCallOutcomeInspect::Pending,
         ToolCallState::Settled => ToolCallOutcomeInspect::Settled,
         ToolCallState::Unknown => ToolCallOutcomeInspect::Unknown,
@@ -298,7 +296,7 @@ pub(crate) fn call_inspect(
         | storyos_core::ToolIntake::RecordCharacterIntent { .. }
         | storyos_core::ToolIntake::UpdatePlan { .. }
         | storyos_core::ToolIntake::StartSubrun { .. } => {
-            return Err(damaged());
+            return Err(damaged_call());
         }
     })
 }

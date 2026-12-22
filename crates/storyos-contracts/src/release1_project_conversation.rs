@@ -140,6 +140,9 @@ pub struct ProjectConversationRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unknown_calls: Option<Vec<crate::UnknownResearchCallInspect>>,
     pub unknown_create_successor: OptionalUnknownCreateSuccessorInspect,
 }
 

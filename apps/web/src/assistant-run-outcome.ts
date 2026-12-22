@@ -1,5 +1,5 @@
 import type {
-  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ListResearchSourcesResponse, ProjectConversationRun,
+  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
@@ -9,7 +9,7 @@ import { memoryResult, usedEntries, writtenEntries } from "./memory-writes.ts";
  * shows an earlier Run of an opened Conversation with no Run read (ADR 0115).
  */
 export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "decision"
-  | "skill_uses" | "plan" | "unknown_create_successor" | "ended_at" | "timeline">
+  | "skill_uses" | "plan" | "unknown_create_successor" | "ended_at" | "timeline" | "unknown_calls">
   & { results?: AgentRunResultInspect[] | undefined; started_at?: string | undefined }
   & Partial<Pick<GetAgentRunResponse, "run_preview">>;
 
@@ -33,24 +33,21 @@ export const RESEARCH_TOOL_UNAVAILABLE_SENTENCE = "联网检索现在不可用�
 const TOOL_CALL_FAILED_SENTENCE = "有一次联网检索没有完成。";
 
 /**
- * One line for each research call of a function request that has no step in the Run Timeline, in order, with no
- * identifier (ADR 0040), or `undefined` when each call has a step. A pending or a settled call is a step of the Run
- * Timeline, which is the one source of its progress (issue 2524), so only a failed call (also a refused one) and a call
- * with an unknown outcome get a line. A call with an unknown outcome may have run, and its line says so (ADR 0086).
+ * One line for each failed call (also a refused one) of a function request, with no identifier (ADR 0040), or
+ * `undefined` when no call failed. A dispatched or a settled call is a step of the Run Timeline (issue 2524), and
+ * `unknownCallLines` gives the line of a call with an unknown outcome.
  */
-export function toolCallLines(calls: readonly ToolCallInspect[]): string | undefined {
-  const lines = calls.flatMap(toolCallLine);
+export function failedCallLines(calls: readonly ToolCallInspect[]): string | undefined {
+  const lines = calls.filter((call) => call.outcome === "failed").map(() => TOOL_CALL_FAILED_SENTENCE);
   return lines.length === 0 ? undefined : lines.join("\n");
 }
 
-function toolCallLine(call: ToolCallInspect): string[] {
-  switch (call.outcome) {
-    case "failed": return [TOOL_CALL_FAILED_SENTENCE];
-    case "unknown": return [call.kind === "search"
-      ? `可能已联网搜索，但没有收到结果：${call.query}`
-      : `可能已阅读，但没有收到结果：${call.urls.join("、")}`];
-    case "pending": case "settled": return [];
-  }
+/** One line for each research call of `run` with an unknown outcome. The call may have run (ADR 0086). The pages that
+ * the Run read are in its work (ADR 0149). */
+export function unknownCallLines(run: ShownRun): string[] {
+  return (run.unknown_calls ?? []).map(({ call }) => call.kind === "search"
+    ? `可能已联网搜索，但没有收到结果：${call.query}`
+    : `可能已阅读，但没有收到结果：${call.urls.join("、")}`);
 }
 
 /** The words for a requested page that StoryOS could not capture (ADR 0040). */
@@ -67,16 +64,6 @@ const gapReasons: Record<SourceGapReason, string> = {
 /** The line of a page that is not available: its URL, "not available", and the reason (ADR 0040). */
 function gapLine(gap: SourceGapInspect): string {
   return `${gap.locator}：${SOURCE_NOT_AVAILABLE}（${gapReasons[gap.reason]}）`;
-}
-
-/** One line for each research call of a Run that may have run (ADR 0086), except a call of the function request
- * `shownDecisionId`, which the panel shows with its calls. The pages that the Run read are in its work (ADR 0149). */
-export function unknownCallLines(
-  sources: ListResearchSourcesResponse, shownDecisionId: string | undefined,
-): string[] {
-  return sources.unknown_calls
-    .filter(unknown => unknown.decision_id !== shownDecisionId)
-    .flatMap(unknown => toolCallLine(unknown.call));
 }
 
 /** The result sentence of a research synthesis. The claims and their sources follow it. */

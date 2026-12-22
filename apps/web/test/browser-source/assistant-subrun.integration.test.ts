@@ -16,7 +16,7 @@ import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const project = `/api/v1/projects/${PROJECT}`;
 const id = (suffix: number) => `018f0000-0000-7001-8000-0000000010${suffix.toString(16).padStart(2, "0")}`;
-// Each render has its own Run, because the panel reads the research sources of a Run one time only.
+// Each render has its own Run.
 const RUNS = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(index => id(index));
 const EARLIER = id(0x10);
 const ANSWER = "第三章第一段已改好。";

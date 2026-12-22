@@ -440,7 +440,7 @@ it("reads the newest path and gives the message back when a late 409 comes after
         resend: sessionStorage.getItem(`run_control:${OWNER}:${PROJECT}`) }).toEqual({
         view: { availability: "available", dispatch: "completed", text: "Again.", references: 0, exchange: true,
           status: "这段对话有了新的消息，已显示最新内容。你的消息已放回输入框。" },
-        reads: [`GET ${P}/conversations/${conversationId}`, LATER_RUN, `${LATER_RUN}/research-sources`].sort(),
+        reads: [`GET ${P}/conversations/${conversationId}`, LATER_RUN].sort(),
         resend });
     } finally {
       sessionStorage.removeItem(`run_control:${OWNER}:${PROJECT}`);

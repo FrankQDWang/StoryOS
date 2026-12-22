@@ -185,6 +185,7 @@ pub(super) async fn read_agent_run(
             record.timeline,
             super::agent_run_shown::TimelineRead::Run,
         ),
+        unknown_calls: (!record.unknown_calls.is_empty()).then_some(record.unknown_calls),
         context: inspect_context(&record.context, record.adapter),
         decision: inspect_decision(&record.decision),
         results: record.results,

@@ -12,7 +12,7 @@ use storyos_application::{
     PlacedSteeringInput, PlacedSubrun, PlacedToolUse, PlacedWorkNote, ProjectScope,
     ReferenceRecoveryInspect, RunTimelineItem, UnknownCreateSuccessorInspect,
 };
-use storyos_contracts::AgentRunResultInspect;
+use storyos_contracts::{AgentRunResultInspect, UnknownResearchCallInspect};
 use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse};
 
 use crate::agent_run_results::CallResult;
@@ -50,6 +50,7 @@ pub(super) struct ShownReads {
     pub(super) skill_uses: Vec<SkillUse>,
     pub(super) work_notes: Vec<PlacedWorkNote>,
     pub(super) tool_uses: Vec<PlacedToolUse>,
+    pub(super) unknown_calls: Vec<UnknownResearchCallInspect>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
     pub(super) last_proposed_edit: Option<tokio_postgres::Row>,
@@ -65,6 +66,7 @@ pub(super) struct Shown {
     pub(super) skill_uses: Vec<SkillUse>,
     pub(super) work_notes: Vec<PlacedWorkNote>,
     pub(super) tool_uses: Vec<PlacedToolUse>,
+    pub(super) unknown_calls: Vec<UnknownResearchCallInspect>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Vec<PlacedSubrun>,
 }
@@ -222,6 +224,7 @@ pub(super) async fn shown_reads(
         skill_uses: crate::agent_run_skill_uses::skill_uses(&selection, &calls),
         work_notes: crate::agent_run_tool_uses::work_notes(&calls),
         tool_uses: crate::agent_run_tool_uses::tool_uses(&calls),
+        unknown_calls: crate::agent_run_tool_uses::unknown_calls(&calls)?,
         plan: crate::agent_run_tool_uses::plan(&calls),
         subruns,
         last_proposed_edit: last_proposed_edit?,
@@ -268,6 +271,7 @@ pub(super) fn shown(
         skill_uses: reads.skill_uses,
         work_notes: reads.work_notes,
         tool_uses: reads.tool_uses,
+        unknown_calls: reads.unknown_calls,
         plan: reads.plan,
         subruns: reads.subruns,
     })

@@ -412,8 +412,8 @@ it("sends no read of the open suggestions for five events and the settling event
   }
   server.run = runRead("completed", [opened(OWN)]);
   server.send();
-  // The read of the research sources of the settled Run comes from the same render as the reads of its Proposals.
-  await expect.poll(() => workspace.settled() && server.requests.includes(SOURCES) && server.inFlight === 0).toBe(true);
+  // The page shows the end of the Run and closed its Run Watch, so it took the settling event.
+  await expect.poll(() => workspace.settled() && server.watch.open === 0 && server.inFlight === 0).toBe(true);
 
   expect({ reads: server.suggestionReads(before), shown: workspace.card(OWN), runReads: server.runReads(),
     events: server.events, unexpected: server.unexpected }).toEqual({ reads: [], shown: OWN.text, runReads: 1,
