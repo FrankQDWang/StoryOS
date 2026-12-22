@@ -165,7 +165,9 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     await expect(candidates[1]!).toBeVisible();
     // The turn of the Run shows its two Proposal results.
     await expect(page.locator("[data-assistant-current-run] [data-proposal-location]")).toHaveCount(2);
-    // Each try reads the candidates again: a later render can draw a candidate in a new node (issue 2534).
+    // The draw with the controls is the last draw of the candidates, and it clears a pair that a pointer made. Each try
+    // reads the candidates again: a later draw can put a candidate in a new node (issue 2534).
+    for (const candidate of candidates) await expect(candidate).toHaveAttribute("data-proposal-eligibility", "eligible");
     await expect.poll(async () => [await shown(candidates[0]!), await shown(candidates[1]!)]).toEqual(SHOWN);
 
     // 3. The pointer on the mark of the second candidate gives a background to its old words only.
