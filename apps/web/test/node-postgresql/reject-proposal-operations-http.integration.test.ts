@@ -97,7 +97,7 @@ test("rejectProposalOperations resolves, replays, refuses, and conflicts", async
     author_action_sequence: Number(effect.author_action_sequence) }]);
 });
 
-// The web client sends a rejection with no Proposal read before it (#1900), so the Server refuses an earlier revision.
+// Another source can revise the Proposal after the last read of the page, so the Server refuses an earlier revision.
 test("rejectProposalOperations and withdrawProposal refuse an earlier Proposal revision and change no Operation", async () => {
   await drainLeftoverWork();
   const story = await createStory(server, { title: "Stale Rejection Novel", assistance: true });

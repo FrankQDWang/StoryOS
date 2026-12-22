@@ -1,20 +1,27 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { CHANGED, CONDITION, ID, OTHER, R2, R3, ROUTE, TEXT, part, press, withCards, type View } from "./card-button-harness.ts";
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
+import { CHANGED, CONDITION, ID, OTHER, OTHER_OPERATION, PARTS, REF, R2, R3, ROUTE, TEXT, part, press, withCards, type View }
+  from "./card-button-harness.ts";
 import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
 import { accepted, rejected } from "./decision-page-fake.ts";
-import { SECOND_BLOCK, unsaved, type Proposal } from "./proposal-display-harness.ts";
+import { SECOND_BLOCK, THIRD_BLOCK, type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // Part (b) of issue 2541: a click while the page does not have the current Proposal Revision shows its result at once,
 // and the decision reads its Proposal one time before its command.
 
 const NOT_SENT = "本次请求未能执行。";
+const CONFLICT = "候选文字的恢复材料冲突，正文保持不变。";
 const DECISIONS = ["accept", "reject", "withdraw"] as const;
 const FIRST = proposalFixture.proposal.revision_id;
+/** A press and a release of the mouse on the button of the decision. */
+async function click(control: (typeof DECISIONS)[number]) {
+  await press.mouse.down(control);
+  await press.mouse.up();
+}
 const isRead = (request: string) => request.startsWith("GET") && request.endsWith(`/proposals/${ID}`);
 
 beforeAll(async () => {
@@ -86,15 +93,50 @@ it.each((["mouse", "Space"] as const).flatMap((by) => DECISIONS.map((control) =>
     });
   });
 
-it.each(DECISIONS)("sends no %s for another text, and shows it with the sentence", async (control) => {
+it.each(DECISIONS)("sends no %s for another text, and shows it at once with the sentence", async (control) => {
   await withCards(control, async (view) => {
     await view.listAhead("Another text.");
-    await clickThatReads(view, control);
+    const reads = await clickThatReads(view, control);
     view.fake.releaseLastRead();
     await notSent(view, CHANGED);
+    await view.ended();
+    // The first read of the display still waits, and the display sends no other one.
+    expect({ text: view.text(), statuses: view.statuses(), reads: reads(), waits: view.fake.heldProposalReads() })
+      .toEqual({ text: "Another text.", statuses: JSON.stringify([[ID, `${control === "withdraw" ? CONFLICT : ""}${CHANGED}`, []]]),
+        reads: 1, waits: 1 });
+  });
+});
+
+it("keeps the text that the decision read when an earlier read of the display answers after it", async () => {
+  await withCards("accept", async (view) => {
+    await view.listAhead("Second text.");
+    const earlier = view.fake.current();
+    const reads = await clickThatReads(view, "accept");
+    view.fake.revise(R3, "Third text.");
+    const shown = new Set<string>();
+    const record = new MutationObserver(() => { if (view.card() !== null) shown.add(view.text()!); });
+    record.observe(view.tab.host, { subtree: true, childList: true, characterData: true, attributes: true });
+    view.fake.releaseLastRead();
+    view.fake.releaseFirstRead(earlier);
+    await notSent(view, CHANGED);
+    await view.ended();
+    record.disconnect();
+    expect({ shown: [...shown], text: view.text(), reads: reads() })
+      .toEqual({ shown: ["Third text."], text: "Third text.", reads: 1 });
+  });
+});
+
+it("shows a new Proposal whose read answers after the read of a decision", async () => {
+  await withCards("accept", async (view) => {
+    await view.listAhead("Another text.");
+    const added = await view.opened(THIRD_BLOCK);
+    await click("accept");
+    await expect.poll(view.fake.heldProposalReads).toBe(3);
+    view.fake.releaseLastRead();
+    await notSent(view, CHANGED);
+    await view.ended();
     view.fake.releaseProposalRead();
-    await expect.poll(view.text).toBe("Another text.");
-    expect(view.statuses()).toContain(CHANGED);
+    await expect.poll(() => view.card(added)).not.toBeNull();
   });
 });
 
@@ -103,16 +145,15 @@ it.each(DECISIONS)("sends no %s when its read fails, and reads one time", async 
     await view.listAhead();
     const reads = await clickThatReads(view, control);
     view.fake.failProposalRead(true);
-    const own = reads();
     view.fake.releaseLastRead();
     await notSent(view, NOT_SENT);
-    expect(own).toBe(1);
+    await view.ended();
+    expect(reads()).toBe(1);
     view.fake.failProposalRead(false);
     view.fake.releaseProposalRead();
     await expect.poll(() => view.card()?.getAttribute("data-proposal-revision-id")).toBe(R2);
     // The author can decide again.
-    await press.mouse.down(control);
-    await press.mouse.up();
+    await click(control);
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect(view.decided).toEqual([R2]);
   });
@@ -137,14 +178,18 @@ it.each((["accept", "reject"] as const).flatMap((control) => [{ control, settled
       view.fake.releaseProposalRead();
       await expect.poll(view.fake.heldAnswers).toBe(1);
       expect({ decided: view.decided, card: view.card() }).toEqual({ decided: [R2], card: null });
+      view.fake.releaseAnswers();
+      await view.ended();
+      const typed = `${TEXT.slice(0, 3)}!${TEXT.slice(3)}`;
+      await expect.poll(() => view.dom.querySelector(":scope > p")?.textContent).toBe(control === "accept" ? typed : "Base");
+      expect({ card: view.card(), statuses: view.statuses() }).toEqual({ card: null, statuses: "[]" });
     });
   });
 
-it("sends a decision with a current read as before, with no read before it", async () => {
-  await withCards("reject", async (view) => {
+it.each(DECISIONS)("sends %s with a current read as before, with no read before it", async (control) => {
+  await withCards(control, async (view) => {
     const from = view.fake.requests.length;
-    await press.mouse.down("reject");
-    await press.mouse.up();
+    await click(control);
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect({ gets: view.fake.requests.slice(from).filter((item) => item.startsWith("GET")), decided: view.decided })
       .toEqual({ gets: [], decided: [FIRST] });
@@ -164,80 +209,198 @@ it("shows the result of an Acceptance with the Proposal that the decision read",
   });
 });
 
-it("sends no 撤回 when the save fails", async () => {
+it("waits for the save before 撤回", async () => {
   await withCards("withdraw", async (view) => {
-    await press.mouse.down("withdraw");
-    await press.mouse.up();
-    await notSent(view, "请先保存候选文字。");
-  }, undefined, { writing: (made) => ({ snapshot: () => unsaved(made.snapshot()) }) });
-});
-
-it("waits for the save before 撤回, and refuses it at an incomplete input", async () => {
-  let save = () => {};
-  const saved = new Promise<void>((resolve) => { save = resolve; });
-  let incomplete = true;
-  await withCards("withdraw", async (view) => {
-    await press.mouse.down("withdraw");
-    await press.mouse.up();
-    await notSent(view, "请先完成当前输入。");
-    incomplete = false;
-    await press.mouse.down("withdraw");
-    await press.mouse.up();
+    await view.typeIn(OTHER_OPERATION, "!");
+    await expect.poll(view.fake.heldEdits).toBe(1);
+    const challenges = view.fake.challengeKeys.length;
+    await click("withdraw");
     await expect.poll(view.card).toBeNull();
-    expect(view.fake.challengeKeys).toEqual([]);
-    save();
+    expect(view.fake.challengeKeys.length).toBe(challenges);
+    view.fake.releaseEdits();
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect(view.decided).toEqual([FIRST]);
-  }, undefined, { writing: (made) => ({ hasIncompleteInput: () => incomplete,
-    flush: async () => { await saved; return made.flush(); } }) });
+  });
 });
+
+it.each([{ read: false }, { read: true }])(
+  "sends 撤回 after a save that failed, with a read of its own: $read", async ({ read }) => {
+    await withCards("withdraw", async (view) => {
+      await view.typeIn(OTHER_OPERATION, "!");
+      await expect.poll(() => view.tab.failures.length).toBe(1);
+      if (read) await view.listAhead();
+      await click("withdraw");
+      if (read) {
+        await expect.poll(view.fake.heldProposalReads).toBe(2);
+        view.fake.releaseLastRead();
+      }
+      await expect.poll(view.fake.heldAnswers).toBe(1);
+      expect(view.decided).toEqual([read ? R2 : FIRST]);
+    }, undefined, { refuseEdits: true });
+  });
+
+it("sends 撤回 when the page shows a text that the Server does not have, after a save that failed", async () => {
+  await withCards("withdraw", async (view) => {
+    await view.typeIn(view.fake.current().operations[0]!.operation_id, "!");
+    await expect.poll(() => view.tab.failures.length).toBe(1);
+    const conflict = { condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } };
+    view.fake.change((proposal) => ({ ...proposal, ...conflict }) as unknown as Proposal);
+    await view.readAgain();
+    await expect.poll(view.button).not.toBeNull();
+    expect(view.text()).toBe(`!${TEXT}`);
+    await view.listAhead();
+    await click("withdraw");
+    await expect.poll(view.fake.heldProposalReads).toBe(2);
+    view.fake.releaseLastRead();
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    expect(view.decided).toEqual([R2]);
+  }, undefined, { refuseEdits: true, noConflict: true });
+});
+
+/** An IME composition at the end of the third paragraph, which has no candidate, and a click of 撤回 in it. */
+async function withdrawInComposition(view: View) {
+  await view.caretInThird();
+  const selection = getSelection()!;
+  const [node, at] = [selection.anchorNode!, selection.anchorOffset];
+  selection.setBaseAndExtent(view.dom, 0, node, at);
+  const offset = selection.toString().length;
+  selection.collapse(node, at);
+  await applyImeComposition({ text: "zhong", replacementStart: offset, replacementEnd: offset, selectionStart: 5,
+    selectionEnd: 5 });
+  await expect.poll(() => view.dom.textContent).toContain("zhong");
+  // A press ends a composition, so the click comes with no press, as from an assistive tool.
+  view.button()!.click();
+}
+
+it("sends no 撤回 during a composition", async () => {
+  await withCards("withdraw", async (view) => {
+    await withdrawInComposition(view);
+    await notSent(view, "请先完成当前输入。");
+    await applyImeComposition({ operation: "cancel" });
+  });
+});
+
+it("sends 撤回 during a composition after a save that failed", async () => {
+  await withCards("withdraw", async (view) => {
+    await view.typeIn(OTHER_OPERATION, "!");
+    await expect.poll(() => view.tab.failures.length).toBe(1);
+    await withdrawInComposition(view);
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    expect(view.decided).toEqual([FIRST]);
+  }, undefined, { refuseEdits: true });
+});
+
+it("takes no input at the first open before the read of each Proposal", async () => {
+  await withCards("accept", async (view) => {
+    await expect.poll(view.listAnswered).toBe(true);
+    await view.tab.rerender();
+    expect(view.dom.contentEditable).toBe("false");
+    view.fake.releaseProposalRead();
+    await expect.poll(() => view.dom.contentEditable).toBe("true");
+  }, undefined, { holdFirstReads: true });
+});
+
+it.each([["not_eligible", "此次接受已被拒绝"], ["chapter_too_large", "这一章已经太长"]])(
+  "shows only the sentence of a failed 复制 after a 接受 that the Server refused with %s", async (reason, earlier) => {
+    await withCards("accept", async (view) => {
+      // A Proposal Conflict permits 接受 and 复制.
+      const ref: string = "proposal_conflict_ref";
+      view.fake.change((proposal) => ({ ...proposal, condition_refs: [CONDITION],
+        source_condition: { kind: "proposal_conflict", [ref]: CONDITION } }) as unknown as Proposal);
+      await view.readAgain();
+      await expect.poll(() => view.button("copy")).not.toBeNull();
+      await click("accept");
+      await expect.poll(() => { view.fake.releaseAnswers(); return view.statuses(); }).toContain(earlier);
+      await view.ended();
+      view.fake.failProposalRead(true);
+      await expect.poll(() => view.button("copy")).not.toBeNull();
+      await press.mouse.down("copy");
+      await press.mouse.up();
+      await expect.poll(view.statuses).toBe(JSON.stringify([[ID, "候选文字暂不能复制。请检查当前版本。", []]]));
+    }, undefined, { answers: [accepted({ kind: "refused", reason })] });
+  });
 
 const ended = ({ operations }: Proposal, at: number) => ({ operations: operations.map((operation, index) =>
   index === at ? { ...operation, resolution: "rejected", reservation_state: "resolved" } : operation) });
+const more = ({ operations }: Proposal) => ({ bundle_policy: "atomic", operations: [...operations,
+  { ...part(operations[0]!, 2), manuscript_block_id: CONDITION }] });
+const otherText = (at: number) => ({ operations }: Proposal) => ({ operations: operations.map((operation, index) =>
+  index === at ? { ...operation, candidate_text: "Another text." } : operation) });
 it.each([
-  { name: "a Proposal that a Run withdrew", bundle: undefined, next: () => ({ closure: "withdrawn" }) },
-  { name: "a part that ended", bundle: "atomic" as const, next: (proposal: Proposal) => ended(proposal, 1) },
-  { name: "a pressed part that ended", bundle: "independent" as const, next: (proposal: Proposal) => ended(proposal, 0) },
-  { name: "a new part", bundle: "atomic" as const, next: ({ operations }: Proposal) => ({ operations: [...operations,
-    { ...part(operations[0]!, 2), manuscript_block_id: CONDITION }] }) },
-  { name: "another text of another part", bundle: "atomic" as const, next: ({ operations }: Proposal) => ({ operations:
-    operations.map((operation, index) => index === 1 ? { ...operation, candidate_text: "Another text." } : operation) }) },
-  { name: "a validation that is not valid", bundle: undefined, next: () => ({ validation: "invalid" }) },
-])("sends no 接受 for $name", async ({ bundle, next }) => {
-  await withCards("accept", async (view) => {
+  { name: "a part of a bundle that ended", bundle: "atomic" as const, next: (proposal: Proposal) => ended(proposal, 1) },
+  { name: "a pressed part that ended", bundle: "independent" as const, next: (proposal: Proposal) => ended(proposal, 0),
+    card: false },
+  { name: "a new part of a bundle", bundle: "atomic" as const, next: more },
+  { name: "a new part that makes a bundle", bundle: "independent" as const, next: more },
+  { name: "another text of another part of a bundle", bundle: "atomic" as const, next: otherText(1) },
+  { name: "a validation that is not valid", bundle: undefined, next: () => ({ validation: "invalid" }), controls: ["accept"] },
+  { name: "a read with no Validation Receipt", bundle: undefined, next: () => ({ validation_receipt: { kind: "absent" } }),
+    controls: ["accept"] },
+].flatMap((row) => DECISIONS.filter((control) => (row.controls ?? DECISIONS).includes(control))
+  .map((control) => ({ ...row, control }))))("sends no $control for $name", async ({ bundle, next, control, card = true }) => {
+  await withCards(control, async (view) => {
     await view.listAhead(next);
-    await press.mouse.down("accept");
-    await press.mouse.up();
+    await click(control);
     await expect.poll(view.fake.heldProposalReads).toBe(2);
     expect({ button: view.button(), decided: view.decided }).toEqual({ button: null, decided: [] });
     view.fake.releaseLastRead();
-    await notSent(view, CHANGED);
+    await expect.poll(view.statuses).toContain(CHANGED);
+    await view.ended();
+    expect({ decided: view.decided, challenges: view.fake.challengeKeys, pressed: view.tab.host.querySelector(
+      `.block-proposal[data-proposal-operation-id="${view.fake.current().operations[0]!.operation_id}"]`) !== null })
+      .toEqual({ decided: [], challenges: [], pressed: card });
   }, bundle);
 });
 
-it("shows no sentence after the card of a closed Proposal is gone", async () => {
-  await withCards("accept", async (view) => {
+it.each(DECISIONS)("sends no %s for a Proposal that a Run closed, and shows no card and no sentence", async (control) => {
+  await withCards(control, async (view) => {
     await view.listAhead(() => ({ closure: "withdrawn" }));
-    await clickThatReads(view, "accept");
+    await clickThatReads(view, control);
     view.fake.releaseLastRead();
-    await notSent(view, CHANGED);
+    await view.ended();
+    const shown = () => ({ card: view.card(), statuses: view.statuses().includes(CHANGED), first: view.dom.querySelector(
+      ":scope > p")?.textContent, decided: view.decided, challenges: view.fake.challengeKeys });
+    const nothing = { card: null, statuses: false, first: "Base", decided: [], challenges: [] };
+    expect(shown()).toEqual(nothing);
     view.fake.releaseProposalRead();
     await view.closed();
-    await expect.poll(() => ({ card: view.card(), statuses: view.statuses() })).toEqual({ card: null, statuses: "[]" });
+    expect({ ...shown(), statuses: view.statuses() }).toEqual({ ...nothing, statuses: "[]" });
   });
 });
 
 it("sends 接受 of one part when only another part changed", async () => {
   await withCards("accept", async (view) => {
-    await view.listAhead(({ operations }) => ({ operations: operations.map((operation, index) => index === 1
-      ? { ...operation, candidate_text: "Another text." } : operation) }));
-    await press.mouse.down("accept");
-    await press.mouse.up();
+    await view.listAhead(otherText(1));
+    await click("accept");
     await expect.poll(view.fake.heldProposalReads).toBe(2);
     view.fake.releaseLastRead();
     await expect.poll(view.fake.heldAnswers).toBe(1);
     expect(view.decided).toEqual([R2]);
   }, "independent");
+});
+
+it("sends 接受 of a part that the author edited after a 拒绝 of the other part, before the page reads again", async () => {
+  await withCards("reject", async (view) => {
+    await click("reject");
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    view.fake.holdList();
+    view.fake.holdProposalRead();
+    view.fake.releaseAnswers();
+    await view.ended();
+    await view.typeIn(PARTS[1], "!");
+    await expect.poll(view.fake.heldEdits).toBe(1);
+    await click("accept");
+    view.fake.releaseEdits();
+    await expect.poll(() => view.tab.host.querySelector(".block-proposal")).toBeNull();
+    await expect.poll(view.fake.heldProposalReads).toBeGreaterThan(0);
+    view.fake.releaseProposalRead();
+    await expect.poll(() => view.decided).toEqual([FIRST, R2]);
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    view.fake.releaseAnswers();
+    await view.ended();
+    await expect.poll(() => [...view.dom.querySelectorAll(":scope > p")].map((item) => item.textContent))
+      .toEqual(["Base", "!Part 1.", "Third"]);
+  }, "independent", { answers: [rejected({ kind: "resolved" }), accepted({ kind: "applied" })] });
 });
 
 it("starts no other decision and takes no input while a decision reads", async () => {
@@ -246,28 +409,38 @@ it("starts no other decision and takes no input while a decision reads", async (
     await clickThatReads(view, "reject");
     await applyTrustedInput({ operation: "pointer_down", selector: `[data-proposal-id="${OTHER}"] button[data-proposal-reject]` });
     await applyTrustedInput({ operation: "pointer_up" });
-    expect({ editable: view.dom.contentEditable, reads: view.fake.heldProposalReads() }).toEqual({ editable: "false", reads: 2 });
+    await view.typeInThird("?");
+    expect({ third: view.dom.querySelector(":scope > p:last-of-type")!.textContent, reads: view.fake.heldProposalReads() })
+      .toEqual({ third: "Third", reads: 2 });
     view.fake.releaseLastRead();
     await expect.poll(view.fake.heldAnswers).toBe(1);
-    expect({ decided: view.decided, other: view.card(OTHER) !== null }).toEqual({ decided: [R2], other: true });
+    expect({ decided: view.decided, other: view.card(OTHER) !== null, edits: view.fake.edits })
+      .toEqual({ decided: [R2], other: true, edits: [] });
   });
 });
 
 it.each([
-  { name: "接受 that the Server refused", control: "accept" as const, answer: accepted("422"), earlier: "上次接受请求已被拒绝" },
+  { name: "接受 with an invalid Challenge", control: "accept" as const, answer: accepted("422"), earlier: "上次接受请求已被拒绝" },
+  { name: "接受 with an invalid Challenge, which the read of the Proposal tells", control: "accept" as const,
+    answer: accepted("422"), earlier: "上次接受请求已被拒绝", told: true as const },
+  { name: "接受 that the Server refused", control: "accept" as const,
+    answer: accepted({ kind: "refused", reason: "not_eligible" }), earlier: "此次接受已被拒绝" },
+  { name: "接受 in a Chapter that is too long", control: "accept" as const,
+    answer: accepted({ kind: "refused", reason: "chapter_too_large" }), earlier: "这一章已经太长" },
+  { name: "拒绝 on a changed Chapter", control: "reject" as const,
+    answer: rejected({ kind: "conflicted", reason: "changed_head" }), earlier: "正文已变化，拒绝结果请检查。" },
   { name: "拒绝 that the Server refused", control: "reject" as const,
-    answer: rejected({ kind: "refused", reason: "not_eligible" }), earlier: "此次拒绝未生效" },
-])("shows the sentence of the current click, and not the one of an earlier $name", async ({ control, answer, earlier }) => {
+    answer: rejected({ kind: "refused", reason: "wrong_admission" }), earlier: "此次拒绝未生效" },
+])("shows the sentence of the current click, and not the one of an earlier $name", async ({ control, answer, earlier, told }) => {
   await withCards(control, async (view) => {
-    await press.mouse.down(control);
-    await press.mouse.up();
+    if (told) view.fake.state.refusal = true;
+    await click(control);
     await expect.poll(() => { view.fake.releaseAnswers(); return view.statuses(); }).toContain(earlier);
     await expect.poll(view.button).not.toBeNull();
     await press.mouse.down(control);
     await view.revise(ID, "Another text.");
     await press.mouse.up();
-    await expect.poll(view.statuses).toContain(CHANGED);
-    expect(view.statuses()).not.toContain(earlier);
+    await expect.poll(view.statuses).toBe(JSON.stringify([[ID, CHANGED, []]]));
     await view.settled();
     expect(view.decided).toEqual([FIRST]);
   }, undefined, { answers: [answer] });
@@ -286,12 +459,76 @@ it.each([["another", SECOND_BLOCK], ["the same", BLOCK]])(
     });
   });
 
+it("shows no candidate again after a resolved 拒绝, while the display has the earlier Revision", async () => {
+  await withCards("reject", async (view) => {
+    await view.listAhead();
+    await clickThatReads(view, "reject");
+    view.fake.releaseLastRead();
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    const shown: string[] = [];
+    const record = new MutationObserver(() => { if (view.card() !== null) shown.push(view.text()!); });
+    record.observe(view.tab.host, { subtree: true, childList: true, attributes: true });
+    view.fake.holdList();
+    view.fake.releaseAnswers();
+    // The decision ended, and the list after it waits, as the first read of the display does.
+    await expect.poll(view.fake.heldList).toBe(1);
+    await expect.poll(() => view.dom.contentEditable).toBe("true");
+    record.disconnect();
+    expect(view.fake.heldProposalReads()).toBeGreaterThan(0);
+    view.fake.releaseList();
+    expect({ shown, card: view.card(), decided: view.decided }).toEqual({ shown: [], card: null, decided: [R2] });
+  });
+});
+
+it("takes input after the end of a decision while a new Proposal is not read", async () => {
+  await withCards("reject", async (view) => {
+    view.fake.holdProposalRead();
+    await view.opened(SECOND_BLOCK);
+    await press.mouse.down("reject");
+    await press.mouse.up();
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    view.fake.releaseAnswers();
+    await expect.poll(() => view.dom.contentEditable).toBe("true");
+    await view.typeInThird("?");
+    // The fake refuses each Author Edit, so the failure tells that the input went to the save.
+    await expect.poll(() => view.tab.failures.length).toBe(1);
+    expect({ third: view.dom.querySelector(":scope > p:last-of-type")!.textContent, decided: view.decided })
+      .toEqual({ third: "Third?", decided: [FIRST] });
+  }, undefined, { refuseEdits: true });
+});
+
+it("shows the sentence of a changed candidate when the Server refuses 接受 of the earlier Revision", async () => {
+  await withCards("accept", async (view) => {
+    await click("accept");
+    await expect.poll(view.fake.heldAnswers).toBe(1);
+    // A Run revises the candidate before the command, and the display reads that Revision before the answer.
+    view.fake.revise(R2, "Another text.");
+    await view.readAgain();
+    view.fake.releaseAnswers();
+    await view.ended();
+    await expect.poll(view.statuses).toBe(JSON.stringify([[ID, CHANGED, []]]));
+    expect({ text: view.text(), decided: view.decided }).toEqual({ text: "Another text.", decided: [FIRST] });
+  }, undefined, { answers: [accepted({ kind: "refused", reason: "stale_proposal_revision" })] });
+});
+
+it("sends and stores nothing when the page goes away while a decision reads", async () => {
+  await withCards("accept", async (view) => {
+    await view.listAhead();
+    await clickThatReads(view, "accept");
+    await view.tab.unmount();
+    view.fake.releaseLastRead();
+    await view.ended();
+    expect({ stored: await view.stored(), challenges: view.fake.challengeKeys }).toEqual({ stored: [], challenges: [] });
+  });
+});
+
 describe("in the full workspace", () => {
   useArrivalWorkspace();
+  const SWITCH_REFUSED = "无法切换章节：请先完成当前输入。";
   const READ = `GET ${P}/proposals/${PROPOSAL}`;
   const ACCEPTED_REVISION = "018f0000-0000-7001-8000-0000002541f1";
 
-  it.each(["accept", "reject"] as const)("ends %s after a switch to another Chapter while it reads", async (control) => {
+  it.each(["accept", "reject"] as const)("refuses a switch to another Chapter while %s reads", async (control) => {
     const route = `POST ${P}/proposals/${PROPOSAL}/${ROUTE[control]}`;
     const decided: string[] = [];
     const held: (() => void)[] = [];
@@ -341,20 +578,17 @@ describe("in the full workspace", () => {
     await applyTrustedInput({ operation: "pointer_up" });
     await expect.poll(() => held.length).toBe(2);
     workspace.button(CHAPTER_B).click();
-    await expect.poll(workspace.ready).toMatchObject({ body: server.texts[CHAPTER_B]!.body, editable: true });
-    await workspace.typeAtEnd("?");
-    const typed = server.texts[CHAPTER_B]!.body;
-    const editor = workspace.editor();
+    await expect.poll(workspace.shown).toMatchObject({ title: server.texts[CHAPTER]!.title, alert: SWITCH_REFUSED });
+    expect({ decided, card: document.querySelector(`.block-proposal`) }).toEqual({ decided: [], card: null });
     for (const release of held.splice(0)) release();
     await expect.poll(() => decided).toEqual([R2]);
-    await expect.poll(() => server.texts[CHAPTER_B]!.body).toBe(`${typed}?`);
-    await expect.poll(workspace.saveState).toBe("saved");
-    await expect.poll(workspace.runIdle).toBe(false);
-    expect({ shown: workspace.shown(), accepted: server.texts[CHAPTER]!.revision === ACCEPTED_REVISION,
-      failure: workspace.failure() }).toEqual({ shown: { title: server.texts[CHAPTER_B]!.title, body: `${typed}?`,
-      editable: true, alert: undefined }, accepted: control === "accept", failure: "" });
-    // The author keeps the caret, and types on.
-    expect({ focus: document.activeElement === workspace.editor(), caret: getSelection()!.anchorOffset, same: editor === workspace.editor() })
-      .toEqual({ focus: true, caret: typed.length + 1, same: true });
+    await expect.poll(() => workspace.shown().body).toBe(control === "accept" ? `${TEXT}\nSecond!` : "Base\nSecond!");
+    // This fake gives no Editor Session on the Revision of an Acceptance, so only the 拒绝 goes on to the switch.
+    if (control === "accept") return;
+    await expect.poll(async () => {
+      if (workspace.shown().title !== server.texts[CHAPTER_B]!.title) workspace.button(CHAPTER_B).click();
+      await new Promise(requestAnimationFrame);
+      return workspace.shown();
+    }).toMatchObject({ title: server.texts[CHAPTER_B]!.title, body: server.texts[CHAPTER_B]!.body, editable: true });
   });
 });

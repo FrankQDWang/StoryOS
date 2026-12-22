@@ -429,7 +429,7 @@ it.each([
   });
 
 it("gives the candidate reference of the message draft the Proposal Revision of the save before a reject", async () => {
-  await withDisplay(candidateFor, [rejected({ kind: "refused", reason: "not_eligible" })], async (view, fake, workspace) => {
+  await withDisplay(candidateFor, [rejected({ kind: "refused", reason: "wrong_admission" })], async (view, fake, workspace) => {
     addReference(workspace);
     await typeInCandidate(view, fake, FIRST_OPERATION, "!");
     await view.click("reject");
@@ -576,7 +576,7 @@ const failedReopen = async (settled: boolean) => { if (settled) throw new Error(
 it.each([
   { name: "conflicted", answers: [accepted({ kind: "conflicted" })], after: { statuses: [[ID, CONFLICTED, []]] } },
   { name: "invalid", answers: [accepted({ kind: "invalid" })], after: { statuses: [[ID, INVALID, []]] } },
-  { name: "refused", answers: [accepted(STALE)],
+  { name: "refused", answers: [accepted({ kind: "refused", reason: "not_eligible" })],
     after: { statuses: [[ID, "此次接受已被拒绝，候选文字仍保留。", []]] } },
   { name: "a 503", answers: [accepted("503")], after: ACCEPT_UNCONFIRMED },
   { name: "no answer", answers: [accepted("lost"), accepted("lost")], after: ACCEPT_UNCONFIRMED },

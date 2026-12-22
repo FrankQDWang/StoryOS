@@ -21,12 +21,14 @@ import { authorEditHeads, replacedAway, useReplacedVersions, type ReplacedVersio
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
-  retryPendingDisplayedAcceptance, retryPendingDisplayedRejection, type DecisionWait } from "./proposal-decision-flow.ts";
+  retryPendingDisplayedAcceptance, retryPendingDisplayedRejection, DecisionWaitCancelled, type DecisionWait }
+  from "./proposal-decision-flow.ts";
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance } from "./acceptance-journal.ts";
 import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls } from "./proposal-card-controls.ts";
+import { proposalForDecision } from "./proposal-for-decision.ts";
 import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry, pendingWithdrawIds, WITHDRAW_UNCHANGED_MESSAGES,
   WITHDRAWN_MESSAGE } from "./withdraw-block-proposal.ts";
 import { ProposalDecisionStatus, type AcceptanceRefusalStatus }
@@ -50,6 +52,7 @@ export type { ProposalLocator } from "./proposal-read-cache.ts";
 /** The sentences of a click that sent no command: another text than at the press, and a failed read (#2541). */
 const CHANGED_SENTENCE = "候选文字已变化。请检查当前版本。";
 const NOT_SENT_SENTENCE = "本次请求未能执行。";
+type AnsweredRead = ProposalRead & { proposal: BlockProposalInspect };
 const ignoreChanges = () => () => {};
 /** U9 of #2105: an applied Acceptance whose reopen failed. */
 const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
@@ -370,7 +373,8 @@ export function BlockProposalDisplay({
   const shownWorkRef = useRef(shownWork);
   shownWorkRef.current = shownWork;
   useEffect(() => () => { decisionWork.current?.("not_saved"); }, []);
-  // The call of the decision that runs. Only the end of the call ends it, so the unmount does not (#2425).
+  // The call of the decision that runs. Only the end of the call ends it, so the unmount does not (#2425). In that time
+  // the writing controller refuses a switch of the Chapter.
   const callEnd = useRef<(() => void) | undefined>(undefined);
   const decisionCallRef = useRef(decisionCall);
   decisionCallRef.current = decisionCall;
@@ -382,7 +386,8 @@ export function BlockProposalDisplay({
     decisionWork.current?.("not_saved");
     decisionWork.current = shownWorkRef.current?.start();
     endCall();
-    callEnd.current = decisionCallRef.current?.();
+    const ends = [decisionCallRef.current?.(), editorProps.writing?.startDecision()];
+    callEnd.current = () => { for (const end of ends) end?.(); };
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -501,6 +506,8 @@ export function BlockProposalDisplay({
   // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
   const proposalReads = useRef<ProposalReadCache>(undefined);
   const [readAgainCount, setReadAgainCount] = useState(0);
+  // The reads of decisions (#2541). A run of the reads that started before the last one changes nothing.
+  const decisionReads = useRef(0);
   const listHeads = openList.kind === "listed" ? openList.heads.join("|") : "";
   useEffect(() => {
     let active = true;
@@ -515,6 +522,7 @@ export function BlockProposalDisplay({
     const readStart = proposalReadStarts.current;
     // A failed list gives no heads. A truncated list gives the heads that it has.
     const outcomeCount = outcome.count;
+    const decisionRead = decisionReads.current;
     // The read of an outcome takes no read in flight, which can have started before the outcome.
     void cache.readsFor({ full: [settlementRefresh, settlements], restart: outcomeCount, refreshKey,
       reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
@@ -523,7 +531,7 @@ export function BlockProposalDisplay({
       // Navigation can reorder the same locators. If the result does not change, no new Acceptance check is necessary.
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
-      if (!active) return;
+      if (!active || decisionRead !== decisionReads.current) return;
       onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
       setReads((current) => unordered(current) === unordered(result) ? current : result);
       setShownReadStart(readStart);
@@ -537,12 +545,13 @@ export function BlockProposalDisplay({
 
   useEffect(() => {
     let active = true;
-    if (!recoveryChecked || proposalIdsKey(reads.map(({ locator }) => locator)) !== proposalIdsKey(effectiveLocators)) {
-      return () => { active = false; };
-    }
     const workspace = editorProps.persistWorkspace;
-    const checked = { workspace, proposalIds: proposalIdsKey(reads.map(({ locator }) => locator)),
-      generation: decisionGeneration };
+    const needed = proposalIdsKey(effectiveLocators);
+    const readKey = proposalIdsKey(reads.map(({ locator }) => locator));
+    // Only the first check waits for each read. A later one does not wait for the read of a new Proposal (#2541).
+    const first = acceptanceCheck === undefined || acceptanceCheck.workspace !== workspace;
+    if (!recoveryChecked || (first && readKey !== needed)) return () => { active = false; };
+    const checked = { workspace, proposalIds: readKey, generation: decisionGeneration };
     if (workspace === undefined) {
       setPendingAcceptances([]);
       setSessionBlockedIds([]);
@@ -756,58 +765,69 @@ export function BlockProposalDisplay({
   const revisionsAtClick = ({ proposalId, revisionId }: DecisionTarget) => [revisionId,
     ...(openList.kind === "listed" ? openList.heads : []).flatMap((head) => head.startsWith(`${proposalId}@`)
       ? [head.slice(proposalId.length + 1)] : [])];
-  /**
-   * The Proposal for the command of a click on `control`, or the sentence of a click that sends no command (#2541). It
-   * waits for the save of the author's input. When the shown read is then not current, because the list has another
-   * head or the save made a Revision, it reads the Proposal one time: that read has one end, and no repeat.
-   */
-  const decisionProposal = async (target: DecisionTarget, click: number, displayed: BlockProposalInspect,
-    wait: DecisionWait, control: "eligible" | "rejectEligible" | "withdrawEligible") => {
+  /** The Proposal for the command of a click on `control`, or the sentence of a click that sends no command (#2541). */
+  const decisionProposal = async (target: DecisionTarget, click: number,
+    shown: AnsweredRead, wait: DecisionWait,
+    control: "eligible" | "rejectEligible" | "withdrawEligible") => {
     await editorProps.writing?.flush();
     const now = editorProps.writing?.snapshot();
-    if (now?.projection.save_state !== "saved" || now.projection.unsettled_intent_count !== 0) {
+    const saved = now?.projection.save_state === "saved" && now.projection.unsettled_intent_count === 0;
+    // A Withdrawal takes the candidate away, so it does not need the saved text.
+    if (!saved && control !== "withdrawEligible") {
       refuseClick(target.proposalId, click, "请先保存候选文字。");
       throw new Error("请先保存候选文字。");
     }
-    const shown = reads.find(({ proposal }) => proposal === displayed);
-    const earlier = revisionsAtClick(target).some((head) => shown !== undefined && !currentRead(shown, head))
-      || displayed.operations.some((operation) => {
-        const revisions = now.candidates.get(`${displayed.proposal_id}:${operation.operation_id}`)?.revisions ?? [];
-        return revisions.includes(displayed.revision_id) && revisions.at(-1) !== displayed.revision_id;
+    const { proposal: displayed } = shown;
+    const current = revisionsAtClick(target).every((head) => currentRead(shown, head))
+      && displayed.operations.every((operation) => {
+        const revisions = now?.candidates.get(`${displayed.proposal_id}:${operation.operation_id}`)?.revisions ?? [];
+        return !revisions.includes(displayed.revision_id) || revisions.at(-1) === displayed.revision_id;
       });
-    if (!earlier || shown === undefined) return displayed;
-    // The end of the display does not cancel a decision that reads: the author saw its result at the click.
-    waits.current.delete(wait);
-    const { proposal } = await readProposal(scope, shown.locator, editorProps.baseUrl, editorProps.fetchImpl);
-    waits.current.add(wait);
-    if (proposal === undefined) return NOT_SENT_SENTENCE;
-    const pending = proposal.operations.filter((item) => item.resolution === "pending");
-    const covered = pending.filter((item) => (target.operationIds ?? [target.operationId]).includes(item.operation_id));
-    if (covered.length !== (target.operationIds?.length ?? 1)
-      || (target.operationIds !== undefined && pending.length !== covered.length)
-      || covered.some((item) => !controlsOf(proposal, item, proposalConditionKind(proposal))[control]
-        || (target.texts?.[item.operation_id] ?? item.candidate_text) !== item.candidate_text)) {
-      return CHANGED_SENTENCE;
+    const cache = proposalReads.current;
+    if (current || cache === undefined) return displayed;
+    const read = await cache.readForDecision(shown.locator);
+    const { proposal } = read;
+    if (!waits.current.has(wait)) {
+      // The display ended in the read: the decision wrote nothing, and it sends nothing.
+      wait.cancelled = true;
+      throw new DecisionWaitCancelled();
     }
-    setTakenAway((current) => current.map((item) => item.proposalId !== target.proposalId ? item
+    if (proposal === undefined) return NOT_SENT_SENTENCE;
+    // The display takes the read, and the click hides its Revision too.
+    decisionReads.current += 1;
+    setReadAgainCount((value) => value + 1);
+    setReads((items) => items.map((item) => item.locator.proposalId === target.proposalId ? read : item));
+    setTakenAway((items) => items.map((item) => item.proposalId !== target.proposalId ? item
       : { ...item, revisionIds: [...item.revisionIds, proposal.revision_id] }));
-    return proposal;
+    const { texts, ...covered } = target;
+    return proposalForDecision({
+      // After a failed save, the text at the press can be one that the Server does not have.
+      target: saved ? target : covered, shown: displayed, read: proposal,
+      permitted: (item) => controlsOf(proposal, item, proposalConditionKind(proposal))[control],
+    }) ?? CHANGED_SENTENCE;
   };
-  /** The end of a click that sent no command: the candidate shows again with `sentence`, and the page reads again. */
+  /** The end of a click that sent no command: the candidate shows again with `sentence`. */
   const notSent = (proposalId: string, click: number, sentence: string) => {
     setDecisionMessages((current) => ({ ...current, [proposalId]: sentence }));
     refuseClick(proposalId, click, sentence);
+  };
+  /** A click that the page refuses at once. */
+  const refuseAtOnce = (proposalId: string, sentence: string) => {
+    notSent(proposalId, clickControl(proposalId), sentence);
     setSettlementRefresh((value) => value + 1);
   };
+  const shownRead = (proposalId: string) => reads.find((read): read is AnsweredRead =>
+    read.proposal?.proposal_id === proposalId);
 
   const acceptDisplayed = (target: DecisionTarget) => {
     if (busy()) return;
-    const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
+    const shown = shownRead(target.proposalId);
+    const displayed = shown?.proposal;
     const receipt = displayed?.validation_receipt;
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
     const workspace = editorProps.persistWorkspace;
-    if (displayed === undefined || (projection?.eligible !== true
+    if (shown === undefined || displayed === undefined || (projection?.eligible !== true
         && projection?.retryPending !== true)
       || displayed.revision_id !== target.revisionId
       || changedSincePress(target)
@@ -816,7 +836,7 @@ export function BlockProposalDisplay({
       || displayed.operations.find((item) => item.operation_id === target.operationId
         && item.manuscript_block_id === projection.blockId) === undefined
       || workspace === undefined) {
-      notSent(target.proposalId, clickControl(target.proposalId), CHANGED_SENTENCE);
+      refuseAtOnce(target.proposalId, CHANGED_SENTENCE);
       return;
     }
     const click = startDecision(target.proposalId);
@@ -835,7 +855,7 @@ export function BlockProposalDisplay({
         // The retry of a stored command waits for the save, and sends the command as it is.
         const retry = pendingAcceptances.includes(target.proposalId);
         if (retry) await editorProps.writing?.flush();
-        const decided = retry ? displayed : await decisionProposal(target, click, displayed, opened.wait, "eligible");
+        const decided = retry ? displayed : await decisionProposal(target, click, shown, opened.wait, "eligible");
         if (typeof decided === "string") {
           endHeld(token, target.proposalId);
           notSent(target.proposalId, click, decided);
@@ -883,10 +903,6 @@ export function BlockProposalDisplay({
         setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
         setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
         notAccepted(target.proposalId, click, response);
-        if (response.effect.kind === "refused") {
-          const refusal = { revisionId: decided.revision_id, reason: response.effect.reason, earlier: false };
-          setAcceptanceRefusals((current) => ({ ...current, [target.proposalId]: refusal }));
-        }
         // The reopen of an applied Acceptance shows a new editor part, which reads the open suggestions and the
         // Proposals. This display reads them again only when it stays (#1937). When it stays, the accepted Operations
         // do not show from the reads before the Acceptance (#1979).
@@ -943,13 +959,15 @@ export function BlockProposalDisplay({
         && receipt.selected_operation_ids.includes(operation.operation_id))
       .map((operation) => operation.manuscript_block_id);
 
-  /**
-   * The sentence of an answer that did not accept the candidate and that the status line of `main` does not show: it
-   * shows as the sentence of a refused click, after the candidate comes back (ADR 0123 rule 4).
-   */
-  const notAccepted = (proposalId: string, click: number, response: AcceptProposalResponse) => {
-    if (response.effect.kind === "conflicted" || response.effect.kind === "invalid") {
-      refuseClick(proposalId, click, NOT_ACCEPTED_SENTENCES[response.effect.kind]);
+  /** The sentence of an answer that did not accept the candidate, after the candidate comes back (ADR 0123 rule 4). */
+  const notAccepted = (proposalId: string, click: number, { effect, receipt }: AcceptProposalResponse) => {
+    if (effect.kind === "conflicted" || effect.kind === "invalid") {
+      refuseClick(proposalId, click, NOT_ACCEPTED_SENTENCES[effect.kind]);
+    } else if (effect.kind === "refused" && effect.reason === "stale_proposal_revision") {
+      refuseClick(proposalId, click, CHANGED_SENTENCE);
+    } else if (effect.kind === "refused") {
+      const refusal = { revisionId: receipt.proposal_revision_id, reason: effect.reason, earlier: false };
+      setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
     }
   };
 
@@ -993,11 +1011,6 @@ export function BlockProposalDisplay({
           appliedHeld(token, response);
         }
         notAccepted(proposalId, click, response);
-        if (response.effect.kind === "refused") {
-          const refusal = { revisionId: response.receipt.proposal_revision_id,
-            reason: response.effect.reason, earlier: false };
-          setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
-        }
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
         // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
         try { if (refresh) await onAccepted(true, response, acceptedRemovals(proposalId, response.receipt)); }
@@ -1049,17 +1062,18 @@ export function BlockProposalDisplay({
       retryRejection(target.proposalId);
       return;
     }
-    const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
+    const shown = shownRead(target.proposalId);
+    const displayed = shown?.proposal;
     const projection = [...projections, ...absentTargets].find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
     const workspace = editorProps.persistWorkspace;
-    if (displayed === undefined || workspace === undefined
+    if (shown === undefined || displayed === undefined || workspace === undefined
       || projection?.rejectEligible !== true
       || displayed.revision_id !== target.revisionId
       || changedSincePress(target)
       || displayed.operations.find((item) => item.operation_id === target.operationId
         && item.manuscript_block_id === projection.blockId) === undefined) {
-      notSent(target.proposalId, clickControl(target.proposalId), CHANGED_SENTENCE);
+      refuseAtOnce(target.proposalId, CHANGED_SENTENCE);
       return;
     }
     const click = startDecision(target.proposalId);
@@ -1073,7 +1087,7 @@ export function BlockProposalDisplay({
         }
         takeAway({ proposalId: target.proposalId, revisionIds: revisionsAtClick(target),
           operationIds: target.operationIds ?? [target.operationId] });
-        const decided = await decisionProposal(target, click, displayed, opened.wait, "rejectEligible");
+        const decided = await decisionProposal(target, click, shown, opened.wait, "rejectEligible");
         if (typeof decided === "string") {
           endTakeAway(target.proposalId, false);
           notSent(target.proposalId, click, decided);
@@ -1182,24 +1196,27 @@ export function BlockProposalDisplay({
       endAfterCancel: endCall };
   };
   const withdrawDisplayed = (target: DecisionTarget) => {
-    const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
+    const shown = shownRead(target.proposalId);
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
     // A click during a decision opens no wait: nothing would close that wait.
     if (busy()) return;
     const pending = pendingWithdrawals.includes(target.proposalId);
     const eligible = projection?.withdrawEligible === true && !changedSincePress(target);
-    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()) {
-      notSent(target.proposalId, clickControl(target.proposalId), "请先完成当前输入。");
+    // A failed save does not stop a Withdrawal, so an incomplete input does not stop it then.
+    if (!pending && eligible && editorProps.writing?.hasIncompleteInput()
+      && editorProps.writing.snapshot().projection.save_state !== "needs_attention") {
+      refuseAtOnce(target.proposalId, "请先完成当前输入。");
       return;
     }
     const call = withdrawCall(target.proposalId);
     dispatchDisplayedWithdraw({
       ...call, target, pending,
-      decisionProposal: async () => displayed === undefined ? CHANGED_SENTENCE : await decisionProposal(target,
-        lastClicks.current.get(target.proposalId) ?? 0, displayed, call.wait, "withdrawEligible"),
+      // The checks of the call refuse a target that the page does not show.
+      decisionProposal: () => decisionProposal(target, lastClicks.current.get(target.proposalId) ?? 0, shown!, call.wait,
+        "withdrawEligible"),
       takeAway: (proposalId) => takeAway({ proposalId, revisionIds: revisionsAtClick(target), operationIds: "*" }),
-      busy: busy(), displayedRevisionId: displayed?.revision_id,
+      busy: busy(), displayedRevisionId: shown?.proposal.revision_id,
       eligible, sessionReady: sessionReady(),
     });
   };
@@ -1274,7 +1291,9 @@ export function BlockProposalDisplay({
             && decisionMessages[locator.proposalId] === settledMessages[locator.proposalId]
             ? undefined : decisionMessages[locator.proposalId]}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
-          refusedClick={refusedClicks[locator.proposalId]}
+          // A closed Proposal has no card, so its refused click shows nothing.
+          refusedClick={proposal === undefined || proposal.closure === "open" ? refusedClicks[locator.proposalId]
+            : undefined}
           acceptanceChecked={acceptanceChecked}
           // A retry of a change that a 重新生成 hides waits for the read of its outcome (#2425).
           retryDisabled={accepting !== undefined || replacedIds.includes(locator.proposalId)}

@@ -276,7 +276,6 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       const decided = await input.decisionProposal();
       if (typeof decided === "string") {
         input.report(input.target.proposalId, decided);
-        input.refresh();
         return;
       }
       const response = await withdrawDisplayedBlockProposal({

@@ -80,6 +80,11 @@ export interface EditorSessionWritingController {
    */
   runAfterQuiesce<Result>(condition: "journaled" | "settled", command: (projection: PendingEditProjection) => Promise<Result>)
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
+  /**
+   * A decision on a candidate starts, and the returned function ends it. In that time `settled` refuses, also before the
+   * decision has its record in the Journal (#2541).
+   */
+  startDecision(): () => void;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
   /** True while the Journal append of a captured input did not end. */
@@ -637,6 +642,7 @@ export function createEditorSessionWritingController({
   };
 
   const hasIncompleteInput = () => composing || held.length > 0;
+  const decisions = new Set<symbol>();
 
   return {
     capture(edit, origin, blocks) {
@@ -755,10 +761,15 @@ export function createEditorSessionWritingController({
       if (hasIncompleteInput() || captured !== capturedBefore || unjournaled > 0) {
         return { kind: "refused", reason: "incomplete_semantic_intent" };
       }
-      if (condition === "settled" && projection.unsettled_intent_count > 0) {
+      if (condition === "settled" && (projection.unsettled_intent_count > 0 || decisions.size > 0)) {
         return { kind: "refused", reason: "unsettled_input" };
       }
       return { kind: "ran", result: await command(projection) };
+    },
+    startDecision() {
+      const decision = Symbol();
+      decisions.add(decision);
+      return () => { decisions.delete(decision); };
     },
     hasIncompleteInput,
     hasUnjournaledInput: () => unjournaled > 0,

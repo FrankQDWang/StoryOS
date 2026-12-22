@@ -1432,9 +1432,6 @@ function ProjectEditorView({
           decisionCall={decisionCall}
           challengeTimers={writingTimers}
           onAccepted={async (settled, accepted, removed) => {
-            // The author went to another Chapter while the decision read its Proposal (#2541). That Chapter keeps its
-            // editor, and a return to this one reads it again.
-            if (movedRef.current && serverChapterRef.current !== selectedChapter.chapter.chapter_id) return;
             // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
             // Editor Session (ADR 0106). A decision with no settled response opens the Project with each check of the
             // first open.

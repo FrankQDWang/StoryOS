@@ -4,7 +4,7 @@ import type { createEditorSessionWritingController } from "../../src/editor-sess
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { accepted, rejected, server, withdrawn, type Planned } from "./decision-page-fake.ts";
 import { frames } from "./frames.ts";
-import { SECOND_BLOCK, THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, withActEnvironment,
+import { SECOND_BLOCK, THIRD_BLOCK, candidateFor, decisionControlsReady, openBlocksWorkspace, page, renderTab, stored, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK } from "./scenario.ts";
 
@@ -12,6 +12,7 @@ import { BLOCK } from "./scenario.ts";
 type Writing = ReturnType<typeof createEditorSessionWritingController>;
 export const ID = proposalFixture.proposal.proposal_id;
 export const OTHER = "018f0000-0000-7001-8000-0000002541a1";
+export const OTHER_OPERATION = "018f0000-0000-7001-8000-0000002541c1";
 export const [R2, R3] = ["018f0000-0000-7001-8000-0000002541b2", "018f0000-0000-7001-8000-0000002541b3"];
 export const CONDITION = "018f0000-0000-7001-8000-0000002541b4";
 export const REF: string = "proposal_recovery_conflict_ref";
@@ -21,7 +22,7 @@ export const ROUTE = { accept: "acceptances", reject: "rejections", withdraw: "w
 export type Control = keyof typeof ROUTE;
 
 export type Bundle = "atomic" | "independent";
-const PARTS = [ID, "018f0000-0000-7001-8000-0000002541d1", "018f0000-0000-7001-8000-0000002541d2"] as const;
+export const PARTS = [ID, "018f0000-0000-7001-8000-0000002541d1", "018f0000-0000-7001-8000-0000002541d2"] as const;
 /** The part of the main Proposal on the paragraph `at`. */
 export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) => ({ ...operation, operation_id: PARTS[at],
   manuscript_block_id: [BLOCK, SECOND_BLOCK, THIRD_BLOCK][at]!, ...at === 0 ? {} : { candidate_text: `Part ${at}.` } });
@@ -31,21 +32,24 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  * one Proposal with two parts. 撤回 and 复制 show at a recovery conflict.
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
-  options: { answers?: Planned[]; holdDecisions?: true; writing?: (made: Writing) => Partial<Writing> } = {}) {
+  options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
+    holdFirstReads?: true } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
-  const main = { ...base, ...control === "withdraw" || control === "copy" ? { base_authoritative_revision_id: CONDITION,
+  const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
     condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } } : {},
     ...bundle === undefined ? {} : { bundle_policy: bundle, operations: [part(base.operations[0]!, 0),
       part(base.operations[0]!, 1)] },
   } as Proposal;
   const other = { ...base, proposal_id: OTHER, revision_id: "018f0000-0000-7001-8000-0000002541b0",
     manuscript_block_id: SECOND_BLOCK, operations: base.operations.map((item) => ({ ...item,
-      operation_id: "018f0000-0000-7001-8000-0000002541c1", manuscript_block_id: SECOND_BLOCK })) } as Proposal;
+      operation_id: OTHER_OPERATION, manuscript_block_id: SECOND_BLOCK })) } as Proposal;
   const fake = server(test.workspace, main, options.answers ?? [control === "accept" ? accepted({ kind: "applied" })
     : control === "withdraw" ? withdrawn({ kind: "resolved" }) : rejected({ kind: "resolved" })],
   bundle === undefined ? [other] : [], [],
-  { holdAnswers: true, holdEdits: true, revisions: [R2], ...options.holdDecisions ? { holdDecisions: true } : {} });
+  { holdAnswers: true, holdEdits: true, revisions: [R2], ...options.holdDecisions ? { holdDecisions: true } : {},
+    ...options.refuseEdits ? { refuseEdits: true } : {} });
+  if (options.holdFirstReads) fake.holdProposalRead();
   // The Proposal Revision of each decision command.
   const decided: string[] = [];
   const send = fake.fetchImpl;
@@ -60,6 +64,8 @@ export async function withCards(control: Control, check: (view: View) => Promise
   // Each end of a read of the list or of the Proposals in the display.
   const ends: string[] = [];
   const list: { heads: readonly string[] | undefined } = { heads: undefined };
+  // The decision calls that did not end.
+  const running = { decisions: 0 };
   let writing: Writing;
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, (bundle === undefined ? [main, other] : [main]).map((item) => ({ proposalId: item.proposal_id,
@@ -68,17 +74,18 @@ export async function withCards(control: Control, check: (view: View) => Promise
       return { get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
         onSuggestionList: (heads: readonly string[] | undefined) => { list.heads = heads; },
-        ...options.writing === undefined ? {} : { writing: { ...made, ...options.writing(made) } } };
+        decisionCall: () => { running.decisions += 1; return () => { running.decisions -= 1; }; } };
     });
     try {
       const view = viewOf(tab, fake, control, decided, writing, async (id) => {
         props.reportedAt = new Map([[id, props.refreshKey += 1]]);
         await tab.rerender();
-      }, other, ends, list);
-      await decisionControlsReady(view.card);
-      if (bundle === undefined) await decisionControlsReady(() => view.card(OTHER));
+      }, other, ends, list, running, () => stored(test.workspace));
+      if (!options.holdFirstReads) await decisionControlsReady(view.card);
+      if (bundle === undefined && !options.holdFirstReads) await decisionControlsReady(() => view.card(OTHER));
       await check(view);
-      expect({ unexpected: fake.unexpected, failures: tab.failures }).toEqual({ unexpected: [], failures: [] });
+      expect({ unexpected: fake.unexpected, failures: tab.failures.map(String) }).toEqual({ unexpected: [],
+        failures: options.refuseEdits ? ["Error: Author Edit requires attention"] : [] });
     } finally {
       await tab.unmount(); fake.release(); fake.releaseEdits(); fake.releaseAnswers(); fake.releaseList(); fake.releaseProposalRead();
       await test.close();
@@ -90,7 +97,8 @@ export type View = ReturnType<typeof viewOf>;
 function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typeof server>, control: Control,
   decided: string[], writing: Writing,
   report: (id: string) => Promise<void>, other: Proposal, ends: string[],
-  list: { readonly heads: readonly string[] | undefined }) {
+  list: { readonly heads: readonly string[] | undefined }, running: { readonly decisions: number },
+  storedRecords: () => Promise<string[]>) {
   const dom = tab.host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
   const card = (id = ID) => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${id}"]`);
   const button = (kind = control) => card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${kind}]`) ?? null;
@@ -106,9 +114,13 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     if (fake.heldList() === 0) return;
     fake.releaseList();
     await expect.poll(() => ends).toEqual(expect.arrayContaining(["list", "proposals"]));
-    await frames(2);
+    await tab.rerender();
   };
-  return { tab, dom, fake, card, button, decided, listed,
+  return { tab, dom, fake, card, button, decided, listed, stored: storedRecords,
+    /** The display has an answer of the list. */
+    listAnswered: () => ends.includes("list"),
+    /** The decision that the click started ended, and the page has its result. */
+    async ended() { await expect.poll(() => running.decisions).toBe(0); if (tab.host.isConnected) await tab.rerender(); },
     text: () => card()?.querySelector(".block-proposal-text")?.textContent,
     statuses: () => JSON.stringify(page(tab.host).statuses),
     /** Where the focus is, and the text before the caret of the page. */
@@ -121,6 +133,22 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       await this.caretInCandidate();
       await applyTrustedInput({ operation: "insert_text", text });
       await expect.poll(fake.heldEdits).toBe(1);
+    },
+    /** Types at the start of the text of the card of `operationId`. */
+    async typeIn(operationId: string, text: string) {
+      place(tab.host.querySelector(`[data-proposal-operation-id="${operationId}"] .block-proposal-text`)!.firstChild!, 0);
+      await frames(1);
+      await applyTrustedInput({ operation: "insert_text", text });
+    },
+    /** The end of the third paragraph, which has no candidate. */
+    caretInThird: () => {
+      const node = [...dom.querySelectorAll(":scope > p")].at(-1)!.firstChild!;
+      place(node, node.textContent!.length);
+      return frames(1);
+    },
+    async typeInThird(text: string) {
+      await this.caretInThird();
+      await applyTrustedInput({ operation: "insert_text", text });
     },
     /** The save of the author settles, and the read of its Revision answers before the list. */
     async saved() {
@@ -161,7 +189,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       ends.splice(0);
       await report(ID);
       await expect.poll(() => ends).toEqual(expect.arrayContaining(["list", "proposals"]));
-      await frames(2);
+      await tab.rerender();
     },
     /** Another source closed the Proposal, and the display has the list without it. */
     async closed() {
@@ -178,6 +206,7 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
       fake.open(proposal);
       await report(proposal.proposal_id);
       await expect.poll(() => list.heads).toContain(`${proposal.proposal_id}@${proposal.revision_id}`);
+      return proposal.proposal_id;
     },
     /** The end of each read and of each request of the writing controller. */
     async settled() { await listed(); await writing.flush(); await writing.whenIdle(); } };

@@ -125,6 +125,19 @@ export class ProposalReadCache {
   }
 
   /**
+   * The one read of a decision (#2541). A Proposal that it gives takes the place of each earlier read, also of a read in
+   * flight.
+   */
+  async readForDecision(locator: ProposalLocator): Promise<ProposalRead> {
+    const startHead = this.heads.get(locator.proposalId);
+    const read = { ...await this.request(locator), startHead };
+    if (read.proposal !== undefined) {
+      this.entries.set(locator.proposalId, { locator, read: Promise.resolve(read), done: read });
+    }
+    return read;
+  }
+
+  /**
    * Applies the two causes of a refresh. A change of `full` (a settled Author Edit, a decision, an Author Undo) reads
    * again each read with an outcome. A new `refreshKey` reads again each Proposal that its reports name, also after an
    * open read, and each failed read.
