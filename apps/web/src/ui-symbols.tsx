@@ -59,8 +59,8 @@ export const CharacterSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M3 13.3c.5-2.7 2.5-4 5-4s4.5 1.3 5 4" {...line} />
 </svg>;
 
-/** The lines of text of the settings section 正文. */
-export const TextLinesSymbol = () => <svg {...symbol} width="16" height="16">
+/** The lines of text of the settings section 正文. The step of a research result shows them at 14 px. */
+export const TextLinesSymbol = ({ size = 16 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
   <path d="M3 3.5h10M3 8h10M3 12.5h6" {...line} />
 </svg>;
 
@@ -196,8 +196,8 @@ export const VolumeSymbol = () => <svg {...symbol} width="15" height="15">
   <path d="M2.5 5.5h11v7.5h-11zM4 3h8" {...line} />
 </svg>;
 
-/** 重命名: a pen. */
-export const RenameSymbol = () => <svg {...symbol} width="15" height="15">
+/** 重命名: a pen. The step of a change shows it at 14 px. */
+export const RenameSymbol = ({ size = 15 }: { size?: number } = {}) => <svg {...symbol} width={size} height={size}>
   <path d="M10.8 3.2l2 2L6 12l-2.6.6L4 10z" {...line} />
 </svg>;
 

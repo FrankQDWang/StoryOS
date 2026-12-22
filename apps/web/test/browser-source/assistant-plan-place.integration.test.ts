@@ -88,10 +88,10 @@ function eachFrame(sample: () => void) {
 }
 
 it.each([
-  ["an answer text", ".assistant-answer", FREE, (text: string) => ({ answer_text: text })],
-  // The box of the change texts has 8 px and its border of 1 px below its text.
-  ["a change text", "[data-run-preview-change]", FREE + 9, (text: string) => ({ change_texts: [text] })],
-] as const)("keeps the plan at one place below %s that grows, with the text directly above it", async (_, selector, space, preview) => {
+  ["an answer text", ".assistant-answer", (text: string) => ({ answer_text: text })],
+  // The change texts are in the work. The author opens their line.
+  ["an open change text", "[data-run-preview-change]", (text: string) => ({ change_texts: [text] })],
+] as const)("keeps the plan at one place below %s that grows, with the text directly above it", async (_, selector, preview) => {
   const { give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: DECISION }] });
   // The work with its live line, then the plan.
   give({ plan: PLAN, timeline: [SEARCH], results: [] });
@@ -99,8 +99,15 @@ it.each([
   const before = parts().map((part) => part.className);
   const line = turn().querySelector(".assistant-work")!.lastElementChild!.getBoundingClientRect().bottom;
   const room = Math.round(plan()!.getBoundingClientRect().top - line);
-  give({ results: [proposal] });
-  await expect.poll(() => turn().querySelector(".proposal-locations")).not.toBeNull();
+  const change = selector === "[data-run-preview-change]";
+  if (change) {
+    give({ run_preview: preview(TEXT.slice(0, 20)) });
+    await expect.poll(() => turn().querySelector("[data-run-preview-notice]")).not.toBeNull();
+    turn().querySelector<HTMLElement>("[data-run-preview-notice]")!.click();
+  } else {
+    give({ results: [proposal] });
+    await expect.poll(() => turn().querySelector(".proposal-locations")).not.toBeNull();
+  }
 
   const text = () => turn().querySelector(selector);
   const places: number[] = [];
@@ -134,9 +141,9 @@ it.each([
   expect({ sampled: pressed.length > 0, free: pressed.every(Boolean) }).toEqual({ sampled: true, free: true });
   expect(page.getByRole("list").elements().filter((list) => list.textContent === PLAN.map((step) => step.text).join("")))
     .toEqual([plan()]);
-  // In rest, the text or its box has the free space of the end of the conversation above the plan, and the parts are in the order of the ticket.
-  expect(Math.round(top - text()!.getBoundingClientRect().bottom)).toBe(space);
-  const tops = [".assistant-work", ".proposal-locations", selector, "[data-assistant-plan]"]
+  // In rest, the text has the free space of the end of the conversation above the plan, and the parts are in the order of the ticket.
+  expect(Math.round(top - text()!.getBoundingClientRect().bottom)).toBe(FREE);
+  const tops = [".assistant-work", ...change ? [] : [".proposal-locations"], selector, "[data-assistant-plan]"]
     .map((part) => turn().querySelector(part)!.getBoundingClientRect().top);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
 }, 30_000);

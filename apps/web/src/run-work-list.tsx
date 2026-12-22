@@ -6,6 +6,7 @@ import type {
 
 import { InkedText } from "./answer-text.tsx";
 import { runNotes, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { shownPreview } from "./assistant-run-preview.ts";
 import { usePacedText } from "./paced-text.ts";
 import {
   groupLabel, liveWords, sourceChip, stepLine, stepSources, workParts, workingStep, workTime, type WorkGroup,
@@ -14,7 +15,8 @@ import {
 import { shownSkillName } from "./skill-selection.ts";
 import { SubrunDrawer, type RunAnswers } from "./subrun-drawer.tsx";
 import {
-  ChapterSymbol, FoldSymbol, GlobeSymbol, MemorySymbol, SearchSymbol, SkillSymbol, WindowSymbol,
+  ChapterSymbol, FoldSymbol, GlobeSymbol, MemorySymbol, RenameSymbol, SearchSymbol, SkillSymbol, TextLinesSymbol,
+  WindowSymbol,
 } from "./ui-symbols.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
@@ -23,8 +25,8 @@ export const PROCESSING_WORDS = "正在处理…";
 
 /**
  * The symbol of the kind of a step of a Run, 14 px: a page for a Chapter read, the magnifier for a search of the
- * manuscript or of the Memory, the bookmark for a Memory read, the spark for a Skill, a globe for a web search, and a
- * window for a web page.
+ * manuscript or of the Memory, the bookmark for a Memory read, the spark for a Skill, a globe for a web search, a
+ * window for a web page, a pen for a change, and lines of text for a research result.
  */
 function StepSymbol({ kind }: { kind: ToolUseInspect["kind"] }) {
   switch (kind) {
@@ -34,6 +36,8 @@ function StepSymbol({ kind }: { kind: ToolUseInspect["kind"] }) {
     case "skill_load": return <SkillSymbol size={14} />;
     case "web_search": return <GlobeSymbol size={14} />;
     case "web_fetch": return <WindowSymbol size={14} />;
+    case "change_proposal": return <RenameSymbol size={14} />;
+    case "research_result": return <TextLinesSymbol size={14} />;
   }
 }
 
@@ -75,7 +79,8 @@ function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: str
 /**
  * The selector of the control `element` of the work in the next render: the line of its group, a step with sources, a
  * link of a source by its step and its place, or a Subrun line. When the groups of a Run join at its end, a group after
- * the first is a new element.
+ * the first is a new element. The line of the change that the model writes goes when its call settles, and then the
+ * last group has its step. When the selector finds more than one control, the last one is the control.
  */
 function controlOf(element: HTMLElement): string | undefined {
   const sources = element.closest<HTMLElement>("[data-sources-of]");
@@ -83,7 +88,8 @@ function controlOf(element: HTMLElement): string | undefined {
     const place = [...sources.children].indexOf(element.parentElement) + 1;
     return `[data-sources-of="${CSS.escape(sources.dataset.sourcesOf!)}"] > :nth-child(${place}) > a`;
   }
-  const { groupKeys, stepKey, assistantSubrun } = element.dataset;
+  const { groupKeys, stepKey, assistantSubrun, runPreviewNotice } = element.dataset;
+  if (runPreviewNotice !== undefined) return "[data-group-keys]";
   if (groupKeys !== undefined) return `[data-group-keys~="${CSS.escape(groupKeys.split(" ")[0]!)}"]`;
   if (stepKey !== undefined) return `[data-step-key="${CSS.escape(stepKey)}"]`;
   return assistantSubrun === undefined ? undefined : `[data-assistant-subrun="${CSS.escape(assistantSubrun)}"]`;
@@ -98,6 +104,34 @@ function NoteLine({ element: Line, text, pace }: { element: "p" | "li"; text: st
   return <Line className="work-say" data-work-note="" aria-busy={shown.busy ? true : undefined}>
     <InkedText text={text} shown={shown} />
   </Line>;
+}
+
+/** The step of a change that the model writes, for its live line. */
+const WRITING_CHANGE: WorkStep = { kind: "tool_use", key: "change", use: { kind: "change_proposal", state: "working" } };
+
+function ChangeText({ text, paceKey, group }: { text: string; paceKey: string; group: string }) {
+  const shown = usePacedText(paceKey, text, text.length, false, group);
+  return <li className="work-say" data-run-preview-change="" aria-busy="true"><InkedText text={text} shown={shown} /></li>;
+}
+
+/**
+ * The live line of the change that the model writes (ADR 0109). It is closed at first, and a click opens and closes the
+ * change texts, one paragraph for each text. They are not a Proposal: they have no Accept, no Reject, and no link, and
+ * the manuscript does not change. A closed line keeps its texts, so they grow at their pace (ADR 0145) while it is
+ * closed.
+ */
+function ChangeLine({ texts, paceKey, group }: { texts: readonly string[]; paceKey: string; group: string }) {
+  const [open, setOpen] = useState(false);
+  const list = useId();
+  const line = useId();
+  return <div className="assistant-steps">
+    <button type="button" id={line} className="work-live" aria-expanded={open} aria-controls={list}
+      data-assistant-run-status="" data-run-preview-notice="" onClick={() => setOpen(!open)}>
+      <LiveText step={WRITING_CHANGE} /></button>
+    <ul id={list} aria-labelledby={line} data-run-preview-changes="" hidden={!open}>
+      {texts.map((text, index) => <ChangeText key={index} text={text} paceKey={`${paceKey} ${index}`} group={group} />)}
+    </ul>
+  </div>;
 }
 
 /** One line for each step of an open group, and each Work Note among them. A Subrun line opens the drawer. */
@@ -163,8 +197,8 @@ function Group({ group, label, live, open, steps, notePace, onToggle, onSubrun }
 }
 
 /**
- * The work of a Run (ADR 0143, ADR 0144; the UI standards give the form). With `processing`, the line `正在处理…`
- * follows the parts when no step works. The fold changes only the `hidden` attribute of its list, so the panel does not
+ * The work of a Run (ADR 0143, ADR 0144; the UI standards give the form). While the model writes a change, its live line
+ * is the last part. With `processing`, the line `正在处理…` follows the parts when no step works and no change shows. The fold changes only the `hidden` attribute of its list, so the panel does not
  * take it as new content.
  */
 export function RunWorkList({ run, processing = false, context, answers, input, catalog }: {
@@ -189,7 +223,7 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
     if (last === undefined || last.element.isConnected) return;
     focused.current = undefined;
     if (document.activeElement === null || document.activeElement === document.body) {
-      work.current?.querySelector<HTMLElement>(last.control)?.focus();
+      [...work.current?.querySelectorAll<HTMLElement>(last.control) ?? []].at(-1)?.focus();
     }
   });
   const parts = workParts(run, (name) => shownSkillName(name, catalog));
@@ -223,7 +257,11 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
     return next;
   }) };
   const onSubrun = (subrunId: string, line: HTMLButtonElement) => setOpened({ subrunId, line });
-  const processingLine = processing && !groups.some((group) => live(group) !== undefined);
+  const changes = shownPreview(run)?.changes ?? [];
+  // The next change of the Run has its own line and pacing: the key has the count of the changes that are done.
+  const changeKey = `change ${groups.flatMap((group) => group.steps).filter((step) =>
+    step.kind === "tool_use" && step.use.kind === "change_proposal").length}`;
+  const processingLine = processing && changes.length === 0 && !groups.some((group) => live(group) !== undefined);
   // The Work Notes of the Run Preview are the last part of the work until their calls arrive (ADR 0144). The key of a
   // note is its place among the notes of the Run (`runNotes`).
   const { stored: storedCount, texts: noteTexts } = runNotes(run);
@@ -231,7 +269,7 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
   const notes = (run.timeline ?? []).flatMap((item) => item.kind === "work_note" ? [`note:${item.tool_call_id}`] : []);
   const notePace = (at: number, ended: boolean): NotePace => ({ key: `${run.run_id} note ${at}`, group: run.run_id, ended });
   const stored = (item: WorkNote) => notePace(notes.indexOf(item.key), true);
-  if (parts.length === 0 && !processingLine && previewNotes.length === 0) return null;
+  if (parts.length === 0 && !processingLine && previewNotes.length === 0 && changes.length === 0) return null;
   const last = groups.at(-1);
   return <div className="assistant-work" data-assistant-work="" ref={work} onFocus={(event) => {
     const control = controlOf(event.target);
@@ -252,6 +290,8 @@ export function RunWorkList({ run, processing = false, context, answers, input, 
         onToggle={() => toggle(part.group)} onSubrun={onSubrun} />)}
     {previewNotes.map((text, at) =>
       <NoteLine key={`preview ${storedCount + at}`} element="p" text={text} pace={notePace(storedCount + at, false)} />)}
+    {changes.length === 0 ? null
+      : <ChangeLine key={changeKey} texts={changes} paceKey={`${run.run_id} ${changeKey}`} group={run.run_id} />}
     {processingLine ? <p className="work-live" data-assistant-run-status=""><LiveText step={undefined} /></p> : null}
     {opened === undefined || !subrunShown || context === undefined ? null
       : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}

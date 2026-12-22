@@ -20,9 +20,9 @@ const MESSAGE = "Revise this passage: keep the voice. SCRIPT:stream_preview";
 
 /**
  * ADR 0109: the Worker holds a Run after it committed the partial items of its first request. The panel
- * shows the answer text and the change text that the model writes, and the stored text of the Chapter does not change.
- * After the release, the panel shows the results of the Run as before, and no Run Preview. The component tests prove
- * the read interval and the texts between requests.
+ * shows the answer text that the model writes and the change text in its live line, and the stored text of the Chapter
+ * does not change. After the release, the panel shows the results of the Run as before, and no Run Preview. The
+ * component tests prove the read interval and the texts between requests.
  */
 export async function verifyProductionRunPreviewJourney(context: BrowserContext): Promise<void> {
   const started: (() => Promise<unknown>)[] = [];
@@ -69,6 +69,9 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     await expect(current.locator(".assistant-run-preview-answer > *"))
       .toHaveText(["This passage is inspectable Host-fake"]);
     await expect(current.locator("[data-run-preview-notice]")).toHaveText("正在写修改建议…");
+    await expect(current.locator("[data-run-preview-changes]")).toBeHidden();
+    await current.locator("[data-run-preview-notice]").click();
+    await expect(current.locator("[data-run-preview-changes]")).toBeVisible();
     await expect(current.locator("[data-run-preview-change]")).toHaveText(["Guard the narrator v"]);
     await expect(current.locator("[data-run-preview-changes] :is(button, a)")).toHaveCount(0);
     const held = await readChapter();
@@ -86,6 +89,10 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     await expect(current.locator("[data-assistant-result]")).toHaveText(results);
     await expect(current.locator(".assistant-run-preview-answer, [data-run-preview-changes]")).toHaveCount(0);
     await expect(current.locator("[data-assistant-run-status]")).toHaveCount(0);
+    // The change is a step of the work that stays above the results (issue 2547).
+    await expect(current.locator("[data-assistant-steps]")).toHaveText(/^用时 .+ · 做了 1 步$/u);
+    await current.locator("[data-assistant-steps]").click();
+    await expect(current.locator("[data-assistant-tool-uses] > li")).toHaveText(["写了修改建议"]);
     assert.deepEqual(held, before);
     assert.deepEqual(errors, []);
 

@@ -20,7 +20,7 @@ import {
   type SentSkills,
 } from "./assistant-request-record.ts";
 import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./assistant-versions.ts";
-import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
+import { shownPreview } from "./assistant-run-preview.ts";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
   answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
@@ -681,7 +681,6 @@ export function WritingAssistantPanel({
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer"
                       pace={answerPace(currentRun.run_id, answer, false)} />}
-                  <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} catalog={skills} />
                   {/* The result list has the call lines of a turn with a shown result (issue 2539). */}
                   {listedResults(currentRun) !== undefined ? null : <UnknownCallList run={currentRun} />}

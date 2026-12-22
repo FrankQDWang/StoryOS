@@ -104,7 +104,7 @@ it("shows the groups of one turn through its events, after a reload, and after t
     .toEqual({ noStep: { live: [null] }, working: null, order: ANSWER, unexpected: [] });
 });
 
-// No status line shows above a text that grows. At the next request of the Run, the read has no text, so the texts of
+// `正在处理…` does not show above a text that grows. At the next request of the Run, the read has no text, so the texts of
 // the earlier request go (ADR 0109), and with no step that works, `正在处理…` shows.
 it("shows no line above a text that grows, and `正在处理…` when the next request has no text", async () => {
   const { give } = await sendMessage();

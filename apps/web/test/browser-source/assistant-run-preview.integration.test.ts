@@ -152,10 +152,10 @@ it.each([
     // A failed call has no Tool Use, so its line of `decision.calls` is the shown result.
     const working = { status: "正在处理…", results: ["有一次联网检索没有完成。"], answer: null, bold: null,
       changes: [] };
-    // No status line shows above a text that grows. A read with no text, or with empty text, keeps the shown result
-    // and no text of the earlier request, and the line `正在处理…` shows (ADR 0143). The texts are only those of the
-    // read (ADR 0109).
-    const first = { ...working, status: null, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
+    // The live line of the change shows while the read has a change text (ADR 0109), and `正在处理…` does not. A read with
+    // no text, or with empty text, keeps the shown result and no text of the earlier request, and the line `正在处理…`
+    // shows (ADR 0143). The texts are only those of the read (ADR 0109).
+    const first = { ...working, status: "正在写修改建议…", answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
     const kept = { ...first, status: "正在处理…", answer: null, bold: null, changes: [] };
     expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [

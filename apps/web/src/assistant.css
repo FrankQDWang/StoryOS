@@ -83,12 +83,6 @@
 .assistant-question-pin span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
 .assistant-result { margin: 0; white-space: pre-wrap; }
-/* The change texts that the model writes while the Run works. The dashed border tells that they are not a Proposal. */
-.assistant-run-preview-changes { margin: 12px 0 0; }
-.assistant-run-preview-changes > p { margin: 0 0 6px; color: var(--muted); }
-.assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed var(--faint); border-radius: var(--radius-6); }
-.assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
-.assistant-run-preview-change-box p + p { margin-top: 8px; }
 /* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover (ADR 0149). */
 .assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
 [data-follows-end] .assistant-turn-end:has(> .assistant-plan) { position: sticky; bottom: 8px; background: var(--assistant-panel); }
@@ -167,6 +161,8 @@
 /* A Work Note (sample 13, part 1). */
 .work-say { margin: 0 0 4px; color: var(--muted); }
 .assistant-steps li.work-say { display: block; margin: 0; font-size: var(--text-13); line-height: 1.9; }
+/* A change text that the model writes keeps its line breaks. */
+.assistant-steps li[data-run-preview-change] { white-space: pre-wrap; }
 /* Sample 13, part 4. The link fills the chip, so the whole chip opens the page. */
 .assistant-steps li.work-step-opens { display: block; padding: 0; }
 .assistant-exchange .assistant-steps li.work-step-opens > button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 0; text-align: left; }
