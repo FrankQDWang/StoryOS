@@ -35,7 +35,12 @@ function eachFrame<T>(sample: () => T) {
 // report to the end, each frame shows each candidate of the Proposal with its earlier text or its new text. A new
 // candidate gets its decision controls in a later render, and its earlier text node goes out of the page empty. A text
 // node that a revision takes out of the page keeps the earlier text.
-it.each(["opened", "revised"] as const)("shows each %s candidate with a text in each frame", async (kind) => {
+it.each([
+  ["shows the text of each new candidate in each frame, and its first text node leaves the page with no text when it gets "
+    + "its controls", "opened"],
+  ["shows the earlier or the new text of each revised candidate in each frame, and a text node that leaves the page keeps "
+    + "the earlier text", "revised"],
+] as const)("%s", async (_, kind) => {
   const test = await openBlocksWorkspace();
   const revisionOf = (index: number) => `018f0000-0000-7001-8000-0000002534b${index}`;
   const proposalAt = (index: number, texts: readonly string[]): Proposal => {
