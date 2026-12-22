@@ -207,7 +207,7 @@ The values are CSS variables in one file, `apps/web/src/ui-base.css`. No other f
 - A section has a heading, one grey sentence, and rows with a hairline between them. The control of a row is at its right. A field has `--fill` and no border.
 - The section 正文 has the row 段落首行 with a choice ("Choice") of 空两格 and 顶格. A press shows in the manuscript at the click. A failure puts the earlier choice back and shows a sentence in the section.
 - A link to a source closes the card and opens the Chapter or the Conversation with no page load. When the workspace cannot open it now, the card, its text, and the focus stay, and the card shows a sentence. In a Project with no Chapter, a link to a Chapter loads the page of its address. The address `/projects/{id}/settings` opens the workspace with the card open.
-- A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence.
+- A close while a save waits closes at the click. After a failure, the card opens again at that section with its sentence. When a failure changes what the open card shows, a focus that does not show now goes where an open of the card puts it, and a focus that still shows stays.
 
 ### Memory page
 
