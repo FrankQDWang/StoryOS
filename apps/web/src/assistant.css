@@ -46,15 +46,11 @@
   min-height: 0;
   overflow: auto;
   overflow-anchor: none;
-  /* The free space below the last part of the conversation, its part in the turn, and the space of a row. */
-  --end-space: 64px;
-  --turn-end: 8px;
-  --row-space: 34px;
-  padding-bottom: calc(var(--end-space) - var(--turn-end));
+  padding-bottom: 56px;
 }
 
 .assistant-exchange {
-  padding: 26px 28px var(--turn-end);
+  padding: 26px 28px 8px;
   font: var(--text-13)/1.9 var(--font-ui);
   color: var(--ink-soft);
 }
@@ -93,12 +89,10 @@
 .assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed var(--faint); border-radius: var(--radius-6); }
 .assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
 .assistant-run-preview-change-box p + p { margin-top: 8px; }
-/* The top of the plan is the end of the view for the text, so the free space of the end is also above it (ADR 0149). */
-.assistant-plan { --below: 0px; margin: var(--end-space) 0 0; padding: 0; list-style: none; }
-.assistant-plan:has(+ .answer-actions) { --below: var(--row-space); }
-[data-follows-end] .assistant-plan { position: sticky; bottom: calc(var(--turn-end) + var(--below)); background: var(--assistant-panel); }
-[data-follows-end] .assistant-plan::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: calc(var(--end-space) + var(--below)); background: var(--assistant-panel); }
-[data-follows-end] .assistant-plan + .answer-actions { position: sticky; bottom: var(--turn-end); }
+/* The top of the plan is the end of the view for the text, so its 64 px of free space are above the plan and in the cover (ADR 0149). */
+.assistant-plan { margin: 64px 0 0; padding: 0; list-style: none; }
+[data-follows-end] .assistant-turn-end:has(> .assistant-plan) { position: sticky; bottom: 8px; background: var(--assistant-panel); }
+[data-follows-end] .assistant-turn-end:has(> .assistant-plan)::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 64px; background: var(--assistant-panel); }
 [data-follows-end] > [role="status"] { position: relative; }
 .assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
 .assistant-plan-mark {
@@ -210,7 +204,7 @@ p.work-live { display: flex; align-items: center; gap: 6px; margin: 0 -8px 8px; 
 /* The row of a turn: 复制, 重新生成, 从这里分出新对话, the version switch, and the time. The row of the last turn of the
    shown path shows, and the row of an earlier turn shows at hover or focus. The sentence of a refused copy keeps it
    visible. */
-.answer-actions { display: flex; align-items: center; gap: 2px; min-height: calc(var(--row-space) - 6px); margin: 6px 0 0 -7px; color: var(--muted); font-size: var(--text-12); opacity: 0; transition: opacity 120ms; }
+.answer-actions { display: flex; align-items: center; gap: 2px; min-height: 28px; margin: 6px 0 0 -7px; color: var(--muted); font-size: var(--text-12); opacity: 0; transition: opacity 120ms; }
 .answer-actions time { margin-left: 6px; white-space: nowrap; }
 .answer-actions [role="status"] { margin-left: 6px; }
 /* The line below the turns that a branch has from its original, with a hairline at each side (ADR 0140). */

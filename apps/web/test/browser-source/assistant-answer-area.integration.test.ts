@@ -131,6 +131,7 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
         status: row.run.status, ...row.text === undefined ? {} : { result: row.text } }] });
   });
   const lines = (selector: string) => [...workspace.root.querySelector(selector)?.children ?? []]
+    .flatMap((part) => part.matches(".assistant-turn-end") ? [...part.children] : [part])
     .filter((part) => !part.matches(".answer-actions"))
     .flatMap((part) => (part as HTMLElement).innerText.split("\n")).filter((line) => line.trim() !== "");
   const shown = () => ({ current: lines("[data-assistant-current-run]"),

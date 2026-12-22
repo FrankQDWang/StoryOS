@@ -41,9 +41,14 @@ const proposal = { kind: "proposal", decision_id: DECISION, proposal_id: PROPOSA
   explanation: "保持叙述的语气。", current: null, outcome: { kind: "opened", proposal_id: PROPOSAL,
     operation_id: id(0x10d07), revision_id: id(0x10d08), validation_receipt_id: id(0x10d09) } }] };
 
+const answer = { kind: "answer", decision_id: id(0x10d10), text: TEXT };
+
 const turn = () => document.querySelector("[data-assistant-current-run]")!;
 const plan = () => turn().querySelector("[data-assistant-plan]");
 const row = () => turn().querySelector(".answer-actions");
+/** The parts of the turn, with the parts of its end element in the place of that element. */
+const parts = () => [...turn().children].flatMap((part) => part.matches(".assistant-turn-end") ? [...part.children] : [part]);
+const end = () => turn().querySelector(".assistant-turn-end");
 /** The distance from the bottom of the plan to the bottom edge of the view. */
 const place = () => view().getBoundingClientRect().bottom - plan()!.getBoundingClientRect().bottom;
 const lag = () => view().scrollHeight - view().clientHeight - view().scrollTop;
@@ -91,7 +96,7 @@ it.each([
   // The work with its live line, then the plan.
   give({ plan: PLAN, timeline: [SEARCH], results: [] });
   await expect.poll(() => plan()?.children.length).toBe(3);
-  const before = [...turn().children].map((part) => part.className);
+  const before = parts().map((part) => part.className);
   const line = turn().querySelector(".assistant-work")!.lastElementChild!.getBoundingClientRect().bottom;
   const room = Math.round(plan()!.getBoundingClientRect().top - line);
   give({ results: [proposal] });
@@ -102,7 +107,7 @@ it.each([
   const last: boolean[] = [];
   const pressed: boolean[] = [];
   const stop = eachFrame(() => {
-    last.push(turn().lastElementChild === plan());
+    last.push(parts().at(-1) === plan());
     // The conversation is longer than the view, and the view follows it.
     if (view().scrollTop > 0) places.push(place());
     // The first frames of a text have no character yet.
@@ -131,9 +136,9 @@ it.each([
     .toEqual([plan()]);
   // In rest, the text or its box has the free space of the end of the conversation above the plan, and the parts are in the order of the ticket.
   expect(Math.round(top - text()!.getBoundingClientRect().bottom)).toBe(space);
-  const parts = [".assistant-work", ".proposal-locations", selector, "[data-assistant-plan]"]
+  const tops = [".assistant-work", ".proposal-locations", selector, "[data-assistant-plan]"]
     .map((part) => turn().querySelector(part)!.getBoundingClientRect().top);
-  expect(parts).toEqual([...parts].sort((a, b) => a - b));
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
 }, 30_000);
 
 it("leaves the plan at the end of the turn when the author scrolled up, and 回到底部 goes to it", async () => {
@@ -142,7 +147,7 @@ it("leaves the plan at the end of the turn when the author scrolled up, and 回�
   await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
     { timeout: 10_000 }).toBe(true);
   await scrollUp();
-  const up = { last: turn().lastElementChild === plan(), below: place() < 0, position: getComputedStyle(plan()!).position };
+  const up = { last: parts().at(-1) === plan(), below: place() < 0, position: getComputedStyle(end()!).position };
   toEnd()!.click();
   await atEnd();
 
@@ -223,7 +228,7 @@ it("moves a Steering Input to the place of the question at the top, with the pla
   await expect.poll(() => Math.round(bubble()!.getBoundingClientRect().top - view().getBoundingClientRect().top)).toBe(10);
   await frames(3);
 
-  expect({ last: turn().lastElementChild === plan(), position: getComputedStyle(plan()!).position, below: place() < 0 })
+  expect({ last: parts().at(-1) === plan(), position: getComputedStyle(end()!).position, below: place() < 0 })
     .toEqual({ last: true, position: "static", below: true });
 });
 
@@ -256,7 +261,7 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
   await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
     { timeout: 10_000 }).toBe(true);
   stop();
-  const order = plan()!.nextElementSibling === row() && turn().lastElementChild === row();
+  const order = plan()!.nextElementSibling === row() && parts().at(-1) === row();
   const counter = row()!.querySelector("[data-version-counter]")?.textContent;
   // The spring of 回到底部 moves the text behind the plan, the row, and the free space below them.
   await scrollUp();
@@ -281,9 +286,28 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
     moved: places.filter(([list, line]) => Math.abs(list! - FREE - 34) > 1 || Math.abs(line! - FREE) > 1) })
     .toEqual({ order: true, counter: "2/2", sampled: true, moved: [] });
   expect({ behind: behind.some(Boolean), shows }).toEqual({ behind: true, shows: [] });
+
+  // The end of the Run removes the plan and keeps the element of the row: a new or a moved element loses its focus. The
+  // buttons of the row are disabled while the Run works, so the test puts the focus on the row. With no plan, the end
+  // element has no look.
+  const look = () => {
+    const { position, backgroundColor } = getComputedStyle(end()!);
+    return { position, background: backgroundColor !== "rgba(0, 0, 0, 0)", cover: getComputedStyle(end()!, "::after").content !== "none" };
+  };
+  const element = turn().querySelector<HTMLElement>(".answer-actions")!;
+  element.tabIndex = -1;
+  element.focus();
+  const working = look();
+  give({ run_preview: undefined, status: "completed", plan: PLAN, results: [answer], decision: { kind: "advisory",
+    decision_id: answer.decision_id, selected: true, text: TEXT, continuation: { kind: "absent" } },
+    ended_at: "2026-11-10T03:01:12.000Z" });
+  await expect.poll(() => row()?.querySelector("[data-copy-answer]")).not.toBeNull();
+  await frames(3);
+  expect({ working, settled: look(), follows: view().hasAttribute("data-follows-end"), plan: plan(), same: row() === element,
+    focus: document.activeElement === element }).toEqual({ working: { position: "sticky", background: true, cover: true },
+    settled: { position: "static", background: false, cover: false }, follows: true, plan: null, same: true, focus: true });
 }, 30_000);
 
-const answer = { kind: "answer", decision_id: id(0x10d10), text: TEXT };
 it.each([
   ["completed", { status: "completed", results: [answer], decision: { kind: "advisory", decision_id: answer.decision_id,
     selected: true, text: TEXT, continuation: { kind: "absent" } } }],

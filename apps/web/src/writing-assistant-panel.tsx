@@ -29,7 +29,7 @@ import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
-import { RunPlanList } from "./run-plan-list.tsx";
+import { RunPlanList, shownPlan } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
@@ -568,6 +568,9 @@ export function WritingAssistantPanel({
     <span>分自<button type="button" data-assistant-branch-origin="" disabled={historyLocked}
       onClick={() => requests?.select(branchPoint.conversationId)}>原对话</button></span></p>;
 
+  const planShows = currentRun !== undefined && shownPlan(currentRun).length > 0;
+  const rowShows = currentTerminal || (current !== undefined && versionSwitch(current) !== undefined);
+
   return (
     <aside id="writing-assistant-panel" className="agent-panel" data-writing-assistant=""
       data-assistant-availability={availability}
@@ -688,15 +691,16 @@ export function WritingAssistantPanel({
                   {settledRun(currentRun)
                     ? <MemoryLine results={currentRun.results ?? []} onOpen={context?.openMemoryEntry} /> : null}</>}
               </>}
-              {/* The plan is the last part of a turn whose Run works. The end of the Run puts the row in its place in
-                one render (ADR 0149). */}
-              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
-              {/* The row of the last turn of the shown path always shows. */}
-              {currentTerminal || versionSwitch(current) !== undefined
-                ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
+              {/* The end of the turn: the plan of a Run that works, then the row. The end of the Run puts the row in the
+                place of the plan in one render, and a row that shows with the plan stays (ADR 0149). */}
+              {!planShows && !rowShows ? null : <div className="assistant-turn-end">
+                {planShows ? <RunPlanList run={currentRun} /> : null}
+                {/* The row of the last turn of the shown path always shows. */}
+                {rowShows ? <AnswerActions key={current.runId ?? "pending"} sentAt={current.sentAt} now={now} newest
                   copyable={currentRun !== undefined && answered(currentRun)} again={again}
                   versions={versionSwitch(current)}
-                  branch={branchAt(current.runId, currentRun)} /> : null}</>}
+                  branch={branchAt(current.runId, currentRun)} /> : null}
+              </div>}</>}
             </section>
           )}
           {branching ? branchLine : null}

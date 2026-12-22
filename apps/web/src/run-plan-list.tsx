@@ -8,6 +8,11 @@ const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
   pending: "未开始",
 };
 
+/** The steps of the plan that the panel shows: none for a settled Run (ADR 0149). */
+export function shownPlan(run: ShownRun) {
+  return settledRun(run) ? [] : run.plan ?? [];
+}
+
 /**
  * The plan of a Run that works, as the newest Run read gave it (ADR 0103): the complete list in the order of the
  * steps, with one mark for the state of each step. The shape of each mark comes from the style sheet, so the states
@@ -15,7 +20,7 @@ const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
  * settled Run (ADR 0149) show no list.
  */
 export function RunPlanList({ run }: { run: ShownRun }) {
-  const steps = settledRun(run) ? [] : run.plan ?? [];
+  const steps = shownPlan(run);
   // The style sheet removes the list markers, so Safari needs the list role to keep the list for VoiceOver.
   return steps.length === 0 ? null
     : <ol className="assistant-plan" role="list" data-assistant-plan="">

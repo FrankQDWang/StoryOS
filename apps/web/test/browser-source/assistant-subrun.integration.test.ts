@@ -310,7 +310,7 @@ it("shows each Subrun as one line with its state in its group, above the plan wh
       });
       const title = withPlan.cards()[0]!.querySelector<HTMLElement>(".work-text")!;
       const during = [live?.textContent, live?.getAttribute("aria-expanded"), shownCards(withPlan.cards()),
-        new Set(marks).size, work()?.nextElementSibling?.hasAttribute("data-assistant-plan"),
+        new Set(marks).size, work()?.nextElementSibling?.firstElementChild?.hasAttribute("data-assistant-plan"),
         title.scrollWidth > title.clientWidth, getComputedStyle(title).textOverflow];
       await withPlan.tick();
       const after = [work()?.querySelector("[data-assistant-steps]")?.textContent, shownCards(withPlan.cards()),
