@@ -715,8 +715,8 @@ it.each([
 // reaches the message of `decisionMessages`, whose read throws while React renders, as on 2e916820 (not in #2190): the
 // test takes that one error event.
 it.each([
-  { name: "Accept", label: "接受", plan: accepted, route: "acceptances" },
-  { name: "Reject", label: "拒绝", plan: rejected, route: "rejections" },
+  { name: "Accept", label: "接受", plan: accepted, route: "acceptances" as const },
+  { name: "Reject", label: "拒绝", plan: rejected, route: "rejections" as const },
 ])("$name: a first command that rejects with a revoked Proxy gives the calls of 2e916820 and no unhandled rejection",
   async ({ label, plan, route }) => {
     const test = await openJournalAppendTestWorkspace();
@@ -735,11 +735,17 @@ it.each([
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         const from = transport.requests.length;
+        // The test holds the Challenge of the decision until the `act` of the click ended, so that the error of the
+        // render after the end of the decision comes outside of an `act`, also when each task starts late: an `act`
+        // throws the error of a render that it runs (issue 2313).
+        transport.control.hold = route;
         await scriptClick(await controlOf(tab.host, proposal, label));
+        await expect.poll(() => transport.control.held.length).toBe(1);
+        transport.control.hold = undefined;
+        transport.release();
         await expect.poll(() => calls).toContain("onDecisionEnd");
-        await settled(transport);
-        // The error comes from the next render after the end of the decision (issue 2313).
         await expect.poll(() => errors.length).toBe(1);
+        await settled(transport);
         const command = `POST /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/`
           + `${proposal.proposal_id}/${route}`;
         expect({ ...await after(workspace, transport, tab, calls, from), rejections, errors }).toEqual({

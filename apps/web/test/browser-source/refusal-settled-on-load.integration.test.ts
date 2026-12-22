@@ -712,6 +712,9 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
         order.push("failed");
         end();
       });
+    // The list answers only after the checks of the two Proposals started, so that the check of the Proposal comes
+    // first also when each task starts late: a newer report puts the other Proposal first after the list (issue 2313).
+    transport.holdList();
     try {
       await withActEnvironment(async () => {
         const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
@@ -724,6 +727,8 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
             abortOther();
           });
           held.release();
+          await expect.poll(() => order.slice(0, 2)).toEqual(["read", "failed"]);
+          transport.releaseList();
           await settles(tab.host, resultPage(proposal), journal, () => order.length, 6);
           expect({ order, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
@@ -733,6 +738,7 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
         } finally {
           end();
           held.release();
+          transport.releaseList();
           await tab.unmount();
         }
       });
@@ -852,6 +858,9 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
     if (event === "request" && isFlightRange(range, test.workspace, proposal)) seen.push("read done");
   });
   const held = heldRead(transport.fetchImpl, test.workspace, proposal);
+  // The list answers only after the checks of the two Proposals started, so that the check of the Proposal comes
+  // first also when each task starts late: a newer report puts the other Proposal first after the list (issue 2313).
+  transport.holdList();
   try {
     await withActEnvironment(async () => {
       const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
@@ -860,6 +869,8 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
         await expect.poll(held.requested).toBe(true);
         end = holdMetadata(journal.original);
         held.release();
+        await expect.poll(() => seen).toEqual(["read", "failed"]);
+        transport.releaseList();
         const expected = failedCheckPage(proposal, other);
         const shown = { ...expected, statuses: [...expected.statuses].sort((a, b) =>
           String(a[0]).localeCompare(String(b[0]))) };
@@ -875,6 +886,7 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
       } finally {
         end();
         held.release();
+        transport.releaseList();
         await tab.unmount();
       }
     });
