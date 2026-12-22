@@ -24,7 +24,7 @@ export type SettingsSectionProps = {
   memory: MemoryEntries;
   /**
    * The section tells the card when its field has a text that is not saved. The memory section also gives the entry of
-   * the fields, so that an open at another entry asks first.
+   * open fields, so that an open at another entry asks first.
    */
   onUnsavedChange: (unsaved: boolean, entry?: string) => void;
   /** The section tells the card when its command waits for its answer, and how it ended. */
@@ -43,6 +43,7 @@ export type SettingsSectionProps = {
    * of a change, and 离开 drops the change, so such a draft has nothing to keep.
    */
   endDraft?: { current: (() => void) | undefined };
+  cardFocus?: boolean;
   /** The clock of the relative times of the card. */
   now: Date;
 };
@@ -192,8 +193,8 @@ export function ProjectSettingsCard({
   // 离开 drops the change of an entry in the memory section.
   const [memoryDiscards, setMemoryDiscards] = useState(0);
   const endDraft = useRef<() => void>(undefined);
-  // The entry of the fields of 记忆 with a change that is not saved.
-  const [unsavedEntry, setUnsavedEntry] = useState<string>();
+  // The entry of the open fields of 记忆.
+  const [fieldsEntry, setFieldsEntry] = useState<string>();
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -217,7 +218,7 @@ export function ProjectSettingsCard({
       setSection(at.character ? "characters" : "memory");
       setRefused(undefined);
     };
-    if (unsavedEntry !== undefined && unsavedEntry !== at.memoryEntryId) {
+    if (unsaved.has("memory") && fieldsEntry !== undefined && fieldsEntry !== at.memoryEntryId) {
       setLeaving({ kind: "action", then: land, landing: true });
     } else {
       land();
@@ -253,7 +254,7 @@ export function ProjectSettingsCard({
     showLandingMarkOn(mark);
   }, [landing, shown, memory.entries]);
   const changes = useMemo(() => new Map(SECTIONS.map(({ key }) => [key, (value: boolean, entry?: string) => {
-    if (key === "memory") setUnsavedEntry(value ? entry : undefined);
+    if (key === "memory") setFieldsEntry(entry);
     setUnsaved((current) => {
       if (current.has(key) === value) return current;
       const next = new Set(current);
@@ -266,6 +267,8 @@ export function ProjectSettingsCard({
   // wait of one section does not skip the question of another.
   const asking = [...unsaved].filter((key) => key !== "instruction" || !saveWaits);
   const commandWaits = saveWaits || bodyWaits || memory.waiting;
+  // A show of the card at 记忆 with open fields gives the first focus to 内容, else to the selected item.
+  const fieldsFocus = section === "memory" && fieldsEntry !== undefined;
   const runWaits = saveWaits || memory.waiting;
   useEffect(() => { onCommands(commandWaits, runWaits); }, [commandWaits, runWaits]);
   const failures = saveFailures + memory.failed.length;
@@ -410,9 +413,9 @@ export function ProjectSettingsCard({
           <ul>
             {SECTIONS.map(({ key, item, Symbol }) => (
               <li key={key}>
-                {/* The card gives the first focus to the selected item, and not to the cross. */}
+                {/* The card gives the first focus to the selected item, and not to the cross, unless 内容 has it. */}
                 <button type="button" aria-current={key === section ? "true" : undefined} data-settings-item={key}
-                  {...(key === section ? { "data-card-focus": "" } : {})}
+                  {...(key === section && !fieldsFocus ? { "data-card-focus": "" } : {})}
                   onClick={() => {
                     const go = () => {
                       if (key !== section) memory.endRestored();
@@ -439,7 +442,8 @@ export function ProjectSettingsCard({
                 memory={memory} onUnsavedChange={changes.get(key)!}
                 onCommand={key === "instruction" || key === "body" ? onCommand(key) : undefined} firstLine={firstLine}
                 landing={key !== "instruction" && landing?.character === (key === "characters") ? landing : undefined}
-                now={now} {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft } : {})} />
+                now={now}
+                {...(key === "memory" ? { ask, discards: memoryDiscards, endDraft, cardFocus: fieldsFocus } : {})} />
             </div>
           ))}
         </div>
