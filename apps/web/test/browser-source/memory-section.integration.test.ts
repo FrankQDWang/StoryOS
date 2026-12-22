@@ -1274,9 +1274,14 @@ const changes = (server: { sent: Sent[] }) => server.sent.filter((item) => item.
   return [item.path, input.expected_version, input.title, input.text, item.key];
 });
 
-/** The state of 编辑 and 删除 of the entry at the right: "on", or "off" when they are disabled. */
-const controlState = () => ["edit", "delete"].map((control) => document.querySelector(
-  `[data-memory-file] [data-memory-${control}]`)?.getAttribute("aria-disabled") === "true" ? "off" : "on");
+/**
+ * The state of 编辑 and 删除 of the entry at the right: "on", "off" when they are disabled, or "absent" when the page
+ * does not show them, so that a poll for "on" proves that the controls show (issue 2313).
+ */
+const controlState = () => ["edit", "delete"].map((control) => {
+  const button = document.querySelector(`[data-memory-file] [data-memory-${control}]`);
+  return button === null ? "absent" : button.getAttribute("aria-disabled") === "true" ? "off" : "on";
+});
 const focused = () => ["edit", "edit-text"].find((control) =>
   document.activeElement?.hasAttribute(`data-memory-${control}`)) ?? null;
 
@@ -1375,7 +1380,9 @@ it.each([
     save();
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(read === undefined ? 1 : 2);
     await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: saveState, notice: sentence, current: null });
-    expect([titles(), focused(), changes(server).length]).toEqual([listedTitles, "edit-text", answer === undefined ? 0 : 1]);
+    // The sentence shows at the answer, before the list of the second read and the focus of the fields (issue 2313).
+    await expect.poll(() => [titles(), focused(), changes(server).length])
+      .toEqual([listedTitles, "edit-text", answer === undefined ? 0 : 1]);
   });
 
 it("sends the same idempotency key at the next 保存 after a failed request, and sends while that change is kept",
@@ -1525,7 +1532,9 @@ it("shows the card again at 记忆 with the fields after a close while a 保存 
   answer.give(new TypeError("Failed to fetch"));
   await expect.poll(() => card.events).toEqual(["close card", "show again"]);
   await expect.poll(fields).toEqual({ title: "语调", text: "克制。", save: "enabled", notice: UNKNOWN, current: null });
-  expect([cardShown(), shownPanel()]).toEqual([true, "memory"]);
+  // The dialog opens a render after "show again" (issue 2313).
+  await expect.poll(cardShown).toBe(true);
+  expect(shownPanel()).toBe("memory");
 });
 
 it("keeps one change at a time: while 保存 waits, 编辑 of each entry and 删除 of its entry are disabled", async () => {
@@ -1935,8 +1944,9 @@ it("shows the card again with the failed entry after a close when one of two del
   await expect.poll(() => events).toEqual(["close card", "show again"]);
   await expect.poll(() => actions(deletedNumbers()[1]!)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   const failed = deletedNumbers()[1];
-  expect([cardShown(), shownPanel(), titles().length, foot(), deletedNumbers().length])
-    .toEqual([true, "memory", 3, null, 2]);
+  // The dialog opens a render after "show again" (issue 2313).
+  await expect.poll(cardShown).toBe(true);
+  expect([shownPanel(), titles().length, foot(), deletedNumbers().length]).toEqual(["memory", 3, null, 2]);
   expect(titles()).toContain(ENTRIES.find((item) => item.entry_number === String(failed))!.title);
 });
 
@@ -1967,7 +1977,9 @@ it("keeps a held delete through a failed read and a read with a newer version, a
     const sentVersion = server.sent.filter((item) => item.method === "DELETE")
       .map((item) => (item.body as { delete_memory_entry_input: { expected_version: string } })
         .delete_memory_entry_input.expected_version);
-    expect([failedRead, newerRead, sentVersion, cardShown()]).toEqual(["已删除。撤销", "已删除。撤销", ["1"], true]);
+    // The dialog opens a render after the sentence (issue 2313).
+    await expect.poll(cardShown).toBe(true);
+    expect([failedRead, newerRead, sentVersion]).toEqual(["已删除。撤销", "已删除。撤销", ["1"]]);
   });
 
 // A delete whose send throws (a rejected promise) ends its wait as a failure: the card shows again with its sentence.

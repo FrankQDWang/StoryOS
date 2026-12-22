@@ -154,7 +154,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const revisions = [...options.revisions ?? []];
   const otherChapters = options.otherChapters ?? [];
   const holds = { decisions: [] as (() => void)[], edits: [] as (() => void)[], reads: [] as (() => void)[],
-    answers: [] as (() => void)[],
+    answers: [] as (() => void)[], nextAnswer: false,
     holdReads: false, list: [] as (() => void)[], read: [] as (() => void)[], holdList: false, holdRead: false };
   // A list or a read of the Proposal that answers 503 project_store_unavailable.
   const failing = { list: false, read: false };
@@ -377,7 +377,16 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
     if (answer === "lost") throw new LostConnection("Failed to fetch");
     if (answer === "revoked") return rejectRevoked();
-    if (typeof answer === "string") return problem(route, answer);
+    // The answer that the test named with `holdNextAnswer` waits until `releaseAnswers`, also a problem answer.
+    const named = async () => {
+      if (!holds.nextAnswer) return;
+      holds.nextAnswer = false;
+      await new Promise<void>((resolve) => { holds.answers.push(resolve); });
+    };
+    if (typeof answer === "string") {
+      await named();
+      return problem(route, answer);
+    }
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
     // `{ kind: "lost", applies: true }`: the Server applies the Acceptance, and its answer does not come.
     if (answer.kind === "lost") throw new LostConnection("Failed to fetch");
@@ -389,6 +398,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     } else if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
     if (options.holdAnswers === true) await new Promise<void>((resolve) => { holds.answers.push(resolve); });
+    else await named();
     // The Revision of an open Proposal stores `valid` (crates/storyos-adapter-postgres/src/open_block_proposal.rs:258).
     // The read gives the validation of a failure over it (crates/storyos-adapter-postgres/src/get_proposal.rs:22), and
     // the Withdrawal keeps the stored value.
@@ -421,6 +431,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     /** The number of decision answers that wait for `releaseAnswers`: the Server applied each of their commands. */
     heldAnswers: () => holds.answers.length,
     releaseAnswers: () => { for (const resolve of holds.answers.splice(0)) resolve(); },
+    /** The answer of the next decision command that has an answer waits until `releaseAnswers` (issue 2313). */
+    holdNextAnswer: () => { holds.nextAnswer = true; },
     releaseEdits: () => { for (const resolve of holds.edits.splice(0)) resolve(); },
     /** From now, each read of the Proposal and of the list waits until `releaseReads`. */
     holdReads: () => { holds.holdReads = true; },

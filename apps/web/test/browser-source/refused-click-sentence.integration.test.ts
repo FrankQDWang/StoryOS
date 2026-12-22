@@ -738,6 +738,8 @@ it.each([
         await scriptClick(await controlOf(tab.host, proposal, label));
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await settled(transport);
+        // The error comes from the next render after the end of the decision (issue 2313).
+        await expect.poll(() => errors.length).toBe(1);
         const command = `POST /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/`
           + `${proposal.proposal_id}/${route}`;
         expect({ ...await after(workspace, transport, tab, calls, from), rejections, errors }).toEqual({
