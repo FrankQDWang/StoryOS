@@ -169,13 +169,15 @@ it.each<{ control: Control; key: Key; across: boolean }>([
       view.fake.releaseAnswers();
       await expect.poll(view.button).toBeNull();
     }
+    // The Acceptance puts the candidate text that the author saw into its paragraph. The candidate goes at the click, and
+    // this text comes after the answer.
+    const text = [base, second, control === "accept" ? [third![0], CANDIDATE, third![2]] : third,
+      ...control === "copy" ? [candidate] : []];
+    await expect.poll(view.text).toEqual(text);
     await view.saved();
-    // The Acceptance puts the candidate text that the author saw into its paragraph.
     expect({ clicked, commands: view.fake.commands.map(({ route }) => route), challenges: view.fake.challengeKeys.length,
       edits: view.fake.edits, text: view.text(), refused: view.refused() }).toEqual({ clicked: [true],
-      commands: ROUTE[control], challenges: ROUTE[control].length, edits: [],
-      text: [base, second, control === "accept" ? [third![0], CANDIDATE, third![2]] : third,
-        ...control === "copy" ? [candidate] : []], refused: false });
+      commands: ROUTE[control], challenges: ROUTE[control].length, edits: [], text, refused: false });
   });
 });
 

@@ -1,6 +1,6 @@
 import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksPlugin } from "./accepted-at-click.ts";
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
@@ -267,6 +267,19 @@ function takeOver(shown: Element, drawn: Element): void {
   }
 }
 
+// This is a plugin and not `addNodeView`: TipTap gives new functions for its node views when React shows the editor, so
+// the editor would draw the full text again, and the text would move on the screen.
+const keptCards = new Plugin({ props: { nodeViews: { blockProposal: (node) => {
+  let shown = node;
+  const { dom, contentDOM } = drawCard(node);
+  return { dom, contentDOM, update: (next) => {
+    if (nodeKey(next) !== nodeKey(shown) || next.attrs.removal !== shown.attrs.removal) return false;
+    if (next.attrs !== shown.attrs) takeOver(dom, drawCard(next).dom);
+    shown = next;
+    return true;
+  } };
+} } } });
+
 export const blockProposalDecoration = TiptapNode.create({
   name: "blockProposal",
   group: "block",
@@ -282,19 +295,7 @@ export const blockProposalDecoration = TiptapNode.create({
     return [{ tag: "div[data-proposal-id]" }];
   },
   addProseMirrorPlugins() {
-    return [proposalChangeMarks(), heldBlocksPlugin()];
-  },
-  addNodeView() {
-    return ({ node }) => {
-      let shown = node;
-      const { dom, contentDOM } = drawCard(node);
-      return { dom, contentDOM, update: (next) => {
-        if (nodeKey(next) !== nodeKey(shown) || next.attrs.removal !== shown.attrs.removal) return false;
-        if (next.attrs !== shown.attrs) takeOver(dom, drawCard(next).dom);
-        shown = next;
-        return true;
-      } };
-    };
+    return [keptCards, proposalChangeMarks(), heldBlocksPlugin()];
   },
   renderHTML({ node }) {
     const eligible = node.attrs.eligible === true;
