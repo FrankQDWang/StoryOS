@@ -49,10 +49,23 @@ async function showButtons(buttons: readonly Shown[], { right = false, bottom = 
   return { draw, button, tip,
     /** Whether the name shows after the time of the name, on a clock of the test. */
     hover: (name: string) => onTestClock(async () => {
-      await userEvent.hover(button(name));
+      await enter(button(name));
       await act(async () => { vi.advanceTimersByTime(NAME_DELAY); });
       return { shown: tip() !== null };
     }) };
+}
+
+/**
+ * Moves the pointer away from `button` and then onto it, and ends when the page got the entry. The native `pointerenter`
+ * comes after the `pointerover` in which React runs `onPointerEnter` (issue 2313).
+ */
+async function enter(button: HTMLElement) {
+  await userEvent.unhover(button);
+  const entered = new Promise<void>((resolve) => {
+    button.addEventListener("pointerenter", () => { resolve(); }, { once: true });
+  });
+  await userEvent.hover(button);
+  await entered;
 }
 
 /** The time from the entry of the pointer to the name (src/symbol-button.tsx). */
@@ -90,7 +103,7 @@ it("is 28 px with radius 8 and no border, gets the fill at hover and while its m
 it("shows its name 5 px below it 350 ms after the pointer enters, inside the window, and hides it at leave", async () => {
   const shown = await showButtons([{ name: "新对话" }]);
   const timing = await onTestClock(async () => {
-    await userEvent.hover(shown.button("新对话"));
+    await enter(shown.button("新对话"));
     await act(async () => { vi.advanceTimersByTime(NAME_DELAY - 1); });
     const before = shown.tip() !== null;
     await act(async () => { vi.advanceTimersByTime(1); });
@@ -102,6 +115,8 @@ it("shows its name 5 px below it 350 ms after the pointer enters, inside the win
     gap: Math.round(tip.top - button.bottom), middle: Math.round(tip.left + tip.width / 2 - (button.left + button.width / 2)),
     fill: getComputedStyle(shown.tip()!).backgroundColor, ink: getComputedStyle(shown.tip()!).color };
   await userEvent.unhover(shown.button("新对话"));
+  // The name goes in a render after the leave (issue 2313).
+  await expect.poll(shown.tip).toBeNull();
 
   expect({ timing, name, left: shown.tip() })
     .toEqual({ timing: { before: false, at: true }, name: { text: "新对话", hidden: "true", gap: 5, middle: 0,

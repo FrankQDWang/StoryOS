@@ -181,6 +181,8 @@ async function clickWhileLimited(limited: string, held = false, chapters = [CHAP
   const click = (chapterId: string) =>
     loaded.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${chapterId}"]`)!.click();
   await expect.poll(() => loaded.root.querySelector(`button[data-chapter-id="${CHAPTER_B}"]`)).not.toBeNull();
+  // The first Activity read of the workspace can come after the page shows (issue 2313).
+  await expect.poll(() => server.requests.includes(`GET ${PROJECT_PATH}/activity`)).toBe(true);
   server.limited = limited;
   server.held = held;
   const start = server.requests.length;

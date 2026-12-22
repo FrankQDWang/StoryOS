@@ -599,6 +599,8 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     if (kind === "workspace") await expect.poll(() => root.querySelector(MANUSCRIPT_EDITOR_SELECTOR) != null).toBe(true);
   };
   await ready(start);
+  // The first Activity read of the workspace can come after the page shows (issue 2313).
+  if (start === "workspace") await expect.poll(() => sent.includes(`GET ${API}/activity`)).toBe(true);
   sent.splice(0);
   return { root, ready, sent, project, ...gate,
     commands: () => sent.filter((entry) => entry.startsWith("PATCH")),
