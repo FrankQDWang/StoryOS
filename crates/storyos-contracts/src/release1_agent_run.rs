@@ -1022,6 +1022,11 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeline: Option<Vec<crate::RunTimelineItemInspect>>,
+    // Only the Run read has it: each research call of the Run with an unknown outcome, in ToolCall
+    // order (ADR 0086). No field when the Run has no such call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unknown_calls: Option<Vec<crate::UnknownResearchCallInspect>>,
     pub context: AgentRunContextInspect,
     // In the Run read, the Host derives one kind from `results` for a client that reads one
     // kind: the last Proposal gives `prose_change`, else a Research Artifact gives

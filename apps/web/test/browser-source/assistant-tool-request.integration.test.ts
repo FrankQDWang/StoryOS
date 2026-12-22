@@ -20,6 +20,11 @@ it("shows one line for each research call of a function request, an earlier call
   const fetchImpl: typeof fetch = async (input) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    const [earlier] = sourcesFixture.unknown_calls;
+    const unknown = (tail: string, call: object) => ({ ...earlier!, decision_id: DECISION,
+      tool_call_id: `018f0000-0000-7001-8000-000000000${tail}`, call });
+    const unknown_calls = [earlier, unknown("c86", { kind: "search", query: "port records", outcome: "unknown" }),
+      unknown("c87", { kind: "page_read", urls: ["https://e.org/log"], outcome: "unknown" })];
     if (path.endsWith(`/agent-runs/${RUN}`)) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
         decision: { kind: "tool_request", decision_id: DECISION, calls: [
@@ -28,14 +33,11 @@ it("shows one line for each research call of a function request, an earlier call
           { kind: "search", query: "harbour log", outcome: "failed" },
           { kind: "search", query: "port records", outcome: "unknown" },
           { kind: "page_read", urls: ["https://e.org/log"], outcome: "unknown" },
-        ] } });
+        ] }, unknown_calls });
     }
     if (path.endsWith(`/agent-runs/${RUN}/research-sources`)) {
-      const [earlier] = sourcesFixture.unknown_calls;
-      const shown = { ...earlier!, decision_id: DECISION, tool_call_id: "018f0000-0000-7001-8000-000000000c86",
-        call: { kind: "search", query: "port records", outcome: "unknown" } };
       return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN, snapshots: [], gaps: [],
-        unknown_calls: [earlier, shown] });
+        unknown_calls });
     }
     throw new Error(`Unexpected request ${path}`);
   };
@@ -56,8 +58,10 @@ it("shows one line for each research call of a function request, an earlier call
       showsIdentifier: [RUN, DECISION].some(id => host.textContent?.includes(id) ?? false),
     }).toEqual({
       // A settled call is a step of the Run Timeline, so it has no line here (issue 2524).
-      result: "有一次联网检索没有完成。\n可能已联网搜索，但没有收到结果：port records\n可能已阅读，但没有收到结果：https://e.org/log",
-      sources: ["可能已联网搜索，但没有收到结果：harbour log of 1890"],
+      result: "有一次联网检索没有完成。",
+      // Each call with an unknown outcome is in the source list, also a call of the last request (issue 2539).
+      sources: ["可能已联网搜索，但没有收到结果：harbour log of 1890", "可能已联网搜索，但没有收到结果：port records",
+        "可能已阅读，但没有收到结果：https://e.org/log"],
       showsIdentifier: false,
     });
   } finally {

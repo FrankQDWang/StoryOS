@@ -192,6 +192,7 @@ pub(super) async fn load_agent_run(
         skill_uses: None,
         plan: None,
         timeline: None,
+        unknown_calls: Vec::new(),
         run_preview: None,
         model,
         compactions: reads.compactions,
@@ -237,6 +238,7 @@ pub(super) async fn load_agent_run(
             &shown.subruns,
             &current.steering_inputs,
         )?);
+        record.unknown_calls = shown.unknown_calls;
         record.plan = shown.plan;
         preview = current.run_preview;
     }

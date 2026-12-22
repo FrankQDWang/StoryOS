@@ -11,7 +11,7 @@ import sourcesFixture from "../../../../generated/golden-wire/storyos-public-rel
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
-  SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+  SkillUseInspect, UnknownResearchCallInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { relativeTime } from "../../src/relative-time.ts";
 import {
   CONVERSATION_BUSY_SENTENCE, WritingAssistantPanel, type ConversationOpener, type OpenResult,
@@ -40,7 +40,9 @@ const SKILL: SkillUseInspect = { provenance: "author_selected", name: "dialogue-
 
 type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[];
   /** The results of a settled Run before its final answer. */
-  before?: AgentRunResultInspect[] };
+  before?: AgentRunResultInspect[];
+  /** The research calls of a Run with an unknown outcome. */
+  unknownCalls?: UnknownResearchCallInspect[] };
 // A Conversation that the Host does not give.
 const MISSING = id("f04");
 
@@ -113,7 +115,8 @@ async function openPanel(setup: Setup) {
     decision: settled(run)
       ? { kind: "advisory", decision_id: id("f99"), selected: true, text: `Answer to ${run.message}`,
         continuation: { kind: "absent" } } : { kind: "absent" },
-    ...run.uses === undefined ? {} : { skill_uses: run.uses }, ...setup.runOverride });
+    ...run.uses === undefined ? {} : { skill_uses: run.uses },
+    ...run.unknownCalls === undefined ? {} : { unknown_calls: run.unknownCalls }, ...setup.runOverride });
   // Only the newest Run of a Conversation gets a Run read and a read of its research sources (ADR 0115).
   const newest = (name: string, suffix: string) => runs.find((run) => name === `GET /agent-runs/${run.runId}${suffix}`
     && runs.filter((other) => other.conversationId === run.conversationId).at(-1) === run);
@@ -156,7 +159,8 @@ async function openPanel(setup: Setup) {
           return { run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: run.status,
             created_at: "2026-11-16T09:30:00.000Z", decision: read.decision, results: read.results,
             unknown_create_successor: read.unknown_create_successor,
-            ...run.uses === undefined ? {} : { skill_uses: run.uses } };
+            ...run.uses === undefined ? {} : { skill_uses: run.uses },
+            ...run.unknownCalls === undefined ? {} : { unknown_calls: run.unknownCalls } };
         }), ...setup.conversationOverride });
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
@@ -262,7 +266,7 @@ async function openPanel(setup: Setup) {
     /** Each exchange as its notice lines, its labels, its author message, and its result, in the order of the page. */
     exchanges: () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")]
       .map((section) => [...section.querySelectorAll(".assistant-author-message, .assistant-result, "
-        + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden], .memory-line-sum")]
+        + "[data-sent-reference-label], [data-sent-skill-label], [data-assistant-earlier-hidden], .memory-line-sum, .assistant-research-sources li")]
         .map((line) => line.textContent)),
     status: () => host.querySelector(".assistant-conversation [role=status]")?.textContent ?? null,
     runStatus: () => host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
@@ -512,18 +516,20 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
   });
 
 // ADR 0115: the Conversation read has the shown data of each Run, so only the newest Run gets a Run read. The
-// Memory write of the second Run shows only from its results.
+// Memory write of the second Run shows only from its results, and its research call from its unknown calls (#2539).
 it("opens a Conversation of 3 Runs with one Conversation read and one Run read, and shows each result", async () => {
   const remembered: AgentRunResultInspect = { kind: "memory_write", decision_id: id("f99"), action: "create",
     memory_entry_id: id("f98"), entry_type: "other", title: "Harbor", current: true };
-  const three = [earlier[0]!, run(id("f12"), A, "A second", { before: [remembered] }), run(id("f16"), A, "A third")];
+  const three = [earlier[0]!, run(id("f12"), A, "A second", { before: [remembered],
+    unknownCalls: [{ tool_call_id: id("f97"), decision_id: id("f96"), late_result: false,
+      call: { kind: "search", query: "harbour log", outcome: "unknown" } }] }), run(id("f16"), A, "A third")];
   const panel = await openPanel({ runs: three, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")] });
   panel.requests.length = 0;
   await panel.open(A);
 
   expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
     opened: [["dialogue-style-guide", "A first", "Answer to A first"],
-      ["A second", "Answer to A second", "已记住：其他 · Harbor"], ["A third", "Answer to A third"]],
+      ["A second", "Answer to A second", "可能已联网搜索，但没有收到结果：harbour log", "已记住：其他 · Harbor"], ["A third", "Answer to A third"]],
     // The current exchange reads its research sources, as today.
     requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`,
       `GET /agent-runs/${id("f16")}/research-sources`],

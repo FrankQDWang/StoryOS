@@ -123,6 +123,8 @@ pub struct AgentRunRecord {
     /// The Run Timeline: each Work Note, Tool Use, Subrun Request, and Steering Input of the Run.
     /// Only the Run read has it.
     pub timeline: Option<Vec<crate::RunTimelineItem>>,
+    /// Each research call of the Run with an unknown outcome. Only the Run read has it.
+    pub unknown_calls: Vec<storyos_contracts::UnknownResearchCallInspect>,
     /// The Run Preview (ADR 0109). Only the Run read of a Run that works has it.
     pub run_preview: Option<storyos_contracts::RunPreviewInspect>,
     pub model: Option<AgentRunModelInspect>,

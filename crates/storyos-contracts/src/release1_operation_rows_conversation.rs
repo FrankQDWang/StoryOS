@@ -206,7 +206,10 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     // The Run Timeline has the forms of the Run read.
     Patch(
         Edit::MinItems(1),
-        &["/$defs/ProjectConversationRun/properties/timeline"],
+        &[
+            "/$defs/ProjectConversationRun/properties/timeline",
+            "/$defs/ProjectConversationRun/properties/unknown_calls",
+        ],
     ),
     Patch(
         UUID,
@@ -216,6 +219,8 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/AgentRunSteeringInspect/properties/input_snapshot_id",
             "/$defs/AgentRunSteeringInspect/properties/model_attempt_id",
             "/$defs/AgentRunSteeringInspect/properties/steering_input_id",
+            "/$defs/UnknownResearchCallInspect/properties/decision_id",
+            "/$defs/UnknownResearchCallInspect/properties/tool_call_id",
         ],
     ),
     Patch(

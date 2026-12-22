@@ -98,7 +98,7 @@ function seedRun() {
 const ADVISORY = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000010905", selected: true,
   text: "Keep the second sentence.", continuation: { kind: "absent" } } as GetAgentRunResponse["decision"];
 const SEARCH = { kind: "tool_request", decision_id: "018f0000-0000-7001-8000-000000010906",
-  calls: [{ kind: "search", query: "tide tables", outcome: "unknown" }] } as GetAgentRunResponse["decision"];
+  calls: [{ kind: "search", query: "tide tables", outcome: "failed" }] } as GetAgentRunResponse["decision"];
 
 it.each([
   ["a completed Run", runRead("completed", { decision: ADVISORY }), ["Keep the second sentence."]],
@@ -108,7 +108,7 @@ it.each([
   + "settles", async (_, settled, results) => {
   seedRun();
   const reads = [
-    // A search with no known result shows its line of `decision.calls`, and the next request of the Run writes text.
+    // A failed search shows its line of `decision.calls`, and the next request of the Run writes text.
     runRead("claimed", { decision: SEARCH }),
     runRead("claimed", { run_preview: { answer_text: "I revise **the** passage", change_texts: ["Guard the narr"] } }),
     runRead("claimed"),
@@ -150,8 +150,8 @@ it.each([
       states.push(panelState());
     }
 
-    // A call with no known result has no Tool Use, so its line of `decision.calls` is the shown result.
-    const working = { status: "正在处理…", results: ["可能已联网搜索，但没有收到结果：tide tables"], answer: null, bold: null,
+    // A failed call has no Tool Use, so its line of `decision.calls` is the shown result.
+    const working = { status: "正在处理…", results: ["有一次联网检索没有完成。"], answer: null, bold: null,
       changes: [] };
     // No status line shows above a text that grows. A read with no text, or with empty text, keeps the shown result
     // and no text of the earlier request, and the line `正在处理…` shows (ADR 0143). The texts are only those of the

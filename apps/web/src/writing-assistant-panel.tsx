@@ -29,7 +29,7 @@ import {
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
 import { ConversationHistoryMenu } from "./project-conversation-list.tsx";
-import { ResearchTurn, researchDecision } from "./research-turn.tsx";
+import { ResearchTurn, UnknownCallList, researchDecision } from "./research-turn.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers } from "./subrun-drawer.tsx";
@@ -629,7 +629,8 @@ export function WritingAssistantPanel({
                         {exchange.run?.decision.kind === "prose_change" && (exchange.run.decision.locations?.length ?? 0) > 0
                           ? proposalSentence(exchange.run.decision.locations!) : exchange.result}</p>}
                   {exchange.run === undefined ? null : <SkillUseList run={exchange.run} catalog={skills} />}
-                  {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
+                  {exchange.run === undefined ? null
+                    : context === undefined || !researchDecision(exchange.run) ? <UnknownCallList run={exchange.run} />
                     : <ResearchTurn context={context} run={exchange.run} history />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
                     : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}

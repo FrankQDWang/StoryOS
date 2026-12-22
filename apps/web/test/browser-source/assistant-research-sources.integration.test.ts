@@ -28,7 +28,8 @@ it("lists the sources of the current turn by title or URL with the capture time,
     if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (path.endsWith(`/agent-runs/${RUN}`)) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
-        decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c96", text: "High water was at 10.42." } });
+        decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c96", text: "High water was at 10.42." },
+        unknown_calls: sourcesFixture.unknown_calls });
     }
     if (path.endsWith(`/agent-runs/${RUN}/research-sources`)) {
       return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN, snapshots: [entry, page] });
@@ -74,7 +75,7 @@ it("shows the reason of each gap in the source list with the words of the citati
     ...sourcesFixture, snapshots: [], unknown_calls: [],
     gaps: reasons.map(reason => ({ ...gap!, locator: `https://example.org/${reason}`, reason })),
   };
-  expect(researchSourceLines(sources, undefined)).toEqual([
+  expect(researchSourceLines(sources)).toEqual([
     "https://example.org/failed：无法获取（读取失败）",
     "https://example.org/empty：无法获取（网页没有文字）",
     "https://example.org/missing：无法获取（检索结果中没有这个网页）",

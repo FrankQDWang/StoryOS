@@ -62,6 +62,7 @@ impl ProjectConversationReader for FixtureReader {
                 unknown_create_successor: None,
                 ended_at: None,
                 timeline: Vec::new(),
+                unknown_calls: Vec::new(),
             },
         };
         Ok(Some(StoredConversationRuns {

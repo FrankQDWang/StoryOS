@@ -49,13 +49,12 @@ const DONE = runRead("completed", { decision: { kind: "advisory", decision_id: i
 // A settled answer of another Run. Had the panel applied it, the panel would show the Run settled.
 const FOREIGN = { ...DONE, run_id: id("102") };
 const plan = (status: string) => [{ text: "读第一章", status: "completed" }, { text: "改写第三章", status }];
-// A Run that works, with a search line, a plan, and the text that the model writes. Only a call with no step in the
-// Run Timeline has a search line (issue 2524).
+// A Run that works, with the line of a failed search, a plan, and the text that the model writes.
 const PREVIEW = runRead("claimed", { decision: { kind: "tool_request", decision_id: id("112"),
-  calls: [{ kind: "search", query: "tide tables", outcome: "unknown" }] }, plan: plan("in_progress"),
+  calls: [{ kind: "search", query: "tide tables", outcome: "failed" }] }, plan: plan("in_progress"),
 run_preview: { answer_text: "I revise **the** passage", change_texts: ["Guard the narr"] } } as Partial<GetAgentRunResponse>);
 // The first result line of `PREVIEW`.
-const SEARCHED = "可能已联网搜索，但没有收到结果：tide tables";
+const SEARCHED = "有一次联网检索没有完成。";
 // A settled Run with a plan and a result list.
 const RESULT = "The settled result.";
 const SETTLED = { ...DONE, plan: plan("completed"), results: [{ kind: "answer", decision_id: id("111"), text: RESULT }] };

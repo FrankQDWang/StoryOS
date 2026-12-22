@@ -115,6 +115,7 @@ fn conversation_run(
             Some(shown.timeline),
             super::agent_run_shown::TimelineRead::ConversationRow,
         ),
+        unknown_calls: (!shown.unknown_calls.is_empty()).then_some(shown.unknown_calls),
         unknown_create_successor: super::create_agent_run::inspect_unknown_create_successor(
             shown.unknown_create_successor.as_ref(),
         ),

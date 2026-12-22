@@ -120,12 +120,12 @@ const nextTask = () => new Promise((resolve) => {
   channel.port2.postMessage(undefined);
 });
 
-// Only a call that has no step in the Run Timeline has a tool line (issue 2524).
+// Only a failed call of the Decision has a tool line (issue 2524).
 const searching: Read["decision"] = { kind: "tool_request", decision_id: DECISION,
-  calls: [{ kind: "search", query: "1890 年的潮汐表", outcome: "unknown" }] };
+  calls: [{ kind: "search", query: "1890 年的潮汐表", outcome: "failed" }] };
 
 it.each([
-  ["the tool lines of a tool step", searching, "可能已联网搜索，但没有收到结果：1890 年的潮汐表"],
+  ["the tool lines of a tool step", searching, "有一次联网检索没有完成。"],
   ["the text of an answer", advisory(DECISION, "先看第二句。"), "先看第二句。"],
 ] as const satisfies ReadonlyArray<readonly [string, Read["decision"], string]>)("keeps %s on the screen until the Run settles, when an event with no decision follows", async (
   _, decision, text,

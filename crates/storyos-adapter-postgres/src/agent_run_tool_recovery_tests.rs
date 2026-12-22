@@ -2,8 +2,9 @@ use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_mcp_client::McpExchange;
 use storyos_application::{
-    CancelAgentRunInput, CompleteAgentRunError, ContractFaultPoint, ConversationSelection,
-    NoContractFaults, PreDispatchRefusal, PreparedRequest, ProjectScope, ResearchSourceReadStore,
+    AgentRunReadSelection, AgentRunReadStore, CancelAgentRunInput, CompleteAgentRunError,
+    ContractFaultPoint, ConversationSelection, NoContractFaults, PreDispatchRefusal,
+    PreparedRequest, ProjectConversationReader, ProjectScope, ResearchSourceReadStore,
     ToolCallRequest, ToolDestinationAdapter, complete_agent_run_with_tools,
 };
 use storyos_core::{DeploymentDestination, ToolObservation};
@@ -155,7 +156,8 @@ async fn run_counts(admin: &Client, run_id: &str) -> Value {
 }
 
 /// The listed research calls with an unknown outcome, with no identifier. Each listed Decision
-/// must be the Decision of the ToolCall row.
+/// must be the Decision of the ToolCall row. The Run read and the Conversation read must give the
+/// same calls (ADR 0115).
 async fn unknown_calls(
     store: &PostgresProjectReader,
     admin: &Client,
@@ -167,6 +169,22 @@ async fn unknown_calls(
         .await
         .unwrap()
         .unwrap();
+    let run = store
+        .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    let conversation = store
+        .read_project_conversation(scope, &run.conversation_id, Some(run_id), 64)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut rows = conversation.newest_first.into_iter();
+    let row = rows.find(|row| row.run_id == run_id).unwrap();
+    assert_eq!(
+        (run.unknown_calls, row.shown.unknown_calls),
+        (sources.unknown_calls.clone(), sources.unknown_calls.clone())
+    );
     let mut listed = Vec::new();
     for call in sources.unknown_calls {
         let decision: String = admin
@@ -574,6 +592,8 @@ async fn a_takeover_after_the_claim_settles_unknown_at_the_next_claim_with_no_su
             matches!(lost, Err(CompleteAgentRunError::StaleFence)),
             tool_facts(&admin, &run_id).await["tool_call"].clone(),
             run_counts(&admin, &run_id).await,
+            // The continuation is a later request of the Run.
+            unknown_calls(&store, &admin, &scope, &run_id).await,
             mcp.await.unwrap(),
             model.await.unwrap(),
         ),
@@ -590,6 +610,7 @@ async fn a_takeover_after_the_claim_settles_unknown_at_the_next_claim_with_no_su
                    "settlement": {"kind": "unknown_create_successor",
                                   "reason": "unresolved_effect"},
                    "model_attempts": 3, "successor_marker": true, "source_snapshots": 0}),
+            json!([{"call": unknown_search(), "late_result": false}]),
             Vec::<String>::new(),
             vec![
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),

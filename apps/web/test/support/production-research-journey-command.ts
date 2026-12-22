@@ -202,7 +202,8 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     await page.locator("[data-cancel-agent-run]").click();
     await expect(page.getByRole("status")).toHaveText("任务已取消。");
     const uncertain = `可能已联网搜索，但没有收到结果：${HELD_QUERY}`;
-    await expect(page.locator("[data-assistant-result]")).toHaveText(uncertain);
+    const uncertainLines = page.locator("[data-assistant-current-run] [data-assistant-research-sources] li");
+    await expect(uncertainLines).toHaveText([uncertain]);
     await expect(page.locator("[data-cancel-agent-run]")).toHaveCount(0);
     // The Worker exits only after it drops the exchange. Then the fake answers late, to a closed connection.
     await worker;
@@ -220,7 +221,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
         || (attempt->'fence'->>'local_stop') || ':' || (attempt ? 'late_observation')::text
       FROM storyos.tool_calls WHERE run_id = '${cancelRun}'::uuid`), "unknown:run_cancelled:drop_exchange:false");
     await page.reload();
-    await expect(page.locator("[data-assistant-result]")).toHaveText(uncertain);
+    await expect(uncertainLines).toHaveText([uncertain]);
 
     // A plain request also exposes the two research functions. The model calls only `finish` with its answer, and
     // manual writing saves.

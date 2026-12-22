@@ -66,7 +66,8 @@ function lines(section: Element | null) {
 }
 
 it("keeps the sources, claims, and citations of an earlier research turn after a second research Run, and reads them once", async () => {
-  const first = synthesisRun("018f0000-0000-7001-8000-000000000f01", "018f0000-0000-7001-8000-000000000f02");
+  const first = { ...synthesisRun("018f0000-0000-7001-8000-000000000f01", "018f0000-0000-7001-8000-000000000f02"),
+    unknown_calls: sourcesFixture.unknown_calls };
   const second = synthesisRun("018f0000-0000-7001-8000-000000000f03", "018f0000-0000-7001-8000-000000000f04");
   storeConversation(first, second.run_id, "f1");
   const [snapshot] = artifactFixture.artifact.citations;

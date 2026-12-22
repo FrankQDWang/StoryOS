@@ -323,14 +323,16 @@ it("shows the title of a Memory write in the memory line with its Markdown chara
   expect([line.textContent, line.querySelectorAll("strong, em").length]).toEqual(["已记住：其他 · **铜铃**", 0]);
 });
 
-it.each([
-  ["a tool request decision", { ...advisoryRun(RUN, "未用。"), decision: { kind: "tool_request", decision_id: DECISION,
-    calls: [{ kind: "search", query: "**雨**", outcome: "unknown" }] } }, "可能已联网搜索，但没有收到结果：**雨**"],
-])("shows the sentence of %s, which is not an answer, as its text", async (_, run, sentence) => {
+it("shows the query of a search with an unknown outcome with its Markdown characters as they are", async () => {
+  const run = { ...advisoryRun(RUN, "未用。"), unknown_calls: [{ tool_call_id: "018f0000-0000-7001-8000-000000000f6a",
+    decision_id: DECISION, late_result: false, call: { kind: "search", query: "**雨**", outcome: "unknown" } }] };
   seed(run);
   const panel = await openPanel([run]);
+  await expect.poll(() => panel.host.querySelector("[data-assistant-research-sources] li")).not.toBeNull();
+  const line = panel.host.querySelector("[data-assistant-research-sources] li")!;
 
-  expect(shape(panel.answer())).toEqual(["p", sentence]);
+  expect([line.textContent, line.querySelectorAll("strong, em").length])
+    .toEqual(["可能已联网搜索，但没有收到结果：**雨**", 0]);
 });
 
 it("shows the candidate text of a Proposal with its Markdown characters as they are", () => {
