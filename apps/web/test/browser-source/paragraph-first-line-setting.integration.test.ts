@@ -530,7 +530,8 @@ it.each([
   await expect.poll(() => shown().manuscript).toBe(expected.manuscript);
   await expect.poll(cardShown).toBe(card);
   if (card) await expect.poll(() => shown().failure).toBe(expected.failure);
-  // A card that stays closed is not on the page: nothing of it waits.
+  // A closed card stays mounted, and hidden, until the read of the Project ends its wait (issue 2560).
+  else await expect.poll(() => document.querySelector("[data-project-settings]")).toBeNull();
   expect({ card: document.querySelector("[data-project-settings]") !== null,
     panel: document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel"),
     shown: shown(), unexpected: workspace.server.unexpected }).toEqual({ card,
