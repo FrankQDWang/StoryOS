@@ -450,6 +450,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     heldList: () => holds.list.length,
     heldProposalReads: () => holds.read.length,
     releaseList: () => { holds.holdList = false; for (const resolve of holds.list.splice(0)) resolve(); },
+    /** The latest held read of a Proposal answers, and the other ones wait. */
+    releaseLastRead: () => { holds.read.pop()?.(); },
+    /** Another source opens `proposal`: the list and its read have it. */
+    open: (added: Proposal) => { others.push(added); open.push(added); list.proposals = [...list.proposals, added]; },
     releaseProposalRead: () => { holds.holdRead = false; for (const resolve of holds.read.splice(0)) resolve(); },
     /** From now, each read of a list, or of the Proposal, answers 503, or not. */
     failList: (fail: boolean) => { failing.list = fail; },

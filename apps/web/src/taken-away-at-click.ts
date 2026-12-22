@@ -4,8 +4,8 @@
  */
 export type TakenAway = {
   proposalId: string;
-  /** The Proposal Revision of the click. */
-  revisionId: string;
+  /** The Proposal Revision of the click, the head that the list gave, and the one that the decision read (#2541). */
+  revisionIds: readonly string[];
   operationIds: readonly string[] | "*";
 };
 
@@ -24,8 +24,8 @@ export function takenAwayAtClick(entries: readonly TakenAway[], proposal: ShownP
   localRevisions: readonly string[]): boolean {
   return entries.some((item) => item.proposalId === proposal.proposal_id
     && (item.operationIds === "*" || item.operationIds.includes(operationId))
-    && (item.revisionId === proposal.revision_id
-      || (localRevisions.includes(item.revisionId) && localRevisions.includes(proposal.revision_id))));
+    && item.revisionIds.some((id) => id === proposal.revision_id
+      || (localRevisions.includes(id) && localRevisions.includes(proposal.revision_id))));
 }
 
 /**

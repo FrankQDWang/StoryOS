@@ -98,7 +98,7 @@ test("rejectProposalOperations resolves, replays, refuses, and conflicts", async
 });
 
 // The web client sends a rejection with no Proposal read before it (#1900), so the Server refuses an earlier revision.
-test("rejectProposalOperations refuses an earlier Proposal revision and changes no Operation", async () => {
+test("rejectProposalOperations and withdrawProposal refuse an earlier Proposal revision and change no Operation", async () => {
   await drainLeftoverWork();
   const story = await createStory(server, { title: "Stale Rejection Novel", assistance: true });
   const before = (await getChapter({ baseUrl: story.baseUrl, projectId: story.projectId,
@@ -110,10 +110,12 @@ test("rejectProposalOperations refuses an earlier Proposal revision and changes 
   const inspect = async () => (await getProposal({ baseUrl: story.baseUrl, projectId: story.projectId,
     proposalId: opened.proposal.proposal_id, fetchImpl: story.fetchImpl })).proposal;
 
-  const stale = await story.send("rejectProposalOperations", rejection({ story, before, opened: opened.proposal,
-    chapter: async () => before, inspect, editorSessionId: session.editor_session.editor_session_id }));
+  const earlier = { story, before, opened: opened.proposal, chapter: async () => before, inspect,
+    editorSessionId: session.editor_session.editor_session_id };
+  const stale = [await story.send("rejectProposalOperations", rejection(earlier)), await withdrawal(earlier)];
 
-  assert.deepEqual(stale.response.effect, { kind: "refused", reason: "stale_proposal_revision" });
+  assert.deepEqual(stale.map(({ response }) => response.effect),
+    stale.map(() => ({ kind: "refused", reason: "stale_proposal_revision" })));
   assert.deepEqual(await inspect(), revised.proposal);
 });
 
