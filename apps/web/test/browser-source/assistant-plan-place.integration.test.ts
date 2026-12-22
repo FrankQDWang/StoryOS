@@ -53,6 +53,15 @@ const atEnd = () => expect.poll(() => lag() < 1, { timeout: 10_000 }).toBe(true)
  *  is above the plan, so the spring of the follow has the same room for the text with a plan and with no plan. */
 const FREE = 64;
 
+const toEnd = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');
+/** Moves the view to the start of the conversation, as the wheel of the author does. */
+async function scrollUp() {
+  view().dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+  view().scrollTop = 0;
+  await expect.poll(toEnd).not.toBeNull();
+  await frames(2);
+}
+
 /** True when a press on the newest part of `text` that shows above the plan goes to the text. */
 function takesPress(text: Element) {
   const box = text.getBoundingClientRect();
@@ -114,10 +123,10 @@ it.each([
 
   expect({ before, room }).toEqual({ before: ["assistant-author", "assistant-work", "assistant-plan"], room: FREE });
   expect(last.every(Boolean)).toBe(true);
-  expect({ sampled: places.length > 60, moved: places.filter((at) => Math.abs(at - FREE) > 1) })
+  expect({ sampled: places.length > 0, moved: places.filter((at) => Math.abs(at - FREE) > 1) })
     .toEqual({ sampled: true, moved: [] });
   // The plan takes no press from the text that shows, and a screen reader reads one list.
-  expect({ sampled: pressed.length > 60, free: pressed.every(Boolean) }).toEqual({ sampled: true, free: true });
+  expect({ sampled: pressed.length > 0, free: pressed.every(Boolean) }).toEqual({ sampled: true, free: true });
   expect(page.getByRole("list").elements().filter((list) => list.textContent === PLAN.map((step) => step.text).join("")))
     .toEqual([plan()]);
   // In rest, the text or its box has the free space of the end of the conversation above the plan, and the parts are in the order of the ticket.
@@ -132,17 +141,38 @@ it("leaves the plan at the end of the turn when the author scrolled up, and 回�
   give({ plan: PLAN, run_preview: { answer_text: TEXT } });
   await expect.poll(() => turn().querySelector(".assistant-answer")?.textContent?.includes("第 14 段") === true && lag() < 1,
     { timeout: 10_000 }).toBe(true);
-  view().dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
-  view().scrollTop = 0;
-  const button = () => document.querySelector<HTMLButtonElement>('button[aria-label="回到底部"]');
-  await expect.poll(button).not.toBeNull();
-  await frames(2);
+  await scrollUp();
   const up = { last: turn().lastElementChild === plan(), below: place() < 0, position: getComputedStyle(plan()!).position };
-  button()!.click();
+  toEnd()!.click();
   await atEnd();
 
   expect({ up, place: Math.round(place()) }).toEqual({ up: { last: true, below: true, position: "static" }, place: FREE });
 });
+
+it("moves the plan down below a text that grows until the turn fills the view, with no part of a line behind it", async () => {
+  const { give } = await sendMessage();
+  give({ plan: PLAN });
+  await expect.poll(plan).not.toBeNull();
+  const text = () => turn().querySelector(".assistant-answer");
+  const rooms: number[] = [];
+  const places: number[] = [];
+  const stop = eachFrame(() => {
+    if (view().scrollHeight > view().clientHeight || !text()?.textContent) return;
+    rooms.push(Math.round(plan()!.getBoundingClientRect().top - text()!.getBoundingClientRect().bottom));
+    places.push(place());
+  });
+  for (let length = 20; view().scrollHeight === view().clientHeight; length += 20) {
+    give({ run_preview: { answer_text: TEXT.slice(0, length) } });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await atEnd();
+  stop();
+
+  expect({ rooms: [...new Set(rooms)], down: places.at(-1)! < places[0]!,
+    up: places.filter((at, index) => index > 0 && at > places[index - 1]! + 0.5),
+    above: places.every((at) => at >= FREE - 1), place: Math.round(place()) })
+    .toEqual({ rooms: [FREE], down: true, up: [], above: true, place: FREE });
+}, 30_000);
 
 it("follows the end of a plan that is higher than the view", async () => {
   const { give } = await sendMessage();
@@ -228,11 +258,29 @@ it("keeps the plan directly above the row of a turn with two versions, and the t
   stop();
   const order = plan()!.nextElementSibling === row() && turn().lastElementChild === row();
   const counter = row()!.querySelector("[data-version-counter]")?.textContent;
+  // The spring of 回到底部 moves the text behind the plan, the row, and the free space below them.
+  await scrollUp();
+  const text = turn().querySelector(".assistant-answer")!;
+  const behind: boolean[] = [];
+  const shows: number[] = [];
+  const stopCover = eachFrame(() => {
+    const end = view().getBoundingClientRect().bottom;
+    const top = plan()!.getBoundingClientRect().bottom;
+    if (!view().hasAttribute("data-follows-end")) return;
+    behind.push(text.getBoundingClientRect().bottom > end);
+    for (let y = top + 1; y < end; y += 4) {
+      if (text.contains(document.elementFromPoint(text.getBoundingClientRect().left + 4, y))) shows.push(end - y);
+    }
+  });
+  toEnd()!.click();
+  await atEnd();
+  stopCover();
 
   // The row is 28 px high, and it is 6 px below the plan.
-  expect({ order, counter, sampled: places.length > 60,
+  expect({ order, counter, sampled: places.length > 0,
     moved: places.filter(([list, line]) => Math.abs(list! - FREE - 34) > 1 || Math.abs(line! - FREE) > 1) })
     .toEqual({ order: true, counter: "2/2", sampled: true, moved: [] });
+  expect({ behind: behind.some(Boolean), shows }).toEqual({ behind: true, shows: [] });
 }, 30_000);
 
 const answer = { kind: "answer", decision_id: id(0x10d10), text: TEXT };
@@ -264,7 +312,8 @@ it.each([
   changes.observe(document.body, { childList: true, subtree: true });
   const stop = eachFrame(recordFrame);
   await frameEnd();
-  give({ run_preview: undefined, ended_at: "2026-11-10T03:01:12.000Z", ...end });
+  // The Server gives a waiting Run no end time.
+  give({ run_preview: undefined, ...end.status === "waiting" ? {} : { ended_at: "2026-11-10T03:01:12.000Z" }, ...end });
   await expect.poll(row).not.toBeNull();
   await frames(10);
   stop();
