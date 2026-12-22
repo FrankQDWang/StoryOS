@@ -195,7 +195,8 @@ it("names the control back to the Chapter of the request `回到原来的章节`
       validation_receipt_id: id("fab") } } as const;
   const panel = await openPanel([{ status: "completed", decision: { kind: "prose_change", decision_id: DECISION,
     selected: true, text: "改了一处。", producer_input: "[]", locations: [location], continuation: { kind: "absent" },
-    authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } } }]);
+    authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } },
+    results: [{ kind: "proposal", decision_id: DECISION, proposal_id: id("fa8"), locations: [location] }] }]);
 
   await expect.poll(() => panel.shown().buttons)
     .toEqual([" · 第1处修改保持叙述的语气。", "回到原来的章节", "复制", "重新生成"]);

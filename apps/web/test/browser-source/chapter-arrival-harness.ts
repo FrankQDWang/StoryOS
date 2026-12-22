@@ -897,7 +897,9 @@ export function seedRun(server: ReturnType<typeof arrivalServer>["server"], chap
     correlationId: "018f0000-0000-7001-8000-000000000c82", idempotencyKey: "018f0000-0000-7001-8000-000000000c83",
     snapshotId: "018f0000-0000-7001-8000-000000000c84", runId: RUN, conversationId: agentRunFixture.conversation_id }));
   server.assistance = true;
+  // The results give the Proposal of the Decision, as the Run read gives them (issue 2530).
   server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
+    results: [{ kind: "proposal", decision_id: "018f0000-0000-7001-8000-000000000473", proposal_id: PROPOSAL, locations }],
     decision: { kind: "prose_change", decision_id: "018f0000-0000-7001-8000-000000000473", selected: true,
       text: "Kept the voice.", producer_input: "[]", locations, continuation: { kind: "absent" },
       authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };

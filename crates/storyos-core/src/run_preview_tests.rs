@@ -85,10 +85,11 @@ fn the_newest_propose_edit_call_gives_the_change_texts() {
     assert_eq!(of_items(&items), preview(None, Some(&["Rain.", "Wi"])));
 }
 
-/// Issue 2527: a `propose_edit` call that StoryOS refused gives no change text, so the newest call
-/// that it did not refuse gives them.
+/// Issues 2527 and 2530: a `propose_edit` call that StoryOS resolved (it refused the call, or the
+/// call settled and the results give its Proposal) gives no change text, so the newest call that is
+/// not resolved gives them.
 #[test]
-fn a_refused_propose_edit_call_gives_no_change_texts() {
+fn a_resolved_propose_edit_call_gives_no_change_texts() {
     let first = call(
         "propose_edit",
         r#"{"summary":"Old.","changes":[{"block_id":"b0","candidate_text":"Old."}]}"#,
@@ -100,19 +101,19 @@ fn a_refused_propose_edit_call_gives_no_change_texts() {
             r#"{"summary":"New.","changes":[{"block_id":"b1","candidate_text":"New."}]}"#,
         )
     };
-    let refused = |items: &[NativeStreamItem], refused: &[&str]| {
-        let refused: Vec<String> = refused.iter().map(|&id| id.to_owned()).collect();
-        RunPreview::of_attempt(items, &[], &refused, DecisionShows::Nothing)
+    let resolved = |items: &[NativeStreamItem], resolved: &[&str]| {
+        let resolved: Vec<String> = resolved.iter().map(|&id| id.to_owned()).collect();
+        RunPreview::of_attempt(items, &[], &resolved, DecisionShows::Nothing)
     };
 
     assert_eq!(
         [
-            refused(&[first.clone(), second.clone()], &["call_second"]),
-            refused(
+            resolved(&[first.clone(), second.clone()], &["call_second"]),
+            resolved(
                 &[first.clone(), second],
                 &["call_second", "call_propose_edit"]
             ),
-            refused(&[first], &["call_other"]),
+            resolved(&[first], &["call_other"]),
         ],
         [
             preview(None, Some(&["Old."])),
@@ -315,10 +316,10 @@ fn a_message_text_is_the_answer_text_only_while_no_function_call_started() {
     );
 }
 
-/// Issue 2524: a text of the attempt is in the Run Preview until the Decision of the same Run read
-/// gives it. The `advisory` of the attempt gives the answer, and its `prose_change` the change
-/// texts. A `tool_request`, also of a `finish` call before the Run settles, and a Decision of an
-/// earlier attempt give neither. A Work Note of a call that is not stored stays.
+/// Issue 2524: the answer of the attempt is in the Run Preview until the Decision of the same Run
+/// read is the `advisory` of the attempt. A `tool_request`, also of a `finish` call before the Run
+/// settles, and a Decision of an earlier attempt do not give it. A Work Note of a call that is not
+/// stored stays.
 #[test]
 fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
     let edit = call(
@@ -335,7 +336,6 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
             of(&[message("Rain")], DecisionShows::Answer),
             of(&[message("Rain")], DecisionShows::Nothing),
             of(&both, DecisionShows::Nothing),
-            of(&both, DecisionShows::Changes),
             of(&both, DecisionShows::Answer),
             RunPreview::of_attempt(&both, &stored[1..], &[], DecisionShows::Answer),
         ],
@@ -343,7 +343,6 @@ fn a_text_that_the_decision_of_the_read_gives_is_not_in_the_run_preview() {
             None,
             preview(Some("Rain"), None),
             preview(Some("Done."), Some(&["Rain."])),
-            preview(Some("Done."), None),
             preview(None, Some(&["Rain."])),
             Some(RunPreview {
                 work_notes: Some(vec!["先改第一段。".to_owned()]),

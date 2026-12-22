@@ -112,6 +112,26 @@ export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | un
   return settledRun(run) && run.decision.kind !== "execution_refused" && shown ? results : undefined;
 }
 
+/**
+ * The results that the result list of the current turn shows: each result of a settled Run (`runResults`), and while
+ * the Run works, its Proposals, which the Run read gives in `results` from the read in which their call settles (issue
+ * 2530). `undefined` when the list shows nothing.
+ */
+export function listedResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
+  if (settledRun(run)) return runResults(run);
+  const proposals = (run.results ?? []).filter((result) => result.kind === "proposal");
+  return proposals.length > 0 ? proposals : undefined;
+}
+
+/**
+ * Whether the `prose_change` Decision of `run` gives its Proposal in the current turn: only when the read has no
+ * `results`, because `results` gives each Proposal of the Run (issue 2530). A record of an earlier release has no
+ * `results`.
+ */
+export function decisionProposal(run: ShownRun): boolean {
+  return run.decision.kind === "prose_change" && run.results === undefined;
+}
+
 /** The message of the "Use this in the story" button: an ordinary request in the same conversation. */
 export const USE_RESEARCH_MESSAGE = "请根据上面的研究结果修改当前章节的正文。";
 

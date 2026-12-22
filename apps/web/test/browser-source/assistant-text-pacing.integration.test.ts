@@ -460,20 +460,30 @@ const opened = (decisionId: string, change: string) => {
         proposal_id: proposal, operation_id: id(0x10b13), revision_id: id(0x10b14), validation_receipt_id: id(0x10b15) } }] };
 };
 const box = () => document.querySelector("[data-assistant-current-run] [data-run-preview-changes]") !== null;
+/** The count of the change sentences of the current turn: one for each Proposal, and none of its Decision. */
+const proposalSentences = () => [...document.querySelectorAll("[data-assistant-current-run] .assistant-result")]
+  .filter((line) => line.textContent?.startsWith("这次修改涉及")).length;
 const proposals = () => document.querySelector("[data-assistant-current-run] .proposal-locations") !== null;
+/** The Proposal result of the `prose_change` Decision `decision`, as the results of the Run read give it. */
+const resultOf = (decision: ReturnType<typeof opened>) => ({ kind: "proposal", decision_id: decision.decision_id,
+  proposal_id: decision.opened_proposal.proposal_id, locations: decision.locations });
 
-// Issue 2524, review of pull request 2529, row 7 (rows C1 and C2', S1-working-09 of the live run): the change texts
-// grow in their box. The Decision of their attempt is stored with an opened Proposal, and one more request of the Run
-// works. The box goes in the frame in which the Proposal shows, and after that frame the box does not come back and the
-// Proposal does not go.
-it("removes the change texts in the frame in which the Proposals of their Decision show", async () => {
+// Issue 2524, review of pull request 2529, row 7 (rows C1 and C2', S1-working-09 of the live run), and issue 2530: the
+// change texts grow in their box. Their call settles, so the read R3 has its Proposal in the results and no change
+// texts, while the Decision of the read is still the function request; then one more request of the Run works. The box
+// goes in the frame in which the Proposal shows, and after that frame the box does not come back and the Proposal does
+// not go.
+it("removes the change texts in the frame in which the Proposal of their call shows", async () => {
   const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
   const change = "林舟把铜铃攥紧，没有回头。";
+  const decision = opened(id(0x10b04), change);
   give({ run_preview: { change_texts: [change] } });
   await expect.poll(box).toBe(true);
   const sampled = eachFrame(() => ({ box: box(), proposals: proposals() }));
-  give({ status: "claimed", run_preview: undefined, decision: opened(id(0x10b04), change) });
+  give({ status: "claimed", run_preview: undefined, results: [resultOf(decision)],
+    decision: { kind: "tool_request", decision_id: id(0x10b04), calls: [] } });
   await expect.poll(proposals).toBe(true);
+  give({ decision });
   // The next request of the Run works: the read has no Decision of it yet, and then the Work Note of its call.
   give({ decision: { kind: "absent" } });
   give({ run_preview: { work_notes: ["再读一遍第三章。"] } });
@@ -498,7 +508,7 @@ it.each([["with no earlier Proposal", false], ["after an earlier Proposal", true
     const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) }] });
     const decision = earlier ? opened(id(0x10b04), "林舟把铜铃攥紧。") : undefined;
     if (decision !== undefined) {
-      give({ status: "claimed", decision });
+      give({ status: "claimed", decision, results: [resultOf(decision)] });
       await expect.poll(proposals).toBe(true);
       give({ decision: { kind: "absent" } });
     }
@@ -517,6 +527,97 @@ it.each([["with no earlier Proposal", false], ["after an earlier Proposal", true
     expect({ back: sampled.samples.slice(gone).some(Boolean), proposals: proposals(),
       unexpected: workspace.server.unexpected }).toEqual({ back: false, proposals: earlier, unexpected: [] });
   });
+
+/** A second Proposal `P2` of the Run, in a later request than the Proposal of `opened`. */
+const SECOND_PROPOSAL = id(0x10b20);
+const second = (change: string) => {
+  const decision = opened(id(0x10b21), change);
+  const [location] = decision.locations;
+  const outcome = { ...location!.outcome, proposal_id: SECOND_PROPOSAL, operation_id: id(0x10b23) };
+  return { ...decision, opened_proposal: { kind: "present", proposal_id: SECOND_PROPOSAL },
+    locations: [{ ...location!, manuscript_block_id: id(0x10b22), candidate_text: change, outcome }] };
+};
+const rows = () => [...document.querySelectorAll("[data-assistant-current-run] [data-proposal-location]")];
+
+// Issue 2530, fault 1: a Run opens a Proposal, and later requests of the Run work. The Proposal shows with its rows from
+// the read of its result to the end, in each frame, also while a later function request works (its Decision is the
+// Decision of the read), and its row keeps its node when the Run settles. The box of the change texts goes in the frame
+// in which the Proposal shows. After a Steering Input, the Run opens a second Proposal, and the two show.
+it.each([
+  ["a later function request", "one"],
+  ["two later function requests", "two"],
+  ["a later propose_edit call that StoryOS refuses", "refused"],
+  ["a second Proposal after a Steering Input", "steering"],
+] as const)("shows the Proposal with its rows from the read of its result to the end, with %s", async (_, later) => {
+  const first = opened(id(0x10b04), "林舟把铜铃攥紧。");
+  const next = second("船夫没有说话。");
+  const { workspace, give } = await sendMessage({ proposals: [{ proposalId: PROPOSAL, decisionId: id(0x10b04) },
+    { proposalId: SECOND_PROPOSAL, decisionId: id(0x10b21) }] });
+  // Each read shows for 3 frames before the next one comes, so the samples have the frames of each read.
+  const step = async (fields: object) => {
+    give(fields);
+    for (let frame = 0; frame < 3; frame++) await frameEnd();
+  };
+  give({ run_preview: { change_texts: ["林舟把铜铃攥紧。"] } });
+  await expect.poll(box).toBe(true);
+  const sampled = eachFrame(() => ({ box: box(),
+    rows: rows().map((row) => row.getAttribute("data-proposal-location")).join(" ") }));
+  for (let frame = 0; frame < 2; frame++) await frameEnd();
+  await step({ status: "claimed", run_preview: undefined, results: [resultOf(first)],
+    decision: { kind: "tool_request", decision_id: id(0x10b04), calls: [] } });
+  // The next attempt has no Decision yet, so the Run read gives the Decision of the Proposal.
+  await step({ decision: first });
+  await expect.poll(() => rows().length).toBe(1);
+  const row = rows()[0];
+  const search = async (decisionId: string) => {
+    await step({ decision: { kind: "tool_request", decision_id: decisionId,
+      calls: [{ kind: "search", query: "渡口", outcome: "pending" }] } });
+    await step({ decision: { kind: "tool_request", decision_id: decisionId,
+      calls: [{ kind: "search", query: "渡口", outcome: "settled" }] } });
+    await step({ decision: first });
+  };
+  let results = [resultOf(first)];
+  let decision = first;
+  if (later === "one" || later === "two") await search(id(0x10b30));
+  if (later === "two") await search(id(0x10b31));
+  if (later === "refused") {
+    await step({ run_preview: { change_texts: ["船夫没有说话。"] } });
+    await step({ decision: { kind: "tool_request", decision_id: id(0x10b32), calls: [] }, run_preview: undefined });
+    await step({ decision: first });
+  }
+  if (later === "steering") {
+    await step({ timeline: [{ kind: "steering_input", steering_input: { steering_input_id: id(0x10b33),
+      input_position: "1", author_message: "再改一处。", input_snapshot_id: id(0x10b34),
+      model_attempt_id: id(0x10b35) } }] });
+    await step({ run_preview: { change_texts: ["船夫没有说话。"] } });
+    results = [resultOf(first), resultOf(next)];
+    decision = next;
+    await step({ results, run_preview: undefined,
+      decision: { kind: "tool_request", decision_id: id(0x10b21), calls: [] } });
+    await step({ decision: next });
+  }
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  const working = { rows: rows().length, sentences: proposalSentences() };
+  give({ status: "completed", decision, run_preview: undefined,
+    results: [...results, { kind: "answer", decision_id: id(0x10b36), text: "改好了。" }] });
+  await expect.poll(() => document.querySelector("[data-assistant-current-run]")?.textContent?.includes("改好了。"))
+    .toBe(true);
+  for (let frame = 0; frame < 3; frame++) await frameEnd();
+  sampled.stop();
+  const { samples } = sampled;
+  const shown = samples.findIndex((sample) => sample.rows !== "");
+  const ids = results.map((result) => result.locations[0]!.outcome.operation_id);
+
+  expect({ working, settled: { rows: rows().length, sentences: proposalSentences() }, same: rows()[0] === row,
+    // Each frame from the first one with the Proposal has its row, and a frame after the second Proposal has the two.
+    kept: samples.slice(shown).every((sample) => sample.rows.startsWith(ids[0]!)),
+    all: samples.slice(samples.findIndex((sample) => sample.rows === ids.join(" ")))
+      .every((sample) => sample.rows === ids.join(" ")),
+    end: samples.at(-1)!.rows, box: [samples[shown - 1]?.box, samples[shown]?.box],
+    unexpected: workspace.server.unexpected }).toEqual({
+    working: { rows: ids.length, sentences: ids.length }, settled: { rows: ids.length, sentences: ids.length },
+    same: true, kept: true, all: true, end: ids.join(" "), box: [true, false], unexpected: [] });
+});
 
 // Issue 2527, condition (ii) of the coordinator: the panel keeps no change texts, so the box must not go and come back
 // between two slow reads of change texts that grow. Each read comes 1000 ms after the text of the read before it shows,

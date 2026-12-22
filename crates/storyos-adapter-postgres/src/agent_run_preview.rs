@@ -11,11 +11,11 @@ use crate::model_attempt_items::{ItemText, StoredRole};
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
 /// The stored parts of the Run Preview of one Model Attempt: its items, the `call_id` of each of its
-/// stored calls and of each of its refused calls, and its stored Decision.
+/// stored calls and of each of its resolved calls, and its stored Decision.
 pub(crate) struct LoadedPreview {
     items: Vec<NativeStreamItem>,
     stored_calls: Vec<String>,
-    refused_calls: Vec<String>,
+    resolved_calls: Vec<String>,
     decision_id: Option<String>,
 }
 
@@ -41,7 +41,7 @@ pub(crate) async fn load(
                            WHERE call.owner_user_id = attempt.owner_user_id
                              AND call.project_id = attempt.project_id
                              AND call.model_attempt_id = attempt.model_attempt_id
-                             AND call.state = 'refused'),
+                             AND call.state NOT IN ('pending', 'dispatched')),
                     attempt.decision_id::text
                FROM storyos.model_attempts AS attempt
               WHERE attempt.owner_user_id = $1::text::uuid
@@ -71,15 +71,14 @@ pub(crate) async fn load(
     Ok(Some(LoadedPreview {
         items: preview_items(items.as_ref()),
         stored_calls: row.get(1),
-        refused_calls: row.get(2),
+        resolved_calls: row.get(2),
         decision_id: row.get(3),
     }))
 }
 
 /// The Run Preview of `loaded` beside the public Decision `decision` of the same Run read, or
-/// `None` when no text is there. A text that `decision` gives is not in it (issue 2524): the
-/// answer when `decision` is the `advisory` of the attempt, and the change texts when it is the
-/// `prose_change` of the attempt.
+/// `None` when no text is there. The answer is not in it when `decision` is the `advisory` of the
+/// attempt (issue 2524).
 pub(crate) fn inspect(
     loaded: LoadedPreview,
     decision: &AgentRunDecisionInspect,
@@ -89,15 +88,12 @@ pub(crate) fn inspect(
         AgentRunDecisionInspect::Advisory { decision_id, .. } if of_attempt(decision_id) => {
             DecisionShows::Answer
         }
-        AgentRunDecisionInspect::ProseChange { decision_id, .. } if of_attempt(decision_id) => {
-            DecisionShows::Changes
-        }
         _ => DecisionShows::Nothing,
     };
     RunPreview::of_attempt(
         &loaded.items,
         &loaded.stored_calls,
-        &loaded.refused_calls,
+        &loaded.resolved_calls,
         shown,
     )
     .map(|preview| RunPreviewInspect {

@@ -31,18 +31,18 @@ impl RunPreview {
     }
 
     /// The Run Preview of the items of one Model Attempt whose calls `stored_calls` (their
-    /// `call_id`) are stored and whose calls `refused_calls` are refused, beside a Run read whose
+    /// `call_id`) are stored and whose calls `resolved_calls` are resolved, beside a Run read whose
     /// Decision `shown` gives a text of this attempt. The answer text is the answer of the attempt
-    /// by the rule of ADR 0142. It also gives the change texts of the newest `propose_edit` call
-    /// that is not refused (issue 2527), and the Work Note of each function call in
-    /// call order that is not stored, because the Run Timeline gives the note of a stored call
-    /// (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool arguments.
-    /// A text that the Decision of the read gives is not in the Run Preview (issue 2524). `None`
-    /// when no text is there.
+    /// by the rule of ADR 0142, and the Decision of the read does not give it (issue 2524). It also
+    /// gives the change texts of the newest `propose_edit` call that is not resolved, because the
+    /// results give the Proposal of a call that settled (ADR 0109), and the Work Note of each
+    /// function call in call order that is not stored, because the Run Timeline gives the note of a
+    /// stored call (ADR 0144). No reasoning summary, no refusal, no JSON syntax, and no other Tool
+    /// arguments. `None` when no text is there.
     pub fn of_attempt(
         items: &[NativeStreamItem],
         stored_calls: &[String],
-        refused_calls: &[String],
+        resolved_calls: &[String],
         shown: DecisionShows,
     ) -> Option<Self> {
         let is_function_call = |item: &&NativeStreamItem| {
@@ -63,13 +63,12 @@ impl RunPreview {
                 .and_then(crate::propose_edit_preview::started_answer)
                 .unwrap_or_default(),
         };
-        let refused = |item: &&NativeStreamItem| {
-            (item.call_id.as_ref()).is_some_and(|id| refused_calls.contains(id))
+        let resolved = |item: &&NativeStreamItem| {
+            (item.call_id.as_ref()).is_some_and(|id| resolved_calls.contains(id))
         };
         let change_texts = (items.iter().rev())
-            .find(|item| is_call(item, ToolOperation::ProposeEdit) && !refused(item))
+            .find(|item| is_call(item, ToolOperation::ProposeEdit) && !resolved(item))
             .and_then(|item| item.arguments.as_deref())
-            .filter(|_| shown != DecisionShows::Changes)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();
         let work_notes: Vec<String> = (items.iter())
@@ -98,9 +97,6 @@ pub enum DecisionShows {
     Nothing,
     /// The Decision of the read is the `advisory` of this attempt: it shows the answer.
     Answer,
-    /// The Decision of the read is the `prose_change` of this attempt: its Proposals show the
-    /// change texts.
-    Changes,
 }
 
 #[cfg(test)]

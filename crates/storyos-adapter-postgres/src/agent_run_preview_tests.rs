@@ -37,6 +37,22 @@ const REQUESTS: [&str; 5] = [
 /// The response reference that the route reports.
 const REFERENCE: &str = "resp_e8b";
 
+/// The response reference `REFERENCE`, whose original result the route can retrieve.
+pub(super) fn reference() -> ResponseReference {
+    ResponseReference {
+        reference_id: REFERENCE.to_owned(),
+        retrieval: ReferenceRetrieval::Supported {
+            bounds: RetrievalBounds::DeclaredReadOnly,
+        },
+        reported_binding: ReportedBinding {
+            owner_user_id: None,
+            conversation_id: None,
+            destination_identity: None,
+            mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
+        },
+    }
+}
+
 fn message(item_id: &str, text: &str) -> NativeStreamItem {
     NativeStreamItem {
         item_id: item_id.to_owned(),
@@ -244,18 +260,7 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
             let previews = self.previews().await;
             self.previews.lock().unwrap().push(previews);
         }
-        let reference = ResponseReference {
-            reference_id: REFERENCE.to_owned(),
-            retrieval: ReferenceRetrieval::Supported {
-                bounds: RetrievalBounds::DeclaredReadOnly,
-            },
-            reported_binding: ReportedBinding {
-                owner_user_id: None,
-                conversation_id: None,
-                destination_identity: None,
-                mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
-            },
-        };
+        let reference = reference();
         let Some(items) = complete else {
             return Observation::OutcomeUnknown {
                 response_reference: Some(reference),
@@ -498,10 +503,11 @@ async fn the_answer_of_finish_is_in_the_run_preview_between_the_decision_and_the
     );
 }
 
-/// Issue 2524: the Run Preview gives no text that the Decision of the same read gives. The
-/// `advisory` and the `prose_change` of the attempt give its answer and its change texts; a
-/// Decision of an earlier attempt (for example the `prose_change` of an earlier Proposal of the
-/// Run) and a `tool_request` give neither, so the Run Preview keeps them.
+/// Issue 2524: the Run Preview gives no answer that the Decision of the same read gives. The
+/// `advisory` of the attempt gives its answer; a Decision of an earlier attempt (for example the
+/// `prose_change` of an earlier Proposal of the Run) and a `tool_request` do not, so the Run
+/// Preview keeps it. Issue 2530: the change texts go only when their call is resolved, also beside
+/// the `prose_change` of the attempt.
 #[test]
 fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give() {
     let edit = NativeStreamItem {
@@ -512,10 +518,14 @@ fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give()
         name: Some("propose_edit".to_owned()),
         ..finish_item("call_propose")
     };
-    let loaded = |items: Vec<NativeStreamItem>| super::LoadedPreview {
+    let loaded = |(items, resolved): (Vec<NativeStreamItem>, bool)| super::LoadedPreview {
         items,
         stored_calls: vec!["call_propose".to_owned(), "call_finish".to_owned()],
-        refused_calls: Vec::new(),
+        resolved_calls: if resolved {
+            vec!["call_propose".to_owned()]
+        } else {
+            Vec::new()
+        },
         decision_id: Some("decision-of-the-attempt".to_owned()),
     };
     let advisory = |decision_id: &str| AgentRunDecisionInspect::Advisory {
@@ -533,8 +543,13 @@ fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give()
         continuation_binding_id: None,
         opened_proposal_id: None,
     };
-    let text = || vec![text_item("Done.")];
-    let both = || vec![edit.clone(), answer_item("call_finish", "Done.")];
+    let text = || (vec![text_item("Done.")], false);
+    let both = |resolved| {
+        (
+            vec![edit.clone(), answer_item("call_finish", "Done.")],
+            resolved,
+        )
+    };
     let texts = |preview: Option<RunPreviewInspect>| {
         preview.map(|preview| (preview.answer_text, preview.change_texts))
     };
@@ -548,14 +563,16 @@ fn the_run_preview_keeps_each_text_that_the_decision_of_the_read_does_not_give()
             shown(text(), &advisory("decision-of-the-attempt")),
             shown(text(), &prose_change("decision-of-an-earlier-attempt")),
             shown(text(), &advisory("decision-of-an-earlier-attempt")),
-            shown(both(), &prose_change("decision-of-the-attempt")),
-            shown(both(), &AgentRunDecisionInspect::Absent),
+            shown(both(true), &prose_change("decision-of-the-attempt")),
+            shown(both(false), &prose_change("decision-of-the-attempt")),
+            shown(both(false), &AgentRunDecisionInspect::Absent),
         ],
         [
             None,
             Some((answer.clone(), None)),
             Some((answer.clone(), None)),
             Some((answer.clone(), None)),
+            Some((answer.clone(), changes.clone())),
             Some((answer, changes)),
         ]
     );
