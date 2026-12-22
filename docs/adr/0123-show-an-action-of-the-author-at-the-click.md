@@ -24,7 +24,7 @@ On 2026-12-15 the author decided that a page shows an action of the author at th
 - When the page does not have the current Revision at the click, the decision reads its Proposal one time, after the save and before its command. This is so when the list has another head, or when a save of the candidate made a Revision after the shown read. This read is the one new request beside rule 3, and the page then shows the state that it gave.
 - The command goes with the Revision of that read only when the author decided on the same thing: the Proposal is open, the button is still available, and each covered Operation is pending with the text at the press. The Proposal must also have the same bundle policy. For an atomic Proposal, and for a withdrawal, the set of pending Operations must be the same too. In each other state, or after a failed read, no command goes, and rule 4 applies.
 - A withdrawal waits for the save, but a failed save does not stop it: it takes the candidate away.
-- A decision runs from the click to its end. In that time, the page refuses a switch to another Chapter, because the two Chapters share the Local Edit Journal of the Editor Session.
+- From the click until the decision has its stored record, the page refuses a switch to another Chapter. An Acceptance and a Rejection store it in the Local Edit Journal of the Editor Session, which the two Chapters share, so the page also refuses the switch until that record is settled.
 
 ## Options that the author did not select for an Accept
 

@@ -6,7 +6,7 @@ import { CHANGED, CONDITION, ID, OTHER, OTHER_OPERATION, PARTS, R2, R3, ROUTE, T
 import { AUTHOR_EDITS, CHAPTER_B, P, PROPOSAL, openWorkspace, suggestBlockEdit, useArrivalWorkspace }
   from "./chapter-arrival-harness.ts";
 import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
-import { accepted, rejected } from "./decision-page-fake.ts";
+import { accepted, rejected, withdrawn } from "./decision-page-fake.ts";
 import { SECOND_BLOCK, THIRD_BLOCK, type Proposal } from "./proposal-display-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
@@ -106,6 +106,7 @@ it.each(DECISIONS)("sends no %s for another text, and shows it at once with the 
     expect({ text: view.text(), statuses: view.statuses(), reads: reads(), waits: view.fake.heldProposalReads() })
       .toEqual({ text: "Another text.", statuses: JSON.stringify([[ID, `${control === "withdraw" ? CONFLICT : ""}${CHANGED}`, []]]),
         reads: 1, waits: 1 });
+    expect(await view.quiet()).toBe("ran");
   });
 });
 
@@ -509,6 +510,26 @@ it("shows the sentence of a changed candidate when the Server refuses 接受 of 
     expect({ text: view.text(), decided: view.decided }).toEqual({ text: "Another text.", decided: [FIRST] });
   }, undefined, { answers: [accepted({ kind: "refused", reason: "stale_proposal_revision" })] });
 });
+
+it.each([{ control: "accept" as const, answer: accepted({ kind: "conflicted" }) },
+  { control: "reject" as const, answer: rejected({ kind: "conflicted", reason: "changed_head" }) },
+  { control: "withdraw" as const, answer: withdrawn({ kind: "resolved" }) }])(
+  "holds a switch of the Chapter while $control reads, and not while the page opens after the answer", async ({ control, answer }) => {
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    await withCards(control, async (view) => {
+      await view.listAhead();
+      await clickThatReads(view, control);
+      expect(await view.quiet()).toBe("refused");
+      view.fake.releaseLastRead();
+      await expect.poll(view.fake.heldAnswers).toBe(1);
+      view.fake.releaseAnswers();
+      await expect.poll(view.quiet).toBe("ran");
+      expect(view.running()).toBe(1);
+      open();
+      await view.ended();
+    }, undefined, { answers: [answer], onAccepted: () => opened });
+  });
 
 it("sends and stores nothing when the page goes away while a decision reads", async () => {
   await withCards("accept", async (view) => {

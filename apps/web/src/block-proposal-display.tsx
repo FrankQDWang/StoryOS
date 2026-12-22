@@ -373,12 +373,14 @@ export function BlockProposalDisplay({
   const shownWorkRef = useRef(shownWork);
   shownWorkRef.current = shownWork;
   useEffect(() => () => { decisionWork.current?.("not_saved"); }, []);
-  // The call of the decision that runs. Only the end of the call ends it, so the unmount does not (#2425). In that time
-  // the writing controller refuses a switch of the Chapter.
+  // The call of the decision that runs. Only the end of the call ends it, so the unmount does not (#2425).
   const callEnd = useRef<(() => void) | undefined>(undefined);
+  // Until the decision has its stored record, the writing controller refuses a switch of the Chapter (#2541).
+  const unrecordedEnd = useRef<(() => void) | undefined>(undefined);
   const decisionCallRef = useRef(decisionCall);
   decisionCallRef.current = decisionCall;
   const endCall = () => {
+    unrecordedEnd.current?.();
     callEnd.current?.();
     callEnd.current = undefined;
   };
@@ -386,8 +388,8 @@ export function BlockProposalDisplay({
     decisionWork.current?.("not_saved");
     decisionWork.current = shownWorkRef.current?.start();
     endCall();
-    const ends = [decisionCallRef.current?.(), editorProps.writing?.startDecision()];
-    callEnd.current = () => { for (const end of ends) end?.(); };
+    callEnd.current = decisionCallRef.current?.();
+    unrecordedEnd.current = editorProps.writing?.startDecision();
     setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
@@ -430,7 +432,7 @@ export function BlockProposalDisplay({
   const openWait = (proposalId: string) => {
     const wait: DecisionWait = { admission: createChallengeAdmissionWait(challengeTimersRef.current), waiting: (on) => {
       setWaitingId((current) => on ? proposalId : current === proposalId ? undefined : current);
-    } };
+    }, recorded: () => { unrecordedEnd.current?.(); } };
     waits.current.add(wait);
     return { wait, close: () => {
       waits.current.delete(wait);

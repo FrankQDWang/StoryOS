@@ -81,8 +81,8 @@ export interface EditorSessionWritingController {
   runAfterQuiesce<Result>(condition: "journaled" | "settled", command: (projection: PendingEditProjection) => Promise<Result>)
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
   /**
-   * A decision on a candidate starts, and the returned function ends it. In that time `settled` refuses, also before the
-   * decision has its record in the Journal (#2541).
+   * A decision on a candidate starts. `settled` refuses until the returned function tells that the decision has its
+   * stored record, or that it ended with no record (#2541).
    */
   startDecision(): () => void;
   /** True during an IME composition, and while captured input waits outside the Journal. */

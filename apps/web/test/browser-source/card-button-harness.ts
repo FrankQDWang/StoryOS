@@ -33,7 +33,7 @@ export const part = (operation: Proposal["operations"][number], at: 0 | 1 | 2) =
  */
 export async function withCards(control: Control, check: (view: View) => Promise<void>, bundle?: Bundle,
   options: { answers?: Planned[]; holdDecisions?: true; refuseEdits?: true; noConflict?: true;
-    holdFirstReads?: true } = {}) {
+    holdFirstReads?: true; onAccepted?: () => Promise<void> } = {}) {
   const test = await openBlocksWorkspace(3);
   const base = candidateFor(test.workspace);
   const main = { ...base, ...(control === "withdraw" || control === "copy") && !options.noConflict ? { base_authoritative_revision_id: CONDITION,
@@ -69,7 +69,7 @@ export async function withCards(control: Control, check: (view: View) => Promise
   let writing: Writing;
   await withActEnvironment(async () => {
     const tab = await renderTab(test.workspace, (bundle === undefined ? [main, other] : [main]).map((item) => ({ proposalId: item.proposal_id,
-      runId: item.source.run_id, decisionId: item.source.decision_id })), fetchImpl, undefined, (made) => {
+      runId: item.source.run_id, decisionId: item.source.decision_id })), fetchImpl, options.onAccepted, (made) => {
       writing = made;
       return { get refreshKey() { return props.refreshKey; }, get reportedAt() { return props.reportedAt; },
         onSuggestionReads: (read: string) => { ends.push(read); },
@@ -117,6 +117,10 @@ function viewOf(tab: Awaited<ReturnType<typeof renderTab>>, fake: ReturnType<typ
     await tab.rerender();
   };
   return { tab, dom, fake, card, button, decided, listed, stored: storedRecords,
+    /** The number of decision calls that did not end. */
+    running: () => running.decisions,
+    /** What a structural command, for example a switch of the Chapter, gets now. */
+    quiet: async () => (await writing.runAfterQuiesce("settled", async () => undefined)).kind,
     /** The display has an answer of the list. */
     listAnswered: () => ends.includes("list"),
     /** The decision that the click started ended, and the page has its result. */

@@ -23,9 +23,11 @@ export function decisionLockName(workspace: EditorReadyState, proposalId: string
 /**
  * The wait of one call of a decision on a 429 of its Command Challenge (#2188). `waiting` is true from the 429 until
  * the next Challenge request starts. The flow sets `cancelled` when the call ends by the cancel of `admission`, so the
- * display reads that mark and not the value that the call threw (#2188 rule 4).
+ * display reads that mark and not the value that the call threw (#2188 rule 4). `recorded` tells that the call has its
+ * stored record (#2541).
  */
-export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; cancelled?: true };
+export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; recorded?: () => void;
+  cancelled?: true };
 /** The display cancelled the wait of the call. The call sent nothing more and wrote nothing (#2188 rule 4). */
 export class DecisionWaitCancelled extends Error {
   constructor() { super("The wait of the decision was cancelled"); }
@@ -280,6 +282,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     });
     journal = await readAcceptanceJournal(workspace);
   }
+  target.wait?.recorded?.();
   const input = decisionInput(flight);
   const group = journal.groups.find((item) => item.journal_submission_group_id
     === flight.journal_submission_group_id);
