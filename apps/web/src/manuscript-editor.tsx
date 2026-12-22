@@ -576,6 +576,14 @@ export function ManuscriptEditor({
 
   useEffect(() => {
     if (editor === null) return;
+    // A decision is for the text that the author saw at the press, and a new text can come before the click (#2541).
+    let pressed: { button: Element; text: string } | undefined;
+    const onPress = (event: PointerEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent && (event.repeat || event.key !== " " && event.key !== "Enter")) return;
+      const button = event.target instanceof Element ? event.target.closest(".proposal-actions button") : null;
+      const text = button?.closest("[data-proposal-id]")?.querySelector(".block-proposal-text")?.textContent;
+      pressed = button === null || text === null || text === undefined ? undefined : { button, text };
+    };
     const onClick = (event: MouseEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -586,7 +594,9 @@ export function ManuscriptEditor({
       const button = acceptButton ?? rejectButton ?? withdrawButton ?? copyButton;
       const proposal = button?.closest<HTMLElement>("[data-proposal-id]");
       const proposalId = proposal?.dataset.proposalId;
-      const text = proposal?.querySelector(".block-proposal-text")?.textContent;
+      const text = pressed !== undefined && pressed.button === button ? pressed.text
+        : proposal?.querySelector(".block-proposal-text")?.textContent;
+      pressed = undefined;
       if (button === null || button === undefined || proposal === null
         || proposal === undefined || text === null || text === undefined) return;
       const decision = {
@@ -602,8 +612,15 @@ export function ManuscriptEditor({
       else if (acceptButton !== null) onAcceptProposalRef.current?.(decision);
       else onRejectProposalRef.current?.(decision);
     };
-    editor.view.dom.addEventListener("click", onClick);
-    return () => { editor.view.dom.removeEventListener("click", onClick); };
+    const { dom } = editor.view;
+    dom.addEventListener("pointerdown", onPress);
+    dom.addEventListener("keydown", onPress);
+    dom.addEventListener("click", onClick);
+    return () => {
+      dom.removeEventListener("pointerdown", onPress);
+      dom.removeEventListener("keydown", onPress);
+      dom.removeEventListener("click", onClick);
+    };
   }, [editor]);
 
   // The default first line shows at once: the style reads the attribute, and the keys and the rows read the editor.

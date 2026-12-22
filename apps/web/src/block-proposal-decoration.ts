@@ -1,5 +1,5 @@
 import { Node as TiptapNode, type Editor } from "@tiptap/core";
-import { Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { heldBlocksPlugin } from "./accepted-at-click.ts";
@@ -235,6 +235,38 @@ function changeMarkup(transaction: Transaction, current: ProseMirrorNode, wanted
   });
 }
 
+const drawCard = (node: ProseMirrorNode) =>
+  DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)) as { dom: HTMLElement; contentDOM: HTMLElement };
+
+/**
+ * Takes the differences of a new drawing over into the shown card. Each part that stays keeps its element, so a press
+ * and the focus on a button stay (#2541). A part has one class, and `renderHTML` gives the parts in one order.
+ */
+function takeOver(shown: Element, drawn: Element): void {
+  // The class does not change, and the editor adds the class of a landing mark to the card.
+  for (const name of shown.getAttributeNames()) {
+    if (name !== "class" && !drawn.hasAttribute(name)) shown.removeAttribute(name);
+  }
+  for (const { name, value } of drawn.attributes) if (name !== "class") shown.setAttribute(name, value);
+  // The editor owns the candidate text.
+  if (drawn.matches(".block-proposal-text")) return;
+  if (!drawn.matches(".block-proposal, .proposal-actions")) {
+    if (shown.innerHTML !== drawn.innerHTML) shown.replaceChildren(...drawn.childNodes);
+    return;
+  }
+  const parts = [...drawn.children];
+  for (const part of [...shown.children]) {
+    if (!parts.some(({ className }) => className === part.className)) part.remove();
+  }
+  let at = shown.firstElementChild;
+  for (const part of parts) {
+    if (at?.className === part.className) {
+      takeOver(at, part);
+      at = at.nextElementSibling;
+    } else shown.insertBefore(part, at);
+  }
+}
+
 export const blockProposalDecoration = TiptapNode.create({
   name: "blockProposal",
   group: "block",
@@ -251,6 +283,18 @@ export const blockProposalDecoration = TiptapNode.create({
   },
   addProseMirrorPlugins() {
     return [proposalChangeMarks(), heldBlocksPlugin()];
+  },
+  addNodeView() {
+    return ({ node }) => {
+      let shown = node;
+      const { dom, contentDOM } = drawCard(node);
+      return { dom, contentDOM, update: (next) => {
+        if (nodeKey(next) !== nodeKey(shown) || next.attrs.removal !== shown.attrs.removal) return false;
+        if (next.attrs !== shown.attrs) takeOver(dom, drawCard(next).dom);
+        shown = next;
+        return true;
+      } };
+    };
   },
   renderHTML({ node }) {
     const eligible = node.attrs.eligible === true;

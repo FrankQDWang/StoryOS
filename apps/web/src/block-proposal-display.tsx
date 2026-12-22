@@ -1150,7 +1150,7 @@ export function BlockProposalDisplay({
       ...withdrawCall(target.proposalId), target, pending: pendingWithdrawals.includes(target.proposalId),
       takeAway: (proposalId) => takeAway({ proposalId, revisionId: target.revisionId, operationIds: "*" }),
       busy: busy(), displayedRevisionId: displayed?.revision_id,
-      eligible: projection?.withdrawEligible === true, sessionReady: sessionReady(),
+      eligible: projection?.withdrawEligible === true && projection.text === target.text, sessionReady: sessionReady(),
     });
   };
   const retryWithdraw = (proposalId: string) => {
