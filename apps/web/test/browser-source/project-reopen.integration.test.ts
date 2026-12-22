@@ -653,7 +653,8 @@ async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
   const shown = () => ({ title: loaded.root.querySelector(".editor-panel h2")?.textContent,
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure") });
-  await expect.poll(() => shown().title).toBe("Chapter A");
+  // The open of a whole workspace has the time of the other opens of the suite (issue 2313).
+  await expect.poll(() => shown().title, { timeout: 15_000 }).toBe("Chapter A");
   return { root: loaded.root, shown, state: loaded.state };
 }
 

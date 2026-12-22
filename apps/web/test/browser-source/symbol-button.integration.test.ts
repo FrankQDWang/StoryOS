@@ -89,8 +89,13 @@ it("is 28 px with radius 8 and no border, gets the fill at hover and while its m
 
 it("shows its name 5 px below it 350 ms after the pointer enters, inside the window, and hides it at leave", async () => {
   const shown = await showButtons([{ name: "新对话" }]);
+  const entered: string[] = [];
+  shown.button("新对话").addEventListener("pointerenter", () => { entered.push("enter"); });
   const timing = await onTestClock(async () => {
     await userEvent.hover(shown.button("新对话"));
+    // The clock moves after the page handled the entry. The `pointerenter` of the button comes after the `pointerover`
+    // in which React runs `onPointerEnter`, in the same dispatch (issue 2313).
+    await expect.poll(() => entered).toEqual(["enter"]);
     await act(async () => { vi.advanceTimersByTime(NAME_DELAY - 1); });
     const before = shown.tip() !== null;
     await act(async () => { vi.advanceTimersByTime(1); });
@@ -102,6 +107,8 @@ it("shows its name 5 px below it 350 ms after the pointer enters, inside the win
     gap: Math.round(tip.top - button.bottom), middle: Math.round(tip.left + tip.width / 2 - (button.left + button.width / 2)),
     fill: getComputedStyle(shown.tip()!).backgroundColor, ink: getComputedStyle(shown.tip()!).color };
   await userEvent.unhover(shown.button("新对话"));
+  // The name goes in a render after the leave (issue 2313).
+  await expect.poll(shown.tip).toBeNull();
 
   expect({ timing, name, left: shown.tip() })
     .toEqual({ timing: { before: false, at: true }, name: { text: "新对话", hidden: "true", gap: 5, middle: 0,

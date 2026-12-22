@@ -60,6 +60,9 @@ it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion"
   await openProjectWithChapters(frame, "Statistics Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
+  // The journey reads the identities when the tree shows the two Chapters (issue 2313).
+  await expect.poll(() => [chapterButton(root, "Chapter A"), chapterButton(root, "Chapter B")]
+    .every((button) => button !== undefined)).toBe(true);
   const chapterAId = chapterButton(root, "Chapter A")?.getAttribute("data-chapter-id");
   const chapterBId = chapterButton(root, "Chapter B")?.getAttribute("data-chapter-id");
   if (chapterAId === null || chapterAId === undefined
