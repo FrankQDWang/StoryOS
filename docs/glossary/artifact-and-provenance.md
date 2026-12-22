@@ -41,7 +41,7 @@ An immutable captured version of externally retrieved evidence that one ToolCall
 _Avoid_: Bookmark, source URL, Research Artifact Revision
 
 **Source Gap**:
-The immutable record of one requested source that a ToolCall did not capture, with its locator and its reason (failed, empty, missing, or unattributed). A Research Synthesis can cite it to report what the research did not find; the panel shows it as not available.
+The immutable record of one requested source that a ToolCall did not capture, with its locator and its reason (failed, empty, missing, or unattributed). A Research Synthesis can cite it to report what the research did not find; the citation list of that Research Synthesis then shows it as not available.
 _Avoid_: Empty result, failed Snapshot
 
 **Imported Source Snapshot**:

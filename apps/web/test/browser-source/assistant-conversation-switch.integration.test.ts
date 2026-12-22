@@ -373,7 +373,7 @@ it("keeps the place of the send button closed through a page load and the open o
   });
 
 // A Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
-// result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
+// result of a Run whose row is completed.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
     const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
@@ -396,7 +396,7 @@ it.each(["queued", "claimed", "paused"] as const)(
 // line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112).
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
-const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
+const PARTS = { result: ".assistant-result", subruns: "[data-assistant-subrun]",
   skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] > li[data-tool-use-state]",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
@@ -410,7 +410,6 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     const shown = { decision, results: [
       { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
       { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
-    plan: [{ text: "Read the chapter.", status: "completed" }],
     skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
     timeline: [{ kind: "subrun", subrun }, { kind: "tool_use", tool_call_id: id("eb4"), tool_use: search },
       { kind: "steering_input", steering_input: { steering_input_id: id("eb3"), input_position: "1",
@@ -432,7 +431,7 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     expect({ held, parts: parts(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
       held: { lines: ["A third", line], parts: Object.fromEntries(Object.keys(PARTS).map((part) => [part, 0])),
         requests: [A3] },
-      parts: { result: 2, plan: 1, subruns: 1, skills: 1, manuscript: 1, research: 1, proposal: 1, steering: 1 },
+      parts: { result: 2, subruns: 1, skills: 1, manuscript: 1, research: 1, proposal: 1, steering: 1 },
       unexpected: [], unused: [] });
   });
 

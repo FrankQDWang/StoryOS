@@ -12,8 +12,7 @@ import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const project = `/api/v1/projects/${PROJECT}`;
 // Each render has its own Run, because the panel reads the research sources of a Run one time only.
-const RUNS = ["0f51", "0f58", "0f59", "0f5a"].map(suffix => `018f0000-0000-7001-8000-00000000${suffix}`);
-const EARLIER = "018f0000-0000-7001-8000-000000000f52";
+const RUNS = ["0f51", "0f59", "0f5a"].map(suffix => `018f0000-0000-7001-8000-00000000${suffix}`);
 const ANSWER = "第三章第一段已改好。";
 const answer = { kind: "answer", decision_id: "018f0000-0000-7001-8000-000000000f53", text: ANSWER };
 const settled = { kind: "advisory", decision_id: answer.decision_id, selected: true, text: ANSWER,
@@ -54,16 +53,13 @@ function expectedPlan(steps: readonly { text: string; status: Status }[]) {
 }
 
 /**
- * Renders the panel for the current Run `run` with `earlier` as one history turn when it is given. The read of the Run
- * gives the first item of `reads`, and `next` sends the next item as an event of the Run Watch.
+ * Renders the panel for the current Run `run`. The read of the Run gives the first item of `reads`, and `next` sends
+ * the next item as an event of the Run Watch.
  */
-async function renderPanel(run: string, reads: readonly object[], { earlier }: { earlier?: object } = {}) {
+async function renderPanel(run: string, reads: readonly object[]) {
   seedProseRequest({ scope, message: "请检查第一章到第五章。", chapterId: CHAPTER,
     correlationId: "018f0000-0000-7001-8000-000000000f54", idempotencyKey: "018f0000-0000-7001-8000-000000000f55",
-    snapshotId: "018f0000-0000-7001-8000-000000000f56", runId: run, conversationId: agentRunFixture.conversation_id,
-    ...(earlier === undefined ? {} : { history: [{ requestId: "018f0000-0000-7001-8000-000000000f57",
-      chapterId: CHAPTER, conversationId: agentRunFixture.conversation_id, runId: EARLIER, run: earlier,
-      message: "先列一个计划。", status: "completed", result: ANSWER }] }) });
+    snapshotId: "018f0000-0000-7001-8000-000000000f56", runId: run, conversationId: agentRunFixture.conversation_id });
   const requests: string[] = [];
   const unexpected: string[] = [];
   const watch = runWatchFake();
@@ -110,37 +106,21 @@ async function renderPanel(run: string, reads: readonly object[], { earlier }: {
 }
 
 // ADR 0103: while the Run works, the complete list is directly below the status line, and each step has
-// its text, its state, and the accessible name of its mark. After the end, the list is directly above the first result.
-it("shows the plan below the work and its live line while the Run works and above the first result after the end",
-  async () => {
+// its text, its state, and the accessible name of its mark. The list has no control: no button, no link, no input, and
+// no step that takes the focus. After the end, no list shows (ADR 0149).
+it("shows the plan below the work and its live line while the Run works, and no plan after the end", async () => {
   const shown = await renderPanel(RUNS[0]!, [read("claimed", MIXED), read("completed", MIXED)]);
   try {
     const status = shown.current()?.querySelector("[data-assistant-run-status]");
     const working = [shownPlan(shown.current()),
-      status?.closest("[data-assistant-work]")?.nextElementSibling?.hasAttribute("data-assistant-plan")];
+      status?.closest("[data-assistant-work]")?.nextElementSibling?.hasAttribute("data-assistant-plan"),
+      shown.current()?.querySelectorAll("[data-assistant-plan] :is(a, button, input, [tabindex])").length];
     await shown.next();
-    const list = shown.current()?.querySelector("[data-assistant-plan]");
     const ended = [shownPlan(shown.current()), shown.current()?.querySelector("[data-assistant-run-status]") ?? null,
-      list?.nextElementSibling?.textContent, list?.nextElementSibling === shown.current()?.querySelector(".assistant-result")];
+      shown.current()?.querySelector(".assistant-result")?.textContent];
 
     expect([working, ended, shown.unexpected, shown.watch.open]).toEqual([
-      [expectedPlan(MIXED), true], [expectedPlan(MIXED), null, ANSWER, true], [], 0]);
-  } finally {
-    await shown.panel.close();
-  }
-});
-
-// The list has no control: no button, no link, no input, and no step that takes the focus.
-it("shows the plan of an earlier turn above its results, with no control", async () => {
-  const earlier = { ...read("completed", DONE), run_id: EARLIER };
-  const shown = await renderPanel(RUNS[1]!, [read("completed")], { earlier });
-  try {
-    const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
-    const list = turn?.querySelector("[data-assistant-plan]");
-
-    expect([shownPlan(turn), list?.nextElementSibling === turn?.querySelector(".assistant-result"),
-      list?.querySelectorAll("a, button, input, [tabindex]").length, shownPlan(shown.current()), shown.unexpected])
-      .toEqual([expectedPlan(DONE), true, 0, [], []]);
+      [expectedPlan(MIXED), true, 0], [[], null, ANSWER], [], 0]);
   } finally {
     await shown.panel.close();
   }
@@ -150,7 +130,7 @@ it("shows the plan of an earlier turn above its results, with no control", async
 // an event of a Run that exists: the panel sends the same requests as for a Run with no plan.
 it("replaces the list with the plan of a later event and sends no other request", async () => {
   const first = plan(["in_progress", "pending"], ["读第一章", "列出不一致之处"]);
-  const withPlan = await renderPanel(RUNS[2]!, [read("claimed", first), read("claimed", MIXED), read("completed", DONE)]);
+  const withPlan = await renderPanel(RUNS[1]!, [read("claimed", first), read("claimed", MIXED), read("completed", DONE)]);
   const lists: unknown[] = [];
   try {
     lists.push(shownPlan(withPlan.current()));
@@ -161,7 +141,7 @@ it("replaces the list with the plan of a later event and sends no other request"
   } finally {
     await withPlan.panel.close();
   }
-  const noPlan = await renderPanel(RUNS[3]!, [read("claimed"), read("claimed"), read("completed")]);
+  const noPlan = await renderPanel(RUNS[2]!, [read("claimed"), read("claimed"), read("completed")]);
   try {
     await noPlan.next();
     await noPlan.next();
@@ -174,6 +154,6 @@ it("replaces the list with the plan of a later event and sends no other request"
     `GET ${project}/agent-runs/${run}`, `GET ${project}/agent-runs/${run}/watch`,
     `GET ${project}/agent-runs/${run}/research-sources`];
   expect([lists, withPlan.requests, noPlan.requests, withPlan.unexpected, noPlan.unexpected, withPlan.watch.open,
-    noPlan.watch.open]).toEqual([[expectedPlan(first), expectedPlan(MIXED), expectedPlan(DONE), 0], sequence(RUNS[2]!),
-    sequence(RUNS[3]!), [], [], 0, 0]);
+    noPlan.watch.open]).toEqual([[expectedPlan(first), expectedPlan(MIXED), [], 0], sequence(RUNS[1]!),
+    sequence(RUNS[2]!), [], [], 0, 0]);
 });

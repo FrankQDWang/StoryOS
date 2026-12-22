@@ -90,7 +90,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     });
 
     // 1. While the Run works, the plan list is below the status line, and the first step is in progress. After the
-    // end, the list is above the answer, and each step is done.
+    // end, the answer shows, and no plan list (ADR 0149).
     const plan = await message(PLAN_SCRIPT);
     let release = holdFrom(2);
     const list = turn.locator("[data-assistant-plan]");
@@ -115,8 +115,9 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     const planAnswer = planRun.results?.[0];
     assert.ok(planAnswer?.kind === "answer");
     await ended(plan.runId);
-    await shownPlan(["completed", "completed", "completed"]);
-    await expect(turn.locator("[data-assistant-plan] + .assistant-result")).toHaveText(planAnswer.text);
+    assert.deepEqual(planRun.plan, STEPS.map((text) => ({ text, status: "completed" })));
+    await expect(turn.locator(".assistant-result")).toHaveText(planAnswer.text);
+    await expect(list).toHaveCount(0);
 
     // 2. While the Subrun works, the live line names it (ADR 0143). Its group opens to the Subrun line with its state,
     // and its drawer opens from the right side with the brief and the state text of a Subrun in work. The same open

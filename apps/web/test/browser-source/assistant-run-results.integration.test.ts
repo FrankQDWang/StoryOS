@@ -131,18 +131,18 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object,
 function shownResults(section: Element | null) {
   return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
     + "[data-assistant-tool-uses] > li .work-text, "
-    + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
+    + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, "
     + "[data-proposal-location], .memory-line-sum") ?? []]
     .map(item => item.textContent);
 }
 
 it.each([
   ["a Research Artifact, a Proposal, and a final answer text", ALL,
-    [RESEARCH_SYNTHESIS_SENTENCE, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
+    [RESEARCH_SYNTHESIS_SENTENCE, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a Research Artifact, a Proposal, a final answer text, and two Skills", WITH_SKILLS,
-    [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
+    [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["two Skills and a Tool Use of each kind", WITH_USES, [...USE_LINES, RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES,
-    ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
+    ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a Proposal and a final answer text", completedRun("018f0000-0000-7001-8000-000000000d31", [proposal, answer]),
     [PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a create, a Proposal, a delete, and a final answer text", WITH_WRITES,
@@ -175,7 +175,6 @@ it.each([
         runId: earlier.run_id, run: earlier, message: "Check the tides and revise the passage.", status: "completed",
         result: PROPOSAL_SENTENCE }] });
     try {
-      // The button "用到故事里" stays with the current Run (#1427).
       await expect.poll(() => shownResults(panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`)))
         .toEqual([...uses, RESEARCH_SYNTHESIS_SENTENCE, ...skills, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION,
           ANSWER]);

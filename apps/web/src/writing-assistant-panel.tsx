@@ -23,8 +23,7 @@ import { ASSISTANCE_UNAVAILABLE_SENTENCE, shownVersions, turnVersions } from "./
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
 import {
-  USE_RESEARCH_MESSAGE, answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun,
-  type ShownRun,
+  answered, decisionProposal, listedResults, proposalSentence, rowRunWorks, runResults, settledRun, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { PIN_TOP, QuestionPin, placeQuestionPin } from "./question-pin.tsx";
@@ -517,7 +516,7 @@ export function WritingAssistantPanel({
   // show, also between two reads of a text that grows.
   const textGrows = useTextReleases(currentRun?.run_id) || (textGrew && currentRun === run);
   const busy = sending || opening !== undefined;
-  // True from a send of the panel, also of 用到故事里, until the read of its AgentRun. The place of the send button stays
+  // True from a send of the panel until the read of its AgentRun. The place of the send button stays
   // open for it. A Run of a page load or of an opened Conversation does not count. An open and `新对话` end it.
   const read = run !== undefined && run.run_id === reference?.runId && run.conversation_id === reference.conversationId;
   if (started && (opening !== undefined || fresh || (!sending && read))) setStarted(false);
@@ -550,8 +549,6 @@ export function WritingAssistantPanel({
     <AnswerActions sentAt={turn.sentAt} now={now} newest copyable={false} versions={actions} />
   </>;
 
-  // 用到故事里 sends by the composer, as the card of selected text does: it waits for a save as a message of the composer
-  // does, and it is disabled while the composer cannot send.
   const composer = useComposerPort(context?.scope);
   // 重新生成 of the last turn of the shown path shows only when its press can start (the one rule of the composer).
   const againRun = composer?.regenerable;
@@ -568,13 +565,6 @@ export function WritingAssistantPanel({
   const branchLine = branchPoint === undefined ? null : <p className="assistant-branch-line" data-assistant-branch-line="">
     <span>分自<button type="button" data-assistant-branch-origin="" disabled={historyLocked}
       onClick={() => requests?.select(branchPoint.conversationId)}>原对话</button></span></p>;
-  const useResearch = <button type="button" data-assistant-use-research=""
-    disabled={busy || unresolved || (availability !== "unavailable" && composer?.canSend !== true)}
-    onClick={() => {
-      if (availability === "unavailable") setRefused(true);
-      else composer?.send(USE_RESEARCH_MESSAGE, [], new Set());
-    }}>
-    用到故事里</button>;
 
   return (
     <aside id="writing-assistant-panel" className="agent-panel" data-writing-assistant=""
@@ -612,10 +602,9 @@ export function WritingAssistantPanel({
               {index === cut ? loadingTurn(exchange, versionSwitch(exchange)) : <>
               <AuthorMessage text={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} catalog={skills} />
-              {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
                 : <RunWorkList run={exchange.run} context={context} catalog={skills} input={steeringBubble(exchange.guidance)} />}
-              {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
+              {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} catalog={skills} history
                   tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
@@ -652,9 +641,6 @@ export function WritingAssistantPanel({
               {cut === shownHistory.length ? loadingTurn(current, versionSwitch(current)) : <>
               <AuthorMessage text={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} catalog={skills} />
-              {/* The plan is below the work while the Run works, and above it after the Run ends (ADR 0103). The
-                work keeps its place in the tree, so an open group and an open Subrun drawer stay at the end. */}
-              {currentRun === undefined || !currentTerminal ? null : <RunPlanList run={currentRun} />}
               {/* The live line is at the end of the work. It does not show above a text that grows (ADR 0143). */}
               {currentRun === undefined ? null : <RunWorkList run={currentRun} context={context} catalog={skills} answers={answers}
                 processing={waiting && !textGrows} input={steeringBubble(current.guidance)} />}
@@ -666,7 +652,7 @@ export function WritingAssistantPanel({
                   ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                   : <p className="work-live" data-assistant-run-status=""><span className="work-text">
                     {PROCESSING_WORDS}</span></p>}
-              {currentRun === undefined || currentTerminal ? null : <RunPlanList run={currentRun} />}
+              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
               {/* The result list has one place before and after the Run settles, so a Proposal that shows while the
                 Run works keeps its rows (issue 2530). */}
               {currentRun === undefined ? null : <>
@@ -674,8 +660,7 @@ export function WritingAssistantPanel({
                   : <RunResultList run={currentRun} answer={answer} results={listedResults(currentRun)!} context={context}
                     catalog={skills}
                     history={false}
-                    tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
-                    {useResearch}</RunResultList>}
+                    tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}
                 {runResults(currentRun) !== undefined ? null
                 : <>{/* The answer of a stored Decision goes on from the place of its Run Preview, and the rest shows
                     when the Run settles (issue 2524). */}
@@ -695,7 +680,7 @@ export function WritingAssistantPanel({
                   <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} catalog={skills} />
                   {context === undefined ? null
-                    : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
+                    : <ResearchTurn context={context} run={currentRun} />}
                   {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}

@@ -199,7 +199,7 @@ nothing.
 
 | ID | Production obligation | Semantic owner |
 | --- | --- | --- |
-| S9-REQ-001 | Give a Run of the author a plan list. The assistant records a list of at most 12 short steps with a Host Tool when it judges that the work needs a plan, and each step has one of three states. A new accepted list replaces the list before it. The Run read gives the newest accepted list, and the panel shows the complete list with the state of each step. The Host changes no step when a Run ends: a step that is not `completed` stays as the assistant recorded it. A plan waits for no approval and gives no authority. A request with no plan looks as it looked before. A RunPlan Revision is one accepted call, and it is no record of its own. Stage 9 delivers no PlanStep and no layered Run timeline (ADR 0103). | AgentRun owner |
+| S9-REQ-001 | Give a Run of the author a plan list. The assistant records a list of at most 12 short steps with a Host Tool when it judges that the work needs a plan, and each step has one of three states. A new accepted list replaces the list before it. The Run read gives the newest accepted list, and the panel shows the complete list with the state of each step while the Run works (ADR 0149). The Host changes no step when a Run ends: a step that is not `completed` stays as the assistant recorded it. A plan waits for no approval and gives no authority. A request with no plan looks as it looked before. A RunPlan Revision is one accepted call, and it is no record of its own. Stage 9 delivers no PlanStep and no layered Run timeline (ADR 0103). | AgentRun owner |
 | S9-REQ-002 | Let a Run of the author give one reading task to a Subrun of one level and wait for it. The Subrun is an AgentRun of its own kind with its own RunSteps, Model Attempts, ToolCalls, and usage. Its context has its own instruction text, the Project Instruction, the brief, the Chapter list, and, when its parent Run has Memory use, the Memory Index of its parent Run with no Character Intent. It has only the reading Tools that its parent Run also has, and `finish`. It cannot start a Subrun, and its final answer is its only result. It uses the grant of its parent Run. A Run can start at most 4 Subruns, and a Subrun has at most 12 RunSteps. The panel shows one card for each Subrun, and the card opens the record of that Subrun, also while the Subrun works (ADR 0103). | Subrun and AgentRun owners |
 | S9-REQ-003 | Settle the ToolCall of the parent Run in each case. The final answer of the Subrun is the result. A Subrun that ends with no final answer gives a fixed sentence, and the sentence gives the cause when the cause is a request that was too long. A cancellation of the parent Run cancels its Subrun in the same transaction. A pause stops the work of the Subrun. The next claim of the parent Run continues the same Subrun after a pause and after a lost lease. The Host does not infer a result from the end of a process. Mailbox messages, follow-up tasks, the interrupt of one child, Advisory joins, backpressure, seals, and late results are withdrawn (ADR 0103). | Subrun and retention owners |
 | S9-REQ-004 | Withdrawn by ADR 0103. Stage 9 delivers no proactive event work and no schedule work. | AgentRun owner |
@@ -207,8 +207,8 @@ nothing.
 | S9-REQ-006 | Withdrawn by ADR 0103 and by ADR 0096. Stage 9 delivers no model policy. | Model Gateway owner |
 
 **Author journey S9-JRN-001.** Ask for work with several steps, and see the
-plan list with the state of each step during the work and after it. Ask a
-question that needs the reading of earlier Chapters, and see the card of the
+plan list with the state of each step during the work, and only the results
+after it. Ask a question that needs the reading of earlier Chapters, and see the card of the
 Subrun. Open the card while the Subrun works, and see its record in the
 drawer from the right side. After the Subrun ends, see in the drawer the
 brief, the steps, and the answer with the Chapters that it comes from. Get
@@ -217,7 +217,7 @@ no card. Verify the editor remains independently usable.
 
 | ID | Mandatory evidence |
 | --- | --- |
-| S9-EVD-001 | The validation of a plan list, the newest accepted list in the Run read, the list in the panel during the work and after it, the unchanged list at the end of a Run with a step that is not `completed`, and the record of the live check of the plan list. |
+| S9-EVD-001 | The validation of a plan list, the newest accepted list in the Run read, the list in the panel during the work, no list in the panel after it, the unchanged list at the end of a Run with a step that is not `completed`, and the record of the live check of the plan list. |
 | S9-EVD-002 | The Tools of a Subrun, each of which its parent Run also has, the context of a Subrun, its own execution records, the settlement of the ToolCall of the parent Run in each case (a final answer, no final answer, a request of the Subrun that is too long, a refused call, a cancelled parent, a paused parent, and a lost lease), the two reads, the card and the record in the panel, also while the Subrun works, and the record of the live check of the Subrun. |
 | S9-EVD-003 | The limit of RunSteps in a decision request before the last 4 RunSteps, the sentences near the limit in the decision requests of each kind, the calls that the Host executes in the last RunStep of each kind, the limit of a Tool in its declaration and in its refusal sentence, and editor-regression evidence. |
 

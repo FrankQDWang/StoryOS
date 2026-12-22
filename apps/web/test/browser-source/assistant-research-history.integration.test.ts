@@ -65,7 +65,7 @@ function lines(section: Element | null) {
   return [...section?.querySelectorAll("p, li") ?? []].map(item => item.textContent);
 }
 
-it("keeps the sources, claims, and citations of an earlier research turn after a second research Run, and reads them once", async () => {
+it("keeps the call lines, claims, and citations of an earlier research turn after a second research Run, and reads them once", async () => {
   const first = synthesisRun("018f0000-0000-7001-8000-000000000f01", "018f0000-0000-7001-8000-000000000f02");
   const second = synthesisRun("018f0000-0000-7001-8000-000000000f03", "018f0000-0000-7001-8000-000000000f04");
   storeConversation(first, second.run_id, "f1");
@@ -100,16 +100,13 @@ it("keeps the sources, claims, and citations of an earlier research turn after a
       const history = () => panel.host.querySelector(`[data-assistant-history-run="${first.run_id}"]`);
       const shown = () => ({
         history: lines(history()),
-        historyUses: history()?.querySelectorAll("[data-assistant-use-research]").length,
         current: lines(panel.host.querySelector("[data-assistant-current-run]")),
-        currentUses: panel.host.querySelectorAll("[data-assistant-current-run] [data-assistant-use-research]").length,
       });
       const before = shown();
       await panel.rerender();
       await panel.remount();
       const researchReads = Object.fromEntries([...reads].filter(([path]) => path.includes("/research-")));
 
-      const source = `Liverpool tide table 1890（获取于 ${time.format(new Date("2026-11-10T03:00:00.000Z"))}）`;
       const cited = `[1] Liverpool tide table 1890（获取于 ${time.format(new Date("2026-11-11T03:00:00.000Z"))}）`;
       const runs = `/api/v1/projects/${PROJECT}/agent-runs`;
       const artifactPath = `/api/v1/projects/${PROJECT}/research-artifacts`;
@@ -118,8 +115,6 @@ it("keeps the sources, claims, and citations of an earlier research turn after a
           history: [
             "Check the tide tables of 1890.",
             RESEARCH_SYNTHESIS_SENTENCE,
-            source,
-            "https://example.org/port：无法获取（读取失败）",
             "可能已联网搜索，但没有收到结果：harbour log of 1890",
             "High water was at 10.42. The port log is not available.",
             "High water at Liverpool was at 10.42. [1]",
@@ -127,16 +122,13 @@ it("keeps the sources, claims, and citations of an earlier research turn after a
             cited,
             "[2] https://example.org/port：无法获取（读取失败）",
           ],
-          historyUses: 0,
           current: [
             "Check the ferry times of 1890.",
             RESEARCH_SYNTHESIS_SENTENCE,
-            source,
             "The ferry left after high water.",
             "The ferry left at 11.00. [1]",
             cited,
           ],
-          currentUses: 1,
         },
         after: before,
         researchReads: {
@@ -177,7 +169,7 @@ it("shows only the result sentence for an earlier research turn whose Artifact r
       const history = panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
       expect({
         history: lines(history),
-        research: history?.querySelectorAll("[data-assistant-research-sources], [data-assistant-research-artifact]").length,
+        research: history?.querySelectorAll("[data-assistant-unknown-calls], [data-assistant-research-artifact]").length,
       }).toEqual({
         history: ["Check the tide tables of 1890.", RESEARCH_SYNTHESIS_SENTENCE],
         research: 0,

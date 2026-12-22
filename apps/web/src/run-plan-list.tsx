@@ -1,5 +1,5 @@
 import type { PlanStepStatusInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { ShownRun } from "./assistant-run-outcome.ts";
+import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 
 /** The accessible name of the mark of each state of a step. */
 const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
@@ -9,13 +9,13 @@ const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
 };
 
 /**
- * The plan of a Run as the newest Run read gave it (ADR 0103): the complete list in the order of the steps,
- * with one mark for the state of each step. The shape of each mark comes from the style sheet, so the states differ
- * without colour alone, and the panel shows no other new text. The list has no control. A Run with no plan shows no
- * list.
+ * The plan of a Run that works, as the newest Run read gave it (ADR 0103): the complete list in the order of the
+ * steps, with one mark for the state of each step. The shape of each mark comes from the style sheet, so the states
+ * differ without colour alone, and the panel shows no other new text. The list has no control. A Run with no plan and a
+ * settled Run (ADR 0149) show no list.
  */
 export function RunPlanList({ run }: { run: ShownRun }) {
-  const steps = run.plan ?? [];
+  const steps = settledRun(run) ? [] : run.plan ?? [];
   // The style sheet removes the list markers, so Safari needs the list role to keep the list for VoiceOver.
   return steps.length === 0 ? null
     : <ol className="assistant-plan" role="list" data-assistant-plan="">
