@@ -4,6 +4,14 @@ An Assistant Run on the personal instance took 60 to 80 seconds, and the panel s
 
 On 2026-12-22 the author replaced the first form of the change texts, a box with a dashed border below the answer (issue 2547). The change texts are now in the work of the Run, as each other step (ADR 0143): the live line `正在写修改建议…`, closed at first, which a click opens to the texts, with no frame. The line goes in the Run read that gives the Proposal and the step `写了修改建议`, or that gives the refusal of the call.
 
+The Run Preview gives the change texts of each `propose_edit` call of the Model Attempt that is not resolved, in call order. The first rule gave only the texts of the newest call, so the text of the first of two calls went when the second one started and came back when the Decision refused the second one, as it always does.
+
+| State | One call | Two calls in one response |
+| --- | --- | --- |
+| The response streams | its texts | the texts of the first call, then the texts of the second call |
+| The Decision is stored, and the call waits | its texts, or none when the Decision refuses the call | the texts of the first call; the Decision refused the second one |
+| The call is settled or refused at the open | none: the read gives the Proposal and the step, or the refusal | none, as for one call |
+
 ## Considered options
 
 - Keep the box with the dashed border, which shows the text at once. Not selected: it is a second form for a step that works, and the text of a long change fills the panel.

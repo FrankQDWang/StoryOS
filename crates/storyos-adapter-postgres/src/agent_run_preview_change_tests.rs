@@ -515,14 +515,19 @@ async fn the_change_texts_of_a_call_that_the_open_refuses_go_in_the_read_of_its_
     assert_reads("e88", (Calls::MovedHead, Later::Plan), rows).await;
 }
 
-/// Case D: of two calls of one response, the second is refused, so the Run Preview gives the
-/// change texts of the first from the read of the refusal until the read of its Proposal.
+/// Case D: the Run Preview gives the change texts of each of two calls of one response, in call
+/// order (issue 2547). The Decision refuses the second call, so its texts go in that read, and the
+/// texts of the first call stay at their place until the read of its Proposal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_change_texts_of_two_calls_are_of_the_newest_call_that_is_not_resolved() {
+async fn the_change_texts_of_two_calls_stay_until_each_call_is_resolved() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let mut rows = vec![
-        ("absent", texts(SECOND), false),
+        (
+            "absent",
+            Some(vec![FIRST.to_owned(), SECOND.to_owned()]),
+            false,
+        ),
         ("tool_request", texts(FIRST), false),
         ("tool_request", None, true),
     ];

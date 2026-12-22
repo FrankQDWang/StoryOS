@@ -119,7 +119,8 @@ it("shows a change that the model writes as one closed live line after its Work 
       unexpected: workspace.server.unexpected }).toEqual({ controls: 0, busy: "true", rows: 0, unexpected: [] });
   });
 
-it("shows the texts of two calls of one response in one line, in the order of the read", async () => {
+// The Decision refuses the second change of one response, so its text goes, and the text of the first one stays.
+it("shows the texts of two calls of one response in one line, and keeps the first one until its step", async () => {
   const { give } = await sent();
   give({ run_preview: { change_texts: [CHANGE] } });
   await expect.poll(line).not.toBeNull();
@@ -127,6 +128,16 @@ it("shows the texts of two calls of one response in one line, in the order of th
   give({ run_preview: { change_texts: [CHANGE, SECOND] } });
 
   await expect.poll(work, PACED).toEqual([WRITING, [CHANGE, SECOND]]);
+  const first = turn().querySelector("[data-run-preview-change]");
+  const sampled = eachFrame(() => first!.isConnected && first!.textContent === CHANGE);
+  give({ decision: request(), run_preview: { change_texts: [CHANGE] } });
+  await expect.poll(work).toEqual([WRITING, [CHANGE]]);
+  await frames(3);
+  sampled.stop();
+  give({ timeline: [change(0x2)], run_preview: undefined, results: [proposal] });
+
+  await expect.poll(work).toEqual(["做了 1 步", PROCESSING]);
+  expect([...new Set(sampled.samples)]).toEqual([true]);
 });
 
 // The reads of the Worker: the text streams, the Decision is stored (the text stays), and the call settles with its
