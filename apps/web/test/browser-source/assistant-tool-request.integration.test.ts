@@ -35,10 +35,6 @@ it("shows one line for each research call of a function request, an earlier call
           { kind: "page_read", urls: ["https://e.org/log"], outcome: "unknown" },
         ] }, unknown_calls });
     }
-    if (path.endsWith(`/agent-runs/${RUN}/research-sources`)) {
-      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN, snapshots: [], gaps: [],
-        unknown_calls });
-    }
     throw new Error(`Unexpected request ${path}`);
   };
   const panel = openPanelHost();

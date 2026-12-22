@@ -4,7 +4,6 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import type { AgentRunResultInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "../../src/answer-text.tsx";
@@ -77,11 +76,6 @@ async function openPanel(runs: Run[], subrun?: object) {
     if (subrun !== undefined && route === `GET ${project}/subruns/${SUBRUN}`) return jsonResponse(subrun);
     for (const run of runs) {
       if (route === `GET ${project}/agent-runs/${run.run_id}`) return jsonResponse(run);
-      if (route === `GET ${project}/agent-runs/${run.run_id}/research-sources`) {
-        // The two reads give the same unknown calls (`stored_calls` of `agent_run_tool_uses.rs`).
-        return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: run.run_id, snapshots: [], gaps: [],
-          unknown_calls: run.unknown_calls ?? [] });
-      }
     }
     unexpected.push(route);
     throw new TypeError(`unexpected request ${route}`);

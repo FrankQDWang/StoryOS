@@ -106,18 +106,12 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
     ...!["completed", "refused", "cancelled"].includes(row.run.status) ? {} : { ended_at: "2026-11-10T03:01:12.000Z" } });
   const { timeline: _, results: __, started_at: ___, ended_at: ____, ...old } = run(historyId) as Record<string, unknown>;
   const earlier = row.stored ? { ...old, tool_uses: USES } : run(historyId);
-  const sources = { snapshots: [sourcesFixture.snapshots[0]!, { ...sourcesFixture.snapshots[0]!, title: null,
-    locator: "https://example.org/ferries" }], gaps: sourcesFixture.gaps, unknown_calls: row.unknownCalls ?? [] };
   const problem = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
-  const sourcesRead = (runId: string) => `GET ${P}/agent-runs/${runId}/research-sources`;
 
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.run = run(currentId);
-    server.sources = sources;
     server.routes.set(`GET ${P}/agent-runs/${historyId}`, problem);
-    server.routes.set(sourcesRead(historyId), () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: historyId, ...sources }));
     for (const runId of [currentId, historyId]) {
       server.routes.set(`GET ${P}/research-artifacts/${artifactOf(runId)}`, () => jsonResponse({ ...artifactFixture,
         project_scope: scope, artifact: { ...artifactFixture.artifact, research_artifact_id: artifactOf(runId),
@@ -137,8 +131,6 @@ it.each(ROWS)("shows the work, the plan, and the results of a Run that $name", a
     history: row.history && lines(`[data-assistant-history-run="${historyId}"]`) });
   const expected = { current: [QUESTION, ...row.current], history: row.history && [EARLIER_QUESTION, ...row.history] };
   await expect.poll(shown).toEqual(expected);
-  // The page has the pages that the Run read, and it still shows no line of them.
-  if (row.history !== undefined) await expect.poll(() => workspace.server.answered).toContain(sourcesRead(currentId));
   await frames(3);
   expect(shown()).toEqual(expected);
   // The buttons of the turn are its folds, its memory line, and its row: none of them sends a message for the author.

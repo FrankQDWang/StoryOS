@@ -3,7 +3,6 @@ import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import type {
   AgentRunResultInspect, ProseChangeLocationInspect, ToolCallInspect, UnknownResearchCallInspect,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -43,7 +42,8 @@ const QUERY = "harbour log of 1890";
 const unknownCalls = (first: number, query = QUERY) => unknownOf(query)
   .map((call, index): UnknownResearchCallInspect => ({ call, decision_id: REQUEST, tool_call_id: id(first + index),
     late_result: false }));
-const artifactOf = (runId: string) => runId.replace(/.{4}$/u, (tail) => `9${tail.slice(1)}`);
+/** The ID of the first or of the second Research Artifact of a Run. */
+const artifactOf = (runId: string, second = false) => runId.replace(/.{4}$/u, (tail) => `${second ? 8 : 9}${tail.slice(1)}`);
 
 /** The Decisions of the read, by the last request of the Run. */
 const decisions: Record<"calls" | "later" | "answer" | "proposal" | "synthesis" | "refused" | "none",
@@ -62,7 +62,7 @@ const decisions: Record<"calls" | "later" | "answer" | "proposal" | "synthesis" 
   refused: { kind: "execution_refused", capability: "destination_refused" },
   none: { kind: "absent" },
 };
-type Result = AgentRunResultInspect | "artifact";
+type Result = AgentRunResultInspect | "artifact" | "second artifact";
 type State = { status: ShownRun["status"]; decision: keyof typeof decisions;
   results?: Result[]; artifactRead?: "fails" };
 
@@ -73,41 +73,38 @@ function runOf(runId: string, { status, decision, results = [] }: State, unknown
   return { ...agentRunFixture, project_scope: scope, run_id: runId, status, unknown_calls,
     unknown_create_successor: { kind: "absent" },
     decision: last.kind === "research_synthesis" ? { ...last, ...artifact } : last,
-    results: results.map((result): AgentRunResultInspect => result === "artifact"
-      ? { kind: "research_artifact", decision_id: DECISION, ...artifact } : result) };
+    results: results.map((result): AgentRunResultInspect => typeof result !== "string" ? result
+      : result === "artifact" ? { kind: "research_artifact", decision_id: DECISION, ...artifact }
+      : { kind: "research_artifact", decision_id: id(0xc9e), research_artifact_id: artifactOf(runId, true) }) };
 }
 
 /** Opens the workspace with the Run and the history Run of `state`. Each row has its own Runs, because the page keeps
- * the source read of a Run. The history Run has the search `historyQuery`. */
+ * the Artifact read of a Run. The history Run has the search `historyQuery`. */
 async function openTurns(row: number, state: State, historyQuery = QUERY) {
   const current = runOf(id(0x1a00 + 2 * row), state, unknownCalls(0xd90));
   // The result text that the page keeps for the history turn.
   const result = resultText(current);
   const history = state.status === "claimed" ? undefined : runOf(id(0x1a01 + 2 * row), state, unknownCalls(0xda0, historyQuery));
   const runs = history === undefined ? [current] : [current, history];
-  // The sources read gives the unknown calls of the Run read (`stored_calls` of `agent_run_tool_uses.rs`).
-  const sourcesOf = (run: typeof current) => ({ snapshots: [], gaps: [], unknown_calls: run.unknown_calls });
   // The status of each answer to a read of the Artifact of a Run.
   const artifactAnswers = runs.map((): number[] => []);
   const workspace = await openWorkspace((server) => {
     server.assistance = true;
     server.run = current;
-    server.sources = sourcesOf(current);
     server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse({ ...proposalFixture, project_scope: scope,
       proposal: { ...proposalFixture.proposal, proposal_id: PROPOSAL,
         source: { ...proposalFixture.proposal.source, run_id: current.run_id, decision_id: proposal.decision_id } } }));
-    for (const [index, { run_id }] of runs.entries()) {
-      server.routes.set(`GET ${P}/research-artifacts/${artifactOf(run_id)}`, () => {
+    for (const [index, { run_id }] of runs.entries()) for (const second of [false, true]) {
+      const artifactId = artifactOf(run_id, second);
+      server.routes.set(`GET ${P}/research-artifacts/${artifactId}`, () => {
         const answered = state.artifactRead === "fails"
           ? jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not available." }, 404)
           : jsonResponse({ ...artifactFixture, project_scope: scope, artifact: { ...artifactFixture.artifact,
-            research_artifact_id: artifactOf(run_id), lineage: { ...artifactFixture.artifact.lineage, run_id } } });
+            research_artifact_id: artifactId, lineage: { ...artifactFixture.artifact.lineage, run_id } } });
         artifactAnswers[index]!.push(answered.status);
         return answered;
       });
     }
-    if (history !== undefined) server.routes.set(`GET ${P}/agent-runs/${history.run_id}/research-sources`,
-      () => jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: history.run_id, ...sourcesOf(history) }));
     seedProseRequest({ scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
       correlationId: id(0xcb0), idempotencyKey: id(0xcb1), snapshotId: id(0xcb2), runId: current.run_id,
       conversationId: agentRunFixture.conversation_id,
@@ -119,68 +116,65 @@ async function openTurns(row: number, state: State, historyQuery = QUERY) {
     ? "[data-assistant-current-run]" : `[data-assistant-history-run="${runId}"]`);
   const copies = (element: Element | null) => SENTENCES
     .map((sentence) => (element?.textContent ?? "").split(sentence).length - 1);
-  const reads = () => runs.map(({ run_id }) => workspace.server.requests
-    .filter((name) => name === `GET ${P}/agent-runs/${run_id}/research-sources`).length);
+  /** The requests for the research sources of a Run. The page sends none. */
+  const reads = () => workspace.server.requests.filter((name) => name.endsWith("/research-sources"));
   /** The text of each line of the list of the unknown calls of `element`. */
   const unknownLines = (element: Element | null) =>
     [...element?.querySelectorAll("[data-assistant-unknown-calls] li") ?? []].map((line) => line.textContent);
   return { workspace, runs, turn, copies, reads, artifactAnswers, unknownLines };
 }
 
-// [unknown search, unknown page read, failed call, Proposal] of the current turn and of the history turn, then the reads
-// of the research sources of each. No read gives a failed call of an earlier request, so only the rows whose last request
-// has the calls have its line. `artifact` is the status of the Artifact read of each turn.
+// [unknown search, unknown page read, failed call, Proposal] of the current turn and of the history turn. No read
+// gives a failed call of an earlier request, so only the rows whose last request has the calls have its line. `artifact`
+// is the status of the Artifact read of each turn.
 const BOTH = [1, 1, 0, 0], WITH_PROPOSAL = [1, 1, 0, 1], LAST = [1, 1, 1, 0], LAST_WITH_PROPOSAL = [1, 1, 1, 1];
 const CAPTURED = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" })
   .format(new Date("2026-11-11T03:00:00.000Z"));
-const ROWS: { name: string; state: State; turns: number[][]; reads: number[]; copied?: string; artifact?: number }[] = [
-  { name: "W1: works, last request", state: { status: "claimed", decision: "calls" }, turns: [LAST], reads: [0] },
-  { name: "W2: works, earlier request", state: { status: "claimed", decision: "later" }, turns: [BOTH], reads: [0] },
+const ROWS: { name: string; state: State; turns: number[][]; copied?: string; artifact?: number }[] = [
+  { name: "W1: works, last request", state: { status: "claimed", decision: "calls" }, turns: [LAST] },
+  { name: "W2: works, earlier request", state: { status: "claimed", decision: "later" }, turns: [BOTH] },
   { name: "W3: works, earlier request, Proposal", state: { status: "claimed", decision: "later", results: [proposal] },
-    turns: [WITH_PROPOSAL], reads: [0] },
-  { name: "C1: cancelled, last request", state: { status: "cancelled", decision: "calls" }, turns: [LAST, LAST],
-    reads: [1, 1] },
+    turns: [WITH_PROPOSAL] },
+  { name: "C1: cancelled, last request", state: { status: "cancelled", decision: "calls" }, turns: [LAST, LAST] },
   { name: "C2: cancelled, last request, Proposal", state: { status: "cancelled", decision: "calls", results: [proposal] },
-    turns: [LAST_WITH_PROPOSAL, LAST_WITH_PROPOSAL], reads: [1, 0], copied: PROPOSAL_SENTENCE },
-  { name: "C3: cancelled, earlier request", state: { status: "cancelled", decision: "later" }, turns: [BOTH, BOTH],
-    reads: [1, 1] },
+    turns: [LAST_WITH_PROPOSAL, LAST_WITH_PROPOSAL], copied: PROPOSAL_SENTENCE },
+  { name: "C3: cancelled, earlier request", state: { status: "cancelled", decision: "later" }, turns: [BOTH, BOTH] },
   { name: "C4: cancelled, earlier request, Proposal", state: { status: "cancelled", decision: "later",
-    results: [proposal] }, turns: [WITH_PROPOSAL, WITH_PROPOSAL], reads: [1, 0], copied: PROPOSAL_SENTENCE },
+    results: [proposal] }, turns: [WITH_PROPOSAL, WITH_PROPOSAL], copied: PROPOSAL_SENTENCE },
   { name: "D1: completed, answer", state: { status: "completed", decision: "answer", results: [answer] },
-    turns: [BOTH, BOTH], reads: [1, 0], copied: ANSWER },
+    turns: [BOTH, BOTH], copied: ANSWER },
   { name: "D2: completed, Proposal", state: { status: "completed", decision: "proposal", results: [proposal] },
-    turns: [WITH_PROPOSAL, WITH_PROPOSAL], reads: [1, 0], copied: PROPOSAL_SENTENCE },
+    turns: [WITH_PROPOSAL, WITH_PROPOSAL], copied: PROPOSAL_SENTENCE },
   { name: "D3: completed, Proposal and answer", state: { status: "completed", decision: "proposal",
-    results: [proposal, answer] }, turns: [WITH_PROPOSAL, WITH_PROPOSAL], reads: [1, 0],
+    results: [proposal, answer] }, turns: [WITH_PROPOSAL, WITH_PROPOSAL],
     copied: `${PROPOSAL_SENTENCE}\n\n${ANSWER}` },
   { name: "D4: completed, Artifact and answer", state: { status: "completed", decision: "synthesis",
-    results: ["artifact", answer] }, turns: [BOTH, BOTH], reads: [1, 1], artifact: 200, copied: [RESEARCH_SYNTHESIS_SENTENCE,
+    results: ["artifact", answer] }, turns: [BOTH, BOTH], artifact: 200, copied: [RESEARCH_SYNTHESIS_SENTENCE,
     "High water was at 10.42. The port log is not available.",
     "• High water at Liverpool was at 10.42. [1]\n• The port log could not be read. [2]",
     `• [1] Liverpool tide table 1890（获取于 ${CAPTURED}）\n• [2] https://example.org/port：无法获取（读取失败）`,
     ANSWER].join("\n\n") },
   { name: "D5: completed, Artifact read fails", state: { status: "completed", decision: "synthesis",
-    results: ["artifact", answer], artifactRead: "fails" }, turns: [BOTH, BOTH], reads: [1, 1], artifact: 404,
+    results: ["artifact", answer], artifactRead: "fails" }, turns: [BOTH, BOTH], artifact: 404,
     copied: `${RESEARCH_SYNTHESIS_SENTENCE}\n\n${ANSWER}` },
-  { name: "D6: completed, no result", state: { status: "completed", decision: "none" }, turns: [BOTH, BOTH],
-    reads: [1, 0] },
+  { name: "D6: completed, no result", state: { status: "completed", decision: "none" }, turns: [BOTH, BOTH] },
   { name: "D7: completed, Memory write", state: { status: "completed", decision: "none", results: [memory] },
-    turns: [BOTH, BOTH], reads: [1, 0] },
-  { name: "R1: refused", state: { status: "refused", decision: "refused" }, turns: [BOTH, BOTH], reads: [1, 0] },
+    turns: [BOTH, BOTH] },
+  { name: "R1: refused", state: { status: "refused", decision: "refused" }, turns: [BOTH, BOTH] },
   { name: "R2: refused, Memory write", state: { status: "refused", decision: "refused", results: [memory] },
-    turns: [BOTH, BOTH], reads: [1, 0] },
+    turns: [BOTH, BOTH] },
 ];
 
 it.each(ROWS.map((row, at) => ({ ...row, at })))("shows each research call with no result one time, $name",
-  async ({ at, state, turns, reads, copied, artifact }) => {
+  async ({ at, state, turns, copied, artifact }) => {
     const copies: string[] = [];
     const write = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => { copies.push(text); });
     try {
       const page = await openTurns(at, state);
-      const shown = () => ({ turns: page.runs.map(({ run_id }) => page.copies(page.turn(run_id))), reads: page.reads(),
+      const shown = () => ({ turns: page.runs.map(({ run_id }) => page.copies(page.turn(run_id))),
         artifactAnswers: page.artifactAnswers, artifacts: page.runs
           .map(({ run_id }) => page.turn(run_id)?.querySelectorAll("[data-assistant-research-artifact]").length) });
-      const expected = { turns, reads, artifactAnswers: turns.map(() => artifact === undefined ? [] : [artifact]),
+      const expected = { turns, artifactAnswers: turns.map(() => artifact === undefined ? [] : [artifact]),
         artifacts: turns.map(() => artifact === 200 ? 1 : 0) };
       await expect.poll(shown).toEqual(expected);
       for (const { run_id } of page.runs) {
@@ -188,12 +182,23 @@ it.each(ROWS.map((row, at) => ({ ...row, at })))("shows each research call with 
         if (button != null) await userEvent.click(button);
       }
 
-      expect({ ...shown(), copies, unexpected: page.workspace.server.unexpected }).toEqual({ ...expected,
-        copies: copied === undefined ? [] : [copied, copied], unexpected: [] });
+      expect({ ...shown(), copies, reads: page.reads(), unexpected: page.workspace.server.unexpected }).toEqual({ ...expected,
+        reads: [], copies: copied === undefined ? [] : [copied, copied], unexpected: [] });
     } finally {
       write.mockRestore();
     }
   });
+
+// A Run can have two Research Artifacts. The list goes with the first one.
+it("shows each research call with no result one time in a turn with two Research Artifacts", async () => {
+  const page = await openTurns(ROWS.length + 2, { status: "completed", decision: "synthesis",
+    results: ["artifact", "second artifact", answer] });
+  const shown = () => page.runs.map(({ run_id }) => ({ lines: page.unknownLines(page.turn(run_id)),
+    artifacts: page.turn(run_id)?.querySelectorAll("[data-assistant-research-artifact]").length }));
+
+  await expect.poll(shown).toEqual(page.runs.map(() => ({ lines: SENTENCES.slice(0, 2), artifacts: 2 })));
+  expect(page.workspace.server.unexpected).toEqual([]);
+});
 
 // The list keeps its place when the Run ends: below the sentence of the first Proposal, and above the text that grows.
 it("keeps the list of the unknown calls at its place when a Run with a Proposal ends", async () => {
@@ -213,7 +218,7 @@ it("keeps the list of the unknown calls at its place when a Run with a Proposal 
   const ended = { ...run!, status: "completed" as const, decision: decisions.proposal, results: [proposal, answer] };
   page.workspace.server.run = ended;
   watch.last.send(ended);
-  await expect.poll(page.reads).toEqual([1]);
+  await expect.poll(() => page.turn(run!.run_id)?.querySelector("[data-copy-answer]") ?? null).not.toBeNull();
 
   await expect.poll(place).toEqual(expected);
   expect({ same: list() === before, unexpected: page.workspace.server.unexpected }).toEqual({ same: true, unexpected: [] });
@@ -231,6 +236,6 @@ it("shows each research call with no result one time in the last turn of a new b
 
   await expect.poll(() => ({ history: page.turn(history), reads: page.reads(),
     last: page.unknownLines(page.workspace.root.querySelector("[data-assistant-current-run]")) }))
-    .toEqual({ history: null, reads: [1, 1], last: lines });
+    .toEqual({ history: null, reads: [], last: lines });
   expect(page.workspace.server.unexpected).toEqual([]);
 });

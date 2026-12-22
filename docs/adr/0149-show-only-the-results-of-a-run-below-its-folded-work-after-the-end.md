@@ -15,4 +15,4 @@ After a research Run on the personal instance, the turn showed the plan, a list 
 - The view follows the end of the plan. A plan that is higher than the view hides the text that grows: 12 steps of 100 characters are about 1480 px high.
 - The Run read and the stored record keep the plan of a settled Run, and the panel does not show it.
 - A page that StoryOS could not capture shows only when a claim of the Research Artifact cites it.
-- The line of a call that may have run is not a page that the Run read, and it stays (ADR 0086). The panel thus still reads the research sources of a settled Run.
+- The line of a call that may have run is not a page that the Run read, and it stays (ADR 0086). The Run read and the Conversation read give it (issue 2539), and the panel does not read the research sources of a Run.

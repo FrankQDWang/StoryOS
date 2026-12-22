@@ -512,12 +512,10 @@ it.each([
 
   expect({ atClick, left: branchState(panel) }).toEqual({
     // The branch point has no 重新生成 and no version switch in the view.
-    // "No request" is no command and no read that the view waits for. Each current turn reads its research sources
-    // one time, so a view at an earlier turn reads those of that turn, and nothing else.
     atClick: { turns, current: [answer], line: { text: "分自原对话", after: "current", origin: true }, rowShows: true,
       focused: true, row: { controls: ["复制", "从这里分出新对话"], counter: null },
       exits: { newConversation: true, history: true, origin: true, send: true },
-      requests: place === "history" ? [`GET ${P}/agent-runs/${EARLIER}/research-sources`] : [] },
+      requests: [] },
     left: { turns: [], current: null, line: null, rowShows: null, focused: false } });
 });
 

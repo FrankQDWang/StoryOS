@@ -8,7 +8,6 @@ import conversationFixture from "../../../../generated/golden-wire/storyos-publi
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
@@ -59,7 +58,6 @@ const RUNNING = run("eb1", B, "B first");
 const ALL_RUNS = [STORED, ...RUNS, PROSE];
 const runRoute = (stored: StoredRun) => `GET /agent-runs/${stored.runId}`;
 const [, , A3, C1] = RUNS.map(runRoute) as [string, string, string, string];
-const A3_SOURCES = `${A3}/research-sources`;
 const A_READ = `GET /conversations/${A}`;
 const [PROPOSAL_READ_1, PROPOSAL_READ_2] = [PROPOSAL_1, PROPOSAL_2]
   .map((proposalId) => `GET /proposals/${proposalId}`) as [string, string];
@@ -130,15 +128,12 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
         : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
       unknown_create_successor: { kind: "absent" } })) });
-  // The current exchange reads its research sources, as today. A Run with no research has empty lists.
-  const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
-    [`${runRoute(stored)}/research-sources`, () => jsonResponse({ ...sourcesFixture, project_scope: scope,
-      run_id: stored.runId, snapshots: [], gaps: [], unknown_calls: [] })]];
+  const current = (stored: StoredRun): [string, () => Response] => [runRoute(stored), () => runRead(stored)];
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
     "GET /assistance": () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
     "GET /skills": () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
-    ...Object.fromEntries(current(storedRun)),
+    ...Object.fromEntries([current(storedRun)]),
     "GET /conversations": () => jsonResponse({ ...listFixture, project_scope: scope, completeness: "complete",
       conversations: conversations.map((conversationId) => ({ conversation_id: conversationId, label: conversationId,
         first_run_created_at: "2026-11-27T09:00:00.000Z", newest_run_created_at: "2026-11-27T09:00:00.000Z",
@@ -146,7 +141,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     // Only the newest Run of an opened Conversation gets a Run read (ADR 0115).
     ...Object.fromEntries(conversations.flatMap((conversationId) => [
       [`GET /conversations/${conversationId}`, () => conversationRead(conversationId)],
-      ...current(runsOf(conversationId).at(-1)!)])),
+      current(runsOf(conversationId).at(-1)!)])),
     ...Object.fromEntries(conversations.includes(P) ? [PROPOSAL_1, PROPOSAL_2].map((proposalId) =>
       [`GET /proposals/${proposalId}`, () => proposalRead(proposalId)]) : []),
     ...storedRun === STORED_PROSE ? { [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1) } : {},
@@ -418,8 +413,8 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
-        // The panel reads the research of a Run after its end.
-        ...status === "claimed" ? { [`${A3}/research-sources`]: null }
+        // The panel reads the Research Artifact of a Run after its end.
+        ...status === "claimed" ? {}
           : { [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
             artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
               lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } } });
@@ -495,10 +490,10 @@ it("shows the groups and the time of the work of each row of an opened Conversat
 });
 
 it.each([
-  ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],
-  ["its Conversation read", "the later selection", [A_READ], [A3, A3_SOURCES]],
-  ["the Run read of its newest Run", "the earlier selection", [A3], [A3_SOURCES]],
-  ["the Run read of its newest Run", "the later selection", [A3], [A3_SOURCES]],
+  ["its Conversation read", "the earlier selection", [A_READ], [A3]],
+  ["its Conversation read", "the later selection", [A_READ], [A3]],
+  ["the Run read of its newest Run", "the earlier selection", [A3], []],
+  ["the Run read of its newest Run", "the later selection", [A3], []],
 ] as const)("keeps a later selection when the earlier one answers late at %s, and %s answers first",
   async (_, first, earlier, notSent) => {
     const panel = await openPanel({ conversations: [A, C],
@@ -553,10 +548,10 @@ const SEND = { "GET /manuscript/tree": () => jsonResponse({ ...treeFixture, proj
 "POST /agent-runs": () => jsonResponse({ code: "not_reached" }, 500) };
 
 it.each([
-  ["a failed Conversation read", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null, [A3_SOURCES]: null }, []],
+  ["a failed Conversation read", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null }, []],
   // The open reads only the newest Run (ADR 0115), so a failed Run read is the read of the newest Run.
-  ["a failed Run read", { [A3]: SERVICE_UNAVAILABLE, [A3_SOURCES]: null }, [A3]],
-  ["a Run read of another Conversation", { [A3]: OTHER_CONVERSATION, [A3_SOURCES]: null }, [A3]],
+  ["a failed Run read", { [A3]: SERVICE_UNAVAILABLE }, [A3]],
+  ["a Run read of another Conversation", { [A3]: OTHER_CONVERSATION }, [A3]],
 ] as const)("gives the sentence of today for %s, shows no Conversation, and the next message starts a new one",
   async (_, answers, late) => {
     // The coordinator decided on #1966 that a failed open sets the new Conversation choice.
@@ -585,7 +580,7 @@ const OPENING = "正在打开对话…";
 const UNREADABLE = "请求结果暂不可读取，请重新加载页面。";
 it.each([
   ["opened", {}, [OPENING, null]],
-  ["failed", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null, [A3_SOURCES]: null }, [OPENING, OPEN_FAILED]],
+  ["failed", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null }, [OPENING, OPEN_FAILED]],
 ] as const)("shows 正在打开对话… from the selection until the open is %s", async (_, answers, shown) => {
   const panel = await openPanel({ conversations: [A], answers });
   panel.hold(A_READ);
@@ -600,8 +595,7 @@ it.each([
 
 // The open clears the status line at its start, so the failure sentence of an earlier open does not show during it.
 it("shows 正在打开对话… over the failure sentence of an earlier open", async () => {
-  const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null,
-    [A3_SOURCES]: null } });
+  const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null } });
   await panel.select(A);
   await expect.poll(panel.status).toBe(OPEN_FAILED);
   panel.hold(`GET /conversations/${C}`);
@@ -619,7 +613,7 @@ it("shows 正在打开对话… over the failure sentence of an earlier open", a
 // sentence shows first until the messages of C show.
 it("shows 正在打开对话… over the failure sentence of a search that ended", async () => {
   const panel = await openPanel({ conversations: [C], searched: true, answers: {
-    [runRoute(STORED)]: null, [`${runRoute(STORED)}/research-sources`]: null,
+    [runRoute(STORED)]: null,
     "GET /activity": () => problem("resource_unavailable", 404) } });
   await expect.poll(panel.status).toBe(UNREADABLE);
   panel.hold(`GET /conversations/${C}`);
@@ -644,7 +638,7 @@ const pageEvent = (event: string) => act(async () => { globalThis.dispatchEvent(
 it.each([["a read that the page stopped", NO_ANSWER], ["an answer with a failure status", SERVICE_UNAVAILABLE]] as const)(
   "keeps and shows the stored request and gives no sentence for %s after the page starts to go away",
   async (_, answer) => {
-    const panel = await openPanel({ conversations: [A], answers: { [A3]: answer, [A3_SOURCES]: null } });
+    const panel = await openPanel({ conversations: [A], answers: { [A3]: answer } });
     const stored = panel.stored();
     panel.hold(A3);
     await panel.select(A);
@@ -664,7 +658,7 @@ it.each([["a read that the page stopped", NO_ANSWER], ["an answer with a failure
 // After `pagehide` and then `pageshow`, the page is there again, and #1966 applies to a failure of a new open.
 it("removes the stored request and gives the sentence of today when an open fails after the page came back",
   async () => {
-    const panel = await openPanel({ conversations: [A], answers: { [A3]: SERVICE_UNAVAILABLE, [A3_SOURCES]: null } });
+    const panel = await openPanel({ conversations: [A], answers: { [A3]: SERVICE_UNAVAILABLE } });
     await pageEvent("pagehide");
     await pageEvent("pageshow");
     panel.hold(A3);
@@ -677,7 +671,7 @@ it("removes the stored request and gives the sentence of today when an open fail
 
 // When the panel goes away during an open, the answers of the open change nothing.
 it("keeps the stored request when an open read fails after the panel goes away", async () => {
-  const panel = await openPanel({ conversations: [A], answers: { [A3]: NO_ANSWER, [A3_SOURCES]: null } });
+  const panel = await openPanel({ conversations: [A], answers: { [A3]: NO_ANSWER } });
   const stored = panel.stored();
   panel.hold(A3);
   await panel.select(A);
@@ -841,7 +835,7 @@ it("opens no Run Watch for the working newest Run of a Conversation that opened 
   async () => {
     let reads = 0;
     const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
-      [A3]: () => { reads += 1; return WORKING_A3(); }, [A3_SOURCES]: null } });
+      [A3]: () => { reads += 1; return WORKING_A3(); } } });
     panel.hold(A3);
     await panel.select(A);
     await pageEvent("pagehide");

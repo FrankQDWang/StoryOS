@@ -33,15 +33,14 @@ const nextTask = () => new Promise((resolve) => {
 });
 
 /**
- * A fake Server that serves only the reads of the panel: the assistance, the Skills, the research sources, the Run
- * from `run`, and the Run Watch that `watch` holds open. It records each other request in `unexpected` and throws.
+ * A fake Server that serves only the reads of the panel: the assistance, the Skills, the Run from `run`,
+ * and the Run Watch that `watch` holds open. It records each other request in `unexpected` and throws.
  */
 function fakeServer(run: () => Promise<Response>) {
   const watch = runWatchFake();
   const routes: Record<string, (init: RequestInit | undefined) => Promise<Response>> = {
     [`GET ${PREFIX}/assistance`]: async () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
     [`GET ${PREFIX}/skills`]: async () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
-    [`${RUN_READ}/research-sources`]: async () => jsonResponse({ code: "not_found" }, 404),
     [RUN_READ]: run,
     [WATCH]: async (init) => watch.answer(init),
   };

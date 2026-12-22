@@ -159,8 +159,6 @@ function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    // The panel reads the research sources of a settled Run. These tests are not about them.
-    if (name === `${RUN_READ}/research-sources`) return problem(404, "resource_unavailable")();
     const answer = queues[name]?.shift() ?? after[name];
     if (answer === undefined) {
       unexpected.push(name);

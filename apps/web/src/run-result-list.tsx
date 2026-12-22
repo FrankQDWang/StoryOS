@@ -68,14 +68,14 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
   onNavigate: ((destination: ProposalDestination) => void) | undefined;
 }) {
   const settled = settledRun(run);
-  const researched = results.some(result => result.kind === "research_artifact");
   const shown = results.filter((result): result is ShownResult => !memoryResult(result));
+  // The place of the list of the unknown calls: the first Research Artifact, else the first result.
+  const unknownPlace = Math.max(0, shown.findIndex((result) => result.kind === "research_artifact"));
   const callLines = settled && run.decision.kind === "tool_request" ? failedCallLines(run.decision.calls) : undefined;
   // A Run with only Memory writes and uses shows its Skills and its call lines below the memory line.
   const after = !settled || shown.length > 0 ? null : <>
     <SkillUseList run={run} catalog={catalog} />
-    {history ? <UnknownCallList run={run} />
-      : context === undefined ? null : <ResearchTurn context={context} run={run} />}
+    <UnknownCallList run={run} />
   </>;
   // The last answer of the current turn continues the pacing of the text that grew while the Run worked (ADR 0145).
   const paced = history ? -1 : shown.map((result) => result.kind).lastIndexOf("answer");
@@ -85,12 +85,9 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
       : <p className="assistant-result" data-assistant-result={history ? undefined : ""} data-answer-part="">
         {resultLine(result)}</p>}
     {settled && index === 0 ? <SkillUseList run={run} catalog={catalog} /> : null}
-    {context !== undefined
-      && (result.kind === "research_artifact" || (!history && !researched && index === 0))
-      ? <ResearchTurn context={context} run={run}
-        artifactId={result.kind === "research_artifact" ? result.research_artifact_id : undefined} />
-      : null}
-    {settled && history && !researched && index === 0 ? <UnknownCallList run={run} /> : null}
+    {index === unknownPlace ? <UnknownCallList run={run} /> : null}
+    {result.kind === "research_artifact" && context !== undefined
+      ? <ResearchTurn context={context} run={run} artifactId={result.research_artifact_id} /> : null}
     {result.kind === "proposal" ? <ProposalLocationLinks locations={result.locations} tree={tree}
       sourceChapterId={sourceChapterId} onNavigate={onNavigate} /> : null}
   </Fragment>)}

@@ -3,7 +3,6 @@ import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import type {
   GetAgentRunResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -26,7 +25,6 @@ const ROUTES = {
   skills: `GET ${project}/skills`,
   run: `GET ${project}/agent-runs/${RUN}`,
   watch: `GET ${project}/agent-runs/${RUN}/watch`,
-  sources: `GET ${project}/agent-runs/${RUN}/research-sources`,
 };
 
 type Read = Pick<GetAgentRunResponse, "status" | "decision"> & Partial<GetAgentRunResponse>;
@@ -64,8 +62,6 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === ROUTES.skills) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (route === ROUTES.sources) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN,
-      snapshots: [], gaps: [], unknown_calls: [] });
     if (route === ROUTES.watch) return watch.answer(init);
     if (route === ROUTES.run && requested < reads.length) {
       const read = requested;

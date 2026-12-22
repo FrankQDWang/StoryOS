@@ -11,7 +11,7 @@ import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const project = `/api/v1/projects/${PROJECT}`;
-// Each render has its own Run, because the panel reads the research sources of a Run one time only.
+// Each render has its own Run.
 const RUNS = ["0f51", "0f59", "0f5a"].map(suffix => `018f0000-0000-7001-8000-00000000${suffix}`);
 const ANSWER = "第三章第一段已改好。";
 const answer = { kind: "answer", decision_id: "018f0000-0000-7001-8000-000000000f53", text: ANSWER };
@@ -151,8 +151,7 @@ it("replaces the list with the plan of a later event and sends no other request"
   }
 
   const sequence = (run: string) => [`GET ${project}/assistance`, `GET ${project}/skills`,
-    `GET ${project}/agent-runs/${run}`, `GET ${project}/agent-runs/${run}/watch`,
-    `GET ${project}/agent-runs/${run}/research-sources`];
+    `GET ${project}/agent-runs/${run}`, `GET ${project}/agent-runs/${run}/watch`];
   expect([lists, withPlan.requests, noPlan.requests, withPlan.unexpected, noPlan.unexpected, withPlan.watch.open,
     noPlan.watch.open]).toEqual([[expectedPlan(first), expectedPlan(MIXED), [], 0], sequence(RUNS[1]!),
     sequence(RUNS[2]!), [], [], 0, 0]);

@@ -963,7 +963,7 @@ it.each([
   // the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
-    { anyOrder: [openProposals(CHAPTER_B), proposal, `${run}/research-sources`] },
+    { anyOrder: [openProposals(CHAPTER_B), proposal] },
     ...(saved ? [[CHALLENGE, AUTHOR_EDITS], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY,
       CHALLENGE, AUTHOR_EDITS, openProposals(CHAPTER_B), ACTIVITY,
       `GET ${P}/manuscript/statistics`] }] : []));
@@ -2422,8 +2422,7 @@ it("keeps the editor of Chapter A read-only when the command back to it applied 
 const OPEN_REQUESTS = ["GET /api/v1/protocol", `GET ${P}`, "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`,
   CHALLENGE, `POST ${P}/editor-sessions`, openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`,
   `GET ${P}/manuscript/tree`, ACTIVITY, `GET ${P}/manuscript/statistics`];
-const RUN_REQUESTS = [`GET ${P}/agent-runs/${RUN}`, openProposals(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`,
-  `GET ${P}/agent-runs/${RUN}/research-sources`];
+const RUN_REQUESTS = [`GET ${P}/agent-runs/${RUN}`, openProposals(CHAPTER), `GET ${P}/proposals/${PROPOSAL}`];
 /** The reads of `copy(chapterId)`. */
 const copyReads = (chapterId: string) => [`GET ${P}/chapters/${chapterId}`, openProposals(chapterId)];
 
