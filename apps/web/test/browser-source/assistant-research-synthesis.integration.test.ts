@@ -1,18 +1,13 @@
-import { act, createElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import type { SourceGapReason } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
-import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
-import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
-import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { researchArtifactLines } from "../../src/assistant-run-outcome.ts";
-import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { seedProseRequest } from "./assistant-panel-harness.ts";
+import { P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const RUN = artifactFixture.artifact.lineage.run_id;
-const CONVERSATION = agentRunFixture.conversation_id;
 const ARTIFACT = artifactFixture.artifact.research_artifact_id;
 const PREDECESSOR = "018f0000-0000-7001-8000-000000000e95";
 
@@ -33,60 +28,32 @@ const recovered = {
     advances_predecessor_continuation: false, reuses_changed_context: false },
 };
 
-// Each request that the fake does not serve. The cleanup asserts that it stays empty.
-const unexpected: string[] = [];
-let cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  for (const step of cleanup.reverse()) await step();
-  cleanup = [];
-  localStorage.clear();
-  expect(unexpected.splice(0)).toEqual([]);
-});
+useArrivalWorkspace();
 
 /**
- * Opens the panel on a fake Server with a completed Run whose result is the research synthesis. `recovery` adds the
- * getAgentRun facts of a recovered synthesis.
+ * Opens the workspace with a completed Run whose result is the research synthesis. `recovery` adds the getAgentRun
+ * facts of a recovered synthesis.
  */
 async function openSynthesis(recovery: object) {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
-  seedProseRequest({
-    scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
-    correlationId: "018f0000-0000-7001-8000-000000000e92", idempotencyKey: "018f0000-0000-7001-8000-000000000e93",
-    snapshotId: "018f0000-0000-7001-8000-000000000e94", runId: RUN, conversationId: CONVERSATION,
+  const { decision_id } = artifactFixture.artifact.lineage;
+  const { root } = await openWorkspace((server) => {
+    server.assistance = true;
+    server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
+      decision: { kind: "research_synthesis", decision_id, selected: true, research_artifact_id: ARTIFACT,
+        continuation: { kind: "absent" } },
+      results: [{ kind: "research_artifact", decision_id, research_artifact_id: ARTIFACT }], ...recovery };
+    server.routes.set(`GET ${P}/research-artifacts/${ARTIFACT}`, () =>
+      jsonResponse({ ...artifactFixture, project_scope: scope }));
+    seedProseRequest({
+      scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
+      correlationId: "018f0000-0000-7001-8000-000000000e92", idempotencyKey: "018f0000-0000-7001-8000-000000000e93",
+      snapshotId: "018f0000-0000-7001-8000-000000000e94", runId: RUN, conversationId: agentRunFixture.conversation_id,
+    });
   });
-  const project = `/api/v1/projects/${PROJECT}`;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const route = `${init?.method ?? "GET"} ${path}`;
-    if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (route === `GET ${project}/agent-runs/${RUN}`) {
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
-        decision: { kind: "research_synthesis", decision_id: artifactFixture.artifact.lineage.decision_id,
-          selected: true, research_artifact_id: ARTIFACT, continuation: { kind: "absent" } },
-        results: [{ kind: "research_artifact", decision_id: artifactFixture.artifact.lineage.decision_id,
-          research_artifact_id: ARTIFACT }], ...recovery });
-    }
-    if (route === `GET ${project}/agent-runs/${RUN}/research-sources`) {
-      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN, snapshots: [], gaps: [],
-        unknown_calls: [] });
-    }
-    if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
-    if (route === `GET ${project}/research-artifacts/${ARTIFACT}`) {
-      return jsonResponse({ ...artifactFixture, project_scope: scope });
-    }
-    unexpected.push(route);
-    throw new Error(`Unexpected request ${route}`);
-  };
-  const panel = openPanelHost();
-  cleanup.push(() => panel.close());
-  await act(async () => {
-    panel.root.render(createElement(WritingAssistantPanel, {
-      collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-    }));
-  });
-  for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  return panel.host;
+  const panel = root.querySelector<HTMLElement>("[data-writing-assistant]")!;
+  await expect.poll(() => panel.querySelector("[data-assistant-research-artifact] li")).not.toBeNull();
+  return panel;
 }
 
 it.each([
