@@ -79,8 +79,8 @@ function SourcesLine({ step, text, open, onToggle }: { step: WorkStep; text: str
 /**
  * The selector of the control `element` of the work in the next render: the line of its group, a step with sources, a
  * link of a source by its step and its place, or a Subrun line. When the groups of a Run join at its end, a group after
- * the first is a new element. The line of the change that the model writes goes when its call settles, and then the
- * last group has its step. When the selector finds more than one control, the last one is the control.
+ * the first is a new element. The line of the change that the model writes goes when its call is resolved, and then the
+ * line of the last group is the control, if the work has a group. When the selector finds more than one control, the last one is the control.
  */
 function controlOf(element: HTMLElement): string | undefined {
   const sources = element.closest<HTMLElement>("[data-sources-of]");
