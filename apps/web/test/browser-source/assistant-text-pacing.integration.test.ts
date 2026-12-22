@@ -4,7 +4,7 @@ import { updateReducedMotion } from "../support/browser-command-client.ts";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import { P, RUN, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { sendMessage, view } from "./assistant-workspace.ts";
-import { frameEnd } from "./frames.ts";
+import { frameEnd, frames } from "./frames.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // ADR 0145: the text of a working Run shows at a constant rate, fades in, and the view follows it smoothly. Each test
@@ -76,9 +76,15 @@ function arrivals(length: number) {
 const answer = () => document.querySelector("[data-assistant-current-run] .assistant-answer");
 const until = (at: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, at - performance.now())));
 
-/** One sample in each animation frame: the answer text, the place of the view, and its distance to the end. */
-function sampleFrames() {
-  const frames: Array<{ at: number; text: string; top: number; lag: number; busy: boolean; settled: boolean }> = [];
+type Frame = { at: number; text: string; top: number; lag: number; busy: boolean; settled: boolean };
+
+/**
+ * One sample in each animation frame: the answer text, the place of the view, and its distance to the end. The main
+ * thread is busy for 110 ms from the first sample for which `late` is true, so the next frame is late.
+ */
+function sampleFrames(late?: (frame: Frame) => boolean) {
+  const frames: Frame[] = [];
+  let lateFrom = -1;
   let sampling = true;
   const sample = (at: number) => {
     if (!sampling) return;
@@ -86,11 +92,42 @@ function sampleFrames() {
     frames.push({ at, text: answer()?.textContent ?? "", top: panel.scrollTop,
       lag: panel.scrollHeight - panel.clientHeight - panel.scrollTop, busy: answer()?.getAttribute("aria-busy") === "true",
       settled: answer()?.hasAttribute("data-assistant-result") === true });
+    if (lateFrom < 0 && late?.(frames.at(-1)!) === true) {
+      lateFrom = frames.length - 1;
+      for (const end = performance.now() + 110; performance.now() < end;);
+    }
     if (sampling) requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
-  return { frames, stop: () => { sampling = false; } };
+  return { frames, stop: () => { sampling = false; },
+    /** The length of the late frame and the characters that it released, or 0 with no such frame. */
+    late: () => {
+      const [before, frame, after] = lateFrom < 0 ? [] : frames.slice(lateFrom);
+      return before === undefined || frame === undefined ? { ms: 0, chars: 0 }
+        : { ms: frame.at - before.at, chars: (after ?? frame).text.length - frame.text.length };
+    } };
 }
+
+/**
+ * The largest steps of the text and of the view for each 25 ms, and the frames around the largest step of the text. A
+ * sample has the release of the frame before it, so the length of that frame divides it (issue 2549). The first pair has
+ * no such frame, so its release counts as one of 25 ms.
+ */
+function releaseMeasure(frames: readonly Frame[]) {
+  const pairs = frames.slice(1).map((frame, at) => ({ frame, before: frames[at]!,
+    units: at === 0 ? 1 : Math.max(1, (frames[at]!.at - frames[at - 1]!.at) / 25) }));
+  const steps = pairs.map(({ frame, before, units }) => (frame.text.length - before.text.length) / units);
+  const moves = pairs.map(({ frame, before, units }) => Math.abs(frame.top - before.top) / units);
+  const largest = steps.indexOf(Math.max(...steps)) + 1;
+  return { maxCharsFor25Ms: Math.max(...steps), maxViewMoveFor25Ms: Math.max(...moves),
+    // The time, the length of the text, and the place of the view.
+    around: frames.slice(Math.max(0, largest - 5), largest + 4)
+      .map((frame) => [frame.at - frames[0]!.at, frame.text.length, frame.top]) };
+}
+
+/** The numbers of `measure` for the log of a failure, with one decimal. */
+const printed = (measure: object) =>
+  JSON.stringify(measure, (_, value: unknown) => typeof value === "number" ? Math.round(value * 10) / 10 : value);
 
 /** The Run read of a Run that ended with `text`. */
 const settled = (text: string) => ({ status: "completed", decision: advisory(text), run_preview: undefined,
@@ -114,52 +151,81 @@ it("releases the text at a constant rate, follows it smoothly, shows no source m
   const { workspace, give } = await sendMessage();
   const sampled = sampleFrames();
   const start = performance.now();
-  for (const read of arrivals(TEXT.length)) {
-    await until(start + read.at);
-    give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
+  let endAt = 0;
+  try {
+    for (const read of arrivals(TEXT.length)) {
+      await until(start + read.at);
+      give({ run_preview: { answer_text: TEXT.slice(0, read.length) } });
+    }
+    // The Run ends at its last text, as the Server ends it: the settled Run has no preview.
+    endAt = performance.now();
+    give(settled(TEXT));
+    await expect.poll(() => answer()?.hasAttribute("data-assistant-result") === true
+      && answer()!.querySelector(".answer-ink") === null && view().scrollTop >= view().scrollHeight
+      - view().clientHeight - 1, { timeout: 5000 }).toBe(true);
+    for (let frame = 0; frame < 10; frame++) await frameEnd();
+  } finally {
+    sampled.stop();
   }
-  // The Run ends at its last text, as the Server ends it: the settled Run has no preview.
-  const endAt = performance.now();
-  give(settled(TEXT));
-  await expect.poll(() => answer()?.hasAttribute("data-assistant-result") === true
-    && answer()!.querySelector(".answer-ink") === null && view().scrollTop >= view().scrollHeight
-    - view().clientHeight - 1).toBe(true);
-  for (let frame = 0; frame < 10; frame++) await frameEnd();
-  sampled.stop();
 
   const { frames } = sampled;
+  const complete = frames.findIndex((frame) => frame.at >= endAt && frame.text === VISIBLE);
+  expect(complete, `The text was never complete: ${printed(releaseMeasure(frames))}`).toBeGreaterThan(0);
   const first = frames.findIndex((frame) => frame.text.length > 0);
   const last = frames.findIndex((frame) => frame.text === VISIBLE);
   const stream = frames.slice(first, last + 1);
   const changes = stream.filter((frame, at) => at > 0 && frame.text !== stream[at - 1]!.text).map((frame) => frame.at);
   const gaps = changes.slice(1).map((at, index) => at - changes[index]!);
-  // Each frame is in the limits: 3 characters and 40 px for each 25 ms of the frame.
-  const pairs = frames.slice(1).map((frame, at) => ({ frame, before: frames[at]!,
-    units: Math.max(1, (frame.at - frames[at]!.at) / 25) }));
-  const steps = pairs.map(({ frame, before, units }) => (frame.text.length - before.text.length) / units);
-  const moves = pairs.map(({ frame, before, units }) => Math.abs(frame.top - before.top) / units);
   const working = frames.filter((frame) => !frame.settled);
+  const settledAt = frames[working.length]!.at;
   const measure = {
     framesWithNewTextPct: Math.round(100 * changes.length / stream.length),
     gapP90Ms: Math.round(quantile(gaps, 0.9)),
     gapMaxMs: Math.round(Math.max(...gaps)),
-    maxCharsFor25Ms: Math.round(Math.max(...steps) * 10) / 10,
-    maxViewMoveFor25Ms: Math.round(Math.max(...moves) * 10) / 10,
+    ...releaseMeasure(frames),
     framesNotAStartOfTheText: frames.filter((frame) => !VISIBLE.startsWith(frame.text)).length,
     maxLagPx: Math.round(Math.max(...working.map((frame) => frame.lag))),
-    // The sampler starts first, so the sample of a frame reads the page that the frame before painted.
-    endMs: Math.round(Math.max(0, frames[frames.findIndex((frame) => frame.at >= endAt && frame.text === VISIBLE) - 1]!.at
-      - endAt)),
+    endMs: Math.max(0, frames[complete - 1]!.at - endAt),
+    // The page counts the 400 ms from its commit of the settled Run, and a late frame shows the rest late.
+    framesWithARestAfter400Ms: frames.filter((frame, at) => at > 0 && frames[at - 1]!.at >= settledAt + 400
+      && frame.text !== VISIBLE).length,
     busy: [working.every((frame) => frame.text === "" || frame.busy), frames.at(-1)!.busy],
-    frameMedianMs: Math.round(quantile(pairs.map(({ frame, before }) => frame.at - before.at), 0.5) * 10) / 10,
+    frameMedianMs: quantile(frames.slice(1).map((frame, at) => frame.at - frames[at]!.at), 0.5),
   };
 
   expect({ chars: measure.maxCharsFor25Ms <= 3, moves: measure.maxViewMoveFor25Ms <= 40,
     marks: measure.framesNotAStartOfTheText,
     // The free space below the newest line is 56 px, so the newest line is not cut.
-    cut: measure.maxLagPx <= 56, end: measure.endMs <= 400, busy: measure.busy, unexpected: workspace.server.unexpected,
-    measure }).toEqual({ chars: true, moves: true, marks: 0, cut: true, end: true, busy: [true, false], unexpected: [],
-    measure });
+    cut: measure.maxLagPx <= 56, rest: measure.framesWithARestAfter400Ms, busy: measure.busy,
+    unexpected: workspace.server.unexpected }, printed(measure)).toEqual({ chars: true, moves: true, marks: 0, cut: true,
+    rest: 0, busy: [true, false], unexpected: [] });
+});
+
+// The author sees no jump at a long frame. The text is long enough that a doubled release is over the limit (issue 2549).
+it.each([
+  ["while the text grows", (frame: Frame) => frame.text.length >= 10],
+  ["just after the end of the Run", (frame: Frame) => frame.settled],
+] as const)("releases no more than 3 characters for each 25 ms at a frame of 100 ms %s", async (place, late) => {
+  const { workspace, give } = await sendMessage();
+  const text = "这".repeat(50);
+  const shown = () => answer()?.textContent?.length ?? 0;
+  const sampled = sampleFrames(late);
+  try {
+    give({ run_preview: { answer_text: text } });
+    if (place === "just after the end of the Run") {
+      await expect.poll(shown, { interval: 1, timeout: 5000 }).toBeGreaterThanOrEqual(30);
+      give(settled(text));
+    }
+    await expect.poll(shown, { timeout: 5000 }).toBe(50);
+    // The sample of the last release is in the next frame.
+    await frames(2);
+  } finally {
+    sampled.stop();
+  }
+
+  const measure = { late: sampled.late(), ...releaseMeasure(sampled.frames) };
+  expect({ late: measure.late.ms >= 90, chars: measure.maxCharsFor25Ms <= 3, unexpected: workspace.server.unexpected },
+    printed(measure)).toEqual({ late: true, chars: true, unexpected: [] });
 });
 
 it("continues the fade of the newest characters in the settled answer", async () => {
