@@ -572,17 +572,17 @@ function firstLineKey(view: EditorView, event: KeyboardEvent, refuse?: (blockIds
   return true;
 }
 
-/**
- * True while a button of a candidate card has the focus: the editor then takes no input, and the button acts as a button
- * outside the manuscript (issue 2553). The target of the event does not tell it: with a selection in the text, the
- * browser gives a paste and a cut to the selected text.
- */
+// The focus decides, and not the target of the event: with a selection in the text, Chrome gives a paste and a cut to the
+// selected text.
 export function cardButtonFocused(dom: HTMLElement): boolean {
   const active = dom.ownerDocument.activeElement;
   return active !== null && dom.contains(active) && active.closest(".proposal-actions button") !== null;
 }
 
-/** Keeps a paste, a cut, or a text input from the editor and from the text while a button of a card has the focus. */
+// Author Undo and the two Redo keys are not an input of the text (ADR 0125).
+const undoKey = keydownHandler({ "Mod-z": () => true, "Shift-Mod-z": () => true, "Mod-y": () => true });
+const selectAllKey = keydownHandler({ "Mod-a": () => true });
+
 function keptFromText(view: EditorView, event: Event): boolean {
   if (!cardButtonFocused(view.dom)) return false;
   event.preventDefault();
@@ -654,10 +654,10 @@ export function storyosEditorProps(blockId: string, refuse?: (blockIds: string[]
       return true;
     },
     handleDOMEvents: {
-      // The browser keeps its action for a key on a button of a card, but ⌘A gives the focus to the text.
-      keydown: (view: EditorView, event: Event) => {
-        if (!cardButtonFocused(view.dom)) return false;
-        if (event instanceof KeyboardEvent && keydownHandler({ "Mod-a": () => true })(view, event)) event.preventDefault();
+      keydown: (view: EditorView, event: KeyboardEvent) => {
+        if (!cardButtonFocused(view.dom) || undoKey(view, event)) return false;
+        // The select-all of the browser can give the focus to the text.
+        if (selectAllKey(view, event)) event.preventDefault();
         return true;
       },
       keypress: (view: EditorView) => cardButtonFocused(view.dom),

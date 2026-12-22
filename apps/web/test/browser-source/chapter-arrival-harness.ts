@@ -10,6 +10,7 @@ import createChapterFixture from "../../../../generated/golden-wire/storyos-publ
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
+import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import undoFixture from "../../../../generated/golden-wire/storyos-public-release-1/undo-latest-author-action.json";
 import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import type { AgentRunStatus, FirstLine } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -889,6 +890,20 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
 
 export const RUN = "018f0000-0000-7001-8000-000000000c81";
 // A change location of a Run in Chapter C. Its result then has a return to Chapter C.
+/** The one open suggestion of Chapter A: a replacement of its Block. */
+export function suggestBlockEdit(server: ReturnType<typeof arrivalServer>["server"]) {
+  const revision = "018f0000-0000-7001-8000-000000000474";
+  server.lists[CHAPTER] = revision;
+  const { project_scope: { project_id: fixtureProject }, proposal } = proposalFixture;
+  const answer = JSON.stringify({ ...proposalFixture,
+    proposal: { ...proposal, proposal_id: PROPOSAL, revision_id: revision, chapter_id: CHAPTER,
+      manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
+      source: { kind: "agent_run_decision", run_id: "018f0000-0000-7001-8000-000000000472",
+        decision_id: "018f0000-0000-7001-8000-000000000473" },
+      operations: proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) } })
+    .replaceAll(fixtureProject, PROJECT);
+  server.routes.set(`GET ${P}/proposals/${PROPOSAL}`, () => jsonResponse(JSON.parse(answer)));
+}
 export const RETURN_C = { chapter_id: CHAPTER_C, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: "018f0000-0000-7001-8000-000000000806", candidate_text: "Gamma two.",
   explanation: "Keep the voice.", current: null, outcome: { kind: "opened", proposal_id: PROPOSAL,
