@@ -91,4 +91,8 @@ pub enum ToolUseInspect {
         state: ToolUseStateInspect,
         urls: Vec<String>,
     },
+    /// A `propose_edit` call. It is `done` only when it opened or revised a Proposal.
+    ChangeProposal { state: ToolUseStateInspect },
+    /// A `submit_research` call. It is `done` only when it recorded a Research Artifact.
+    ResearchResult { state: ToolUseStateInspect },
 }

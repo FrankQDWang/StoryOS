@@ -104,7 +104,7 @@ fn uses(calls: &[Call]) -> Vec<ToolUse> {
 /// The calls of each Tool of a Tool Use, first dispatched and then settled with the result of a
 /// real call. A dispatched call has no result yet.
 fn each_tool(results: &Results) -> Vec<Call> {
-    let tools: [(&str, Value, Option<&String>); 8] = [
+    let tools: [(&str, Value, Option<&String>); 10] = [
         (
             READ_CHAPTER_TOOL_SPEC.revision,
             json!({"chapter": 1, "first_block": null, "last_block": null}),
@@ -145,6 +145,9 @@ fn each_tool(results: &Results) -> Vec<Call> {
             json!({"urls": ["https://example.org/a"]}),
             None,
         ),
+        // The read gives no arguments of these two calls (`reads_arguments`).
+        (PROPOSE_EDIT_TOOL_SPEC.revision, Value::Null, None),
+        (SUBMIT_RESEARCH_TOOL_SPEC.revision, Value::Null, None),
     ];
     let mut calls = Vec::new();
     for (revision, arguments, result) in tools {
@@ -251,6 +254,10 @@ fn each_dispatched_call_works_and_each_settled_call_is_done_in_call_order() {
                     state: done,
                     urls: vec!["https://example.org/a".to_owned()]
                 },
+                ToolUse::ChangeProposal { state: working },
+                ToolUse::ChangeProposal { state: done },
+                ToolUse::ResearchResult { state: working },
+                ToolUse::ResearchResult { state: done },
                 ToolUse::ChapterRead {
                     state: done,
                     number: 1,
@@ -315,7 +322,8 @@ fn a_done_web_search_gives_the_sources_of_its_stored_call() {
 #[test]
 fn a_call_in_another_state_or_of_another_tool_or_with_no_facts_gives_no_tool_use() {
     let results = results();
-    let read = each_tool(&results).swap_remove(1);
+    let each = each_tool(&results);
+    let [read, change, research] = [1, 17, 19].map(|at: usize| &each[at]);
     let others = [
         ToolCallState::Pending,
         ToolCallState::Refused,
@@ -323,8 +331,9 @@ fn a_call_in_another_state_or_of_another_tool_or_with_no_facts_gives_no_tool_use
         ToolCallState::Unknown,
         ToolCallState::AwaitingApproval,
     ];
-    let mut calls: Vec<Call> = (others.iter())
-        .map(|state| (read.0, *state, read.2.clone(), read.3.clone()))
+    let mut calls: Vec<Call> = [read, change, research]
+        .iter()
+        .flat_map(|call| others.map(|state| (call.0, state, call.2.clone(), call.3.clone())))
         .collect();
     let tools = [
         (FINISH_TOOL_SPEC.revision, json!({"answer": "好。"})),
@@ -342,8 +351,7 @@ fn a_call_in_another_state_or_of_another_tool_or_with_no_facts_gives_no_tool_use
             calls.push((revision, state, arguments.clone(), Some(String::new())));
         }
     }
-    let tools = each_tool(&results);
-    for tool in [&tools[1], &tools[3], &tools[5], &tools[7]] {
+    for tool in [&each[1], &each[3], &each[5], &each[7]] {
         calls.push((tool.0, tool.1, tool.2.clone(), Some("没有头。".to_owned())));
     }
 

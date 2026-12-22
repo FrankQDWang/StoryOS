@@ -69,6 +69,19 @@ test("the Run read gives each result in the order in which the model made them",
       .filter((source) => source.kind === "search_result")
       .map((source) => ({ url: source.locator, ...(source.title === null ? {} : { title: source.title }) })));
 
+    // The calls that recorded the Artifact and made the Proposal are done steps at the places of their calls (issue 2547).
+    const calls = (await queryPostgres(`
+      SELECT string_agg(tool_call_id::text || ' ' || function_name, ',' ORDER BY decision_position, call_position)
+        FROM storyos.tool_calls WHERE run_id = '${created.effect.run_id}'::uuid AND function_name <> 'finish'`)).split(",");
+    const kinds: Record<string, string> = { web_search: "web_search", submit_research: "research_result",
+      propose_edit: "change_proposal" };
+    assert.deepEqual(calls.map((call) => call.split(" ")[1]), ["web_search", "submit_research", "propose_edit"]);
+    assert.deepEqual((run.timeline ?? []).map((item) => item.kind === "tool_use"
+      ? [item.tool_call_id, item.tool_use.kind, item.tool_use.state] : item.kind),
+    calls.map((call) => [call.split(" ")[0], kinds[call.split(" ")[1] ?? ""], "done"]));
+    assert.deepEqual((run.timeline ?? []).slice(1).map((item) => item.kind === "tool_use" ? item.tool_use : item.kind),
+      [{ kind: "research_result", state: "done" }, { kind: "change_proposal", state: "done" }]);
+
     // A read of one Model Attempt gives the Decision of its RunStep and no results of the Run. The last RunStep made
     // the Proposal and the `finish` call, so its Decision is the tool request.
     const last = await inspectRun(started.baseUrl, prepared, created.effect.run_id,

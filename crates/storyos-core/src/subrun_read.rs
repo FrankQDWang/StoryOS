@@ -102,7 +102,9 @@ fn call_step(call: &StoredManuscriptCall<'_>) -> Option<SubrunStep> {
         | ToolUse::MemorySearch { .. }
         | ToolUse::SkillLoad { .. }
         | ToolUse::WebSearch { .. }
-        | ToolUse::WebFetch { .. } => None,
+        | ToolUse::WebFetch { .. }
+        | ToolUse::ChangeProposal { .. }
+        | ToolUse::ResearchResult { .. } => None,
     }
 }
 

@@ -62,10 +62,10 @@ fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<R
     })
 }
 
-/// ADR 0109: the change texts of the newest `propose_edit` call. No reasoning summary, no
+/// ADR 0109: the change texts of each `propose_edit` call, in call order. No reasoning summary, no
 /// refusal, no arguments of another Tool, and no message text beside a function call (issue 2524).
 #[test]
-fn the_newest_propose_edit_call_gives_the_change_texts() {
+fn each_propose_edit_call_gives_its_change_texts_in_call_order() {
     let items = [
         reasoning("I read the request."),
         message("I revise"),
@@ -82,12 +82,15 @@ fn the_newest_propose_edit_call_gives_the_change_texts() {
         ),
     ];
 
-    assert_eq!(of_items(&items), preview(None, Some(&["Rain.", "Wi"])));
+    assert_eq!(
+        of_items(&items),
+        preview(None, Some(&["Old.", "Rain.", "Wi"]))
+    );
 }
 
 /// Issues 2527 and 2530: a `propose_edit` call that StoryOS resolved (it refused the call, or the
-/// call settled and the results give its Proposal) gives no change text, so the newest call that is
-/// not resolved gives them.
+/// call settled and the results give its Proposal) gives no change text, and the text of each other
+/// call stays at its place.
 #[test]
 fn a_resolved_propose_edit_call_gives_no_change_texts() {
     let first = call(
@@ -108,7 +111,9 @@ fn a_resolved_propose_edit_call_gives_no_change_texts() {
 
     assert_eq!(
         [
+            resolved(&[first.clone(), second.clone()], &[]),
             resolved(&[first.clone(), second.clone()], &["call_second"]),
+            resolved(&[first.clone(), second.clone()], &["call_propose_edit"]),
             resolved(
                 &[first.clone(), second],
                 &["call_second", "call_propose_edit"]
@@ -116,7 +121,9 @@ fn a_resolved_propose_edit_call_gives_no_change_texts() {
             resolved(&[first], &["call_other"]),
         ],
         [
+            preview(None, Some(&["Old.", "New."])),
             preview(None, Some(&["Old."])),
+            preview(None, Some(&["New."])),
             None,
             preview(None, Some(&["Old."]))
         ]

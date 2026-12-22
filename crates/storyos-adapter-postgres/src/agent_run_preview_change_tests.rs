@@ -1,7 +1,8 @@
 //! The change texts of the Run Preview and the Proposals of the Run read in each read between the
-//! commits of a Run with a `propose_edit` call (issues 2527 and 2530). No read gives the change
-//! texts and the Proposal of one call together. Test prefixes `e82`, `e84`, `e86`, `e88`, `e89`,
-//! `ee8`, and `ef8`.
+//! commits of a Run with a `propose_edit` call (issues 2527 and 2530), with the Tool Uses of its Run
+//! Timeline (issue 2547). Each read of a call that opens its Proposal gives its change texts, or its
+//! step with the Proposal: no read gives the two or neither of them. Test prefixes `e82`, `e84`,
+//! `e86`, `e88`, `e89`, `ee8`, and `ef8`.
 
 use std::sync::Mutex;
 
@@ -15,7 +16,7 @@ use storyos_application::{
 use storyos_contracts::{AgentRunResultInspect, ProposalSourceInspect, ProseChangeLocationOutcome};
 use storyos_core::{
     AGENT_PLAN_REGISTRATION, AgentRunStatus, DeploymentDestination, ModelAdapter, NativeStreamItem,
-    ProseChangeCandidate, StreamItemState,
+    ProseChangeCandidate, StreamItemState, ToolUse, ToolUseState,
 };
 
 use crate::PostgresProjectReader;
@@ -24,6 +25,7 @@ use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::replace_text;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
+use crate::shared_tests::run_timeline_items::tool_uses;
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 /// One Proposal result of a Run read: its Decision, its Proposal, and the Operation of each
@@ -31,17 +33,18 @@ use crate::shared_tests::set_current_chapter_authority::open_session_request;
 type Shown = (String, String, Vec<String>);
 
 /// One Run read: the status of the Run, the kind of its Decision, the change texts of its Run
-/// Preview, and its Proposal results.
+/// Preview, its Proposal results, and the Tool Uses of its Run Timeline.
 #[derive(Debug, Eq, PartialEq)]
 struct Read {
     status: AgentRunStatus,
     decision: &'static str,
     texts: Option<Vec<String>>,
     proposals: Vec<Shown>,
+    steps: Vec<ToolUse>,
 }
 
 /// One expected read: the kind of the Decision, the change texts, and whether the results have
-/// the Proposal that the Run opened. The status is `claimed`, and `completed` in the last read.
+/// the Proposal that the Run opened, and the Run Timeline its step. The status is `claimed`, and `completed` in the last read.
 type Row = (&'static str, Option<Vec<String>>, bool);
 
 const FIRST: &str = "Rain hit the roof.";
@@ -110,6 +113,7 @@ async fn read(store: &PostgresProjectReader, scope: &ProjectScope, run_id: &str)
         decision,
         texts: run.run_preview.and_then(|preview| preview.change_texts),
         proposals,
+        steps: tool_uses(run.timeline.as_deref().unwrap_or_default()),
     }
 }
 
@@ -155,6 +159,11 @@ fn expected(rows: Vec<Row>, shown: Option<&Shown>) -> Vec<Read> {
             } else {
                 Vec::new()
             },
+            steps: (proposal.then_some(ToolUse::ChangeProposal {
+                state: ToolUseState::Done,
+            }))
+            .into_iter()
+            .collect(),
         })
         .collect()
 }
@@ -506,14 +515,19 @@ async fn the_change_texts_of_a_call_that_the_open_refuses_go_in_the_read_of_its_
     assert_reads("e88", (Calls::MovedHead, Later::Plan), rows).await;
 }
 
-/// Case D: of two calls of one response, the second is refused, so the Run Preview gives the
-/// change texts of the first from the read of the refusal until the read of its Proposal.
+/// Case D: the Run Preview gives the change texts of each of two calls of one response, in call
+/// order (issue 2547). The Decision refuses the second call, so its texts go in that read, and the
+/// texts of the first call stay at their place until the read of its Proposal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_change_texts_of_two_calls_are_of_the_newest_call_that_is_not_resolved() {
+async fn the_change_texts_of_two_calls_stay_until_each_call_is_resolved() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let mut rows = vec![
-        ("absent", texts(SECOND), false),
+        (
+            "absent",
+            Some(vec![FIRST.to_owned(), SECOND.to_owned()]),
+            false,
+        ),
         ("tool_request", texts(FIRST), false),
         ("tool_request", None, true),
     ];

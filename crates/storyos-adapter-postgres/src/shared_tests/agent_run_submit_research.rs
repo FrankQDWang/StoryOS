@@ -8,6 +8,7 @@ use crate::shared_tests::agent_run_tool_dispatch::{
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run_offering};
+use crate::shared_tests::run_timeline_items::tool_uses;
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
@@ -15,7 +16,7 @@ use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, NoContractFaults,
     ProjectScope, complete_agent_run, complete_agent_run_with_tools,
 };
-use storyos_core::{DeploymentDestination, RESEARCH_TOOL_OFFER};
+use storyos_core::{DeploymentDestination, RESEARCH_TOOL_OFFER, ToolUse};
 
 /// One Project of the tool loop profile with the research offer. Its `first` Run completed.
 pub(crate) struct ResearchProject {
@@ -120,6 +121,22 @@ impl ResearchProject {
             &[&run_id],
         )
         .await
+    }
+
+    /// The Tool Uses of the Run Timeline of the Run after its first one, which is the web call.
+    pub(crate) async fn steps_after_the_web_call(&self, run_id: &str) -> Vec<ToolUse> {
+        let run = self
+            .store
+            .read_agent_run(&self.scope, run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut steps = tool_uses(&run.timeline.unwrap());
+        assert!(matches!(
+            steps.remove(/*index*/ 0),
+            ToolUse::WebSearch { .. } | ToolUse::WebFetch { .. }
+        ));
+        steps
     }
 
     pub(crate) async fn decision(&self, run_id: &str) -> AgentRunDecisionInspect {

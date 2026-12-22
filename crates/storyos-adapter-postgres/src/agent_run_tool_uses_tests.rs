@@ -12,7 +12,6 @@ use storyos_core::{
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
-use crate::shared_tests::agent_run_propose_edit::REVISE;
 use crate::shared_tests::agent_run_propose_edit_revise::blocks;
 use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -380,36 +379,43 @@ async fn the_run_read_gives_the_work_note_of_a_call_before_its_tool_use() {
     );
 }
 
-/// Finding 3 of issue 2524: the read takes a call that gives no Tool Use only for its Work Note,
-/// so it reads no arguments of it. A `propose_edit` call with a Work Note (the fake writes no note
-/// for `propose_edit`, so the setup puts one in its column) has its note and `null` arguments, and
-/// its stored arguments do not change.
+/// Finding 3 of issue 2524: the Tool Use of a `propose_edit` call gives no fact of its arguments,
+/// so the read takes none of them (issue 2547). A `propose_edit` call with a Work Note (the fake
+/// writes no note for `propose_edit`, so the setup puts one in its column) has its note and `null`
+/// arguments, and its stored arguments do not change. The Run Timeline gives the change at the
+/// place of its call: after the read of the RunStep before it, and after its own Work Note.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_read_takes_no_arguments_of_a_call_that_it_gets_only_for_its_work_note() {
+async fn the_run_read_gives_a_change_at_its_place_and_takes_no_arguments_of_it() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_a, _, _) = project(&store, &admin, "e18", 0xbd60, &["Lin ran."]).await;
     let (revision, _) = head(&admin, &chapter_a).await;
     let block = blocks(&admin, &revision).await.remove(0);
-    let message = format!("{REVISE} SCRIPT:propose_block {block}");
+    let message = format!("SCRIPT:read_chapter 1|先读第一章。\nSCRIPT:propose_block {block}");
     let new = ConversationSelection::New;
     let run_id = admitted(&store, &scope, &chapter_a, "e90", &message, new).await;
     crate::shared_tests::agent_run_propose_edit::complete(&store, &admin, &scope, &run_id).await;
-    let stored: String = admin
+    let stored = admin
         .query_one(
             "UPDATE storyos.tool_calls SET work_note = '先改第一段。'
               WHERE run_id = $1::text::uuid AND tool_spec_revision = $2
-              RETURNING arguments::text",
+              RETURNING arguments::text, tool_call_id::text",
             &[&run_id, &PROPOSE_EDIT_TOOL_SPEC.revision],
         )
         .await
-        .unwrap()
-        .get(/*idx*/ 0);
-    let read = super::shown_calls(&admin, &scope, &run_id).await.unwrap();
-    let read: Vec<_> = (read.into_iter())
+        .unwrap();
+    let (stored, change): (String, String) = (stored.get(/*idx*/ 0), stored.get(/*idx*/ 1));
+    let calls = super::shown_calls(&admin, &scope, &run_id).await.unwrap();
+    let first = calls[0].tool_call_id.clone();
+    let read: Vec<_> = (calls.into_iter().skip(1))
         .map(|call| (call.tool_spec_revision, call.work_note, call.arguments))
         .collect();
+    let run = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(
         (
@@ -424,5 +430,28 @@ async fn the_read_takes_no_arguments_of_a_call_that_it_gets_only_for_its_work_no
             )],
             true,
         )
+    );
+    assert_eq!(
+        run.timeline,
+        Some(vec![
+            RunTimelineItem::WorkNote {
+                tool_call_id: first.clone(),
+                text: "先读第一章。".to_owned(),
+            },
+            RunTimelineItem::ToolUse {
+                tool_call_id: first,
+                tool_use: chapter_read(1, &chapter_a, "Chapter A"),
+            },
+            RunTimelineItem::WorkNote {
+                tool_call_id: change.clone(),
+                text: "先改第一段。".to_owned(),
+            },
+            RunTimelineItem::ToolUse {
+                tool_call_id: change,
+                tool_use: ToolUse::ChangeProposal {
+                    state: ToolUseState::Done,
+                },
+            },
+        ])
     );
 }

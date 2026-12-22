@@ -108,11 +108,15 @@ test("listProjectConversations and getProjectConversation give the Conversations
   // The Run with a suggestion: its Proposal and its final answer, from its two tool calls.
   assert.deepEqual(secondRun.results.map((result) => result.kind), ["proposal", "answer"]);
   assert.equal(secondRun.decision.kind, "prose_change");
-  // The Run has no Skill use, no manuscript use, no plan, no Subrun, and no item of a Run Timeline, so those optional
-  // fields are not there. It ended, so it has its end time.
+  // The one item of its Run Timeline is the step of the call that made the Proposal (issue 2547).
+  const changeCall = await queryPostgres(`SELECT tool_call_id::text FROM storyos.tool_calls
+    WHERE run_id = '${second.effect.run_id}'::uuid AND function_name = 'propose_edit'`);
+  assert.deepEqual(secondRun.timeline, [{ kind: "tool_use", tool_call_id: changeCall,
+    tool_use: { kind: "change_proposal", state: "done" } }]);
+  // The Run has no Skill use and no plan, so those optional fields are not there. It ended, so it has its end time.
   assert.match(secondRun.ended_at ?? "", DATE_TIME);
   assert.deepEqual(Object.keys(secondRun).sort(), ["author_message", "chapter_id", "conversation_id", "created_at",
-    "decision", "ended_at", "results", "run_id", "status", "unknown_create_successor"]);
+    "decision", "ended_at", "results", "run_id", "status", "timeline", "unknown_create_successor"]);
   assert.deepEqual(otherRuns.map((run) => run.run_id), [other.effect.run_id]);
 
   // The read through the first Run gives the path through it, which ends at the newest Run. A Run of another

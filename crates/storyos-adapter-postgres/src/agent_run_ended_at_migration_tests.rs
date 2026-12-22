@@ -1,17 +1,18 @@
 //! Migration 0018 on a database with a Run that settled before it: the Run read gives the Run
-//! Timeline of the Run from its stored rows, its start time, and no end time. Test prefix leads
+//! Timeline of the Run from its stored rows, also the step of a change (issue 2547), its start time, and no end time. Test prefix leads
 //! `1ac` and `1ad`.
 
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, ConversationSelection, RunTimelineItem,
 };
-use storyos_core::AgentRunStatus;
+use storyos_core::{AgentRunStatus, ToolUse, ToolUseState};
 
 use crate::recovery_visibility_proof_tests::open_isolated_proof;
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_steering::queued;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::chapter_list_context::admitted;
+use crate::shared_tests::chapter_list_context::{admitted, head};
+use crate::shared_tests::run_timeline_items::tool_uses;
 
 const MIGRATION: &str = "0018_agent_run_ended_at.sql";
 
@@ -34,14 +35,15 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
     }
     let (scope, chapter_a, first) = queued(&store, "1ac").await;
     complete(&store, &admin, &scope, &first).await;
-    // RunStep 0 reads Chapter 1, and RunStep 1 reads it again.
-    let message = "SCRIPT:read_chapter 1;1";
+    // RunStep 0 reads Chapter 1, RunStep 1 reads it again, and RunStep 2 makes a Proposal.
+    let (_, block) = head(&admin, &chapter_a).await;
+    let message = format!("SCRIPT:read_chapter 1;1\nSCRIPT:propose_block {block}");
     let run_id = admitted(
         &store,
         &scope,
         &chapter_a,
         "1ad",
-        message,
+        &message,
         ConversationSelection::New,
     )
     .await;
@@ -81,9 +83,15 @@ async fn migration_0018_keeps_the_timeline_of_a_settled_run_and_gives_it_no_end_
         (run.status, timeline.len(), calls),
         (
             AgentRunStatus::Completed,
-            2,
+            3,
             rows.iter().map(|row| row.get(/*idx*/ 0)).collect()
         )
+    );
+    assert_eq!(
+        tool_uses(&timeline).last(),
+        Some(&ToolUse::ChangeProposal {
+            state: ToolUseState::Done
+        })
     );
     assert_eq!(
         (run.started_at, run.ended_at),
