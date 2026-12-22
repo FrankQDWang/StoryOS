@@ -12,7 +12,7 @@ import type { FirstLineSetting } from "./body-text-section.tsx";
 import type { MemoryEntryTarget } from "./settings-card-host.tsx";
 import { useHoverName } from "./symbol-button.tsx";
 import { CharacterSymbol, InstructionSymbol, MemorySymbol, SettingsSymbol, TextLinesSymbol } from "./ui-symbols.tsx";
-import { WorkspaceCard } from "./workspace-card.tsx";
+import { cardStart, WorkspaceCard } from "./workspace-card.tsx";
 import type { OpenResult } from "./writing-assistant-panel.tsx";
 
 export type SettingsSectionProps = {
@@ -175,7 +175,6 @@ export function ProjectSettingsCard({
   const [leaving, setLeaving] = useState<Leaving>();
   // The control of the leave question. After 留下, the focus goes back to it.
   const leaveFrom = useRef<HTMLElement | null>(null);
-  const navigation = useRef<HTMLElement>(null);
   const [saveWaits, setSaveWaits] = useState(false);
   // A change of the default first line in 正文 waits.
   const [bodyWaits, setBodyWaits] = useState(false);
@@ -195,8 +194,8 @@ export function ProjectSettingsCard({
   const endDraft = useRef<() => void>(undefined);
   // The entry of the open fields of 记忆.
   const [fieldsEntry, setFieldsEntry] = useState<string>();
-  // A new number after a failure changed the section of the shown card.
-  const [sectionFocus, setSectionFocus] = useState(0);
+  // A new number at each failure of a command whose source link waited in the shown card.
+  const [sectionFocusRequest, setSectionFocusRequest] = useState(0);
   // The sentence of a source that the workspace refused. A choice in the card or a close removes it.
   const [refused, setRefused] = useState<string>();
   // True from 离开 before a source with a page load: the browser does not ask a second time.
@@ -323,20 +322,20 @@ export function ProjectSettingsCard({
     if (failedAt !== undefined) {
       // An open after the close ended the close: the author reads the section of their choice.
       if (held.target.kind === "source" || !shown) setSection(failedAt);
-      if (held.target.kind === "source" && shown) setSectionFocus((count) => count + 1);
+      if (held.target.kind === "source" && shown) setSectionFocusRequest((count) => count + 1);
       if (held.target.kind === "close" && !shown) onShowAgain();
     } else if (held.target.kind === "source") {
       if (hasUnsaved) setLeaving(held.target);
       else open(held.target.source);
     }
   }, [held, commandWaits, saveFailures, bodyFailures, memory.failed, hasUnsaved]);
-  // A focus that the change of the section hid goes where a show of the card puts it.
+  // A focus that the failure hid goes where an open of the card puts it; a focus that stays shown stays.
   useEffect(() => {
-    const card = body.current?.closest("dialog");
     const focus = document.activeElement;
-    if (sectionFocus === 0 || card == null || (card.contains(focus) && focus?.checkVisibility() === true)) return;
-    card.querySelector<HTMLElement>("[data-card-focus]")?.focus();
-  }, [sectionFocus]);
+    if (sectionFocusRequest === 0
+      || (focus instanceof HTMLElement && focus !== document.body && focus.checkVisibility())) return;
+    cardStart(body.current?.closest("dialog"))?.focus();
+  }, [sectionFocusRequest]);
   useEffect(() => {
     if (!hasUnsaved) return;
     dropped.current = false;
@@ -375,8 +374,8 @@ export function ProjectSettingsCard({
     if (commandWaits) hold({ kind: "source", source });
     else if (hasUnsaved) setLeaving({ kind: "source", source }); else open(source);
   };
-  // After 留下, the focus goes back to the control. When the section of the control does not show now, it goes to the
-  // selected item of the navigation.
+  // After 留下, the focus goes back to the control. When the control does not show now, it goes where an open of the
+  // card puts it.
   const stay = (move = true) => {
     if (leaving?.kind === "action" && leaving.landing === true) {
       // 留下 at an open at another entry shows the fields of the change, with the focus in 内容.
@@ -385,7 +384,7 @@ export function ProjectSettingsCard({
       leaveFrom.current = body.current?.querySelector<HTMLElement>(
         '[data-settings-panel="memory"] [data-memory-edit-text]') ?? null;
     } else if (leaveFrom.current?.checkVisibility() !== true) {
-      leaveFrom.current = navigation.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
+      leaveFrom.current = cardStart(body.current?.closest("dialog"));
     }
     setLeaving(undefined);
     if (move && leaving?.kind === "close") onStay(leaving.via);
@@ -419,7 +418,7 @@ export function ProjectSettingsCard({
     <WorkspaceCard title="项目设置" className="settings-card" mark="data-project-settings" close="data-return-to-writing"
       opener={opener} shown={shown} onClose={() => requestClose("card")}>
       <div className="settings-body" ref={body} onClick={follow}>
-        <nav className="settings-nav" ref={navigation}>
+        <nav className="settings-nav">
           <ul>
             {SECTIONS.map(({ key, item, Symbol }) => (
               <li key={key}>
