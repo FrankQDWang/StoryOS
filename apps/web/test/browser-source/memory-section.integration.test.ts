@@ -210,8 +210,8 @@ const actions = (number: number) => [...document.querySelectorAll(
 async function choose(number: number) {
   if (document.querySelector(`[data-memory-entry="${number}"]`) !== null) return;
   // The item shows when the list of the read shows (issue 2313).
-  const item = await vi.waitFor(() => document.querySelector<HTMLButtonElement>(`[data-memory-item="${number}"]`)!);
-  item.click();
+  await expect.poll(() => document.querySelector(`[data-memory-item="${number}"]`)).not.toBeNull();
+  document.querySelector<HTMLButtonElement>(`[data-memory-item="${number}"]`)!.click();
   await expect.poll(() => document.querySelector(`[data-memory-entry="${number}"]`)).not.toBeNull();
 }
 async function press(number: number, control: string) {
