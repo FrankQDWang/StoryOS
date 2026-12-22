@@ -4,6 +4,11 @@ import { createPortal } from "react-dom";
 import { SymbolButton } from "./symbol-button.tsx";
 import { CloseSymbol } from "./ui-symbols.tsx";
 
+/** The element that gets the focus at the open of the card `dialog`: its first `data-card-focus`. */
+export function cardStart(dialog: Element | null | undefined): HTMLElement | null {
+  return dialog?.querySelector<HTMLElement>("[data-card-focus]") ?? null;
+}
+
 /**
  * A card over the workspace (docs/design/ui-standards.md, "Card over the workspace"). It is a modal dialog in
  * `document.body` while it is mounted and `shown`: the workspace below stays mounted, the focus stays in the card, and
@@ -48,7 +53,7 @@ export function WorkspaceCard({ title, className, opener, onClose, children, foo
     let mounted = true;
     const show = () => {
       element.showModal();
-      element.querySelector<HTMLElement>("[data-card-focus]")?.focus();
+      cardStart(element)?.focus();
     };
     show();
     const onCancel = (event: Event) => cancel(event);
