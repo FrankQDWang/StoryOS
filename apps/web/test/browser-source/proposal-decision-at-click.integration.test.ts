@@ -136,7 +136,7 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
       expect({ unexpected: fake.unexpected, failures: view.tab.failures }).toEqual({ unexpected: [], failures: [] });
     } finally {
       // A held Challenge keeps the decision lock of the Proposal, which a later test of this file needs.
-      await view.unmount(); fake.releaseEdits(); fake.release(); await test.close();
+      await view.unmount(); fake.releaseEdits(); fake.release(); fake.releaseAnswers(); await test.close();
     }
   });
 }
@@ -273,9 +273,10 @@ it("keeps the candidate away while the save before a reject makes a new Proposal
     expect(shownFromClick(view, atClick)).toEqual([]);
     fake.release();
     await ended(fake, "rejections");
-    await expect.poll(() => page(view.tab.host).statuses.length).toBe(1);
-    expect({ page: page(view.tab.host), text: view.card()!.querySelector(".block-proposal-text")!.textContent,
-      revision: view.card()?.getAttribute("data-proposal-revision-id") })
+    // The status shows before the controls and the input of the next checks (issue 2313).
+    await expect.poll(() => ({ page: page(view.tab.host),
+      text: view.card()?.querySelector(".block-proposal-text")?.textContent,
+      revision: view.card()?.getAttribute("data-proposal-revision-id") }))
       .toEqual({ page: { cards: [ID], controls: [[ID, "接受"], [ID, "拒绝"]], editable: "true",
         statuses: [[ID, REJECT_REFUSED, []]] }, text: `${proposalFixture.proposal.candidate_text}!`, revision: REVISED });
   }, { fake: { holdEdits: true, revisions: [REVISED] } });
@@ -358,7 +359,9 @@ it.each([
       fake.release();
       await ended(fake, "rejections");
       await expect.poll(view.operations).toEqual([SECOND_OPERATION]);
-      await expect.poll(() => view.card(SECOND_OPERATION)?.querySelector("button:disabled") ?? null).toBeNull();
+      // The controls of the other Operation show after the checks that follow the resolved reject (issue 2313).
+      await expect.poll(() => view.card(SECOND_OPERATION)?.querySelector(`button[data-proposal-${control}]`) ?? null)
+        .not.toBeNull();
       await view.click(control, SECOND_OPERATION);
       await expect.poll(fake.held).toBe(1);
       fake.release();
@@ -389,7 +392,8 @@ it("shows only the sentence of the wait while the candidate of a reject is away 
       await expect.poll(fake.held).toBe(1);
       fake.release();
       await ended(fake, "rejections");
-      expect(page(view.tab.host)).toMatchObject({ cards: [], statuses: [] });
+      // The read after the command ends the status of the checks a render later, and then the input shows (issue 2313).
+      await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [], editable: "true" });
     }, { challenges: ["429 1"], props: { challengeTimers: timers } });
 });
 
@@ -422,9 +426,10 @@ it.each([
       expect(references(workspace)).toEqual([referenceOf(workspace)]);
       if (removed) removeDraftReference(workspace.partition.project_scope, key);
       fake.release();
-      await expect.poll(() => ({ commands: answered(fake), cards: page(view.tab.host).cards }))
-        .toEqual({ commands: 1, cards });
-      expect(references(workspace)).toEqual(kept ? [referenceOf(workspace)] : []);
+      // The page ends the reference after the answer of the command (issue 2313).
+      await expect.poll(() => ({ commands: answered(fake), cards: page(view.tab.host).cards,
+        references: references(workspace) }))
+        .toEqual({ commands: 1, cards, references: kept ? [referenceOf(workspace)] : [] });
     }, { references: true });
   });
 
@@ -683,6 +688,7 @@ it.each([
       fake.release();
       await expect.poll(() => acceptPage(view)).toMatchObject({ ...ACCEPT_UNCONFIRMED, texts: ["Base", "Second"] });
       const shown = firstTexts(view);
+      fake.holdNextAnswer();
       if (place === "card") await view.click("accept");
       else {
         await act(async () => {
@@ -692,6 +698,8 @@ it.each([
       // A retry sends the stored command with no new Challenge.
       expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
         statuses: [[ID, ACCEPTED, []]], texts: [CANDIDATE, "Second"] });
+      await expect.poll(fake.heldAnswers).toBe(1);
+      fake.releaseAnswers();
       if (answer === "503") {
         await expect.poll(() => acceptPage(view)).toMatchObject({ cards: [ID], controls: [[ID, "重试接受"]],
           statuses: [[ID, "接受结果暂不可确认。请重试同一操作。重试接受", ["重试接受"]]], texts: ["Base", "Second"] });
@@ -721,10 +729,13 @@ it.each([
         await expect.poll(fake.held).toBe(1);
         fake.release();
         await expect.poll(() => acceptPage(view)).toMatchObject(ACCEPT_UNCONFIRMED);
+        fake.holdNextAnswer();
         await act(async () => {
           view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
         });
         expect(acceptPage(view)).toMatchObject({ cards: [], texts: [CANDIDATE, "Second"] });
+        await expect.poll(fake.heldAnswers).toBe(1);
+        fake.releaseAnswers();
         await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, sentence, []]] });
         await view.click("accept");
         expect(acceptPage(view)).toMatchObject({ statuses: [[ID, ACCEPTED, []]] });
@@ -743,7 +754,9 @@ it("shows the page of the click of main at the retry of the status line of an in
       await view.click("accept");
       await expect.poll(fake.held).toBe(1);
       fake.release();
-      await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
+      // The cards, their controls, and the input show in effects after the status line (issue 2313).
+      await expect.poll(() => acceptPage(view)).toEqual({ ...ACCEPT_UNCONFIRMED, cards: [ID, ID],
+        controls: [[ID, "重试接受"], [ID, "重试接受"]], texts: ["Base", "Second"] });
       const before = acceptPage(view);
       const second = [blockTexts(view)[1]];
       const record = new MutationObserver(() => {
@@ -751,10 +764,13 @@ it("shows the page of the click of main at the retry of the status line of an in
         if (second.at(-1) !== now) second.push(now);
       });
       record.observe(view.tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
+      fake.holdNextAnswer();
       await act(async () => {
         view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
       });
       const atRetry = acceptPage(view);
+      await expect.poll(fake.heldAnswers).toBe(1);
+      fake.releaseAnswers();
       await expect.poll(reopen.calls).toBe(1);
       reopen.release();
       await expect.poll(() => acceptPage(view)).toMatchObject({ editable: "true", texts: [CANDIDATE, "Second"] });
@@ -774,11 +790,14 @@ it("shows the accepted form at the retry of the status line of an atomic group",
       await expect.poll(fake.held).toBe(1);
       fake.release();
       await expect.poll(() => page(view.tab.host).statuses.map(([, , buttons]) => buttons)).toEqual([["重试接受"]]);
+      fake.holdNextAnswer();
       await act(async () => {
         view.tab.host.querySelector<HTMLButtonElement>(`[data-proposal-decision="${ID}"] button`)!.click();
       });
       expect(acceptPage(view)).toMatchObject({ cards: [], controls: [], editable: "false",
         texts: [CANDIDATE, "Second."] });
+      await expect.poll(fake.heldAnswers).toBe(1);
+      fake.releaseAnswers();
       await expect.poll(() => acceptPage(view)).toEqual({ ...before, statuses: [[ID, CONFLICTED, []]] });
       expect(answered(fake)).toBe(3);
     }, { two: true });

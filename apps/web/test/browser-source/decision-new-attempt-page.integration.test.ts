@@ -62,10 +62,12 @@ it("shows the Server state after a new attempt of an Acceptance that the Server 
       // The first send was admitted in fact: the new command has no second effect, and the Server state has the
       // Operation as applied.
       await click("接受");
-      // The candidate goes at the click (ADR 0123), so the test waits for the read after the refusal.
-      await expect.poll(() => ({ cards: page(tab.host).cards, read: transport.events.includes("command refused")
-        && transport.events.slice(transport.events.indexOf("command refused") + 1).includes("read applied") }))
-        .toEqual({ cards: [], read: true });
+      // The candidate goes at the click (ADR 0123), so the test waits for the read after the refusal, and for the
+      // editor that accepts input after the page handled the answer of that read (issue 2313).
+      await expect.poll(() => ({ cards: page(tab.host).cards, editable: page(tab.host).editable,
+        read: transport.events.includes("command refused")
+          && transport.events.slice(transport.events.indexOf("command refused") + 1).includes("read applied") }))
+        .toEqual({ cards: [], editable: "true", read: true });
       const refused = transport.events.indexOf("command refused");
       expect({ editable: page(tab.host).editable,
         commands: transport.events.filter((event) => event.startsWith("command")),

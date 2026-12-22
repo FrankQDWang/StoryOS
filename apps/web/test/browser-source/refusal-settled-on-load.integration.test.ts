@@ -204,13 +204,18 @@ async function load(workspace: EditorReadyState, proposal: Proposal, fetchImpl: 
 /** The Journal transactions that a test counts: those that started, and those that did not end. */
 type JournalWork = { started: () => number; open: () => number };
 
-/** Waits until `end` gives `last` and each transaction ended, then asserts the page and no new work one time (#2270). */
-async function settles(host: HTMLElement, expected: object, work: JournalWork, end: () => unknown, last: unknown) {
-  await expect.poll(() => ({ end: end(), open: work.open() }), { timeout: 5000 }).toEqual({ end: last, open: 0 });
+/**
+ * Waits until `end` gives `last`, each transaction ended, and the page shows `expected`, then asserts the page and no
+ * new work one time (#2270). The render of the last answer can come after the end of its transaction (issue 2313).
+ */
+async function settles(host: HTMLElement, expected: object, work: JournalWork, end: () => unknown, last: unknown,
+  view: (host: HTMLElement) => object = page) {
+  await expect.poll(() => ({ page: view(host), end: end(), open: work.open() }), { timeout: 5000 })
+    .toEqual({ page: expected, end: last, open: 0 });
   const started = work.started();
   // The handlers of the last transaction and the effects of their render run inside `act`.
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-  expect({ page: page(host), end: end(), started: work.started(), open: work.open() })
+  expect({ page: view(host), end: end(), started: work.started(), open: work.open() })
     .toEqual({ page: expected, end: last, started, open: 0 });
 }
 
@@ -218,8 +223,8 @@ async function settles(host: HTMLElement, expected: object, work: JournalWork, e
 async function rests(host: HTMLElement, expected: object, work: JournalWork, end: () => unknown, last: unknown) {
   const deadline = Date.now() + 5000;
   for (;;) {
-    await expect.poll(() => ({ end: end(), open: work.open() }), { timeout: Math.max(deadline - Date.now(), 100) })
-      .toEqual({ end: last, open: 0 });
+    await expect.poll(() => ({ page: page(host), end: end(), open: work.open() }),
+      { timeout: Math.max(deadline - Date.now(), 100) }).toEqual({ page: expected, end: last, open: 0 });
     const started = work.started();
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
     if (work.started() === started) break;
@@ -491,6 +496,8 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
   const order: string[] = [];
   // The later run starts only after the read of the other Proposal, which goes on at a read of the hold.
   const held = heldRead(transport.fetchImpl, test.workspace, other);
+  // The first read of the Proposal waits until `replace` has the tab, before the write of the refusal (issue 2313).
+  const first = heldRead(held.fetchImpl, test.workspace, proposal);
   try {
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
@@ -514,9 +521,10 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
     try {
       const from = transport.requests.length;
       await withActEnvironment(async () => {
-        const tab = await renderTab(test.workspace, locators, held.fetchImpl, async () => {},
+        const tab = await renderTab(test.workspace, locators, first.fetchImpl, async () => {},
           { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
         replace = tab.rerender;
+        first.release();
         try {
           // The tail of the later run can start its Journal check after the sixth event.
           await rests(tab.host, resultPage(proposal), journal, () => order.length, 6);
@@ -536,6 +544,7 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
     }
   } finally {
     end();
+    first.release();
     held.release();
     await test.close();
   }
@@ -702,6 +711,8 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
         order.push("failed");
         end();
       });
+    // The list waits until the two checks started: after it, the newer report checks the other Proposal first (issue 2313).
+    transport.holdList();
     try {
       await withActEnvironment(async () => {
         const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
@@ -714,6 +725,8 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
             abortOther();
           });
           held.release();
+          await expect.poll(() => order.slice(0, 2)).toEqual(["read", "failed"]);
+          transport.releaseList();
           await settles(tab.host, resultPage(proposal), journal, () => order.length, 6);
           expect({ order, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
@@ -723,6 +736,7 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
         } finally {
           end();
           held.release();
+          transport.releaseList();
           await tab.unmount();
         }
       });
@@ -817,6 +831,11 @@ it("Acceptance pin: the load of a Rejection that waits", async () => {
   }
 });
 
+/** The order of the status lines of two Proposals is no product rule, so this sorts them by Proposal (issue 2313). */
+function byProposal<T extends { statuses: unknown[][] }>(shown: T): T {
+  return { ...shown, statuses: [...shown.statuses].sort((a, b) => String(a[0]).localeCompare(String(b[0]))) };
+}
+
 // A pin: a failed check shows its page at the failure, as on `e20c0a5f`, also while the check of another Proposal is
 // open. The test holds the read of the flight of the Proposal, and the check of the other Proposal fails at its read of
 // its flights (acceptance-journal.ts, the read of `reconcileDisplayedAcceptance`).
@@ -836,6 +855,8 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
     if (event === "request" && isFlightRange(range, test.workspace, proposal)) seen.push("read done");
   });
   const held = heldRead(transport.fetchImpl, test.workspace, proposal);
+  // The list waits until the two checks started: after it, the newer report checks the other Proposal first (issue 2313).
+  transport.holdList();
   try {
     await withActEnvironment(async () => {
       const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
@@ -844,11 +865,14 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
         await expect.poll(held.requested).toBe(true);
         end = holdMetadata(journal.original);
         held.release();
-        await expect.poll(() => page(tab.host), { timeout: 5000 }).toEqual(failedCheckPage(proposal, other));
+        await expect.poll(() => seen).toEqual(["read", "failed"]);
+        transport.releaseList();
+        const shown = byProposal(failedCheckPage(proposal, other));
+        await expect.poll(() => byProposal(page(tab.host)), { timeout: 5000 }).toEqual(shown);
         // The read of the flight of the Proposal waits behind the test transaction: its check is open.
         expect(seen).toEqual(["read", "failed"]);
         end();
-        await settles(tab.host, failedCheckPage(proposal, other), journal, () => seen.length, 3);
+        await settles(tab.host, shown, journal, () => seen.length, 3, (host) => byProposal(page(host)));
         expect({ seen, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
           unexpected: transport.unexpected }).toEqual({ seen: ["read", "failed", "read done"],
           requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other).slice(1)].sort(),
@@ -856,6 +880,7 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
       } finally {
         end();
         held.release();
+        transport.releaseList();
         await tab.unmount();
       }
     });

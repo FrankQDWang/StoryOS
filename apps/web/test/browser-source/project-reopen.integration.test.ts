@@ -145,8 +145,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
  * requests and then loses their response. When `unavailable` has the Author Edit command, the outcome read of each
- * Author Edit that went out also answers a 503 problem, so the input has no known result. A `late` Acceptance applies at the first Proposal read after the next
- * Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
+ * Author Edit that went out also answers a 503 problem, so the input has no known result. After `applyLate`, a `late`
+ * Acceptance that came applies at the first Proposal read after the next Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
  * another tab changes the text of Chapter A, and the Operation stays pending. Before a `refused` Rejection, another tab
  * applies the Operation. `decideElsewhere` is a change of the Proposal in another tab: a new Proposal revision, or a
  * rejection of its Operation. As on the Server (`reject_proposal_operations.rs`), a Rejection of an earlier Proposal
@@ -186,7 +186,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const state = { current: CHAPTER, snapshot: { id: EDITOR_SNAPSHOT, position: "0" }, accepted: false,
     rejected: false, revised: false, edited: false, switches: 0, title: "Chapter A", treeRevision: 3,
     projectTitle: "Project A", projectRevision: 1, projectRenames: [] as string[],
-    late: undefined as { chapter: boolean; session: boolean } | undefined, earlierB: false,
+    late: undefined as { chapter: boolean; session: boolean } | undefined, lateSent: false, earlierB: false,
     storedBase: undefined as GetEditorSessionResponse | undefined,
     events: [] as Promise<ProjectActivityEvent>[] };
   const project = () => ({ ...scenario.project.project, title: state.projectTitle, open: open() });
@@ -434,9 +434,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       // A refused Acceptance changes no head, so the Server keeps its Snapshot. An applied one settles a Snapshot.
       const request = JSON.parse(String(init?.body)) as AcceptProposalRequest;
       const input = request.accept_proposal_input;
-      if (acceptance === "late" && state.late === undefined && !state.accepted) {
-        state.late = { chapter: false, session: false };
-      }
+      if (acceptance === "late") state.lateSent = true;
       const applied = acceptance === "applied";
       const earlierBase = session().base_snapshot;
       if (applied) {
@@ -561,6 +559,10 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     changeTreeElsewhere() { state.treeRevision += 1; },
     failNext(names: string[]) { for (const name of names) failing.add(name); },
     earlierChapterB(on: boolean) { state.earlierB = on; },
+    applyLate() {
+      if (!state.lateSent) throw new Error("The fake got no Acceptance command to apply late.");
+      if (!state.accepted) state.late = { chapter: false, session: false };
+    },
     holdAfter(trigger: string, names: string[]) { armed = { trigger, names }; },
     hold(names: string[]) { holding = new Set(names); },
     holdEach(on: boolean) { holdEach = on; },
@@ -1704,6 +1706,22 @@ const REFUSED_REJECTION = "此次拒绝未生效，请检查当前候选文字�
 const REFUSED_LATER = [CHALLENGE, REJECTION, openProposalsRead(CHAPTER), PROPOSAL_READ, ...REOPEN_AFTER_DECISION,
   SESSION_READ, openProposalsRead(CHAPTER)];
 
+/**
+ * Holds the reopen after a refused rejection until the list read and the Proposal read of the decision started, and then
+ * releases it. So the refresh of the decision and its end are two renders, as on a quiet host, also when each task
+ * starts late (issue 2313). On a slow host the two can be one render with one list read; no test covers that order.
+ */
+async function reopenAfterDecisionReads(server: ReturnType<typeof fakeServer>, from: number) {
+  try {
+    await expect.poll(() => ({ reopen: server.inFlight().filter((name) => reopenReads(CHAPTER).includes(name)),
+      decision: [openProposalsRead(CHAPTER), PROPOSAL_READ]
+        .every((name) => server.log.started.slice(from).includes(name)) }))
+      .toEqual({ reopen: sorted(reopenReads(CHAPTER)), decision: true });
+  } finally {
+    server.release();
+  }
+}
+
 /** The suggestion card of the Proposal, its status, and the Chapter revision and text that the page shows. */
 function proposalView(root: HTMLElement) {
   const card = () => root.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"]`);
@@ -1728,9 +1746,12 @@ it("shows the sentence of a refused rejection of an earlier Proposal revision un
   // Another tab edits the candidate text: the Proposal has a new revision.
   server.decideElsewhere("revised");
   const from = server.log.started.length;
+  // The test controls the order of the reads of the decision and of the reopen (issue 2313).
+  server.holdAfter(REJECTION, reopenReads(CHAPTER));
 
   view.reject()!.click();
 
+  await reopenAfterDecisionReads(server, from);
   await expect.poll(() => ({ status: view.status(), revision: view.card()?.getAttribute("data-proposal-revision-id"),
     text: view.card()?.textContent?.includes(REVISED_TEXT),
     earlierText: view.card()?.textContent?.includes(PROPOSAL.candidate_text) })).toEqual({ status: REFUSED_REJECTION,
@@ -1764,9 +1785,12 @@ it("shows no card and no sentence after a refused rejection when another tab rej
   await expect.poll(view.text).toEqual(shownText);
   server.decideElsewhere("rejected");
   const from = server.log.started.length;
+  // The test controls the order of the reads of the decision and of the reopen (issue 2313).
+  server.holdAfter(REJECTION, reopenReads(CHAPTER));
 
   view.reject()!.click();
 
+  await reopenAfterDecisionReads(server, from);
   await expect.poll(() => ({ status: view.status(), card: view.card() })).toEqual({ status: null, card: null });
   await settledRequests(server, () => sorted(server.log.started.slice(from)), sorted(REFUSED_LATER));
   // With no open suggestion of this Proposal, the view does not read it again: the read before the reopen is of the
@@ -2101,6 +2125,7 @@ it("opens the Project again when a reload read the Chapter before the Server app
   const before = server.log.started.length;
 
   // The author reloads the page. The Server applies the Acceptance after the reload read the Chapter.
+  server.applyLate(); // The test names the moment, not the order of the requests of the first view (issue 2313).
   const reloaded = await reloadWorkspace(server);
 
   const revision = () => reloaded.querySelector("[data-authoritative-revision-id]")
@@ -2202,6 +2227,8 @@ it("removes the fact of no open suggestion when a reload finds an applied Accept
     // Acceptance at that read, and the list of Chapter A answers after it: the list is empty before and after the
     // reopen, so only the recovery of the Acceptance can remove the fact.
     server.hold([PROPOSAL_READ, openProposalsRead(CHAPTER)]);
+    // The test names the moment of the late Acceptance, not the order of the requests of the first view (issue 2313).
+    server.applyLate();
     const reloaded = await reloadWorkspace(server);
     const button = () => reloaded.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${CHAPTER_B}"]`);
     await expect.poll(() => [button()?.disabled, server.inFlight()])
@@ -2602,7 +2629,7 @@ it("navigates at a second location click after the first navigation switched the
   });
 
 // #2190: a click whose flush does not save the typed text shows `请先保存候选文字。` on the status line of the Proposal
-// (block-proposal-display.tsx:598-604, :796-801). The display then opens the Project again (the Project read and the list
+// (block-proposal-display.tsx:792-796, :1034-1038). The display then opens the Project again (the Project read and the list
 // read, and the protocol read) with the same editor, and the sentence stays.
 it.each([
   { decision: "Accept", button: "button[data-proposal-accept]" },
@@ -2635,8 +2662,14 @@ it.each([
 
     await userEvent.click(control()!);
     await expect.poll(server.inFlight).toEqual([LIST, PROJECT_READ, PROTOCOL].sort());
-    const during = status();
-    server.release();
+    // The sentence shows a render after the flush, and the reads of the open can start before it (issue 2313).
+    let during: string | null;
+    try {
+      await expect.poll(status).toBe("请先保存候选文字。");
+      during = status();
+    } finally {
+      server.release();
+    }
     // The requests from the click to the end of the open: the Author Edit and its outcome read, the open, and the reads
     // of the editor part. No decision command goes out.
     const requests = () => server.log.started.slice(from)
