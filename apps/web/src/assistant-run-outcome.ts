@@ -34,7 +34,7 @@ const TOOL_CALL_FAILED_SENTENCE = "有一次联网检索没有完成。";
 
 /**
  * One line for each failed call (also a refused one) of a function request, with no identifier (ADR 0040), or
- * `undefined` when no call failed. A pending or a settled call is a step of the Run Timeline (issue 2524), and
+ * `undefined` when no call failed. A dispatched or a settled call is a step of the Run Timeline (issue 2524), and
  * `unknownCallLines` gives the line of a call with an unknown outcome.
  */
 export function failedCallLines(calls: readonly ToolCallInspect[]): string | undefined {

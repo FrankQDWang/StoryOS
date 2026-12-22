@@ -41,7 +41,7 @@ afterEach(async () => {
 
 /** One Run read of the fake Server. */
 type Run = Omit<typeof agentRunFixture, "decision" | "results"> & { decision: object; results: AgentRunResultInspect[];
-  timeline?: object[] };
+  timeline?: object[]; unknown_calls?: object[] };
 
 /** A settled Run with an Advisory `text`, and with `results` when the Run has a result list. */
 function advisoryRun(runId: string, text: string, results: AgentRunResultInspect[] = []): Run {
@@ -78,8 +78,9 @@ async function openPanel(runs: Run[], subrun?: object) {
     for (const run of runs) {
       if (route === `GET ${project}/agent-runs/${run.run_id}`) return jsonResponse(run);
       if (route === `GET ${project}/agent-runs/${run.run_id}/research-sources`) {
+        // The two reads give the same unknown calls (`stored_calls` of `agent_run_tool_uses.rs`).
         return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: run.run_id, snapshots: [], gaps: [],
-          unknown_calls: [] });
+          unknown_calls: run.unknown_calls ?? [] });
       }
     }
     unexpected.push(route);

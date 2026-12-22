@@ -48,12 +48,13 @@ function resultKey(result: ShownResult, index: number): string {
  * Each result of a settled Run in the order in which the model made them (ADR 0091): a Proposal with its
  * change sentence and locations, a Research Artifact with its research turn, and the final answer text. A Run with
  * one result shows it as the decision of that kind did before. The Skills of the Run go after its first result. The
- * current turn also shows the sources of a Run with no Research Artifact after its first result, and `children` go
+ * current turn also shows the source list of a Run with no Research Artifact after its first result, and `children` go
  * with the Research Artifact. Each of these results is a part of the answer that 复制 copies. A history turn with no
  * Research Artifact shows only its calls with an unknown outcome in that place (issue 2539). The line of each failed
  * research call of a function request goes after the results (issue 2530). The Memory writes and the Memory
  * uses are one memory line after the results (ADR 0130, ADR 0131). While the Run works, the list has only its
- * Proposals, and each keeps its rows when the Run settles.
+ * Proposals and its source list, and each keeps its place and its rows when the Run settles. Only a Research Artifact,
+ * which shows from the end, takes the source list to its own place.
  */
 export function RunResultList({ run, answer = 0, results, context, history, tree, sourceChapterId, onNavigate, catalog,
   children }: {
@@ -88,7 +89,7 @@ export function RunResultList({ run, answer = 0, results, context, history, tree
       : <p className="assistant-result" data-assistant-result={history ? undefined : ""} data-answer-part="">
         {resultLine(result)}</p>}
     {settled && index === 0 ? <SkillUseList run={run} catalog={catalog} /> : null}
-    {settled && context !== undefined
+    {context !== undefined
       && (result.kind === "research_artifact" || (!history && !researched && index === 0))
       ? <ResearchTurn context={context} run={run} history={history}
         artifactId={result.kind === "research_artifact" ? result.research_artifact_id : undefined}>{children}</ResearchTurn>

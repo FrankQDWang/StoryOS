@@ -61,7 +61,6 @@ export function researchDecision(run: ShownRun): boolean {
   return run.decision.kind === "tool_request" || run.decision.kind === "research_synthesis";
 }
 
-/** The source list of a turn, or nothing when it has no line. */
 function SourceList({ lines }: { lines: readonly string[] }) {
   return lines.length === 0 ? null
     : <ul className="assistant-research-sources" aria-label="本次检索的来源" data-assistant-research-sources="">
@@ -76,16 +75,16 @@ export function UnknownCallList({ run }: { run: ShownRun }) {
 
 /**
  * The research of one Run: its source list with its calls of an unknown outcome, then the summary, the claims, and the
- * citation list of its Research Artifact (ADR 0040, ADR 0087). `children` go after the citation list. A failed read
- * shows nothing. The calls come with the Run, so they show also while it works.
+ * citation list of its Research Artifact (ADR 0040, ADR 0087). `children` go after the citation list. The calls come
+ * with the Run, so they show also while it works and after a failed read, which gives no line of its own.
  */
 export function ResearchTurn({ context, run, artifactId = researchArtifactId(run), history = false, children }: {
   context: ReadContext;
   run: ShownRun;
   /** The Research Artifact of the Run that the turn shows. */
   artifactId?: string | undefined;
-  /** A history turn of a synthesis shows its sources only with its Artifact, so a failed Artifact read shows only
-   * the result sentence (#1427). */
+  /** A history turn of a synthesis shows its sources only with its Artifact, so after a failed Artifact read it shows
+   * only its calls with an unknown outcome (#1427, #2539). */
   history?: boolean;
   children?: ReactNode;
 }) {

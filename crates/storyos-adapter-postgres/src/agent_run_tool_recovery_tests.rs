@@ -84,6 +84,27 @@ impl ToolDestinationAdapter for CancelAfterExchange<'_> {
     }
 }
 
+/// The prepared request of the real MCP client, and one observation of `script` for each call in
+/// place of its exchange.
+struct ScriptedExchange {
+    script: std::sync::Mutex<std::collections::VecDeque<ToolObservation>>,
+}
+
+impl ToolDestinationAdapter for ScriptedExchange {
+    type Prepared = McpExchange;
+
+    async fn prepare(
+        &self,
+        request: &ToolCallRequest,
+    ) -> Result<PreparedRequest<McpExchange>, PreDispatchRefusal> {
+        ToolDestinationAdapter::prepare(&client(), request).await
+    }
+
+    async fn exchange(&self, _prepared: McpExchange) -> ToolObservation {
+        self.script.lock().unwrap().pop_front().unwrap()
+    }
+}
+
 /// A fake MCP server that answers `replies` in order, then reads one more request, reports it,
 /// and holds its answer `held` until the test releases it. A dropped release sends no answer.
 async fn held_mcp(
@@ -665,6 +686,101 @@ async fn an_answer_with_no_result_after_the_fence_keeps_the_tool_call_unknown() 
             json!("unknown"),
             json!([{"call": unknown_search(), "late_result": false}]),
             vec![POST.to_owned(); 4],
+        )
+    );
+}
+
+/// Issue 2539: only the calls with an unknown outcome are in the lists of the three reads, in the
+/// order of the request, also when a later request of the Run followed.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_read_lists_only_the_unknown_calls_of_an_earlier_request_in_their_order() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let calls = [
+        ("call_01", "web_search", SEARCH),
+        (
+            "call_02",
+            "web_search",
+            r#"{"query":"harbour log","result_count":null}"#,
+        ),
+        (
+            "call_03",
+            "web_search",
+            r#"{"query":"moon table","result_count":null}"#,
+        ),
+        (
+            "call_04",
+            "web_fetch",
+            r#"{"urls":["https://example.org/log"]}"#,
+        ),
+    ];
+    let (model_base, _model) = destination(vec![
+        calls_stream("resp_08a", &calls),
+        finish_stream("resp_08a_2"),
+    ])
+    .await;
+    let (scope, run_id) = research_run(&store, &admin, "08a", &model_base).await;
+    let tools = ScriptedExchange {
+        script: std::sync::Mutex::new(
+            [
+                ToolObservation::OutcomeUnknown,
+                ToolObservation::JsonRpcError { code: -32603 },
+                ToolObservation::Called {
+                    text: vec![RESULT.to_owned()],
+                    is_error: false,
+                },
+                ToolObservation::OutcomeUnknown,
+            ]
+            .into(),
+        ),
+    };
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    complete_agent_run_with_tools(
+        &store,
+        &adapter(),
+        &tools,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await
+    .unwrap();
+    let states: Vec<(String, String)> = admin
+        .query(
+            "SELECT call_id, state FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND registration_id IS DISTINCT FROM 'host_tools'
+              ORDER BY decision_position, call_position",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
+        .collect();
+    let counts = run_counts(&admin, &run_id).await;
+
+    assert_eq!(
+        (
+            states,
+            [&counts["status"], &counts["model_attempts"]],
+            unknown_calls(&store, &admin, &scope, &run_id).await,
+        ),
+        (
+            [
+                ("call_01", "unknown"),
+                ("call_02", "failed"),
+                ("call_03", "settled"),
+                ("call_04", "unknown"),
+            ]
+            .map(|(call, state)| (call.to_owned(), state.to_owned()))
+            .to_vec(),
+            [&json!("completed"), &json!(2)],
+            json!([
+                {"call": unknown_search(), "late_result": false},
+                {"call": {"kind": "page_read", "urls": ["https://example.org/log"],
+                          "outcome": "unknown"}, "late_result": false},
+            ]),
         )
     );
 }

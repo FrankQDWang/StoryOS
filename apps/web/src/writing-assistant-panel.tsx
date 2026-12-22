@@ -695,7 +695,8 @@ export function WritingAssistantPanel({
                       pace={answerPace(currentRun.run_id, answer, false)} />}
                   <RunPreviewChanges texts={preview?.changes ?? []} runId={currentRun.run_id} />
                   <SkillUseList run={currentRun} catalog={skills} />
-                  {context === undefined ? null
+                  {/* The result list has the source list of a turn with a shown result (issue 2539). */}
+                  {context === undefined || listedResults(currentRun) !== undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
                   {!decisionProposal(currentRun) ? null
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
